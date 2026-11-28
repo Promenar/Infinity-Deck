@@ -66,6 +66,91 @@ import kotlinx.coroutines.delay
 
 // ── 展示逻辑（纯函数，界面与测试共用）──
 
+/**
+ * `request_secret` 与 `show_secret` 不一定产生常规执行步骤，这里仿照 [askUserSyntheticSteps] 补成步骤，
+ * 使已提交回执与输出卡内联停留在发起调用的那一步，不再黏在整组消息最底部。
+ */
+internal fun secretSyntheticSteps(
+    message: com.promenar.infinity.data.model.Message,
+    followingTools: List<com.promenar.infinity.data.model.Message>,
+): List<com.promenar.infinity.data.model.ExecutionStep> {
+    val recorded = message.executionSteps.orEmpty().mapNotNullTo(mutableSetOf()) { it.toolCallId }
+    val names = setOf(
+        com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME,
+        com.promenar.infinity.domain.secret.SecretIoLimits.SHOW_TOOL_NAME,
+    )
+    return message.toolCalls.orEmpty()
+        .filter { it.name in names && it.id !in recorded }
+        .flatMap { call ->
+            val result = followingTools.firstOrNull { it.toolCallId == call.id }
+            listOfNotNull(
+                com.promenar.infinity.data.model.ExecutionStep(
+                    id = "secret-${call.id}",
+                    type = "tool_call",
+                    toolName = call.name,
+                    toolArgs = call.arguments,
+                    toolCallId = call.id,
+                    timestamp = message.createdAt,
+                ),
+                result?.let {
+                    com.promenar.infinity.data.model.ExecutionStep(
+                        id = "secret-${call.id}-result",
+                        type = if (it.status == "error") "error" else "tool_result",
+                        toolName = call.name,
+                        toolCallId = call.id,
+                        content = it.content,
+                        timestamp = it.createdAt,
+                    )
+                },
+            )
+        }
+}
+
+/** 一组工具步骤中内联呈现的保密回执与输出卡，以及应从工具折叠行隐藏的步骤 ID。 */
+internal data class InlineSecretSteps(
+    val receipts: List<SecretInputReceipt>,
+    val cards: List<com.promenar.infinity.domain.secret.SecretOutputCard>,
+    val hidden: Set<String>,
+)
+
+internal fun inlineSecretSteps(
+    steps: List<com.promenar.infinity.data.model.ExecutionStep>,
+    receipts: List<SecretInputReceipt>,
+    cards: List<com.promenar.infinity.domain.secret.SecretOutputCard>,
+): InlineSecretSteps {
+    val requestName = com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME
+    val showName = com.promenar.infinity.domain.secret.SecretIoLimits.SHOW_TOOL_NAME
+    val invocations = toolInvocations(steps).filter { it.name == requestName || it.name == showName }
+    if (invocations.isEmpty()) return InlineSecretSteps(emptyList(), emptyList(), emptySet())
+    val receiptByCallId = receipts.associateBy { it.toolCallId }
+    val cardsByCallId = cards.groupBy { it.toolCallId }
+    val matchedReceipts = mutableListOf<SecretInputReceipt>()
+    val matchedCards = mutableListOf<com.promenar.infinity.domain.secret.SecretOutputCard>()
+    val hidden = mutableSetOf<String>()
+    invocations.forEach { invocation ->
+        val callId = invocation.call?.toolCallId
+            ?: invocation.steps.firstNotNullOfOrNull { it.toolCallId }
+            ?: return@forEach
+        if (invocation.name == requestName) {
+            val receipt = receiptByCallId[callId]
+            if (receipt != null) {
+                matchedReceipts += receipt
+                invocation.steps.mapTo(hidden) { it.id }
+            } else if (!invocation.complete) {
+                // 等待用户填写中的请求由输入卡展示，不重复显示工具行。
+                invocation.steps.mapTo(hidden) { it.id }
+            }
+        } else if (invocation.name == showName) {
+            val matched = cardsByCallId[callId].orEmpty()
+            if (matched.isNotEmpty()) {
+                matchedCards += matched
+                invocation.steps.mapTo(hidden) { it.id }
+            }
+        }
+    }
+    return InlineSecretSteps(matchedReceipts, matchedCards, hidden)
+}
+
 /** 距失效的剩余时间（分、秒）；已到期返回 null。 */
 internal fun secretInputRemaining(expiresAtMillis: Long, nowMillis: Long): Pair<Int, Int>? {
     val left = expiresAtMillis - nowMillis
@@ -115,6 +200,7 @@ internal fun SecretInputCard(
     /** 去向是 github.com 且应用配置了浏览器登录时显示；为 null 时不显示入口。 */
     onGitHubBrowserLogin: (() -> Unit)? = null,
     nowMillis: () -> Long = System::currentTimeMillis,
+    isAsync: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val warning = MaterialTheme.infinityDomainColors.warning
@@ -152,7 +238,8 @@ internal fun SecretInputCard(
             .animateContentSize()
             .testTag(UiTags.CHAT_SECRET_INPUT_CARD),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
@@ -170,6 +257,9 @@ internal fun SecretInputCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (isAsync) {
+                InteractiveAsyncBadge(Modifier.padding(top = 8.dp))
             }
             Text(
                 stringResource(R.string.secret_input_agent_note),
@@ -273,10 +363,11 @@ internal fun SecretInputCard(
                 )
                 InfinityPillButton(
                     text = stringResource(
-                        when (style) {
-                            SecretInputStyle.CREDENTIAL -> R.string.secret_input_submit_credential
-                            SecretInputStyle.JOB -> R.string.secret_input_submit_job
-                            SecretInputStyle.SESSION_ENV -> R.string.secret_input_submit_env
+                        when {
+                            submitting -> R.string.secret_input_submitting
+                            style == SecretInputStyle.CREDENTIAL -> R.string.secret_input_submit_credential
+                            style == SecretInputStyle.JOB -> R.string.secret_input_submit_job
+                            else -> R.string.secret_input_submit_env
                         },
                     ),
                     onClick = {
@@ -371,9 +462,10 @@ internal fun SecretInputReceiptCard(receipt: SecretInputReceipt, modifier: Modif
 private fun SecretInputReceiptRow(icon: ImageVector, tint: Color, title: String, detail: String?, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_INPUT_RECEIPT),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(14.dp),
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))

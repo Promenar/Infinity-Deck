@@ -10,7 +10,7 @@
     <string name="run_dock_plan_completed">Plan completed</string>
     <string name="run_dock_paused">Paused</string>
     <string name="run_dock_paused_step">Paused · %1$s</string>
-    <string name="run_dock_background">Background activity</string>
+    <string name="run_dock_background">Run activity</string>
     <string name="run_detail_status_running">Running</string>
     <string name="run_detail_status_done">Completed</string>
     <string name="run_detail_status_paused">Paused</string>
@@ -19,7 +19,7 @@
     <string name="run_detail_title_default">This run</string>
     <string name="run_detail_more">More options</string>
     <string name="run_detail_tab_plan">Plan</string>
-    <string name="run_detail_tab_background">Background</string>
+    <string name="run_detail_tab_background">Runs</string>
     <string name="run_detail_tab_state">State</string>
     <string name="run_detail_group_done">%1$d/%2$d done</string>
     <string name="run_detail_current">Current</string>
@@ -39,8 +39,8 @@
     <string name="state_board_manual_note">The agent reads your edits first</string>
     <string name="state_board_edit_note">Tap a field to edit it</string>
     <plurals name="run_detail_jobs_running">
-        <item quantity="one">%1$d background task running</item>
-        <item quantity="other">%1$d background tasks running</item>
+        <item quantity="one">%1$d running</item>
+        <item quantity="other">%1$d running</item>
     </plurals>
     <string name="run_detail_jobs_finished">%1$d finished</string>
 </resources>

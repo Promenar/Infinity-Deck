@@ -369,7 +369,8 @@ internal fun SecretOutputCardContent(
             .animateContentSize()
             .testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
@@ -412,7 +413,9 @@ internal fun SecretOutputCardContent(
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                color = chatCardWellColor(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f)),
             ) {
                 DisableSelection {
                     Text(
@@ -516,9 +519,10 @@ internal fun SecretOutputSpentRow(card: SecretOutputCard, state: SecretSlotState
     )
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(14.dp),
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

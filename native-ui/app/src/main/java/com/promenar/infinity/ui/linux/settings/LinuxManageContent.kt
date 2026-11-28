@@ -109,6 +109,11 @@ internal fun LinuxManageContent(
                 } else null,
                 modifier = Modifier.testTag(UiTags.LINUX_DIAGNOSTICS),
             )
+            InfinitySettingsRowLayout(
+                title = stringResource(R.string.linux_phantom_procs_title),
+                subtitle = stringResource(R.string.linux_phantom_procs_subtitle),
+                subtitleMaxLines = 4,
+            )
             LinuxDangerRows(
                 uninstallSubtitle = state.usage?.let { stringResource(R.string.linux_uninstall_subtitle, linuxBytes(it.totalBytes)) }
                     ?: stringResource(R.string.linux_uninstall_subtitle_plain),

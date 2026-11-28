@@ -14,10 +14,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- Alpine Linux 的 OpenSSH 可经宿主工具桥连接内置 Tailscale。脚本可通过 `INFINITY_TAILNET_CONNECT` 发起 TCP 连接、查询节点地址或判断主机是否属于 Tailnet。
-- 前台命令及让出后的任务持有同一份保活，短命令继续写入总执行记录。Linux 仅在单任务进程树 RSS 连续两次超出预算时熔断，退出码 137 按来源未确认报告。
-- `ask_user`、`request_secret` 和 `session_branch` 支持通过 `wait=false` 异步请求用户操作。Agent 可以继续同一轮的独立工作，并在安全边界接收答复。
-- 交互提交增加即时状态，保密输入完成后直接触发续跑。修复停止生成时关错保密请求及历史回执显示原始任务编号的问题。
+## [0.86.0-beta] - 2026-11-29
+
+- **Alpine Linux `proot` 零 root 接入内置 Tailscale 内网（[HostTailnetConnect.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/HostTailnetConnect.kt)、[LinuxLaunchSshConfig.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxLaunchSshConfig.kt)、[tool-shim.c](native-ui/app/host-tools/tool-shim.c)）**：
+  - 扩展宿主工具桥与 `nx-shim` 白名单提供 `/run/infinity/bin/tailnet-connect`，校验同 UID 与有效 Linux 任务租约后在宿主 JVM 线程直连当前 `libnxtailnet.so` SOCKS5 端点，支持 IPv4/IPv6/MagicDNS/已知节点短名、全双工流式转发与 stdin 半关闭，与系统 VPN 共存且不新增幽灵子进程；
+  - 受管 OpenSSH 配置 `/etc/ssh/ssh_config.d/99-infinity-tailnet.conf` 自动为 Tailnet 目标启用 `ProxyCommand`（保留用户自定义配置与显式代理优先级），并注入 `INFINITY_TAILNET_CONNECT` 环境变量供 `paramiko.ProxyCommand` 及脚本执行 `--match`/`--resolve`/`<host> <port>`。
+- **Linux 内存治理重构、前台任务保活补齐与退出码 137 精准诊断（[LinuxResourceGovernor.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxResourceGovernor.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[BackgroundJobManager.kt](native-ui/app/src/main/java/com/promenar/infinity/data/jobs/BackgroundJobManager.kt)、[BuiltinExecService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/BuiltinExecService.kt)）**：
+  - 移除全局 `onLowMemory` / `onTrimMemory` / `ActivityManager.MemoryInfo.lowMemory` 对运行中 Linux 任务的自动误杀（低内存回调仅回收可重建的本地推理缓存）；熔断仅在单任务进程树实测 RSS 连续两次超出预算时触发；
+  - 前台命令及自动让出转后台的任务统一持有前台服务/WakeLock 保活，所有执行过的命令（含 0 秒短命令）继续保留在总执行记录中；退出码 137 改按来源未确认中性报告并附峰值 RSS 诊断，并在「设置 → Linux 环境」补充 Android 12+ 32 幽灵进程限制解除引导。
+- **交互型工具支持 Agent 自主决定异步非阻塞（`wait=false`）与全交互卡提交零延迟闭环（[InteractiveWait.kt](native-ui/app/src/main/java/com/promenar/infinity/domain/tool/InteractiveWait.kt)、[DefaultChatGenerationRuntime.kt](native-ui/app/src/main/java/com/promenar/infinity/data/generation/DefaultChatGenerationRuntime.kt)、[InteractiveSubmissionState.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/InteractiveSubmissionState.kt)、[ChatViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatViewModel.kt)、[ChatSecretIo.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatSecretIo.kt)）**：
+  - 为 `ask_user`、`request_secret` 与 `session_branch` 新增默认 `wait=true`（兼容原阻塞独占行为）及可选 `wait=false` 异步模式：异步派发时立即落盘唯一 `TOOL` 配对受理回执、不中断同批独立工具与当前轮次，前端呈现「异步待填 · Agent 继续运行中」徽章且不抢占实时工具流，用户响应后在安全步骤边界送达（会话空闲则自动续跑）；
+  - 点击提交提问、保密输入或分支方案时 0ms 同步切换至紧凑黑曜石提交进度卡，保密输入落盘后直连续跑不再绕道 Room Flow 监听回弹，合并相邻锁争用并记录脱敏单调耗时诊断；同步修复停止生成时 `request_secret` 误调 `askUserLedger` 取消及历史回执暴露原始 `job-uuid` 的缺陷（改显可读任务标题/摘要）。
+- **会话流与检视器原子组件黑曜石主题化及信息层级收敛（[ChatCardSurface.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatCardSurface.kt)、[PipelineBubble.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/PipelineBubble.kt)、[ToolStepCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ToolStepCard.kt)、[ToolLiveOutputPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ToolLiveOutputPanel.kt)、[RunDetailSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/RunDetailSheet.kt)）**：
+  - 保密输入回执与输出卡内联停留在发起调用的对应步骤位置，不再黏在整组消息底部（折叠态仍保留未销毁的可用保密输出卡）；
+  - 合并运行中命令的独立「实时输出」浮盒进统一单卡 `ToolStepCard`（内嵌凹槽实时输出与「转入后台 / 停止」胶囊，移除裸文字「完整结果」改为描边胶囊），全站 9 处聊天与检视器卡片统一采用黑曜石深色表面令牌，移除 `job_wait`/`job_status` 折叠行重复双耗时；
+  - 检视器 Todo 进行中行去除默认 MD3 半圆角蓝底仅保留清晰左竖线与状态图标，页签「后台」更名为「执行」（`Runs`）并精简副标题，运行中自动平滑收起置灰的「标记已完成 / 继续处理」底栏按钮。
 
 ## [0.85.2-beta] - 2026-11-28
 

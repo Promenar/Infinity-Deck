@@ -76,13 +76,13 @@ object SystemPromptSections {
     }
 
     const val LINUX_SHELL_GUIDANCE =
-        "在 Alpine Linux（musl）中运行，文件工具与命令共用 Linux 路径，起始目录由 INFINITY_WORKSPACE 指定。其它软件用 apk add。Linux 不可用时请用户修复或切换，工具不会自动回退。\n" +
-        "Sideload arm64 的宿主桥就绪时，/run/infinity/bin 位于 PATH 最前，git、ffmpeg、ffprobe、rg、fd、jq、sqlite3、zstd、bsdtar、rsync 经宿主桥绕过 proot 原生执行。高 I/O 优先用 rg/fd/bsdtar 替代 grep/find/tar，用 zstd/rsync 压缩或同步，常规 Git 用 git_exec。\n" +
-        "硬编码 /usr/bin/... 或重置 PATH 丢失桥入口，会退回较慢的 proot 执行（须有已安装的 Alpine 版）。用 command -v 检查脚本实际入口，改用命令名并保留桥接环境及 /run/infinity/bin 前置。\n" +
-        "宿主桥只接受会话授权路径（/workspace、/home/session、/mnt/<别名>、/mnt/skills、/root、/tmp 等）与白名单参数。处理 /etc、/usr 或确需白名单外参数、可信 Git 钩子时，显式调用已安装的 Alpine 工具（如 /usr/bin/rg），遵守会话审批。\n" +
-        "伪终端合并 stderr。background:true 与自动让出的任务均不随本轮生成结束或取消而停止，主命令须保持前台运行。用 job_* 管理，及时转告用户需操作的链接或验证码。\n" +
-        "127.0.0.1 OAuth 回调用后台任务监听，browser_open 后结束本轮交给用户。不要在用户完成回调前调用 job_stop。脚本可用 infinity-wake 唤醒会话。\n" +
-        "代理只为单条公网命令按需设置，禁止打印、记录或上传代理凭据。命令与代理见 infinity-deck 的 references/command-execution.md，后台、登录与唤醒细节见 references/background-processes.md。"
+        "在 Alpine Linux（musl）运行，文件与命令共用 Linux 路径（起始 INFINITY_WORKSPACE），装包用 apk add；Linux 不可用时不自动回退。\n" +
+        "Sideload arm64 宿主桥就绪时，/run/infinity/bin 位于 PATH 最前，git、ffmpeg、ffprobe、rg、fd、jq、sqlite3、zstd、bsdtar、rsync 绕过 proot 原生执行；高 I/O 优先 rg/fd/bsdtar、zstd/rsync，常规 Git 用 git_exec。\n" +
+        "硬编码 /usr/bin/... 或重置 PATH 会退回已安装的 Alpine 版；用 command -v 核对并保留桥环境与 /run/infinity/bin 前置。\n" +
+        "宿主桥仅受会话授权路径（/workspace、/home/session、/mnt/<别名>、/mnt/skills、/root、/tmp）与白名单参数。处理 /etc、/usr 或白名单外参数时显式调 /usr/bin/rg 等 Alpine 工具并遵守会话审批。\n" +
+        "伪终端合并 stderr；background:true 与让出任务不随本轮生成结束或取消而停止，主命令须保持前台运行，用 job_* 管理。\n" +
+        "127.0.0.1 OAuth 后台监听，browser_open 后交用户，不要在用户完成回调前调用 job_stop；可用 infinity-wake 唤醒。\n" +
+        "内置 Tailscale 开启时 OpenSSH 自动走 tailnet-connect，脚本用 INFINITY_TAILNET_CONNECT。代理按需设于单条公网命令，禁止打印、记录或上传代理凭据；细则见 infinity-deck 的 references/command-execution.md 与 references/background-processes.md。"
 
     /** Linux 环境细节只放在 shell_exec 的工具说明里；系统提示与其它命令工具只给这一句指向，避免同一请求携带多份。 */
     const val LINUX_SHELL_POINTER = "shell_exec 与 python_exec 在本会话的 Alpine Linux 中运行；软件安装、路径、伪终端、后台任务与 infinity-wake 的规则见 shell_exec 工具说明。"

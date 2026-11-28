@@ -11,9 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -72,6 +74,124 @@ internal fun RunningToolLiveOutput(
     }
 }
 
+/** 运行中工具的实时输出快照与控制回调；供 [ToolInvocationCard] 内嵌展示，不另起割裂双卡。 */
+internal data class RunningToolLiveState(
+    val snapshot: ToolLiveOutputStore.Snapshot,
+    val onStop: () -> Unit,
+    val onMoveToBackground: (() -> Unit)?,
+)
+
+@Composable
+internal fun rememberRunningToolLiveState(stepId: String?): RunningToolLiveState? {
+    val store = LocalToolLiveOutput.current ?: return null
+    val key = stepId ?: return null
+    val initial = remember(store, key) { store.snapshot(key) }
+    val snapshot by remember(store, key) { store.observe(key) }.collectAsState(initial = initial)
+    val sessionId = com.promenar.infinity.ui.chat.components.LocalAgentActivity.current?.sessionId
+    val control by remember(sessionId, key) {
+        if (sessionId == null) kotlinx.coroutines.flow.flowOf(null)
+        else com.promenar.infinity.data.exec.ToolExecutionControls.observeStep(sessionId, key)
+    }.collectAsState(initial = null)
+    val moveToBackground = control?.takeIf {
+        it.kind == com.promenar.infinity.data.exec.ToolExecutionControls.Kind.FOREGROUND && it.canMoveToBackground
+    }?.let { state -> { com.promenar.infinity.data.exec.ToolExecutionControls.moveToBackground(state.sessionId, state.toolCallId); Unit } }
+    return snapshot?.let { RunningToolLiveState(it, onStop = { store.requestStop(key) }, onMoveToBackground = moveToBackground) }
+}
+
+/** 嵌入在 [ToolStepCard] 内部的实时终端输出区：与命令本身共属一张卡，视觉统一为黑曜石内凹终端。 */
+@Composable
+internal fun EmbeddedToolLiveOutput(
+    snapshot: ToolLiveOutputStore.Snapshot,
+    modifier: Modifier = Modifier,
+) {
+    val tail = remember(snapshot.text) { liveOutputTail(snapshot.text) }
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(chatCardWellColor(), shape)
+            .border(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f), shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("CHAT_TOOL_LIVE_OUTPUT"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.chat_tool_live_output_title),
+            style = InfinityTypography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val message = when {
+            snapshot.unsupported -> stringResource(R.string.chat_tool_live_unsupported)
+            tail.isEmpty() -> stringResource(R.string.chat_tool_live_waiting)
+            else -> null
+        }
+        if (message != null) {
+            Text(message, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(
+                text = tail,
+                style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace, fontSize = 12.sp, lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = LIVE_OUTPUT_LINES,
+                overflow = TextOverflow.Clip,
+            )
+        }
+    }
+}
+
+/** 嵌入在 [ToolStepCard] 底栏的实时命令控制动作：转入后台 + 停止（带明确胶囊边界）。 */
+@Composable
+internal fun RowScope.EmbeddedToolLiveActions(
+    state: RunningToolLiveState,
+    showStop: Boolean = true,
+) {
+    val snapshot = state.snapshot
+    val heldMoveToBg = rememberLastNonNull(state.onMoveToBackground?.takeIf { !snapshot.stopRequested }, key = "embedded-live-move-bg")
+    AnimatedVisibility(
+        visible = state.onMoveToBackground != null && !snapshot.stopRequested && heldMoveToBg != null,
+        enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
+        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
+    ) {
+        heldMoveToBg?.let { move ->
+            com.promenar.infinity.ui.common.InfinityPillButton(
+                text = stringResource(R.string.exec_steer_move_to_background),
+                onClick = move,
+                compact = true,
+                modifier = Modifier.testTag(com.promenar.infinity.ui.testing.UiTags.CHAT_TOOL_MOVE_TO_BACKGROUND),
+            )
+        }
+    }
+    if (showStop && snapshot.stoppable) {
+        AnimatedContent(
+            targetState = snapshot.stopRequested,
+            transitionSpec = { InfinityMotion.fadeThrough() },
+            label = "embedded_tool_live_stop_state",
+        ) { stopRequestedNow ->
+            if (stopRequestedNow) {
+                Text(
+                    text = stringResource(R.string.chat_tool_live_stopping),
+                    style = InfinityTypography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            } else {
+                com.promenar.infinity.ui.common.InfinityPillButton(
+                    text = stringResource(R.string.chat_tool_live_stop),
+                    onClick = state.onStop,
+                    tone = com.promenar.infinity.ui.common.InfinityPillTone.DANGER,
+                    icon = Icons.Rounded.Stop,
+                    compact = true,
+                    modifier = Modifier.testTag("CHAT_TOOL_LIVE_STOP"),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ToolLiveOutputPanel(
     snapshot: ToolLiveOutputStore.Snapshot,
@@ -81,10 +201,12 @@ internal fun ToolLiveOutputPanel(
     onMoveToBackground: (() -> Unit)? = null,
 ) {
     val tail = remember(snapshot.text) { liveOutputTail(snapshot.text) }
+    val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(10.dp))
+            .background(chatCardWellColor(), shape)
+            .border(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f), shape)
             .padding(start = 10.dp, end = 4.dp, bottom = 10.dp)
             .testTag("CHAT_TOOL_LIVE_OUTPUT"),
         verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -22,8 +22,11 @@ class StreamLayoutStabilityContractTest {
         val toolRow = pipeline.substringAfter("internal fun InlineToolRow(").substringBefore("private fun ToolInvocationCard(")
         val beforeDetails = toolRow.substringBefore("AnimatedVisibility(visible = isExpanded")
         val details = toolRow.substringAfter("AnimatedVisibility(visible = isExpanded")
+        val card = pipeline.substringAfter("private fun ToolInvocationCard(").substringBefore("private fun ToolStepHeader(")
         assertThat(beforeDetails).doesNotContain("RunningToolLiveOutput(")
-        assertThat(details).contains("RunningToolLiveOutput(")
+        assertThat(beforeDetails).doesNotContain("EmbeddedToolLiveOutput(")
+        assertThat(details).contains("ToolInvocationCard(")
+        assertThat(card).contains("EmbeddedToolLiveOutput(")
         assertThat(toolRow).contains("var isExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }")
         assertThat(toolRow).contains("initiallyExpanded: Boolean = false")
     }

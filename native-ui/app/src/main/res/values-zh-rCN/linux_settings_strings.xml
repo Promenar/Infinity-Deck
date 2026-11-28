@@ -110,6 +110,8 @@
     <string name="linux_diagnostics_passed">上次通过 · %1$s</string>
     <string name="linux_diagnostics_failed">上次未通过 · %1$s</string>
     <string name="linux_diagnostics_running">正在运行…</string>
+    <string name="linux_phantom_procs_title">Android 子进程限制</string>
+    <string name="linux_phantom_procs_subtitle">Android 12+ 默认限制全机最多 32 个子进程，批量 SSH 或编译脚本遇 SIGKILL 时可在系统「开发者选项 → 停用子进程限制」中解除</string>
     <string name="linux_reset_title">重置环境</string>
     <string name="linux_reset_subtitle">删除软件包与 /root，工作区文件不受影响</string>
     <string name="linux_reset_confirm_title">重置 Linux 环境？</string>

@@ -108,6 +108,73 @@ class SecretCardLogicTest {
         assertThat(toolSummaryAction(SecretIoLimits.SHOW_TOOL_NAME)).isEqualTo(ToolSummaryAction.SECRET)
     }
 
+    @Test fun `secretSyntheticSteps 补齐 request_secret 与 show_secret 执行步骤并内联匹配回执与输出卡`() {
+        val assistant = com.promenar.infinity.data.model.Message(
+            id = "a1",
+            role = com.promenar.infinity.data.model.MessageRole.ASSISTANT,
+            content = "请填写密码",
+            toolCalls = listOf(
+                com.promenar.infinity.data.model.ToolCall("c-req", SecretIoLimits.REQUEST_TOOL_NAME, "{}"),
+                com.promenar.infinity.data.model.ToolCall("c-show", SecretIoLimits.SHOW_TOOL_NAME, "{}"),
+            ),
+            createdAt = 100L,
+        )
+        val toolResults = listOf(
+            com.promenar.infinity.data.model.Message(
+                id = "t1",
+                role = com.promenar.infinity.data.model.MessageRole.TOOL,
+                content = """{"status":"saved"}""",
+                toolCallId = "c-req",
+                createdAt = 120L,
+            ),
+            com.promenar.infinity.data.model.Message(
+                id = "t2",
+                role = com.promenar.infinity.data.model.MessageRole.TOOL,
+                content = """{"status":"shown"}""",
+                toolCallId = "c-show",
+                createdAt = 130L,
+            ),
+        )
+        val steps = secretSyntheticSteps(assistant, toolResults)
+        assertThat(steps.map { it.id }).containsExactly(
+            "secret-c-req",
+            "secret-c-req-result",
+            "secret-c-show",
+            "secret-c-show-result",
+        ).inOrder()
+
+        val receipt = SecretInputReceipt("s", "a1", "c-req", SecretInputReceipt.Status.SAVED, "「后台解密 ID 文档」终端")
+        val card = outputCard(assistantMessageId = "a1", toolCallId = "c-show")
+        val inline = inlineSecretSteps(steps, listOf(receipt), listOf(card))
+        assertThat(inline.receipts).containsExactly(receipt)
+        assertThat(inline.cards).containsExactly(card)
+        assertThat(inline.hidden).containsExactly("secret-c-req", "secret-c-req-result", "secret-c-show", "secret-c-show-result")
+    }
+
+    @Test fun `askUserAnswered 忽略异步待填受理回执，不误渲染空回答卡`() {
+        val invocation = toolInvocations(
+            listOf(
+                com.promenar.infinity.data.model.ExecutionStep(
+                    id = "ask-c1",
+                    type = "tool_call",
+                    toolName = com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME,
+                    toolArgs = """{"questions":[{"header":"范围","question":"测哪些设备？","options":[{"label":"全部"},{"label":"核心"}]}]}""",
+                    toolCallId = "c1",
+                    timestamp = 100L,
+                ),
+                com.promenar.infinity.data.model.ExecutionStep(
+                    id = "ask-c1-result",
+                    type = "tool_result",
+                    toolName = com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME,
+                    toolCallId = "c1",
+                    content = """{"status":"pending","mode":"async","interaction_id":"c1"}""",
+                    timestamp = 110L,
+                ),
+            ),
+        ).single()
+        assertThat(askUserAnswered(invocation)).isNull()
+    }
+
     private fun outputCard(assistantMessageId: String, toolCallId: String) = SecretOutputCard(
         sessionId = "s",
         assistantMessageId = assistantMessageId,

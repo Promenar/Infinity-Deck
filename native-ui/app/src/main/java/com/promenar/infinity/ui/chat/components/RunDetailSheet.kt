@@ -9,8 +9,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Dp
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.promenar.infinity.ui.chat.chatCardBorderColor
+import com.promenar.infinity.ui.chat.chatCardContainerColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -551,7 +554,7 @@ private fun ColumnScope.RunPlanFooter(
     onComplete: () -> Unit,
 ) {
     AnimatedVisibility(
-        visible = !plan.isCompleted,
+        visible = !plan.isCompleted && !isGenerating,
         enter = InfinityMotion.expandIn,
         exit = InfinityMotion.shrinkOut,
     ) {
@@ -614,7 +617,9 @@ private fun RunPlanTab(
                             if (visibleSteps.isNotEmpty()) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = chatCardContainerColor(),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(Modifier.fillMaxWidth()) {
@@ -650,7 +655,9 @@ private fun RunPlanCollapsedGroupCard(title: String, group: RunPlanGroup) {
     val domain = MaterialTheme.infinityDomainColors
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -725,10 +732,6 @@ private fun RunPlanStepRow(step: TaskPanelStep, current: Boolean, pulsing: Boole
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .animateContentSize(InfinityMotion.contentSizeSpec())
-            .then(
-                if (current) Modifier.background(scheme.primaryContainer.copy(alpha = 0.36f))
-                else Modifier,
-            )
             .then(
                 if (canToggleExpand) Modifier.clickable(role = Role.Button, onClick = { expanded = !expanded })
                 else Modifier,

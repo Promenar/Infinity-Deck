@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityDisclosureRow
+import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -61,8 +62,8 @@ private val ToolLinkShape = RoundedCornerShape(8.dp)
 /** 工具与命令卡片共用的底色与描边；会话内其它嵌入卡片也用它对齐。 */
 @Composable
 internal fun Modifier.toolCardSurface(): Modifier = this
-    .background(MaterialTheme.colorScheme.surfaceContainerLow, ToolCardShape)
-    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), ToolCardShape)
+    .background(chatCardContainerColor(), ToolCardShape)
+    .border(0.5.dp, chatCardBorderColor(), ToolCardShape)
 
 @Composable
 internal fun toolStepToneColor(tone: ToolStepTone): Color = when (tone) {
@@ -111,10 +112,18 @@ internal fun ToolStepCard(
             icon?.let { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp)) }
             title()
             if (status != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val running = tone == ToolStepTone.RUNNING
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (running) {
+                        Modifier
+                            .background(toneColor.copy(alpha = 0.14f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    } else Modifier,
+                ) {
                     Box(Modifier.size(6.dp).background(toneColor, CircleShape))
                     Text(
-                        status, style = meta, color = if (tone == ToolStepTone.FAILED) toneColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        status, style = meta, color = if (tone == ToolStepTone.FAILED || running) toneColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.padding(start = 5.dp).then(if (statusTag != null) Modifier.testTag(statusTag) else Modifier),
                     )
@@ -126,7 +135,7 @@ internal fun ToolStepCard(
                 summary.forEach { chip ->
                     Text(
                         chip, style = meta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, ToolChipShape)
+                        modifier = Modifier.background(chatCardChipColor(), ToolChipShape)
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
@@ -136,17 +145,13 @@ internal fun ToolStepCard(
         if (onOpenFull != null || footerMeta != null || footerActions != null) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 onOpenFull?.let { open ->
-                    Row(
-                        modifier = Modifier.clip(ToolLinkShape).clickable(role = Role.Button, onClick = open)
-                            .padding(vertical = 4.dp).padding(end = 6.dp).testTag(UiTags.CHAT_TOOL_FULL_OUTPUT),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                        Text(
-                            openFullLabel ?: stringResource(R.string.tool_step_full_result), style = meta,
-                            color = MaterialTheme.colorScheme.primary, maxLines = 1, modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
+                    InfinityPillButton(
+                        text = openFullLabel ?: stringResource(R.string.tool_step_full_result),
+                        onClick = open,
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        compact = true,
+                        modifier = Modifier.testTag(UiTags.CHAT_TOOL_FULL_OUTPUT),
+                    )
                 }
                 Spacer(Modifier.weight(1f))
                 footerMeta?.let {

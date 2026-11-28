@@ -98,17 +98,27 @@ internal data class AskUserAnswered(val request: AskUserRequest, val answer: Ask
 
 private val askJson = Json { ignoreUnknownKeys = true }
 
-/** 从 `ask_user` 调用的参数与成功结果还原已答提问；任一部分无法解析时返回 null，回退为普通工具行。 */
+/** 从 `ask_user` 调用的参数与成功结果还原已答提问；任一部分无法解析或仍为异步受理回执时返回 null，回退为普通工具行。 */
 internal fun askUserAnswered(invocation: ToolInvocationPresentation): AskUserAnswered? {
     if (invocation.name != AskUserLimits.TOOL_NAME || invocation.failed || !invocation.complete) return null
     val request = invocation.call?.toolArgs
         ?.let { runCatching { askJson.decodeFromString(AskUserRequest.serializer(), it) }.getOrNull() }
         ?: return null
     val answer = invocation.results.firstNotNullOfOrNull { result ->
-        result.content?.let { runCatching { askJson.decodeFromString(AskUserAnswer.serializer(), it) }.getOrNull() }
+        val content = result.content ?: return@firstNotNullOfOrNull null
+        if (hasAskUserStatusField(content)) return@firstNotNullOfOrNull null
+        runCatching { askJson.decodeFromString(AskUserAnswer.serializer(), content) }
+            .getOrNull()
+            ?.takeIf { it.answers.isNotEmpty() || !it.other.isNullOrBlank() || it.skipped }
     } ?: return null
     return AskUserAnswered(request, answer)
 }
+
+/** 带有 `status` 字段的回执（如 `error` 或异步受理 `pending`）不是最终用户回答 JSON。 */
+private fun hasAskUserStatusField(content: String): Boolean = runCatching {
+    (askJson.parseToJsonElement(content) as? kotlinx.serialization.json.JsonObject)
+        ?.containsKey("status") == true
+}.getOrDefault(false)
 
 /**
  * 提问不经工具执行器，助手消息里只有工具调用、回答是随后的 TOOL 消息；这里补成执行步骤，
@@ -177,6 +187,7 @@ internal fun AskUserCard(
     enabled: Boolean = true,
     /** 区分不同提问的键（工具调用 ID），换题时选择状态重置。 */
     stateKey: String = "",
+    isAsync: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val warning = MaterialTheme.infinityDomainColors.warning
@@ -193,7 +204,8 @@ internal fun AskUserCard(
             .animateContentSize()
             .testTag(UiTags.CHAT_ASK_CARD),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
@@ -205,8 +217,12 @@ internal fun AskUserCard(
                         else stringResource(R.string.ask_card_title),
                     style = MaterialTheme.typography.labelLarge,
                     color = warning,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                if (isAsync) {
+                    Spacer(Modifier.width(8.dp))
+                    InteractiveAsyncBadge()
+                }
             }
             if (count > 1) {
                 val doneLabel = stringResource(R.string.ask_card_tab_done)
@@ -353,8 +369,9 @@ internal fun AskUserAnsweredCard(answered: AskUserAnswered, modifier: Modifier =
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_ASK_ANSWERED),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(

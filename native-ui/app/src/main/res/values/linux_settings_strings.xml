@@ -110,6 +110,8 @@
     <string name="linux_diagnostics_passed">Last passed · %1$s</string>
     <string name="linux_diagnostics_failed">Last failed · %1$s</string>
     <string name="linux_diagnostics_running">Running…</string>
+    <string name="linux_phantom_procs_title">Android child process limit</string>
+    <string name="linux_phantom_procs_subtitle">Android 12+ caps phantom child processes at 32 system-wide. If batch SSH or build scripts receive SIGKILL, enable "Disable child process restrictions" in Developer options</string>
     <string name="linux_reset_title">Reset environment</string>
     <string name="linux_reset_subtitle">Removes packages and /root; workspace files stay</string>
     <string name="linux_reset_confirm_title">Reset the Linux environment?</string>

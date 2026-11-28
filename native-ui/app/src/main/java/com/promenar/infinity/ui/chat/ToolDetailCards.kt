@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -307,7 +308,9 @@ internal fun CommandOutputBox(output: String?, emptyText: String, note: String? 
     }
     Box(
         Modifier.fillMaxWidth().heightIn(max = CommandOutputMaxHeight).clip(InnerShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest).verticalScroll(scroll)
+            .background(chatCardWellColor(), InnerShape)
+            .border(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f), InnerShape)
+            .verticalScroll(scroll)
             .padding(horizontal = 10.dp, vertical = InfinitySpacing.Small),
     ) {
         Text(
@@ -330,7 +333,9 @@ private val CommandOutputMaxHeight = 200.dp
 @Composable
 internal fun ToolFieldList(rows: List<ToolFieldRow>, arguments: Boolean) {
     Column(
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, InnerShape)
+        modifier = Modifier.fillMaxWidth()
+            .background(chatCardWellColor(), InnerShape)
+            .border(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f), InnerShape)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag(if (arguments) FIELDS_ARGUMENTS_TAG else FIELDS_RESULT_TAG),
     ) {

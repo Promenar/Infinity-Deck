@@ -255,6 +255,10 @@ fun PipelineBubble(
     failureActions: GenerationFailureActions? = null,
     /** 本组当前唯一的进行中元素；会话页按生成阶段判定后只传给最后一组，预览按消息内容推断。 */
     liveStep: LiveStep? = previewLiveStep(group, isGenerating, streamingContent),
+    /** 本组内联呈现的保密输入回执与输出卡（停留在对应步骤位置，不再黏在消息流底部）。 */
+    secretReceipts: List<SecretInputReceipt> = emptyList(),
+    secretOutputCards: List<com.promenar.infinity.domain.secret.SecretOutputCard> = emptyList(),
+    secretOutputActions: ((com.promenar.infinity.domain.secret.SecretOutputCard) -> SecretOutputActions)? = null,
     ragContent: @Composable () -> Unit = {},
 ) {
     if (group.isNotice) {
@@ -339,7 +343,8 @@ fun PipelineBubble(
         val lastToolStep = allSteps.lastOrNull() as? PipelineStep.ToolExec ?: return@remember null
         val asks = askUserSteps(lastToolStep.steps)
         val branches = branchPlanSteps(lastToolStep.steps)
-        val hidden = asks.hidden + branches.hidden + sessionSendHiddenSteps(lastToolStep.steps)
+        val secrets = inlineSecretSteps(lastToolStep.steps, secretReceipts, secretOutputCards)
+        val hidden = asks.hidden + branches.hidden + secrets.hidden + sessionSendHiddenSteps(lastToolStep.steps)
         val toolSteps = if (hidden.isEmpty()) lastToolStep.steps else lastToolStep.steps.filterNot { it.id in hidden }
         if (toolSteps.isEmpty()) return@remember null
         buildLiveFileEditBatch(
@@ -446,7 +451,11 @@ fun PipelineBubble(
                         val asks = remember(step.steps) { askUserSteps(step.steps) }
                         // 分支方案同理：已处理的显示为分支卡片或选择摘要，待处理时方案卡在会话流底部。
                         val branches = remember(step.steps) { branchPlanSteps(step.steps) }
-                        val hidden = asks.hidden + branches.hidden + remember(step.steps) { sessionSendHiddenSteps(step.steps) }
+                        // 保密输入回执与输出卡同样内联停留在发起调用的对应步骤。
+                        val secrets = remember(step.steps, secretReceipts, secretOutputCards) {
+                            inlineSecretSteps(step.steps, secretReceipts, secretOutputCards)
+                        }
+                        val hidden = asks.hidden + branches.hidden + secrets.hidden + remember(step.steps) { sessionSendHiddenSteps(step.steps) }
                         val toolSteps = if (hidden.isEmpty()) step.steps else step.steps.filterNot { it.id in hidden }
                         if (toolSteps.isNotEmpty()) InlineToolRow(
                             steps = toolSteps, isExecuting = step.isExecuting, fontSize = fontSize, turnActive = step.isTurnActive,
@@ -456,6 +465,16 @@ fun PipelineBubble(
                         )
                         asks.answered.forEach { AskUserAnsweredCard(it) }
                         branches.resolved.forEach { BranchPlanResolvedView(it) }
+                        secrets.receipts.forEach { receipt ->
+                            key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
+                        }
+                        if (secretOutputActions != null) {
+                            secrets.cards.forEach { card ->
+                                key("inline_secret_card", card.toolCallId, card.slot.name) {
+                                    SecretOutputCardView(card, secretOutputActions(card))
+                                }
+                            }
+                        }
                         // 生成中画布卡紧跟创建它的步骤；结束后改由正文下方的本轮产物区展示。
                         if (isGenerating) CanvasInvocationCards(step.steps, inline = true)
                     }
@@ -498,6 +517,25 @@ fun PipelineBubble(
                 Column { collapsePlan.processSteps.forEachIndexed { index, step -> renderStep(index, step, expandedSteps) } }
             }
             renderStep(expandedSteps.lastIndex, collapsePlan.finalContent, expandedSteps)
+            // 过程折叠时仍需保留尚未销毁的可用保密输出卡（如新生成的密码/令牌），展开过程后由步骤内联展示避免重复。
+            if (secretOutputActions != null) {
+                val activeCollapsedSecrets = remember(secretOutputCards) {
+                    secretOutputCards.filter { it.slot.state == com.promenar.infinity.domain.secret.SecretSlotState.AVAILABLE }
+                }
+                AnimatedVisibility(
+                    visible = !processExpanded && activeCollapsedSecrets.isNotEmpty(),
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    Column {
+                        activeCollapsedSecrets.forEach { card ->
+                            key("collapsed_secret_card", card.toolCallId, card.slot.name) {
+                                SecretOutputCardView(card, secretOutputActions(card))
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (collapsePlan == null && standaloneStreamingFileBatch != null) {
             if (allSteps.lastOrNull() is PipelineStep.Content) {
@@ -1388,7 +1426,7 @@ private fun buildPipelineSteps(messages: List<Message>, streamingPlaceholderId: 
             }
 
             // 3. 工具执行 → ToolExec step
-            val executionSteps = msg.executionSteps.orEmpty() + askUserSyntheticSteps(msg, followingTools)
+            val executionSteps = msg.executionSteps.orEmpty() + askUserSyntheticSteps(msg, followingTools) + secretSyntheticSteps(msg, followingTools)
             if (executionSteps.isNotEmpty()) {
                 val namedSteps = executionSteps.map { execution ->
                     execution.copy(toolName = execution.toolName?.takeIf(String::isNotBlank)
@@ -1956,14 +1994,16 @@ internal fun InlineToolRow(
     } else null
     val runningCommandText = runningCommand?.let { runningCommandText(it) }
     // 单个计划或任务查看调用：摘要直接说明这次改了什么、任务处于什么状态。
+    val singleJobCard = summaryInvocations.singleOrNull()?.let { rememberJobCardModel(it) }
     val cardSummaryText = toolCardSummaryText(summaryInvocations, jobLabels)
+    val summaryHasJobElapsed = cardSummaryText != null && singleJobCard?.elapsedSeconds != null
     val segments = buildList<CharSequence> {
         if (stateSummaries.isNotEmpty()) add(stateSummaries.joinToString("，"))
         // 文件改动只来自成功的文件工具：全是文件编辑时标题直接给出文件与行数，混合工具时作为补充段。
         if (!stateOnly && (!showFileTitle || !summary.isFileEditOnly)) add(runningCommandText ?: cardSummaryText ?: toolGroupSummaryText(summary))
         if (showFileTitle) add(com.promenar.infinity.ui.chat.diff.fileChangesStyledTitle(fileChanges))
         if (summary.backgroundedCount > 0 && summary.runningAction == null) add(stringResource(R.string.tool_card_job_state_backgrounded))
-        else if (summary.failedCount == 0 && summary.runningAction == null) summary.durationMs?.let { add(stepDurationText(it)) }
+        else if (summary.failedCount == 0 && summary.runningAction == null && !summaryHasJobElapsed) summary.durationMs?.let { add(stepDurationText(it)) }
     }
     openedChange?.let { change ->
         com.promenar.infinity.ui.chat.diff.FileChangeDiffSheet(change, onDismissRequest = { openedChange = null })
@@ -2052,16 +2092,21 @@ internal fun InlineToolRow(
         }
         AnimatedVisibility(visible = isExpanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
             // 展开内容底部 8dp，与流水线块间 8dp 合计 16dp，与段落间距一致。
+            val liveIds = remember(executing, liveInvocations) {
+                if (executing) liveInvocations.mapNotNullTo(HashSet()) { it.call?.id } else emptySet()
+            }
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = ExpandedStepBottomPadding).testTag("CHAT_TOOL_DETAILS"), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                // 实时输出只在用户展开后显示：默认不在会话流里弹出终端区，命令结束时也不会突然消失。
-                if (executing) {
-                    liveInvocations.forEach { invocation ->
-                        invocation.call?.id?.let { stepId -> key("live", stepId) { RunningToolLiveOutput(unscopedStepId(stepId), modifier = Modifier) } }
-                    }
-                }
                 invocations.forEach { invocation ->
+                    val liveStepId = invocation.call?.id?.takeIf { it in liveIds }?.let(::unscopedStepId)
                     key(invocation.steps.firstOrNull()?.id) {
-                        ToolInvocationCard(invocation, jobLabels, commandOutputTarget, turnActive, onOpenChange = { openedChange = it })
+                        ToolInvocationCard(
+                            invocation = invocation,
+                            jobLabels = jobLabels,
+                            commandOutputTarget = commandOutputTarget,
+                            turnActive = turnActive,
+                            liveStepId = liveStepId,
+                            onOpenChange = { openedChange = it },
+                        )
                     }
                 }
             }
@@ -2079,8 +2124,10 @@ private fun ToolInvocationCard(
     jobLabels: Map<String, String>,
     commandOutputTarget: (callStepId: String) -> Pair<String, String>?,
     turnActive: Boolean,
+    liveStepId: String? = null,
     onOpenChange: (com.promenar.infinity.data.model.FileChangeSummary) -> Unit,
 ) {
+    val liveState = rememberRunningToolLiveState(liveStepId)
     val linuxNavigation = com.promenar.infinity.ui.linux.LocalLinuxNavigation.current
     val commandStep = remember(invocation, jobLabels) { commandStepLabel(invocation.name, invocation.call?.toolArgs, jobLabels) }
     val heading = commandStep?.let { commandStepHeading(it) }
@@ -2158,7 +2205,11 @@ private fun ToolInvocationCard(
         openFullLabel = if (commandSpec?.onOpenFull != null || openFullOutput != null) stringResource(R.string.chat_tool_full_output) else null,
         footerMeta = commandSpec?.footerMeta,
         footerMetaColor = if (commandSpec?.footerFailed == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        footerActions = commandSpec?.onStop?.let { stop -> { JobStopButton(stop) } },
+        footerActions = when {
+            liveState != null -> { { EmbeddedToolLiveActions(liveState) } }
+            commandSpec?.onStop != null -> { { JobStopButton(commandSpec.onStop) } }
+            else -> null
+        },
         modifier = if (jobCard != null) Modifier.testTag(JOB_CARD_TAG) else Modifier,
         title = {
             if (heading != null) {
@@ -2202,7 +2253,9 @@ private fun ToolInvocationCard(
                 ExpandableToolText(text = it, collapsedLines = 2, arguments = true, code = false)
             }
             action == ToolSummaryAction.COMMAND && commandStep?.kind != CommandStepKind.INPUT ->
-                commandArgumentText(arguments)?.let { ExpandableToolText(text = it, collapsedLines = 3, arguments = true) }
+                commandArgumentText(arguments)?.let {
+                    ExpandableToolText(text = it, collapsedLines = if (liveState != null) 1 else 3, arguments = true)
+                }
             else -> {
                 val fields = remember(arguments) { toolFieldRows(arguments) }
                 if (fields != null) ToolArgumentsPreview(fields)
@@ -2211,7 +2264,11 @@ private fun ToolInvocationCard(
         if (imageEdit) imageData?.inputImages?.takeIf { it.isNotEmpty() }?.let { paths ->
             com.promenar.infinity.ui.media.ToolReferenceThumbnails(paths)
         }
-        if (commandSpec != null) CommandOutputBox(commandSpec.output, commandSpec.emptyText, commandSpec.note)
+        if (liveState != null) {
+            EmbeddedToolLiveOutput(liveState.snapshot)
+        } else if (commandSpec != null) {
+            CommandOutputBox(commandSpec.output, commandSpec.emptyText, commandSpec.note)
+        }
         invocation.results.forEach { result ->
             val resultMedia = result.media
             // 新结果以工作区媒体引用承载；旧数据仍从 data 字段取图片地址。
@@ -2393,9 +2450,12 @@ internal fun ExpandableToolText(
         text.lineSequence().take(collapsedLines + 1).count() > collapsedLines
     }
     var overflows by remember(text, collapsedLines) { mutableStateOf(explicitLineOverflow) }
+    val codeShape = RoundedCornerShape(8.dp)
     Column(
         modifier = if (code) Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp)).padding(10.dp)
+            .background(chatCardWellColor(), codeShape)
+            .border(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f), codeShape)
+            .padding(10.dp)
         else Modifier.fillMaxWidth(),
     ) {
         Text(

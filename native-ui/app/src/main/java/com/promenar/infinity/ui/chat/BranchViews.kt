@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.chat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -201,6 +202,7 @@ internal fun BranchPlanCard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     initiallyExpanded: Boolean = false,
+    isAsync: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val plan = pending.plan
@@ -219,14 +221,15 @@ internal fun BranchPlanCard(
             .animateContentSize()
             .testTag("CHAT_BRANCH_PLAN_CARD"),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -236,8 +239,12 @@ internal fun BranchPlanCard(
                     stringResource(R.string.branch_plan_header),
                     style = MaterialTheme.typography.labelLarge,
                     color = accent,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                if (isAsync) {
+                    Spacer(Modifier.width(8.dp))
+                    InteractiveAsyncBadge()
+                }
             }
             Column(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
@@ -251,8 +258,9 @@ internal fun BranchPlanCard(
                 )
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = chatCardWellColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
                 ) {
                     Column {
                         BranchOptionRow(
@@ -292,7 +300,7 @@ internal fun BranchPlanCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+                            .background(chatCardWellColor(), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -508,12 +516,14 @@ internal fun BranchCardContent(
     onOpen: (() -> Unit)? = null,
 ) {
     val openLabel = stringResource(R.string.branch_open_cd)
+    val cardShape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clip(cardShape)
+            .background(chatCardContainerColor(), cardShape)
+            .border(0.5.dp, chatCardBorderColor(), cardShape)
             .then(if (onOpen != null) Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen) else Modifier)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)

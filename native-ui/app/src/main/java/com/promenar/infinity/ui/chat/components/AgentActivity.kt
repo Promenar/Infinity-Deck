@@ -94,6 +94,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.AnimatedVisibility
+import com.promenar.infinity.ui.chat.chatCardBorderColor
+import com.promenar.infinity.ui.chat.chatCardContainerColor
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.InfinityMetaLine
 
@@ -160,7 +162,12 @@ internal fun BackgroundJobsContent(
                 )
             }
             item(key = "finished") {
-                Surface(shape = JobGroupShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Surface(
+                    shape = JobGroupShape,
+                    color = chatCardContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, chatCardBorderColor()),
+                ) {
                     Column {
                         groups.finished.forEachIndexed { index, job ->
                             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -266,8 +273,9 @@ private fun RunningJobCard(
 ) {
     Surface(
         shape = JobGroupShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        color = chatCardContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.5.dp, chatCardBorderColor()),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

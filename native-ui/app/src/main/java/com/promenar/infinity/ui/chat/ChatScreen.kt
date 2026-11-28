@@ -344,6 +344,8 @@ data class ChatScreenState(
     val pendingSecretInput: com.promenar.infinity.domain.secret.PendingSecretInput? = null,
     /** 保密输入卡正在提交或提交失败的状态。 */
     val secretInputSubmission: SecretInputSubmission? = null,
+    /** 提问、保密输入与分支方案的统一即时提交状态：点击后 0ms 收起原卡片并展示过渡条，消除落盘与续跑空窗感。 */
+    val interactiveSubmission: InteractiveSubmissionState? = null,
     /** 已提交、取消或过期的保密输入回执，显示在发起请求的回复之后。 */
     val secretInputReceipts: List<SecretInputReceipt> = emptyList(),
     /** `show_secret` 交给用户的保密输出卡，显示在发起调用的回复之后。 */
@@ -573,9 +575,14 @@ fun ChatScreenContent(
     val liveRetry = remember(state.generationRetry, fixedNow) {
         state.generationRetry?.let { LiveRetry(it, fixedNow ?: System.currentTimeMillis()) }
     }
+    val visiblePendingQuestion = state.pendingQuestion?.takeUnless { question ->
+        state.interactiveSubmission?.kind == InteractiveSubmissionKind.ASK_USER &&
+            state.interactiveSubmission.toolCallId == question.toolCallId
+    }
+    val blockingPendingQuestion = visiblePendingQuestion?.takeUnless { it.isAsync }
     val liveStep = remember(
         lastAssistantGroup?.messages, state.generationPhase, uiState.isGenerating, uiState.streamingContent.isNotEmpty(),
-        visibleApproval, state.pendingQuestion, liveToolKeys, state.generationStartedAt, liveRetry,
+        visibleApproval, blockingPendingQuestion, liveToolKeys, state.generationStartedAt, liveRetry,
     ) {
         lastAssistantGroup?.let { group ->
             val groupIds = group.messages.mapTo(HashSet()) { it.id }
@@ -587,8 +594,8 @@ fun ChatScreenContent(
                     hasStreamingContent = uiState.streamingContent.isNotEmpty(),
                     awaitingApproval = groupHasPendingApproval(group, visibleApproval, isLastGroup = true),
                     approvalMessageId = visibleApproval?.assistantMessageId,
-                    awaitingAnswer = state.pendingQuestion?.assistantMessageId?.let { it in groupIds } == true,
-                    questionMessageId = state.pendingQuestion?.assistantMessageId,
+                    awaitingAnswer = blockingPendingQuestion?.assistantMessageId?.let { it in groupIds } == true,
+                    questionMessageId = blockingPendingQuestion?.assistantMessageId,
                     liveToolKeys = liveToolKeys,
                     generationStartedAt = state.generationStartedAt,
                     retry = liveRetry,
@@ -1369,8 +1376,17 @@ fun ChatScreenContent(
                     val hasRagContent = selectRagActiveMessage(group.assistantMessages)?.let {
                         (if (isGeneratingGroup) ragPhases else emptyList()).isNotEmpty() || it.hasRagArtifacts()
                     } == true
-                    // 保密输入回执与输出卡跟在发起调用的回复之后，与回复同属一个列表项，出现时回复不重建。
+                    // 保密输入回执与输出卡优先内联停留在发起调用的回复步骤位置，与回复同属一个列表项，出现时回复不重建。
                     // 新消息只淡入、不做位移动画：位移会与生成中按像素跟随滚动的逻辑互相拉扯。
+                    val groupSecrets = secretsByGroup[idx]
+                    val groupToolCallIds = remember(group.messages) {
+                        buildSet {
+                            group.messages.forEach { msg ->
+                                msg.toolCalls?.forEach { add(it.id) }
+                                msg.toolCallId?.let(::add)
+                            }
+                        }
+                    }
                     Column(
                         Modifier
                             .animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = null)
@@ -1467,11 +1483,17 @@ fun ChatScreenContent(
                                 null
                             },
                             liveStep = if (group === lastAssistantGroup) liveStep else null,
+                            secretReceipts = groupSecrets?.receipts.orEmpty(),
+                            secretOutputCards = groupSecrets?.cards.orEmpty(),
+                            secretOutputActions = actions.secretOutputActions,
                         )
                     }
-                    secretsByGroup[idx]?.let { secrets ->
-                        secrets.receipts.forEach { receipt -> key(receipt.toolCallId) { SecretInputReceiptCard(receipt) } }
-                        secrets.cards.forEach { card ->
+                    // 仅对找不到所属调用步骤的孤立保密项在组尾兜底展示；正常回执与输出卡已内联停留在对应步骤位置。
+                    groupSecrets?.let { secrets ->
+                        secrets.receipts.filterNot { it.toolCallId in groupToolCallIds }.forEach { receipt ->
+                            key(receipt.toolCallId) { SecretInputReceiptCard(receipt) }
+                        }
+                        secrets.cards.filterNot { it.toolCallId in groupToolCallIds }.forEach { card ->
                             key(card.toolCallId, card.slot.name) { SecretOutputCardView(card, actions.secretOutputActions(card)) }
                         }
                     }
@@ -1492,7 +1514,11 @@ fun ChatScreenContent(
 
                 // 决定提交后批准的工具在审批流程内同步执行，请求要到执行结束才清除；
                 // 期间收起卡片，由工具行与实时输出显示进度。提交未生效时请求仍在，卡片随即恢复。
-                state.pendingQuestion?.let { question ->
+                val activeSubmission = state.interactiveSubmission
+                state.pendingQuestion?.takeUnless { question ->
+                    activeSubmission?.kind == InteractiveSubmissionKind.ASK_USER &&
+                        activeSubmission.toolCallId == question.toolCallId
+                }?.let { question ->
                     item(key = "ask_question") {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             Column {
@@ -1500,6 +1526,7 @@ fun ChatScreenContent(
                                 AskUserCard(
                                     request = question.request,
                                     stateKey = question.toolCallId,
+                                    isAsync = question.isAsync,
                                     onSubmit = { answer -> actions.onAnswerQuestion(question, answer) },
                                     onSkip = { actions.onAnswerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true)) },
                                 )
@@ -1507,7 +1534,12 @@ fun ChatScreenContent(
                         }
                     }
                 }
-                state.pendingSecretInput?.let { pending ->
+                state.pendingSecretInput?.takeUnless { pending ->
+                    val err = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }?.error
+                    err == null &&
+                        activeSubmission?.kind == InteractiveSubmissionKind.SECRET_INPUT &&
+                        activeSubmission.toolCallId == pending.toolCallId
+                }?.let { pending ->
                     item(key = "secret_input") {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             val submission = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }
@@ -1518,16 +1550,21 @@ fun ChatScreenContent(
                                 submitting = submission?.submitting == true,
                                 error = submission?.error,
                                 onGitHubBrowserLogin = actions.onGitHubBrowserLogin,
+                                isAsync = pending.isAsync,
                             )
                         }
                     }
                 }
-                pendingBranchPlan?.let { pending ->
+                pendingBranchPlan?.takeUnless { pending ->
+                    activeSubmission?.kind == InteractiveSubmissionKind.BRANCH_PLAN &&
+                        activeSubmission.toolCallId == pending.toolCallId
+                }?.let { pending ->
                     item(key = "branch_plan") {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             BranchPlanCard(
                                 pending = pending,
                                 enabled = resolvingBranchPlan != pending.toolCallId,
+                                isAsync = pending.isAsync,
                                 onResolve = { answer ->
                                     val controls = branchAccess?.controls ?: return@BranchPlanCard
                                     resolvingBranchPlan = pending.toolCallId
@@ -1540,6 +1577,21 @@ fun ChatScreenContent(
                                         }
                                     }
                                 },
+                            )
+                        }
+                    }
+                }
+                activeSubmission?.let { submitting ->
+                    item(key = "interactive_submission") {
+                        ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                            val title = when (submitting.kind) {
+                                InteractiveSubmissionKind.ASK_USER -> stringResource(R.string.interactive_submitting_ask)
+                                InteractiveSubmissionKind.SECRET_INPUT -> stringResource(R.string.interactive_submitting_secret)
+                                InteractiveSubmissionKind.BRANCH_PLAN -> stringResource(R.string.interactive_submitting_branch)
+                            }
+                            InteractiveSubmissionProgressCard(
+                                title = title,
+                                summary = submitting.summary,
                             )
                         }
                     }
@@ -1761,7 +1813,7 @@ fun ChatScreenContent(
                             },
                             onSend = {
                                 guardedSend {
-                                    val question = state.pendingQuestion
+                                    val question = visiblePendingQuestion?.takeUnless { it.isAsync && uiState.isGenerating }
                                     // 待回答时输入栏的文字就是“其他回答”，不另起一轮。
                                     if (question != null && inputText.isNotBlank()) {
                                         if (actions.onAnswerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(other = inputText.trim()))) {
@@ -1772,7 +1824,7 @@ fun ChatScreenContent(
                                     }
                                 }
                             },
-                            answeringQuestion = state.pendingQuestion != null,
+                            answeringQuestion = visiblePendingQuestion != null && !(visiblePendingQuestion.isAsync && uiState.isGenerating),
                             status = uiState.status,
                             isGenerating = uiState.isGenerating,
                             onStop = actions.onStop,

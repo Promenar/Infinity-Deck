@@ -344,6 +344,7 @@ fun ChatRoute(
     val pendingQuestion by chatViewModel.pendingQuestion.collectAsStateWithLifecycle()
     val pendingSecretInput by chatViewModel.pendingSecretInput.collectAsStateWithLifecycle()
     val secretInputSubmission by chatViewModel.secretInputSubmission.collectAsStateWithLifecycle()
+    val interactiveSubmission by chatViewModel.interactiveSubmission.collectAsStateWithLifecycle()
     val secretInputReceipts by chatViewModel.secretInputReceipts.collectAsStateWithLifecycle()
     val secretOutputCards by chatViewModel.secretOutputCards.collectAsStateWithLifecycle()
     var showSecretGitHubLogin by remember { mutableStateOf(false) }
@@ -1004,6 +1005,7 @@ fun ChatRoute(
                 pendingQuestion = pendingQuestion,
                 pendingSecretInput = pendingSecretInput,
                 secretInputSubmission = secretInputSubmission,
+                interactiveSubmission = interactiveSubmission,
                 secretInputReceipts = secretInputReceipts,
                 secretOutputCards = secretOutputCards,
                 tokenState = tokenState,

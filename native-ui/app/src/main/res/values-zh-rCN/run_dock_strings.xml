@@ -9,7 +9,7 @@
     <string name="run_dock_plan_completed">计划已完成</string>
     <string name="run_dock_paused">已暂停</string>
     <string name="run_dock_paused_step">已暂停 · %1$s</string>
-    <string name="run_dock_background">后台任务</string>
+    <string name="run_dock_background">执行记录</string>
     <string name="run_detail_status_running">进行中</string>
     <string name="run_detail_status_done">已完成</string>
     <string name="run_detail_status_paused">已暂停</string>
@@ -18,7 +18,7 @@
     <string name="run_detail_title_default">本次运行</string>
     <string name="run_detail_more">更多操作</string>
     <string name="run_detail_tab_plan">计划</string>
-    <string name="run_detail_tab_background">后台</string>
+    <string name="run_detail_tab_background">执行</string>
     <string name="run_detail_tab_state">状态</string>
     <string name="run_detail_group_done">%1$d/%2$d 已完成</string>
     <string name="run_detail_current">当前</string>
@@ -37,7 +37,7 @@
     <string name="state_board_manual_note">智能体会先读到你的修改</string>
     <string name="state_board_edit_note">点按任一项修改</string>
     <plurals name="run_detail_jobs_running">
-        <item quantity="other">%1$d 个后台任务运行中</item>
+        <item quantity="other">%1$d 个运行中</item>
     </plurals>
     <string name="run_detail_jobs_finished">%1$d 个已结束</string>
 </resources>
