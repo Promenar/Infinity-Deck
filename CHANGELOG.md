@@ -14,7 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- 修复 Android 上 Alpine Linux 的 Tailnet SSH 桥接。首次安装通过不覆盖移动发布受管 OpenSSH 配置，冷启动时按需加载节点表，本地 SSH 关闭后正常结束代理连接。
+## [0.86.1-beta] - 2026-11-29
+
+- **真机实测闭环修复：Alpine Tailnet SSH 自动配置落盘、冷启节点解析、桥接正常收尾与内联保密回执匹配（[LinuxLaunchSshConfig.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxLaunchSshConfig.kt)、[HostTailnetConnect.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/HostTailnetConnect.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[PipelineBubble.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/PipelineBubble.kt)、[SecretInputCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SecretInputCard.kt)）**：
+  - 将受管 OpenSSH 配置 `/etc/ssh/ssh_config.d/99-infinity-tailnet.conf` 首次发布由硬链接改为 `LinuxFileIo` 不覆盖原子移动，彻底绕开 Android SELinux `link()` 拦截并在维护失败时记录异常类型；
+  - `HostTailnetConnect` 在冷启节点表为空时对 `--resolve` 与已知短名 `--match` 按需触发 `tailnetManager.refresh()`（IP 与带点域名维持零开销快路径），并在本地 `ssh` 正常关闭或收到合法停止帧时按帧边界 EOF 正常退出码 `0` 收尾，消除多余断流报错；
+  - 新增 `rawToolCallIdMap` 还原经 `scopedToolSteps` 改写后的原始 `toolCallId`，使历史与实时 `request_secret` 回执卡与 `show_secret` 输出卡准确内联呈现在对应调用步骤位置并优先按时间序排在后续工具行之前。
 
 ## [0.86.0-beta] - 2026-11-29
 

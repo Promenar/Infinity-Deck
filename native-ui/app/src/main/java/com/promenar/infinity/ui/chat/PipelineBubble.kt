@@ -320,6 +320,7 @@ fun PipelineBubble(
     val allSteps = renderPlan.steps
     val finalAssistantId = group.messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
     val knownUuidPaths = remember(group.messages) { extractKnownUuidPaths(group.messages) }
+    val rawSecretCallIds = remember(group.messages) { rawToolCallIdMap(group.messages) }
     val unrecordedStreamingCalls = remember(group.messages) { unrecordedStreamingToolCalls(group.messages) }
     val lastStepIsToolExec = allSteps.lastOrNull() is PipelineStep.ToolExec
     // 首轮尚未落库成 ToolExec 时的流式文件编辑行：直接替代流末尾“正在准备工具调用”，与落库后的 ToolExec 等高接棒。
@@ -343,7 +344,7 @@ fun PipelineBubble(
         val lastToolStep = allSteps.lastOrNull() as? PipelineStep.ToolExec ?: return@remember null
         val asks = askUserSteps(lastToolStep.steps)
         val branches = branchPlanSteps(lastToolStep.steps)
-        val secrets = inlineSecretSteps(lastToolStep.steps, secretReceipts, secretOutputCards)
+        val secrets = inlineSecretSteps(lastToolStep.steps, secretReceipts, secretOutputCards, rawSecretCallIds)
         val hidden = asks.hidden + branches.hidden + secrets.hidden + sessionSendHiddenSteps(lastToolStep.steps)
         val toolSteps = if (hidden.isEmpty()) lastToolStep.steps else lastToolStep.steps.filterNot { it.id in hidden }
         if (toolSteps.isEmpty()) return@remember null
@@ -452,11 +453,18 @@ fun PipelineBubble(
                         // 分支方案同理：已处理的显示为分支卡片或选择摘要，待处理时方案卡在会话流底部。
                         val branches = remember(step.steps) { branchPlanSteps(step.steps) }
                         // 保密输入回执与输出卡同样内联停留在发起调用的对应步骤。
-                        val secrets = remember(step.steps, secretReceipts, secretOutputCards) {
-                            inlineSecretSteps(step.steps, secretReceipts, secretOutputCards)
+                        val secrets = remember(step.steps, secretReceipts, secretOutputCards, rawSecretCallIds) {
+                            inlineSecretSteps(step.steps, secretReceipts, secretOutputCards, rawSecretCallIds)
                         }
                         val hidden = asks.hidden + branches.hidden + secrets.hidden + remember(step.steps) { sessionSendHiddenSteps(step.steps) }
                         val toolSteps = if (hidden.isEmpty()) step.steps else step.steps.filterNot { it.id in hidden }
+                        val secretReceiptsLead = secrets.receipts.isNotEmpty() &&
+                            step.steps.firstOrNull()?.id in secrets.hidden
+                        if (secretReceiptsLead) {
+                            secrets.receipts.forEach { receipt ->
+                                key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
+                            }
+                        }
                         if (toolSteps.isNotEmpty()) InlineToolRow(
                             steps = toolSteps, isExecuting = step.isExecuting, fontSize = fontSize, turnActive = step.isTurnActive,
                             commandOutputTarget = { callStepId -> commandOutputTarget(group.messages, callStepId) },
@@ -465,8 +473,10 @@ fun PipelineBubble(
                         )
                         asks.answered.forEach { AskUserAnsweredCard(it) }
                         branches.resolved.forEach { BranchPlanResolvedView(it) }
-                        secrets.receipts.forEach { receipt ->
-                            key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
+                        if (!secretReceiptsLead) {
+                            secrets.receipts.forEach { receipt ->
+                                key("inline_secret_receipt", receipt.toolCallId) { SecretInputReceiptCard(receipt) }
+                            }
                         }
                         if (secretOutputActions != null) {
                             secrets.cards.forEach { card ->
@@ -1368,6 +1378,23 @@ private fun scopedToolSteps(messageId: String, steps: List<ExecutionStep>): List
             step.copy(id = "$messageId::${step.id}", toolCallId = "$messageId::invocation-$index")
         }
     }
+
+/** 建立 `scopedToolSteps` 之后的步骤 ID 到原始 `toolCallId` 的映射，供内联保密回执与输出卡准确匹配发起调用。 */
+internal fun rawToolCallIdMap(messages: List<Message>): Map<String, String> = buildMap {
+    messages.forEach { msg ->
+        msg.executionSteps.orEmpty().forEach { step ->
+            val rawId = step.toolCallId?.takeIf(String::isNotBlank) ?: return@forEach
+            put("${msg.id}::${step.id}", rawId)
+            put(step.id, rawId)
+        }
+        msg.toolCalls.orEmpty().forEach { call ->
+            put("${msg.id}::secret-${call.id}", call.id)
+            put("${msg.id}::secret-${call.id}-result", call.id)
+            put("secret-${call.id}", call.id)
+            put("secret-${call.id}-result", call.id)
+        }
+    }
+}
 
 /**
  * 同一条助手消息按“思考 → 正文 → 工具”排列：模型先说明再发起调用，正在运行的工具出现在那句话下方。

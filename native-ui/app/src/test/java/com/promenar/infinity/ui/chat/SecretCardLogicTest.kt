@@ -149,6 +149,21 @@ class SecretCardLogicTest {
         assertThat(inline.receipts).containsExactly(receipt)
         assertThat(inline.cards).containsExactly(card)
         assertThat(inline.hidden).containsExactly("secret-c-req", "secret-c-req-result", "secret-c-show", "secret-c-show-result")
+
+        // 经过 PipelineBubble 的 scopedToolSteps 改写 toolCallId 为 a1::invocation-N 后，仍能经 rawToolCallIdMap 精准内联匹配。
+        val scopedSteps = steps.mapIndexed { idx, step ->
+            step.copy(id = "a1::${step.id}", toolCallId = "a1::invocation-${idx / 2}")
+        }
+        val rawMap = rawToolCallIdMap(listOf(assistant) + toolResults)
+        val scopedInline = inlineSecretSteps(scopedSteps, listOf(receipt), listOf(card), rawMap)
+        assertThat(scopedInline.receipts).containsExactly(receipt)
+        assertThat(scopedInline.cards).containsExactly(card)
+        assertThat(scopedInline.hidden).containsExactly(
+            "a1::secret-c-req",
+            "a1::secret-c-req-result",
+            "a1::secret-c-show",
+            "a1::secret-c-show-result",
+        )
     }
 
     @Test fun `askUserAnswered 忽略异步待填受理回执，不误渲染空回答卡`() {

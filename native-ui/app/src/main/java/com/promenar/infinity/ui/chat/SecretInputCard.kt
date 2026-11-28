@@ -117,6 +117,7 @@ internal fun inlineSecretSteps(
     steps: List<com.promenar.infinity.data.model.ExecutionStep>,
     receipts: List<SecretInputReceipt>,
     cards: List<com.promenar.infinity.domain.secret.SecretOutputCard>,
+    rawToolCallIds: Map<String, String> = emptyMap(),
 ): InlineSecretSteps {
     val requestName = com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME
     val showName = com.promenar.infinity.domain.secret.SecretIoLimits.SHOW_TOOL_NAME
@@ -128,7 +129,8 @@ internal fun inlineSecretSteps(
     val matchedCards = mutableListOf<com.promenar.infinity.domain.secret.SecretOutputCard>()
     val hidden = mutableSetOf<String>()
     invocations.forEach { invocation ->
-        val callId = invocation.call?.toolCallId
+        val callId = invocation.steps.firstNotNullOfOrNull { rawToolCallIds[it.id] }
+            ?: invocation.call?.toolCallId
             ?: invocation.steps.firstNotNullOfOrNull { it.toolCallId }
             ?: return@forEach
         if (invocation.name == requestName) {
