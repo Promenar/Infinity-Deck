@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `ask_user`、`request_secret` 和 `session_branch` 支持通过 `wait=false` 异步请求用户操作。Agent 可以继续同一轮的独立工作，并在安全边界接收答复。
+- 交互提交增加即时状态，保密输入完成后直接触发续跑。修复停止生成时关错保密请求及历史回执显示原始任务编号的问题。
+
 ## [0.85.2-beta] - 2026-11-28
 
 - **修复 SFTP 远程挂载目录在外屏竖屏窄栏下页头横向挤压重叠（[FileManagerHeader.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/files/FileManagerHeader.kt)、[LibraryFilesHost.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryFilesHost.kt)）**：

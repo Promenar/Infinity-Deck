@@ -1,5 +1,14 @@
 package com.promenar.infinity.data.generation
 
+import com.promenar.infinity.data.branch.BranchPlanProtocol
+import com.promenar.infinity.data.repository.interactiveToolNames
+import com.promenar.infinity.domain.ask.AskUserLimits
+import com.promenar.infinity.domain.branch.BranchLimits
+import com.promenar.infinity.domain.secret.SecretIoLimits
+import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
+import com.promenar.infinity.ui.chat.manager.AskUserProtocol
+import com.promenar.infinity.ui.chat.manager.skills.SecretRequestProtocol
+
 import com.promenar.infinity.data.generation.ContextCompactionOutcome.Failure
 import com.promenar.infinity.data.generation.ContextCompactionOutcome.Success
 import com.promenar.infinity.data.remote.protocol.canonicalizedForRequest
@@ -712,12 +721,12 @@ internal class DefaultChatGenerationRuntime(
         }
     }
 
-    private suspend fun deliverSubagentCompletions(request: GenerationRequest) {
-        subagentCompletions?.let { bridge ->
-            val target = store.getSession(request.sessionId)?.messages?.firstOrNull { it.id == assistantMessageId(request) }
-            bridge.deliver(request.sessionId, store, messageManager,
-                consumerAssistantId = target?.takeIf { it.isUnstartedCompletionPlaceholder() }?.id)
-        }
+    private suspend fun deliverSubagentCompletions(request: GenerationRequest, previousAssistantId: String? = null) {
+        val bridge = subagentCompletions ?: return
+        sessionMailbox?.stageInteractiveOutcomes(request.sessionId)
+        val target = store.getSession(request.sessionId)?.messages?.firstOrNull { it.id == assistantMessageId(request) }
+        bridge.deliver(request.sessionId, store, messageManager,
+            consumerAssistantId = previousAssistantId ?: target?.takeIf { it.isUnstartedCompletionPlaceholder() }?.id)
     }
 
     private fun nextRequestInstruction(): String = when {
@@ -1361,89 +1370,41 @@ internal class DefaultChatGenerationRuntime(
         val session = store.getSession(request.sessionId) ?: error("生成会话不存在")
         messageManager.flushGenerationTerminal(request.sessionId, assistantMessageId(request))
         settleQuestionResumption(request)
-        val calls = toolCalls.map { ToolCall(it.id, it.name, it.arguments) }
+        val allCalls = toolCalls.map { ToolCall(it.id, it.name, it.arguments) }.distinctBy { it.id }
         if (kotlinx.coroutines.currentCoroutineContext()[com.promenar.infinity.data.exec.SteeringContext]?.pending() == true) {
-            toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), calls, "用户插入了新消息，此调用未执行。")
+            toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), allCalls, "用户插入了新消息，此调用未执行。")
             return GenerationToolDecision.CONTINUE
         }
-        if (calls.any { it.name == "session_branch" }) {
-            toolRounds++
-            val repository = branchPlans
-            val advertised = preparedTools.singleOrNull { it.function.name == "session_branch" }
-            val current = if (request.interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE)
-                buildToolsOffMain(session).singleOrNull { it.function.name == "session_branch" } else null
-            if (repository == null || com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)) {
-                toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), calls, "当前运行无法创建分支方案。")
-                return GenerationToolDecision.CONTINUE
-            }
-            val result = repository.createBatch(request.sessionId, assistantMessageId(request), calls, current?.takeIf { it == advertised })
-            result.messages.forEach { messageManager.mirrorPersistedMessage(request.sessionId, it) }
-            if (result.pending != null) {
-                store.updateSession(request.sessionId) { it.copy(approvalRequest = null, loopStatus = com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT) }
-                commitReplacement(request)
-                ui.setGenerating(false)
-                return GenerationToolDecision.WAIT_FOR_APPROVAL
-            }
-            return GenerationToolDecision.CONTINUE
+        val (asyncCalls, calls) = allCalls.partition { it.name in interactiveToolNames && hasAsyncInteractiveWait(it.arguments) }
+        val blockingName = listOf(BranchLimits.TOOL_NAME, AskUserLimits.TOOL_NAME, SecretIoLimits.REQUEST_TOOL_NAME)
+            .firstOrNull { name -> calls.any { it.name == name } }
+        val isolated = com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(
+            com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)
+        val currentTools = if ((asyncCalls.isNotEmpty() || blockingName != null) && !isolated &&
+            request.interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE
+        ) buildToolsOffMain(session) else emptyList()
+        fun available(name: String): ProtocolTool? {
+            val advertised = preparedTools.singleOrNull { it.function.name == name }
+            return currentTools.singleOrNull { it.function.name == name && it == advertised }
         }
-        if (calls.any { it.name == com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME }) {
+
+        if (blockingName != null) {
             toolRounds++
-            val repository = askUserLedger
-            if (repository == null || com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)) {
-                for (call in calls) toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), listOf(call),
-                    com.promenar.infinity.ui.chat.manager.AskUserProtocol.unavailable())
-                return GenerationToolDecision.CONTINUE
+            val result = persistInteractionBatch(request, allCalls, blockingName, available(blockingName), isolated)
+            if (!result.blocking) return GenerationToolDecision.CONTINUE
+            store.updateSession(request.sessionId) {
+                it.copy(approvalRequest = null, loopStatus = com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT)
             }
-            val advertised = preparedTools.singleOrNull { it.function.name == com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME }
-            val current = if (request.interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE)
-                buildToolsOffMain(session).singleOrNull { it.function.name == com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME }
-                else null
-            try {
-                val result = repository.createBatch(request.sessionId, assistantMessageId(request), calls, current?.takeIf { it == advertised })
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                result.messages.forEach { messageManager.mirrorPersistedMessage(request.sessionId, it) }
-                if (result.pending != null) {
-                    store.updateSession(request.sessionId) { it.copy(approvalRequest = null, loopStatus = com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT) }
-                    commitReplacement(request)
-                    ui.setGenerating(false)
-                    return GenerationToolDecision.WAIT_FOR_INPUT
-                }
-            } catch (cancelled: CancellationException) {
-                // 创建已提交但尚未镜像至界面时停止，也必须关闭账本中的提问。
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    repository.cancel(request.sessionId).forEach { messageManager.mirrorPersistedMessage(request.sessionId, it) }
-                }
-                throw cancelled
-            }
-            return GenerationToolDecision.CONTINUE
+            commitReplacement(request)
+            ui.setGenerating(false)
+            return if (blockingName == BranchLimits.TOOL_NAME) GenerationToolDecision.WAIT_FOR_APPROVAL
+                else GenerationToolDecision.WAIT_FOR_INPUT
         }
-        if (calls.any { it.name == com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME }) {
+        val normalizedAsyncCalls = asyncCalls.mapNotNull { call ->
+            persistInteractionBatch(request, listOf(call), call.name, available(call.name), isolated).normalizedCall
+        }.associateBy { it.id }
+        if (calls.isEmpty()) {
             toolRounds++
-            val repository = secretInputLedger
-            if (repository == null || com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)) {
-                for (call in calls) toolExecutor.rejectTools(request.sessionId, assistantMessageId(request), listOf(call),
-                    com.promenar.infinity.ui.chat.manager.skills.SecretRequestProtocol.failure("SECRET_INPUT_UNAVAILABLE"))
-                return GenerationToolDecision.CONTINUE
-            }
-            val advertised = preparedTools.singleOrNull { it.function.name == com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME }
-            val current = if (request.interactionMode == com.promenar.infinity.domain.generation.GenerationInteractionMode.INTERACTIVE)
-                buildToolsOffMain(session).singleOrNull { it.function.name == com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME } else null
-            try {
-                val result = repository.createBatch(request.sessionId, assistantMessageId(request), calls, current?.takeIf { it == advertised })
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                result.messages.forEach { messageManager.mirrorPersistedMessage(request.sessionId, it) }
-                if (result.pending != null) {
-                    store.updateSession(request.sessionId) { it.copy(approvalRequest = null, loopStatus = com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT) }
-                    commitReplacement(request)
-                    ui.setGenerating(false)
-                    return GenerationToolDecision.WAIT_FOR_INPUT
-                }
-            } catch (cancelled: CancellationException) {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    askUserLedger?.cancel(request.sessionId)?.forEach { messageManager.mirrorPersistedMessage(request.sessionId, it) }
-                }
-                throw cancelled
-            }
             return GenerationToolDecision.CONTINUE
         }
         ensureAutomaticConsent(request, session.executionMode.ifEmpty { "workspace" })
@@ -1565,7 +1526,7 @@ internal class DefaultChatGenerationRuntime(
             val creation = toolLedger.createToolApproval(
                 request.sessionId,
                 assistantMessageId(request),
-                calls,
+                allCalls.map { normalizedAsyncCalls[it.id] ?: it },
                 pendingIds.toSet(),
                 approval,
             )
@@ -1599,6 +1560,81 @@ internal class DefaultChatGenerationRuntime(
             return GenerationToolDecision.WAIT_FOR_APPROVAL
         }
         return GenerationToolDecision.CONTINUE
+    }
+
+    private data class InteractiveBatch(
+        val blocking: Boolean = false,
+        val normalizedCall: ToolCall? = null,
+    )
+
+    private suspend fun persistInteractionBatch(
+        request: GenerationRequest,
+        calls: List<ToolCall>,
+        toolName: String,
+        available: ProtocolTool?,
+        isolated: Boolean,
+    ): InteractiveBatch {
+        val sessionId = request.sessionId
+        val assistantId = assistantMessageId(request)
+        val toolCallId = calls.firstOrNull { it.name == toolName && !hasAsyncInteractiveWait(it.arguments) }?.id
+            ?: calls.single().id
+        fun mirror(results: List<Message>) = results.forEach { messageManager.mirrorPersistedMessage(sessionId, it) }
+        suspend fun unavailable(reason: String): InteractiveBatch {
+            toolExecutor.rejectTools(sessionId, assistantId, calls, reason)
+            return InteractiveBatch()
+        }
+        return when (toolName) {
+            BranchLimits.TOOL_NAME -> {
+                val repository = branchPlans
+                if (repository == null || isolated) {
+                    val reason = "当前运行无法创建分支方案。"
+                    return unavailable(if (calls.size == 1 && hasAsyncInteractiveWait(calls.single().arguments))
+                        BranchPlanProtocol.failure(reason) else reason)
+                }
+                try {
+                    val result = repository.createBatch(sessionId, assistantId, calls, available)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    mirror(result.messages)
+                    val normalized = result.pending?.let { pending ->
+                        calls.single { it.id == pending.toolCallId }.copy(arguments = BranchPlanProtocol.encode(pending.plan))
+                    }
+                    if (normalized != null) store.updateMessageInSession(sessionId, assistantId) { message ->
+                        message.copy(toolCalls = message.toolCalls?.map { if (it.id == normalized.id) normalized else it })
+                    }
+                    InteractiveBatch(result.pending?.isAsync == false, normalized)
+                } catch (cancelled: CancellationException) {
+                    withContext(kotlinx.coroutines.NonCancellable) { mirror(repository.cancelForSession(sessionId, assistantId, toolCallId)) }
+                    throw cancelled
+                }
+            }
+            AskUserLimits.TOOL_NAME -> {
+                val repository = askUserLedger
+                if (repository == null || isolated) return unavailable(AskUserProtocol.unavailable())
+                try {
+                    val result = repository.createBatch(sessionId, assistantId, calls, available)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    mirror(result.messages)
+                    InteractiveBatch(result.pending?.isAsync == false)
+                } catch (cancelled: CancellationException) {
+                    withContext(kotlinx.coroutines.NonCancellable) { mirror(repository.cancelRequest(sessionId, assistantId, toolCallId)) }
+                    throw cancelled
+                }
+            }
+            SecretIoLimits.REQUEST_TOOL_NAME -> {
+                val repository = secretInputLedger
+                if (repository == null || isolated) return unavailable(SecretRequestProtocol.failure("SECRET_INPUT_UNAVAILABLE"))
+                try {
+                    val result = repository.createBatch(sessionId, assistantId, calls, available)
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    mirror(result.messages)
+                    InteractiveBatch(result.pending?.isAsync == false)
+                } catch (cancelled: CancellationException) {
+                    withContext(kotlinx.coroutines.NonCancellable) { mirror(repository.cancelForSession(sessionId, assistantId, toolCallId)) }
+                    throw cancelled
+                }
+            }
+            else -> error("未知交互工具")
+        }
     }
 
     override suspend fun interruptPendingTools(request: GenerationRequest, toolCalls: List<GenerationToolCall>): Boolean {
@@ -1750,7 +1786,7 @@ internal class DefaultChatGenerationRuntime(
 
     // 步骤边界通知属于正在运行的轮次；只有独立用户输入或独立系统唤醒才切断读取范围。
     private fun Message.startsNewUserTurn(): Boolean =
-        role == MessageRole.USER && (name != SystemTriggerMessage.MESSAGE_NAME ||
+        role == MessageRole.USER && (!SystemTriggerMessage.isDeliveryMessage(name) ||
             SystemTriggerMessage.parse(content)?.let { it.kind.usesSteeringDelivery && it.consumerAssistantId != null } != true)
 
     /** 只继承本轮成功的内置状态工具读数，恢复生成时也不必改写初始快照。 */
@@ -1783,7 +1819,7 @@ internal class DefaultChatGenerationRuntime(
 
     override suspend fun prepareContinuation(request: GenerationRequest): String {
         // 通知在新占位之前追加。续轮仍归属原用户消息，保持审批和轮次恢复使用的父链。
-        subagentCompletions?.deliver(request.sessionId, store, messageManager, assistantMessageId(request))
+        deliverSubagentCompletions(request, previousAssistantId = assistantMessageId(request))
         val session = store.getSession(request.sessionId) ?: error("生成会话不存在")
         val nextAssistantMessageId = com.promenar.infinity.domain.usecase.IdGenerator.message("ai")
         observedStateRevision = maxOf(observedStateRevision, observedStateRevision(session, request))

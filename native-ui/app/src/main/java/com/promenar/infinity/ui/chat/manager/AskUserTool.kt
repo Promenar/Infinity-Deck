@@ -6,6 +6,7 @@ import com.promenar.infinity.domain.ask.AskUserOption
 import com.promenar.infinity.domain.ask.AskUserQuestion
 import com.promenar.infinity.domain.ask.AskUserRequest
 import com.promenar.infinity.domain.tool.ToolRisk
+import com.promenar.infinity.domain.tool.interactiveWait
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import kotlinx.serialization.json.*
@@ -20,9 +21,10 @@ class AskUserTool : SkillDefinition {
         "能从上下文或合理默认推断的事不要问。推荐项放在第一项，label 末尾标注“（推荐）”。" +
         "用户总能自由回答或跳过，不要添加“其他”选项。相关问题一次问完。" +
         "不要用它索取密码、令牌或密钥，请调用 request_secret。" +
-        "ask_user 必须单独调用；同批其它调用全部不会执行，多个 ask_user 只受理第一个。回答后按需重新调用其它工具。"
+        "wait 默认 true，阻塞提问须单独调用，同批其它调用不会执行。若有独立工作可推进，设 wait=false，回答会在后续步骤送达。"
     override val parametersSchema = """{
         "type":"object","additionalProperties":false,"required":["questions"],"properties":{
+          "wait":{"type":"boolean","default":true,"description":"是否等待用户回答后再继续"} ,
           "questions":{"type":"array","description":"包含 1 至 ${AskUserLimits.MAX_QUESTIONS} 个问题，header 互不重复。","items":{
             "type":"object","additionalProperties":false,"required":["header","question","options"],"properties":{
               "header":{"type":"string","description":"非空白短名，最多 ${AskUserLimits.MAX_HEADER_CHARS} 个 Unicode 字符。"},
@@ -69,7 +71,7 @@ internal object AskUserProtocol {
             require(!optional || value.content.isNotBlank()) { "$path.$key 不得为空白" }
             return value.content
         }
-        root.fields(setOf("questions"), "参数")
+        root.fields(setOf("questions", "wait"), "参数")
         val questions = root["questions"] as? JsonArray ?: throw IllegalArgumentException("questions 必须是数组")
         val request = AskUserRequest(questions.mapIndexed { index, element ->
             val path = "questions[$index]"
@@ -87,7 +89,7 @@ internal object AskUserProtocol {
                     obj.fields(setOf("label", "description"), optionPath)
                     AskUserOption(obj.text("label", optionPath), obj.text("description", optionPath, optional = true))
                 })
-        })
+        }, wait = root.interactiveWait())
         AskUserValidation.request(request)?.let { AskUserDecode.Invalid(it) } ?: AskUserDecode.Valid(request)
     } catch (error: IllegalArgumentException) {
         // JSON 解析异常可能包含参数原文，只返回校验器自己生成的字段路径。

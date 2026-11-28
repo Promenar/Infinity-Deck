@@ -11,6 +11,8 @@ import com.promenar.infinity.domain.secret.SecretOutputController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,10 @@ internal class ChatSecretIo(
     private val saveTargetsLoader: suspend () -> SecretSaveTargets,
     private val ioDispatcher: CoroutineDispatcher,
     private val failureText: () -> String,
+    private val onSubmissionStarted: (PendingSecretInput) -> Unit = {},
+    private val onSubmissionFailed: (PendingSecretInput, Boolean) -> Unit = { _, _ -> },
+    private val onSubmissionPersisted: (PendingSecretInput) -> Unit = {},
+    private val onSettledForResume: ((sessionId: String, toolCallId: String, outcome: SecretInputOutcome) -> Unit)? = null,
 ) {
     private val currentSessionId = sessionId
 
@@ -94,60 +100,74 @@ internal class ChatSecretIo(
 
     private val _submission = MutableStateFlow<SecretInputSubmission?>(null)
     val submission: StateFlow<SecretInputSubmission?> = _submission.asStateFlow()
+    private val submitted = mutableSetOf<PendingSecretInput>()
+    private var submissionOwner: PendingSecretInput? = null
+    private var lastSettled: PendingSecretInput? = null
+
+    private fun begin(expected: PendingSecretInput): Boolean {
+        if (!scope.isActive || currentSessionId.value != expected.sessionId || pending.value != expected ||
+            lastSettled == expected || !submitted.add(expected)) return false
+        submissionOwner = expected
+        _submission.value = SecretInputSubmission(expected.toolCallId, submitting = true)
+        onSubmissionStarted(expected)
+        return true
+    }
 
     /**
      * 提交用户输入。请求已不是当前会话的待输入项、或已在提交中时直接清零返回 false。
      * [value] 交给协调器后由其清零；这里在结束时再清一次，防止实现遗漏。
      */
     fun submit(expected: PendingSecretInput, value: CharArray, username: String?): Boolean {
-        if (currentSessionId.value != expected.sessionId || pending.value != expected ||
-            _submission.value?.let { it.toolCallId == expected.toolCallId && it.submitting } == true
-        ) {
+        if (!begin(expected)) {
             value.fill('\u0000')
             return false
         }
-        _submission.value = SecretInputSubmission(expected.toolCallId, submitting = true)
-        scope.launch {
-            try {
-                val outcome = withContext(NonCancellable) { coordinator.submit(expected, value, username?.trim()?.ifEmpty { null }) }
-                settle(expected, outcome, username)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                _submission.value = SecretInputSubmission(expected.toolCallId, submitting = false, error = failureText())
-            } finally {
-                value.fill('\u0000')
-            }
+        executeSubmission(expected, username, clear = { value.fill('\u0000') }) {
+            coordinator.submit(expected, value, username?.trim()?.ifEmpty { null })
         }
         return true
     }
 
     fun cancel(expected: PendingSecretInput) {
-        if (_submission.value?.let { it.toolCallId == expected.toolCallId && it.submitting } == true) return
-        scope.launch {
-            val outcome = try {
-                withContext(NonCancellable) { coordinator.cancel(expected) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            settle(expected, outcome, null)
-        }
+        if (begin(expected)) executeSubmission(expected) { coordinator.cancel(expected) }
     }
 
-    /** 卡片上改用浏览器登录 GitHub 成功后结束当前请求；协调器确认凭据已由登录保存，否则请求继续等待。 */
+    /** 卡片上改用浏览器登录 GitHub 成功后结束当前请求；协调器确认凭据已由登录保存。 */
     fun completeWithGitHubLogin() {
-        val expected = pending.value?.takeIf { it.offersGitHubBrowserLogin && it.sessionId == currentSessionId.value } ?: return
-        scope.launch {
-            val outcome = try {
-                withContext(NonCancellable) { coordinator.completeWithGitHubLogin(expected) }
+        val expected = pending.value?.takeIf { it.offersGitHubBrowserLogin } ?: return
+        if (begin(expected)) executeSubmission(expected) { coordinator.completeWithGitHubLogin(expected) }
+    }
+
+    private fun executeSubmission(
+        expected: PendingSecretInput,
+        username: String? = null,
+        clear: () -> Unit = {},
+        write: suspend () -> SecretInputOutcome?,
+    ) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val outcome = withContext(NonCancellable) { write() }
+                settle(expected, outcome, username)
+                if (outcome == null || outcome is SecretInputOutcome.Failed) onSubmissionFailed(expected, outcome == null)
+                else {
+                    lastSettled = expected
+                    onSubmissionPersisted(expected)
+                    onSettledForResume?.invoke(expected.sessionId, expected.toolCallId, outcome)
+                }
             } catch (cancelled: CancellationException) {
+                if (submissionOwner == expected) {
+                    submissionOwner = null
+                    _submission.value = null
+                }
+                onSubmissionFailed(expected, false)
                 throw cancelled
             } catch (_: Exception) {
-                null
+                settle(expected, SecretInputOutcome.Failed("SECRET_WRITE_FAILED", failureText()), null)
+                onSubmissionFailed(expected, false)
+            } finally {
+                submitted.remove(expected)
+                clear()
             }
-            settle(expected, outcome, null)
         }
     }
 
@@ -170,12 +190,16 @@ internal class ChatSecretIo(
             SecretInputOutcome.Cancelled -> SecretInputReceipt.Status.CANCELLED
             SecretInputOutcome.Expired -> SecretInputReceipt.Status.EXPIRED
             is SecretInputOutcome.Failed -> {
-                _submission.value = SecretInputSubmission(expected.toolCallId, submitting = false, error = outcome.message)
+                if (submissionOwner == expected)
+                    _submission.value = SecretInputSubmission(expected.toolCallId, submitting = false, error = outcome.message)
                 return
             }
             null -> null
         }
-        _submission.value = null
+        if (submissionOwner == expected) {
+            submissionOwner = null
+            _submission.value = null
+        }
         status ?: return
         val receipt = SecretInputReceipt(
             sessionId = expected.sessionId,

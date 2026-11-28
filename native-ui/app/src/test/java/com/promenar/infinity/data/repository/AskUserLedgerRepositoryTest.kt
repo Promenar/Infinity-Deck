@@ -127,11 +127,11 @@ class AskUserLedgerRepositoryTest {
             """{"answers":{"方案":["甲"]},"other":"尽量简洁"}"""))
         assertThat(repository.answer(question, answer)).isNull()
         val restored = AskUserLedgerRepository(db).resumption("s")!!
-        assertThat(repository.resumptionForAssistant("s", result.assistant.id)).isEqualTo(restored)
-        assertThat(restored.assistant.id).isEqualTo(result.assistant.id)
+        assertThat(repository.resumptionForAssistant("s", result.continuation!!.assistant.id)).isEqualTo(restored)
+        assertThat(restored.assistant.id).isEqualTo(result.continuation!!.assistant.id)
         assertThat(restored.user.id).isEqualTo("u")
-        assertThat(repository.consumeResumption("s", result.assistant.id)).isTrue()
-        assertThat(repository.consumeResumption("s", result.assistant.id)).isFalse()
+        assertThat(repository.consumeResumption("s", result.continuation!!.assistant.id)).isTrue()
+        assertThat(repository.consumeResumption("s", result.continuation!!.assistant.id)).isFalse()
         assertThat(repository.resumption("s")).isNull()
         assertThat(db.messageDao().getBySession("s").count { it.toolCallId == "question" }).isEqualTo(1)
     }
@@ -144,7 +144,7 @@ class AskUserLedgerRepositoryTest {
             val result = repository.answer(pending(), answer)!!
             if (answer.skipped) assertThat(result.result.content).isEqualTo("{\"skipped\":true}")
             else assertThat(result.result.content).contains(if (answer.other != null) "自行选择" else "乙")
-            repository.consumeResumption("s", result.assistant.id)
+            repository.consumeResumption("s", result.continuation!!.assistant.id)
         }
     }
 
@@ -251,7 +251,7 @@ class AskUserLedgerRepositoryTest {
         val answered = repository.answer(question, AskUserAnswer(skipped = true))!!
         reopen()
         ToolExecutionLedgerRepository(db).recoverApprovalState()
-        assertThat(repository.resumption("s")!!.assistant.id).isEqualTo(answered.assistant.id)
+        assertThat(repository.resumption("s")!!.assistant.id).isEqualTo(answered.continuation!!.assistant.id)
         assertThat(repository.resumption("s")!!.result.content).isEqualTo("{\"skipped\":true}")
     }
 
@@ -264,7 +264,7 @@ class AskUserLedgerRepositoryTest {
         assertThat(db.sessionDao().hasPendingUserInteraction("other")).isFalse()
         val result = repository.answer(pending(), AskUserAnswer(skipped = true))!!
         assertThat(db.sessionDao().hasPendingUserInteraction()).isTrue()
-        repository.consumeResumption("s", result.assistant.id)
+        repository.consumeResumption("s", result.continuation!!.assistant.id)
         db.sessionDao().update(stale.copy(title = "陈旧快照的标题更新"))
         assertThat(db.sessionDao().getById("s")!!.loopStatus).isEqualTo("running")
         assertThat(db.sessionDao().hasPendingUserInteraction()).isFalse()
@@ -276,7 +276,7 @@ class AskUserLedgerRepositoryTest {
         val answer = repository.answer(pending(), AskUserAnswer(skipped = true))!!
         val latest = db.sessionDao().getById("s")!!
         db.sessionDao().updateRow(latest.copy(sessionAutoWakeCount = 8, sessionAutoProcessingPaused = true))
-        db.messageDao().updateStatus(answer.assistant.id, "error")
+        db.messageDao().updateStatus(answer.continuation!!.assistant.id, "error")
         assertThat(repository.resumption("s")).isNull()
         val restored = AskUserLedgerRepository(db)
         restored.recoverAnsweredState()
@@ -309,4 +309,21 @@ class AskUserLedgerRepositoryTest {
         db.close()
         assertThat(repository.resumptionForAssistant("s", "ai_ordinary")).isNull()
     }
+    @Test fun `异步提问立即配对并和阻塞输入及审批查询隔离`() = runBlocking {
+        val async = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+        val created = create(listOf(async))
+        assertThat(created.pending!!.isAsync).isTrue()
+        assertThat(created.messages.single().content).contains("pending")
+        assertThat(db.sessionDao().getById("s")!!.loopStatus).isEqualTo("idle")
+        assertThat(db.toolExecutionLedgerDao().getInputForSession("s")).isEmpty()
+        assertThat(create(listOf(async.copy(id = "conflict"))).messages.single().content).contains("ASK_USER_CONFLICT")
+        assertThat(AskUserLedgerRepository(db).observePending("s").first()).isEqualTo(created.pending)
+        assertThat(repository.answer(created.pending, AskUserAnswer(skipped = true))).isNotNull()
+        assertThat(repository.answer(created.pending, AskUserAnswer(skipped = true))).isNull()
+        assertThat(repository.resumption("s")).isNull()
+        val rows = db.messageDao().getBySession("s")
+        assertThat(rows.filter { it.role == "tool" && it.toolCallId == async.id }).hasSize(1)
+        assertThat(rows.single { it.name == "interactive_outcome" }.content).contains("skipped")
+    }
+
 }

@@ -92,7 +92,7 @@ class SubagentCompletionSteering(private val applicationScope: CoroutineScope) {
                     if (accepted.isEmpty()) return@withContext null
                     val session = checkNotNull(store.getSession(sessionId)) { "完成通知的父会话不存在" }
                     val deliveredIds = session.messages.asSequence()
-                        .filter { it.name == SystemTriggerMessage.MESSAGE_NAME }
+                        .filter { SystemTriggerMessage.isDeliveryMessage(it.name) }
                         .flatMap { SystemTriggerMessage.parse(it.content)?.deliveryIds.orEmpty().asSequence() }
                         .toMutableSet()
                     val fresh = accepted.filter { entry ->
@@ -114,7 +114,7 @@ class SubagentCompletionSteering(private val applicationScope: CoroutineScope) {
                         val userId = "user_${UUID.randomUUID()}"
                         messages.addMessage(sessionId, Message(
                             id = userId, role = MessageRole.USER, content = text,
-                            name = SystemTriggerMessage.MESSAGE_NAME,
+                            name = SystemTriggerMessage.deliveryName(combined.sourceId),
                         ))
                         Delivered(combined, userId, text)
                     }

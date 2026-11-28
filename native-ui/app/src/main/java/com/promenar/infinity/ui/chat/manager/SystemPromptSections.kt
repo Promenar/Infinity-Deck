@@ -162,12 +162,18 @@ object SystemPromptSections {
         if (com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME in toolNames ||
             com.promenar.infinity.domain.secret.SecretIoLimits.SHOW_TOOL_NAME in toolNames) {
             appendLine("### 保密信息输入与输出")
-            appendLine("- 需要用户提供密码、令牌或密钥时调用 request_secret，不要用 ask_user 或普通消息索取，不要让用户粘贴到聊天里。")
+            appendLine("- 需要用户提供密码、令牌或密钥时调用 request_secret，不要用 ask_user 或普通消息索取，不要让用户粘贴到聊天里。默认阻塞等待，须单独调用，同批其它调用不会执行。")
             appendLine("- 命令会产生保密信息时用 capture_secret 捕获到本会话保密库，后续用同名环境变量 \$NAME 引用，需要交给用户时调用 show_secret。")
             appendLine("- 不要用 echo、cat、base64 等方式输出保密值，不要写进文件、提交信息或日志。session_env 只做逻辑隔离，能写入 Git、SSH 或服务商凭据时优先使用这些去向。")
         }
         if (com.promenar.infinity.domain.ask.AskUserLimits.TOOL_NAME in toolNames) {
-            appendLine("- 只有用户才能决定的分歧使用 ask_user 集中提问；能从上下文或合理默认推断的事项不要询问。ask_user 必须单独调用，同批其它调用全部不执行；回答或跳过后按需重新调用。")
+            appendLine("- 只有用户才能决定的分歧使用 ask_user 集中提问；能从上下文或合理默认推断的事项不要询问。默认阻塞等待，须单独调用，同批其它调用全部不执行。回答或跳过后按需重新调用。")
+        }
+        if ("session_branch" in toolNames) {
+            appendLine("- session_branch 默认阻塞等待用户选择，须单独调用，同批其它调用不会执行。")
+        }
+        if (toolNames.any { it in setOf("ask_user", "request_secret", "session_branch") }) {
+            appendLine("- 交互工具 wait 默认 true。还能推进独立工作时可设 wait=false，工具立即返回 pending 和 interaction_id，同批其它独立工具会按正常流程处理。用户答复或回执将自动在后续步骤送达，依赖结果的操作须等到通知。")
         }
         if (toolNames.any { it.startsWith("schedule_") }) {
             appendLine()

@@ -24,4 +24,11 @@ class BranchPlanProtocolTest {
         assertThat(BranchPlanProtocol.validateAnswer(plan,
             BranchPlanAnswer(BranchDecision.DISPATCH, BranchWorkMode.WORKTREE, BranchContextMode.INHERIT, "full_access"))).isNotNull()
     }
+    @Test fun `wait 缺省阻塞并拒绝字符串及空值`() {
+        assertThat(BranchPlanProtocol.decode(valid, "workspace").getOrThrow().wait).isTrue()
+        assertThat(BranchPlanProtocol.decode(valid.dropLast(1) + ""","wait":false}""", "workspace").getOrThrow().wait).isFalse()
+        assertThat(BranchPlanProtocol.decode(valid.dropLast(1) + ""","wait":"false"}""", "workspace").isFailure).isTrue()
+        assertThat(BranchPlanProtocol.decode(valid.dropLast(1) + ""","wait":null}""", "workspace").isFailure).isTrue()
+    }
+
 }

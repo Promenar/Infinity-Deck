@@ -140,4 +140,27 @@ class SecretDestinationWriterTest {
         assertThat(controller.observeCards("s").first().single().slot.state).isEqualTo(SecretSlotState.DESTROYED)
         assertThat(runCatching { vault.environment("s", "command \$TEST_TOKEN") }.isFailure).isTrue()
     }
+    @Test fun `任务终端实时描述验证运行状态而历史保留已结束任务名`() = runBlocking {
+        val id = "abcdef12-2345-4abc-8abc-123456789abc"
+        val record = com.promenar.infinity.data.jobs.BackgroundJobRecord(
+            id, "s", "workspace", "LINUX", "命令摘要", startedAtMillis = 1, maxRuntimeMinutes = 5,
+            onExit = "none", logWorkspacePath = null, runDirectory = "run", title = "  安装依赖  ",
+        )
+        val jobs = io.mockk.mockk<com.promenar.infinity.data.jobs.BackgroundJobManager>()
+        io.mockk.coEvery { jobs.list("s") } returnsMany listOf(
+            listOf(record), listOf(record.copy(state = "COMPLETED", title = " ")),
+            listOf(record.copy(state = "COMPLETED")), emptyList(),
+        )
+        val writer = DefaultSecretDestinationWriter({ git }, hosts, { provider }, { jobs }, vault)
+        val target = SecretDestination.JobInput(id)
+        assertThat(writer.describe("s", target).label).isEqualTo("后台任务 安装依赖 的终端")
+        assertThat((runCatching { writer.write("s", target, byteArrayOf(1), null) }.exceptionOrNull() as SecretIoFailure).code)
+            .isEqualTo("SECRET_JOB_NOT_RUNNING")
+        assertThat(writer.describeHistory("s", target).label).isEqualTo("后台任务 安装依赖 的终端")
+        val missing = writer.describeHistory("s", target).label
+        assertThat(missing).isEqualTo("后台任务 abcdef12 的终端")
+        assertThat(missing).doesNotContain(id)
+        assertThat(jobInputLabel(id, record.copy(title = " "))).isEqualTo("后台任务 命令摘要 的终端")
+    }
+
 }

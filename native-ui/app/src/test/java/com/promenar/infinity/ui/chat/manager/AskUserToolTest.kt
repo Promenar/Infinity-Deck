@@ -48,4 +48,15 @@ class AskUserToolTest {
     }
 
     private val valid = """{"questions":[{"header":"方案","question":"选择方案","options":[{"label":"甲"},{"label":"乙"}]}]}"""
+    @Test fun `wait 默认阻塞且只接受 JSON 布尔值`() {
+        val omitted = AskUserProtocol.decode(valid) as AskUserDecode.Valid
+        val async = AskUserProtocol.decode(valid.dropLast(1) + ""","wait":false}""") as AskUserDecode.Valid
+        assertThat(omitted.request.wait).isTrue()
+        assertThat(async.request.wait).isFalse()
+        listOf("\"false\"", "null", "0", "{}").forEach {
+            assertThat(AskUserProtocol.decode(valid.dropLast(1) + ""","wait":$it}"""))
+                .isInstanceOf(AskUserDecode.Invalid::class.java)
+        }
+    }
+
 }

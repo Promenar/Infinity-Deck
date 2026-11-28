@@ -11,6 +11,7 @@ import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.domain.branch.*
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.runner.RunWith
@@ -52,10 +53,10 @@ class BranchPlanLedgerTest {
         assertThat(child.activeMcpServerIds).isEqualTo("[\"server\"]")
         assertThat(child.executionMode).isEqualTo("workspace")
         assertThat(child.loopStatus).isEqualTo("branch_starting")
-        val parsed = Json.parseToJsonElement(resolved.continuation.result.content).jsonObject
+        val parsed = Json.parseToJsonElement(resolved.settlement.result.content).jsonObject
         assertThat(parsed.getValue("answer").jsonObject.getValue("contextMode").jsonPrimitive.content).isEqualTo("inherit")
         assertThat(ledger.resolve(pending, answer(BranchDecision.DISPATCH))).isNull()
-        assertThat(AskUserLedgerRepository(db).resumption("main")!!.assistant.id).isEqualTo(resolved.continuation.assistant.id)
+        assertThat(AskUserLedgerRepository(db).resumption("main")!!.assistant.id).isEqualTo(resolved.settlement.continuation!!.assistant.id)
         assertThat(db.messageDao().getBySession(child.id).single().name).isEqualTo(BranchPlanLedger.PLAN_MESSAGE_NAME)
     }
     @Test fun `在此执行和拒绝不建立分支且能恢复同轮`() = runBlocking {
@@ -64,8 +65,8 @@ class BranchPlanLedgerTest {
             val pending = ledger.createBatch("main", "ai", listOf(next), SessionBranchTool().toProtocolTool()).pending!!
             val resolved = ledger.resolve(pending, answer(decision))!!
             assertThat(resolved.branchSessionId).isNull()
-            assertThat(resolved.continuation.result.content).contains(if (decision == BranchDecision.HERE) "用户选择在主会话按此方案执行" else "拒绝")
-            AskUserLedgerRepository(db).consumeResumption("main", resolved.continuation.assistant.id)
+            assertThat(resolved.settlement.result.content).contains(if (decision == BranchDecision.HERE) "用户选择在主会话按此方案执行" else "拒绝")
+            AskUserLedgerRepository(db).consumeResumption("main", resolved.settlement.continuation!!.assistant.id)
         }
         assertThat(db.sessionDao().getAll()).hasSize(1)
     }
@@ -90,7 +91,7 @@ class BranchPlanLedgerTest {
         val first = create().pending!!
         db.sessionDao().updateRow(db.sessionDao().getById("main")!!.copy(executionMode = "workspace"))
         val one = ledger.resolve(first, answer(BranchDecision.DISPATCH))!!
-        AskUserLedgerRepository(db).consumeResumption("main", one.continuation.assistant.id)
+        AskUserLedgerRepository(db).consumeResumption("main", one.settlement.continuation!!.assistant.id)
         val second = ledger.createBatch("main", "ai", listOf(call.copy(id = "second")), SessionBranchTool().toProtocolTool()).pending!!
         val two = ledger.resolve(second, answer(BranchDecision.DISPATCH))!!
         val children = db.sessionDao().getAll().filter { it.parentSessionId == "main" }
@@ -149,4 +150,66 @@ class BranchPlanLedgerTest {
         assertThat(ledger.pending("main")).isEqualTo(pending)
         assertThat(db.sessionDao().getAll()).hasSize(1)
     }
+    @Test fun `异步工作方案一次派发且保持原 TOOL 配对`() = runBlocking {
+        val async = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+        val created = ledger.createBatch("main", "ai", listOf(async), SessionBranchTool().toProtocolTool())
+        val pending = created.pending!!
+        assertThat(pending.isAsync).isTrue()
+        assertThat(created.messages.single().content).contains("pending")
+        assertThat(db.sessionDao().getById("main")!!.loopStatus).isEqualTo("idle")
+        assertThat(ledger.resolve(pending, answer(BranchDecision.DISPATCH))!!.branchSessionId).isNotNull()
+        assertThat(ledger.resolve(pending, answer(BranchDecision.DISPATCH))).isNull()
+        val rows = db.messageDao().getBySession("main")
+        assertThat(rows.filter { it.role == "tool" }).hasSize(1)
+        assertThat(rows.single { it.name == "interactive_outcome" }.content).contains("branchSessionId")
+        assertThat(AskUserLedgerRepository(db).resumption("main")).isNull()
+    }
+
+    @Test fun `持久邮箱恢复历史与新到结果且停止的请求不投递`() = runBlocking {
+        val ask = AskUserLedgerRepository(db)
+        val askTool = com.promenar.infinity.ui.chat.manager.AskUserTool().toProtocolTool()
+        val question = ToolCall("question", "ask_user", """{"wait":false,"questions":[{"header":"方向","question":"选哪个","options":[{"label":"甲"},{"label":"乙"}]}]}""")
+        val pendingQuestion = ask.createBatch("main", "ai", listOf(question), askTool).pending!!
+        val previous = ask.answer(pendingQuestion, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))!!.result
+
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val requests = kotlinx.coroutines.channels.Channel<com.promenar.infinity.domain.trigger.SystemTurnRequest>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val dispatcher = object : com.promenar.infinity.domain.trigger.SystemTurnDispatcher {
+            override suspend fun request(request: com.promenar.infinity.domain.trigger.SystemTurnRequest): com.promenar.infinity.domain.trigger.SystemTurnOutcome {
+                val claim = request.delivery?.claim()
+                if (claim != null) {
+                    requests.send(request)
+                    claim.confirmPersistedMessage()
+                    claim.release()
+                }
+                return com.promenar.infinity.domain.trigger.SystemTurnOutcome.Completed
+            }
+        }
+        fun mailbox() = SessionMessageStore(db, scope, { dispatcher }, com.promenar.infinity.ui.chat.ChatStore(),
+            io.mockk.mockk(relaxed = true), { "已暂停" })
+        try {
+            val box = mailbox()
+            box.recover()
+            val restored = kotlinx.coroutines.withTimeout(5000) { requests.receive() }
+            assertThat(restored.deliveryIds).containsExactly(previous.id)
+            assertThat(restored.body).contains("skipped")
+            val planCall = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+            val pending = ledger.createBatch("main", "ai", listOf(planCall), SessionBranchTool().toProtocolTool()).pending!!
+            val result = ledger.resolve(pending, answer(BranchDecision.DECLINE))!!.settlement.result
+            val live = kotlinx.coroutines.withTimeout(5000) { requests.receive() }
+            assertThat(live.deliveryIds).containsExactly(result.id)
+            assertThat(live.body).contains("declined")
+            val stopped = ask.createBatch("main", "ai", listOf(question.copy(id = "stop")), askTool).pending!!
+            assertThat(stopped.isAsync).isTrue()
+            ask.cancel("main")
+            kotlinx.coroutines.withTimeout(5000) {
+                db.messageDao().observeUndeliveredInteractiveOutcomes().first { it.isEmpty() }
+            }
+            assertThat(db.messageDao().getBySession("main").filter { it.role == "tool" }).hasSize(3)
+            assertThat(requests.tryReceive().isFailure).isTrue()
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]!!.cancelAndJoin()
+        }
+    }
+
 }

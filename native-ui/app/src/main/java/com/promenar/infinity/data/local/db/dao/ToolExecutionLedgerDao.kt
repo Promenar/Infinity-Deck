@@ -9,8 +9,11 @@ import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 
 @Dao
 interface ToolExecutionLedgerDao {
-    @Query("SELECT * FROM tool_execution_ledger WHERE session_id = :sessionId AND status IN ('WAITING_INPUT', 'INPUT_ANSWERED')")
+    @Query("SELECT * FROM tool_execution_ledger WHERE session_id = :sessionId AND status IN ('WAITING_INPUT', 'INPUT_ANSWERED') AND (result_message_id IS NULL OR substr(result_message_id, 1, 20) != 'interaction_pending_')")
     suspend fun getInputForSession(sessionId: String): List<ToolExecutionLedgerEntity>
+
+    @Query("SELECT * FROM tool_execution_ledger WHERE session_id = :sessionId AND status = 'WAITING_INPUT'")
+    suspend fun getWaitingInteractions(sessionId: String): List<ToolExecutionLedgerEntity>
 
     @Query("SELECT * FROM tool_execution_ledger WHERE session_id = :sessionId AND status IN ('WAITING_INPUT', 'INPUT_ANSWERED')")
     fun observeInputForSession(sessionId: String): kotlinx.coroutines.flow.Flow<List<ToolExecutionLedgerEntity>>

@@ -102,29 +102,36 @@ class ApplicationSystemTurnRuntime(
     )
 
     private fun pendingCompletion(session: Session): PendingCompletion? {
-        val relevant = session.messages.filterNot { com.promenar.infinity.data.branch.SessionMessageStore.isInternal(it.name) }
+        val relevant = session.messages.filter {
+            !com.promenar.infinity.data.branch.SessionMessageStore.isInternal(it.name) ||
+                it.name == SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME
+        }
         val last = relevant.lastOrNull() ?: return null
         val placeholder = last.takeIf { it.role == MessageRole.ASSISTANT && it.isUnstartedCompletionPlaceholder() }
         val user = if (placeholder == null) last else relevant.getOrNull(relevant.lastIndex - 1)
-        if (user == null || user.role != MessageRole.USER || user.name != SystemTriggerMessage.MESSAGE_NAME) return null
-        if (placeholder != null && placeholder.parentMessageId != user.id) return null
+        if (user == null || user.role != MessageRole.USER || !SystemTriggerMessage.isDeliveryMessage(user.name)) return null
         val parsed = SystemTriggerMessage.parse(user.content)?.takeIf { it.kind.usesSteeringDelivery } ?: return null
         val consumer = parsed.consumerAssistantId?.let { id ->
             session.messages.firstOrNull { it.id == id && it.role == MessageRole.ASSISTANT }
         }
-        if (consumer != null && !consumer.isUnstartedCompletionPlaceholder()) return null
-        val preparedUser = if (placeholder == null && consumer != null) {
+        val completedStep = consumer != null && !consumer.isUnstartedCompletionPlaceholder()
+        val interactiveDelivery = user.name == SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME
+        if (completedStep && !interactiveDelivery) return null
+        val preparedUser = if (consumer != null && (placeholder == null || interactiveDelivery)) {
             session.messages.takeWhile { it.id != consumer.id }
                 .firstOrNull { it.id == consumer.parentMessageId && it.role == MessageRole.USER }
         } else null
+        if (placeholder != null && placeholder.parentMessageId != user.id &&
+            (!interactiveDelivery || placeholder.parentMessageId != preparedUser?.id)) return null
         val request = SystemTurnRequest(
             sessionId = session.id, kind = parsed.kind, sourceId = parsed.sourceId,
             title = parsed.title, body = parsed.body, sequence = parsed.sequence,
             catchUp = parsed.catchUp, deliveryIds = parsed.deliveryIds,
             consumerAssistantId = parsed.consumerAssistantId,
         )
-        val assistantId = placeholder?.id ?: consumer?.id?.takeIf { preparedUser != null }
-        return PendingCompletion(SubagentCompletionSteering.Delivered(request, user.id, user.content), assistantId, preparedUser)
+        val assistantId = placeholder?.id ?: consumer?.id?.takeIf { !completedStep && preparedUser != null }
+        val recoveryUser = preparedUser?.takeIf { assistantId != null && placeholder?.parentMessageId != user.id }
+        return PendingCompletion(SubagentCompletionSteering.Delivered(request, user.id, user.content), assistantId, recoveryUser)
     }
 
     override suspend fun runSubagentCompletion(request: SystemTurnRequest, ticket: SystemTurnAdmissionTicket): SystemTurnOutcome? {
@@ -280,7 +287,7 @@ class ApplicationSystemTurnRuntime(
                     try {
                         messages.addMessage(request.sessionId, Message(
                             id = userId, role = MessageRole.USER, content = text,
-                            name = SystemTriggerMessage.MESSAGE_NAME,
+                            name = SystemTriggerMessage.deliveryName(request.sourceId),
                         ))
                         messages.addMessage(request.sessionId, Message(
                             id = assistantId, role = MessageRole.ASSISTANT, content = "",

@@ -1,5 +1,7 @@
 package com.promenar.infinity.data.generation
 
+import com.promenar.infinity.domain.trigger.SystemTriggerMessage
+
 import com.promenar.infinity.data.workspace.isWorkspaceSwitchNotice
 import android.content.SharedPreferences
 import com.promenar.infinity.data.model.ExecutionStep
@@ -139,7 +141,9 @@ class DefaultChatGenerationContentStrategy(
         if (systemPrompt.isNotBlank()) add(ProtocolMessage(role = "system", content = systemPrompt))
         // 时间线提示仅供界面展示，当前工作区由系统提示词说明。
         val visibleMessages = session.messages.filterNot { it.id in excludedMessageIds || it.isWorkspaceSwitchNotice || it.isContextCompactionNotice ||
-            com.promenar.infinity.data.branch.SessionMessageStore.isInternal(it.name) || com.promenar.infinity.data.branch.SessionMessageStore.isTimelineRecord(it.name) }
+            (it.name != SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME &&
+                com.promenar.infinity.data.branch.SessionMessageStore.isInternal(it.name)) ||
+                com.promenar.infinity.data.branch.SessionMessageStore.isTimelineRecord(it.name) }
         val currentStart = visibleMessages.indexOfFirst {
             it.id == pinnedUserMessageId && it.role == MessageRole.USER
         }
