@@ -161,6 +161,30 @@ class ApplicationSystemTurnRuntimeTest {
         assertThat(store.getSession("s")!!.messages[1].content).isEqualTo("已处理通知")
     }
 
+    @Test fun `前一步的异步互动回执落盘后重启仍沿已存消息唤醒`() = runTest {
+        val originalUser = Message("original-user", MessageRole.USER, "原问题")
+        val prior = Message("prior", MessageRole.ASSISTANT, "", parentMessageId = originalUser.id,
+            toolCalls = listOf(ToolCall("call", "read_file", "{}")))
+        val paired = Message("paired", MessageRole.TOOL, "已执行", toolCallId = "call", parentMessageId = prior.id)
+        val request = SystemTurnRequest("s", SystemTurnKind.SESSION_MESSAGE, "interactive:s", "用户交互结果",
+            """{"interaction_id":"synthetic"}""", deliveryIds = listOf("interaction-1"), consumerAssistantId = prior.id)
+        val delivery = Message("delivery", MessageRole.USER, SystemTriggerMessage.compose(request, OffsetDateTime.now()),
+            name = SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME)
+        val store = ChatStore().apply { upsertSession(Session("s", "a", messages = listOf(originalUser, prior, paired, delivery))) }
+        val generated = mutableListOf<GenerationRequest>()
+        val coordinator = completionCoordinator(store, generated)
+        val bridge = SubagentCompletionSteering(backgroundScope)
+        val runtime = runtime(store, messageManager(store), coordinator, mockk(relaxed = true), bridge) { _, _, _ -> }
+
+        repeat(2) {
+            runtime.recoverSubagentCompletions(listOf("s"))
+            runCurrent()
+        }
+
+        assertThat(generated.single().userMessageId).isEqualTo(delivery.id)
+        assertThat(store.getSession("s")!!.messages.count { it.id == delivery.id }).isEqualTo(1)
+    }
+
     @Test fun `通知前关联空助手在恢复时复用`() = runTest {
         val originalUser = Message("original-user", MessageRole.USER, "原用户问题")
         val assistant = Message("consumer-assistant", MessageRole.ASSISTANT, "", parentMessageId = originalUser.id)

@@ -46,6 +46,7 @@ data class BranchPlan(
     val communication: String = "",
     val contextMode: BranchContextMode = BranchContextMode.FRESH,
     val approvalMode: String,
+    val wait: Boolean = true,
 )
 
 /** 用户在方案卡片上的选择。 */
@@ -80,6 +81,7 @@ data class PendingBranchPlan(
     val plan: BranchPlan,
     /** 主会话当前的执行模式，卡片据此提示分支的审批模式是否与主会话不同。 */
     val parentApprovalMode: String,
+    val isAsync: Boolean = false,
 )
 
 /** 分支在主会话卡片、首页列表与内屏会话列上的状态。 */

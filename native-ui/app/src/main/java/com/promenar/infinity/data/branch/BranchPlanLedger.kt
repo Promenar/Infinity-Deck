@@ -5,12 +5,15 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.*
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
-import com.promenar.infinity.data.repository.AskUserBatchResult
 import com.promenar.infinity.data.repository.AskUserResumption
+import com.promenar.infinity.data.repository.InteractiveInputLedger
+import com.promenar.infinity.data.repository.InteractiveInputSettlement
+import com.promenar.infinity.data.repository.isAsyncInteraction
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.branch.*
 import com.promenar.infinity.domain.tool.ToolArgumentsValidation
 import com.promenar.infinity.domain.tool.ToolArgumentsValidator
+import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
 import com.promenar.infinity.startup.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -21,13 +24,14 @@ import java.security.MessageDigest
 import java.util.UUID
 
 data class BranchPlanBatch(val pending: PendingBranchPlan?, val messages: List<Message>)
-data class BranchPlanResolution(val continuation: AskUserResumption, val branchSessionId: String?)
+data class BranchPlanResolution(val settlement: InteractiveInputSettlement, val branchSessionId: String?)
 
 /** 方案、唯一分支、工具结果与续跑锚点在同一个 Room 事务内建立。 */
 class BranchPlanLedger(private val database: InfinityDatabase, private val gate: SessionExecutionGate? = null) {
     private val sessions = database.sessionDao()
     private val messages = database.messageDao()
     private val ledger = database.toolExecutionLedgerDao()
+    private val interactions = InteractiveInputLedger(database)
     private val json = Json { encodeDefaults = true }
     private suspend fun <T> writable(id: String, block: suspend () -> T): T = withContext(Dispatchers.IO) {
         StartupWriteBarrier.requireWritable(sessionId = id, subsystem = StartupSubsystem.TOOL_LEDGER)
@@ -37,30 +41,33 @@ class BranchPlanLedger(private val database: InfinityDatabase, private val gate:
     suspend fun pending(id: String): PendingBranchPlan? = withContext(Dispatchers.IO) { database.withTransaction { pendingInTransaction(id) } }
     private suspend fun pendingInTransaction(id: String): PendingBranchPlan? {
         val session = sessions.getById(id) ?: return null
-        if (session.loopStatus != "waiting_for_input" || session.approvalRequest != null) return null
-        val entry = ledger.getInputForSession(id).singleOrNull { it.toolName == BranchLimits.TOOL_NAME && it.status == ToolLedgerStatus.WAITING_INPUT } ?: return null
-        val assistant = messages.getById(entry.assistantMessageId)?.takeIf { it.sessionId == id } ?: return null
-        val call = assistant.toolCalls?.let { json.decodeFromString<List<ToolCall>>(it) }
+        val entry = interactions.pending(session, BranchLimits.TOOL_NAME) ?: return null
+        if (entry.runtimeToolId != BranchLimits.TOOL_NAME || entry.requiresApproval) return null
+        val assistant = messages.getById(entry.assistantMessageId)?.takeIf { it.sessionId == id && it.role == "assistant" } ?: return null
+        val call = assistant.toolCalls?.let { runCatching { json.decodeFromString<List<ToolCall>>(it) }.getOrNull() }
             ?.singleOrNull { it.id == entry.toolCallId && it.name == BranchLimits.TOOL_NAME } ?: return null
         val args = ToolArgumentsValidator().validate(call.arguments) as? ToolArgumentsValidation.Valid ?: return null
         if (args.sha256 != entry.argumentsDigest) return null
         val plan = BranchPlanProtocol.decode(call.arguments, session.executionMode).getOrNull() ?: return null
-        return PendingBranchPlan(id, assistant.id, call.id, plan, session.executionMode)
+        return PendingBranchPlan(id, assistant.id, call.id, plan, session.executionMode, entry.isAsyncInteraction)
     }
     suspend fun createBatch(id: String, assistantId: String, calls: List<ToolCall>, available: ProtocolTool?): BranchPlanBatch = writable(id) {
         database.withTransaction {
             val session = checkNotNull(sessions.getById(id))
             val assistant = checkNotNull(messages.getById(assistantId)).also { require(it.sessionId == id && it.role == "assistant") }
             val distinct = calls.distinctBy { it.id }
-            val first = distinct.first { it.name == BranchLimits.TOOL_NAME }
+            val plans = distinct.filter { it.name == BranchLimits.TOOL_NAME }
+            val first = plans.firstOrNull { !hasAsyncInteractiveWait(it.arguments) } ?: plans.first()
             if (ledger.get(id, assistantId, first.id)?.status == ToolLedgerStatus.WAITING_INPUT)
                 return@withTransaction BranchPlanBatch(pendingInTransaction(id), emptyList())
+            val async = distinct.size == 1 && hasAsyncInteractiveWait(first.arguments)
             val plan = BranchPlanProtocol.decode(first.arguments, ExecutionModeCodecCompat.normalize(session.executionMode))
             val valid = available?.takeIf { it.function.name == BranchLimits.TOOL_NAME && it.sourceId == "builtin" && it.runtimeToolId == BranchLimits.TOOL_NAME } != null &&
                 session.parentSessionId == null && session.branchPlanJson == null && !session.parentSessionDeleted
-            val conflict = ledger.getInputForSession(id).isNotEmpty() || session.approvalRequest != null
+            val conflict = interactions.hasPendingAsyncConflict(id, first.name) || !async && (
+                ledger.getInputForSession(id).isNotEmpty() || session.approvalRequest != null)
             val normalized = distinct.map { if (it.id == first.id && plan.isSuccess) it.copy(arguments = BranchPlanProtocol.encode(plan.getOrThrow())) else it }
-            check(messages.updateQuestionToolCalls(id, assistantId, json.encodeToString(normalized)) == 1)
+            interactions.persistCalls(assistant, normalized, preserveExisting = async || conflict)
             val results = mutableListOf<Message>()
             for (call in normalized) {
                 if (ledger.get(id, assistantId, call.id) != null) continue
@@ -73,8 +80,9 @@ class BranchPlanLedger(private val database: InfinityDatabase, private val gate:
                 }
                 val now = System.currentTimeMillis()
                 val result = failure?.let { Message(id = "branch_error_${UUID.randomUUID()}", role = MessageRole.TOOL,
-                    name = call.name, toolCallId = call.id, parentMessageId = assistantId, content = it,
+                    name = call.name, toolCallId = call.id, parentMessageId = assistantId, content = if (async) BranchPlanProtocol.failure(it) else it,
                     thoughtSignature = assistant.thoughtSignature, createdAt = now, status = "error") }
+                    ?: if (async) interactions.pendingResult(assistant, call, now) else null
                 val digest = (ToolArgumentsValidator().validate(call.arguments) as? ToolArgumentsValidation.Valid)?.sha256 ?: sha(call.arguments)
                 ledger.insert(ToolExecutionLedgerEntity(id, assistantId, call.id, call.name, call.name, digest,
                     sha(available?.function?.parameters.orEmpty()), false,
@@ -82,19 +90,28 @@ class BranchPlanLedger(private val database: InfinityDatabase, private val gate:
                     resultMessageId = result?.id, createdAt = now, updatedAt = now))
                 if (result != null) { messages.insert(result.toEntity(id)); results += result }
             }
-            if (valid && plan.isSuccess && !conflict) sessions.updateToolApprovalState(id, null, "waiting_for_input", System.currentTimeMillis())
-            BranchPlanBatch(pendingInTransaction(id), results)
+            val waiting = ledger.get(id, assistantId, first.id)?.status == ToolLedgerStatus.WAITING_INPUT
+            if (!async && waiting) sessions.updateToolApprovalState(id, null, "waiting_for_input", System.currentTimeMillis())
+            BranchPlanBatch(if (waiting) pendingInTransaction(id) else null, results)
         }
     }
+    suspend fun cancelForSession(sessionId: String, assistantMessageId: String, toolCallId: String): List<Message> = writable(sessionId) {
+        database.withTransaction {
+            interactions.cancel(sessionId, System.currentTimeMillis(), toolName = BranchLimits.TOOL_NAME,
+                assistantMessageId = assistantMessageId, toolCallId = toolCallId)
+        }
+    }
+
     suspend fun resolve(expected: PendingBranchPlan, answer: BranchPlanAnswer): BranchPlanResolution? = writable(expected.sessionId) {
         database.withTransaction {
             val current = pendingInTransaction(expected.sessionId) ?: return@withTransaction null
             require(current.copy(parentApprovalMode = expected.parentApprovalMode) == expected) { "工作方案已变化或已经处理" }
             BranchPlanProtocol.validateAnswer(current.plan, answer)?.let { throw IllegalArgumentException(it) }
             val parent = checkNotNull(sessions.getById(expected.sessionId))
+            require(parent.parentSessionId == null && parent.branchPlanJson == null && !parent.parentSessionDeleted) {
+                "工作方案只能在有效的主会话处理"
+            }
             val assistant = checkNotNull(messages.getById(expected.assistantMessageId))
-            val user = assistant.parentMessageId?.let { messages.getById(it) }?.takeIf { it.role == "user" && it.sessionId == parent.id }
-                ?: messages.getBySession(parent.id).takeWhile { it.id != assistant.id }.last { it.role == "user" }
             val now = System.currentTimeMillis()
             val finalPlan = current.plan.copy(workMode = answer.workMode, contextMode = answer.contextMode, approvalMode = answer.approvalMode)
             val branchId = if (answer.decision == BranchDecision.DISPATCH) "branch_${sha("${parent.id}:${assistant.id}:${expected.toolCallId}").take(32)}" else null
@@ -135,17 +152,26 @@ class BranchPlanLedger(private val database: InfinityDatabase, private val gate:
                 messages.insert(Message(id = "branch_plan_$branchId", role = MessageRole.USER, name = PLAN_MESSAGE_NAME,
                     content = BranchInitialContext.compose(finalPlan, parent.title, summary, recent), createdAt = now).toEntity(branchId))
             }
+            val content = BranchPlanProtocol.result(finalPlan, answer.copy(branchSessionId = branchId))
+            if (current.isAsync) {
+                val entry = checkNotNull(ledger.get(parent.id, assistant.id, current.toolCallId))
+                val result = checkNotNull(interactions.finishAsync(entry, content, now))
+                return@withTransaction BranchPlanResolution(InteractiveInputSettlement(result), branchId)
+            }
+            val user = assistant.parentMessageId?.let { messages.getById(it) }?.takeIf { it.role == "user" && it.sessionId == parent.id }
+                ?: messages.getBySession(parent.id).takeWhile { it.id != assistant.id }.last { it.role == "user" }
             val result = Message(id = "branch_result_${UUID.randomUUID()}", role = MessageRole.TOOL,
                 name = BranchLimits.TOOL_NAME, toolCallId = expected.toolCallId, parentMessageId = assistant.id,
-                content = BranchPlanProtocol.result(finalPlan, answer.copy(branchSessionId = branchId)),
+                content = content,
                 thoughtSignature = assistant.thoughtSignature, createdAt = now)
             check(ledger.decideTerminal(parent.id, assistant.id, expected.toolCallId, setOf(ToolLedgerStatus.WAITING_INPUT),
                 ToolLedgerStatus.INPUT_ANSWERED, result.id, null, now) == 1)
             val continuation = Message(id = "ask_resume_${result.id}", role = MessageRole.ASSISTANT, content = "",
                 parentMessageId = user.id, modelId = parent.modelId, createdAt = now + 1)
             messages.insert(result.toEntity(parent.id)); messages.insert(continuation.toEntity(parent.id))
+            sessions.updateRow(parent.copy(sessionAutoWakeCount = 0, sessionAutoProcessingPaused = false))
             sessions.updateToolApprovalState(parent.id, null, "input_answered", now)
-            BranchPlanResolution(AskUserResumption(result, continuation, user.toDomain()), branchId)
+            BranchPlanResolution(InteractiveInputSettlement(result, AskUserResumption(result, continuation, user.toDomain())), branchId)
         }
     }
     companion object {

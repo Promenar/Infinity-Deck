@@ -79,6 +79,7 @@ data class SecretInputRequest(
     val purpose: String,
     val kind: SecretKind = SecretKind.OTHER,
     val destination: SecretDestination,
+    val wait: Boolean = true,
 )
 
 /** 值落地后谁能接触到它；界面据此决定是否显示风险提示。 */
@@ -105,6 +106,7 @@ data class PendingSecretInput(
     /** 去向是 github.com 且应用配置了浏览器登录时，卡片提供“改用浏览器登录 GitHub”。 */
     val offersGitHubBrowserLogin: Boolean,
     val expiresAtMillis: Long,
+    val isAsync: Boolean = false,
 )
 
 /** 交回 Agent 的结果，只有状态与去向，没有值。 */

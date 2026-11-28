@@ -95,7 +95,8 @@ class ChatSecretIoTest {
     private val coordinator = FakeCoordinator()
     private val controller = FakeController()
 
-    private fun TestScope.io(git: GitCredentialStore = FakeGitStore()) = ChatSecretIo(
+    private fun TestScope.io(git: GitCredentialStore = FakeGitStore(),
+        onSettled: ((String, String, SecretInputOutcome) -> Unit)? = null) = ChatSecretIo(
         scope = backgroundScope,
         sessionId = session,
         coordinator = coordinator,
@@ -104,6 +105,7 @@ class ChatSecretIoTest {
         saveTargetsLoader = { SecretSaveTargets(gitHosts = listOf("github.com" to "Promenar")) },
         ioDispatcher = dispatcher,
         failureText = { "操作失败" },
+        onSettledForResume = onSettled,
     )
 
     private fun pending(sessionId: String = "s1", toolCallId: String = "call-1", username: String? = null) = PendingSecretInput(
@@ -265,4 +267,27 @@ class ChatSecretIoTest {
         io.saveComposerGitToken("github.com", "Promenar", "ghp_abc".toCharArray()) { result = it }
         assertThat(result).isFalse()
     }
+    @Test fun `仅持久成功的提交取消和 GitHub 登录直连续跑`() = runTest(dispatcher) {
+        val resumed = mutableListOf<Triple<String, String, SecretInputOutcome>>()
+        val io = io { sessionId, callId, outcome -> resumed += Triple(sessionId, callId, outcome) }
+        val input = pending()
+        coordinator.pending.value = input
+        coordinator.outcome = SecretInputOutcome.Failed("FAILED", "操作失败")
+        io.submit(input, "synthetic".toCharArray(), null)
+        assertThat(resumed).isEmpty()
+        coordinator.outcome = SecretInputOutcome.Saved("git_credential")
+        io.submit(input, "synthetic".toCharArray(), null)
+        val cancelInput = pending(toolCallId = "cancel")
+        coordinator.pending.value = cancelInput
+        io.cancel(cancelInput)
+        coordinator.pending.value = pending(toolCallId = "login")
+        coordinator.githubLoginOutcome = SecretInputOutcome.Saved("git_credential")
+        io.completeWithGitHubLogin()
+        assertThat(resumed.map { it.second to it.third }).containsExactly(
+            "call-1" to SecretInputOutcome.Saved("git_credential"),
+            "cancel" to SecretInputOutcome.Cancelled,
+            "login" to SecretInputOutcome.Saved("git_credential"),
+        ).inOrder()
+    }
+
 }

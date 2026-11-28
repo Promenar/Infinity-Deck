@@ -8,6 +8,7 @@ import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.ask.*
+import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
 import com.promenar.infinity.startup.StartupSubsystem
 import com.promenar.infinity.startup.StartupWriteBarrier
 import com.promenar.infinity.ui.chat.manager.AskUserDecode
@@ -36,6 +37,7 @@ class AskUserLedgerRepository(
     private val ledger = database.toolExecutionLedgerDao()
     private val messages = database.messageDao()
     private val sessions = database.sessionDao()
+    private val interactions = InteractiveInputLedger(database)
 
     private suspend fun <T> writable(sessionId: String, block: suspend () -> T): T = withContext(Dispatchers.IO) {
         StartupWriteBarrier.requireWritable(sessionId = sessionId, subsystem = StartupSubsystem.TOOL_LEDGER)
@@ -54,8 +56,7 @@ class AskUserLedgerRepository(
 
     private suspend fun pendingInTransaction(sessionId: String): PendingQuestion? {
         val session = sessions.getById(sessionId) ?: return null
-        if (session.loopStatus != LoopStatus.WAITING_FOR_INPUT.toSerializedName() || session.approvalRequest != null) return null
-        val entry = ledger.getInputForSession(sessionId).singleOrNull { it.status == ToolLedgerStatus.WAITING_INPUT } ?: return null
+        val entry = interactions.pending(session, AskUserLimits.TOOL_NAME) ?: return null
         if (entry.requiresApproval || entry.toolName != AskUserLimits.TOOL_NAME || entry.runtimeToolId != AskUserLimits.TOOL_NAME) return null
         val assistant = messages.getById(entry.assistantMessageId)?.takeIf { it.sessionId == sessionId && it.role == "assistant" } ?: return null
         val calls = assistant.toolCalls?.let { runCatching { json.decodeFromString<List<ToolCall>>(it) }.getOrNull() } ?: return null
@@ -64,7 +65,7 @@ class AskUserLedgerRepository(
             as? com.promenar.infinity.domain.tool.ToolArgumentsValidation.Valid ?: return null
         if (arguments.sha256 != entry.argumentsDigest) return null
         val request = (AskUserProtocol.decode(call.arguments) as? AskUserDecode.Valid)?.request ?: return null
-        return PendingQuestion(sessionId, assistant.id, call.id, request)
+        return PendingQuestion(sessionId, assistant.id, call.id, request, entry.isAsyncInteraction)
     }
 
     /** 先对整个批次作决定，任何普通工具都不会在提问批次内执行。 */
@@ -79,25 +80,23 @@ class AskUserLedgerRepository(
                 ?: error("提问所属助手消息不存在")
             val session = sessions.getById(sessionId) ?: error("提问所属会话不存在")
             val distinct = calls.distinctBy { it.id }
-            val first = distinct.first { it.name == AskUserLimits.TOOL_NAME }
+            val questions = distinct.filter { it.name == AskUserLimits.TOOL_NAME }
+            val first = questions.firstOrNull { !hasAsyncInteractiveWait(it.arguments) } ?: questions.first()
+            val async = distinct.size == 1 && hasAsyncInteractiveWait(first.arguments)
             val existing = ledger.getInputForSession(sessionId)
             val decoded = AskUserProtocol.decode(first.arguments)
             val identity = availableTool?.takeIf {
                 it.function.name == AskUserLimits.TOOL_NAME && it.runtimeToolId == AskUserLimits.TOOL_NAME && it.sourceId == "builtin"
             }?.let { ToolInvocationIdentityFactory.fromPreparedToolCall(first, it, requiresApproval = false) }
                 as? ToolInvocationIdentityResolution.Valid
-            val conflict = session.approvalRequest != null || ledger.getAwaitingApprovalForSession(sessionId).isNotEmpty() ||
-                existing.any { it.assistantMessageId != assistantMessageId || it.toolCallId != first.id }
+            val sameToolWaiting = interactions.hasPendingAsyncConflict(sessionId, first.name)
+            val conflict = sameToolWaiting || !async && (session.approvalRequest != null ||
+                ledger.getAwaitingApprovalForSession(sessionId).isNotEmpty() || existing.isNotEmpty())
             val persisted = ledger.get(sessionId, assistantMessageId, first.id)
             if (persisted?.status == ToolLedgerStatus.WAITING_INPUT) {
                 return@withTransaction AskUserBatchResult(pendingInTransaction(sessionId), emptyList())
             }
-            val previousCalls = if (conflict || existing.isNotEmpty()) assistant.toolCalls?.let {
-                runCatching { json.decodeFromString<List<ToolCall>>(it) }.getOrNull()
-            }.orEmpty() else emptyList()
-            val previousIds = previousCalls.mapTo(mutableSetOf()) { it.id }
-            val persistedCalls = previousCalls + distinct.filterNot { it.id in previousIds }
-            check(messages.updateQuestionToolCalls(sessionId, assistantMessageId, json.encodeToString(persistedCalls)) == 1)
+            interactions.persistCalls(assistant, distinct, preserveExisting = async || conflict || existing.isNotEmpty())
             val results = mutableListOf<Message>()
             var question: PendingQuestion? = null
             distinct.forEach { call ->
@@ -120,7 +119,7 @@ class AskUserLedgerRepository(
                     id = "ask_result_${UUID.randomUUID()}", role = MessageRole.TOOL, content = content,
                     toolCallId = call.id, name = call.name, parentMessageId = assistantMessageId,
                     thoughtSignature = assistant.thoughtSignature, createdAt = now,
-                ) }
+                ) } ?: if (async) interactions.pendingResult(assistant, call, now) else null
                 val validIdentity = identity?.identity?.takeIf { call.id == first.id }
                 check(ledger.insert(ToolExecutionLedgerEntity(
                     sessionId = sessionId, assistantMessageId = assistantMessageId, toolCallId = call.id,
@@ -132,24 +131,30 @@ class AskUserLedgerRepository(
                     createdAt = now, updatedAt = now,
                 )) != -1L)
                 if (result != null) { messages.insert(result.toEntity(sessionId)); results += result }
-                else question = PendingQuestion(sessionId, assistantMessageId, call.id, (decoded as AskUserDecode.Valid).request)
+                if (failure == null) question = PendingQuestion(sessionId, assistantMessageId, call.id, (decoded as AskUserDecode.Valid).request, async)
             }
-            if (question != null) check(sessions.updateToolApprovalState(sessionId, null,
+            if (question != null && !async) check(sessions.updateToolApprovalState(sessionId, null,
                 LoopStatus.WAITING_FOR_INPUT.toSerializedName(), clock()) == 1)
             AskUserBatchResult(question, results)
         }
     }
 
-    suspend fun answer(expected: PendingQuestion, answer: AskUserAnswer): AskUserResumption? = writable(expected.sessionId) {
+    suspend fun answer(expected: PendingQuestion, answer: AskUserAnswer): InteractiveInputSettlement? = writable(expected.sessionId) {
         database.withTransaction {
             if (pendingInTransaction(expected.sessionId) != expected || AskUserValidation.answer(expected.request, answer) != null) return@withTransaction null
+            val now = clock()
+            val content = Json.encodeToString(answer)
+            if (expected.isAsync) {
+                val entry = ledger.get(expected.sessionId, expected.assistantMessageId, expected.toolCallId) ?: return@withTransaction null
+                val result = interactions.finishAsync(entry, content, now) ?: return@withTransaction null
+                return@withTransaction InteractiveInputSettlement(result)
+            }
             val assistant = messages.getById(expected.assistantMessageId) ?: return@withTransaction null
             val user = assistant.parentMessageId?.let { messages.getById(it) }?.takeIf { it.sessionId == expected.sessionId && it.role == "user" }
                 ?: messages.getBySession(expected.sessionId).takeWhile { it.id != assistant.id }.lastOrNull { it.role == "user" }
                 ?: error("提问缺少所属用户消息")
-            val now = clock()
             val result = Message(id = "ask_result_${UUID.randomUUID()}", role = MessageRole.TOOL,
-                content = Json.encodeToString(answer), toolCallId = expected.toolCallId, name = AskUserLimits.TOOL_NAME,
+                content = content, toolCallId = expected.toolCallId, name = AskUserLimits.TOOL_NAME,
                 parentMessageId = assistant.id, thoughtSignature = assistant.thoughtSignature, createdAt = now)
             if (ledger.decideTerminal(expected.sessionId, assistant.id, expected.toolCallId,
                     setOf(ToolLedgerStatus.WAITING_INPUT), ToolLedgerStatus.INPUT_ANSWERED, result.id, null, now) != 1) return@withTransaction null
@@ -160,7 +165,7 @@ class AskUserLedgerRepository(
             messages.insert(result.toEntity(expected.sessionId))
             messages.insert(continuation.toEntity(expected.sessionId))
             check(sessions.updateToolApprovalState(expected.sessionId, null, LoopStatus.INPUT_ANSWERED.toSerializedName(), now) == 1)
-            AskUserResumption(result, continuation, user.toDomain())
+            InteractiveInputSettlement(result, AskUserResumption(result, continuation, user.toDomain()))
         }
     }
 
@@ -216,6 +221,18 @@ class AskUserLedgerRepository(
 
     suspend fun cancel(sessionId: String, interruptionReason: String? = null): List<Message> = writable(sessionId) { cancelInTransaction(sessionId, interruptionReason) }
 
+    internal suspend fun cancelRequest(sessionId: String, assistantMessageId: String, toolCallId: String): List<Message> =
+        writable(sessionId) {
+            database.withTransaction {
+                interactions.cancel(sessionId, clock(), toolName = AskUserLimits.TOOL_NAME,
+                    assistantMessageId = assistantMessageId, toolCallId = toolCallId)
+            }
+        }
+
+    suspend fun cancelBlocking(sessionId: String): List<Message> = writable(sessionId) {
+        database.withTransaction { interactions.cancel(sessionId, clock(), includeAsync = false) }
+    }
+
     /** 删除入口已封闭会话写入，不能重新申请普通写租约。 */
     internal suspend fun cancelForDeletion(sessionId: String): List<Message> = withContext(Dispatchers.IO) {
         check(executionGate?.isDeleting(sessionId) == true) { "提问删除收口必须持有会话删除门禁" }
@@ -223,29 +240,8 @@ class AskUserLedgerRepository(
         cancelInTransaction(sessionId)
     }
 
-    private suspend fun cancelInTransaction(sessionId: String, interruptionReason: String? = null): List<Message> = database.withTransaction {
-        val results = mutableListOf<Message>()
-        val entries = ledger.getInputForSession(sessionId)
-        entries.forEach { entry ->
-            if (entry.status == ToolLedgerStatus.INPUT_ANSWERED) {
-                ledger.consumeInputResume(sessionId, entry.assistantMessageId, entry.toolCallId, clock())
-                entry.resultMessageId?.let { messages.updateStatus(resumeId(it), "cancelled") }
-            } else {
-                val result = Message(id = "ask_cancel_${UUID.randomUUID()}", role = MessageRole.TOOL,
-                    name = entry.toolName, toolCallId = entry.toolCallId, parentMessageId = entry.assistantMessageId,
-                    content = if (interruptionReason != null) interruptionReason else if (entry.toolName == com.promenar.infinity.domain.secret.SecretIoLimits.REQUEST_TOOL_NAME)
-                        Json.encodeToString<com.promenar.infinity.domain.secret.SecretInputOutcome>(com.promenar.infinity.domain.secret.SecretInputOutcome.Cancelled)
-                    else if (entry.toolName == "session_branch") "工作方案未处理，用户已停止本轮。" else AskUserProtocol.failure("ASK_USER_CANCELLED", "用户未回答并停止了本轮。", "本轮已停止，请勿继续执行。"),
-                    thoughtSignature = messages.getById(entry.assistantMessageId)?.thoughtSignature, createdAt = clock())
-                if (ledger.decideTerminal(sessionId, entry.assistantMessageId, entry.toolCallId,
-                        setOf(ToolLedgerStatus.WAITING_INPUT), ToolLedgerStatus.CANCELLED, result.id, "用户未回答并停止了本轮", clock()) == 1) {
-                    messages.insert(result.toEntity(sessionId)); results += result
-                }
-            }
-        }
-        if (entries.isNotEmpty()) sessions.updateToolApprovalState(sessionId, null, LoopStatus.PAUSED.toSerializedName(), clock())
-        results
-    }
+    private suspend fun cancelInTransaction(sessionId: String, interruptionReason: String? = null): List<Message> =
+        database.withTransaction { interactions.cancel(sessionId, clock(), interruptionReason) }
 
     private fun resumeId(resultId: String) = "$RESUME_PREFIX$resultId"
     private fun digest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

@@ -1,5 +1,13 @@
 package com.promenar.infinity.ui.chat
 
+import com.promenar.infinity.data.branch.BranchSessionService
+import com.promenar.infinity.data.model.LoopStatus
+import com.promenar.infinity.data.repository.interactiveToolNames
+import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
+import com.promenar.infinity.domain.branch.BranchControls
+import com.promenar.infinity.domain.branch.BranchPlanAnswer
+import com.promenar.infinity.domain.branch.PendingBranchPlan
+
 import com.promenar.infinity.ui.production.observeEntry
 import com.promenar.infinity.ui.common.providerDisplayName
 import android.app.Application
@@ -617,9 +625,10 @@ class ChatViewModel(
     private val questionSubmissionLock = Any()
     private val questionSubmissions = mutableSetOf<com.promenar.infinity.domain.ask.PendingQuestion>()
     private var lastAnsweredQuestion: com.promenar.infinity.domain.ask.PendingQuestion? = null
-    private val questionResumptionAttempts = mutableMapOf<String, String>()
-    private val questionResumeMutexes = ConcurrentHashMap<String, Mutex>()
-    private fun questionResumeMutex(sessionId: String) = questionResumeMutexes.getOrPut(sessionId) { Mutex() }
+    private val questionResumptionAttempts = ConcurrentHashMap<String, String>()
+    private val resumptionInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val interactiveSubmissions = InteractiveSubmissions(_currentSessionId)
+    val interactiveSubmission: StateFlow<InteractiveSubmissionState?> = interactiveSubmissions.state
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val pendingQuestion: StateFlow<com.promenar.infinity.domain.ask.PendingQuestion?> = _currentSessionId
         .flatMapLatest { sessionId -> if (sessionId == null) flowOf(null) else askUserLedger.observePending(sessionId) }
@@ -642,6 +651,24 @@ class ChatViewModel(
         },
         ioDispatcher = Dispatchers.IO,
         failureText = { stringResourceResolver(R.string.secret_io_failed) },
+        onSubmissionStarted = { expected ->
+            acceptInteractiveSubmission(expected.sessionId, expected.assistantMessageId, expected.toolCallId,
+                InteractiveSubmissionKind.SECRET_INPUT, expected.destinationLabel, expected.isAsync)
+        },
+        onSubmissionFailed = { expected, hasNoReceipt ->
+            interactiveSubmissions.find(InteractiveSubmissions.Key(expected.sessionId, expected.assistantMessageId,
+                expected.toolCallId, InteractiveSubmissionKind.SECRET_INPUT))
+                ?.let(interactiveSubmissions::clear)
+            if (hasNoReceipt && _currentSessionId.value == expected.sessionId)
+                _error.value = stringResourceResolver(R.string.secret_io_failed)
+        },
+        onSubmissionPersisted = { expected ->
+            interactiveSubmissions.find(InteractiveSubmissions.Key(expected.sessionId, expected.assistantMessageId,
+                expected.toolCallId, InteractiveSubmissionKind.SECRET_INPUT))?.let { markInteractivePersisted(it) }
+        },
+        onSettledForResume = { sessionId, _, _ ->
+            launchQuestionResumption(sessionId)
+        },
     )
     /** 本会话等待用户输入的保密请求；卡片与 `ask_user` 提问卡在同一位置。 */
     internal val pendingSecretInput: StateFlow<com.promenar.infinity.domain.secret.PendingSecretInput?> = secretIo.pending
@@ -660,6 +687,51 @@ class ChatViewModel(
     internal fun cancelSecretInput(expected: com.promenar.infinity.domain.secret.PendingSecretInput) = secretIo.cancel(expected)
 
     internal fun completeSecretInputWithGitHubLogin() = secretIo.completeWithGitHubLogin()
+
+    internal fun interactiveBranchControls(controls: BranchControls): BranchControls {
+        val service = controls as? BranchSessionService ?: return controls
+        return object : BranchControls by controls {
+            override suspend fun resolvePlan(pending: PendingBranchPlan, answer: BranchPlanAnswer) {
+                val entry = acceptInteractiveSubmission(pending.sessionId, pending.assistantMessageId, pending.toolCallId,
+                    InteractiveSubmissionKind.BRANCH_PLAN, pending.plan.title, pending.isAsync) ?: return
+                var persisted = false
+                try {
+                    service.resolvePlan(pending, answer) { settlement ->
+                        persisted = true
+                        markInteractivePersisted(entry, settlement.continuation?.assistant?.id)
+                        if (settlement.continuation != null) launchQuestionResumption(pending.sessionId, entry)
+                    }
+                    if (!persisted) throw IllegalStateException("工作方案已变化或已经处理")
+                } catch (cancelled: CancellationException) {
+                    interactiveSubmissions.clear(entry)
+                    throw cancelled
+                } catch (_: Exception) {
+                    interactiveSubmissions.clear(entry)
+                    if (_currentSessionId.value == pending.sessionId)
+                        _error.value = stringResourceResolver(R.string.chat_branch_failed)
+                } finally {
+                    if (!persisted) interactiveSubmissions.clear(entry)
+                }
+            }
+        }
+    }
+
+    private fun acceptInteractiveSubmission(
+        sessionId: String, assistantId: String, toolCallId: String, kind: InteractiveSubmissionKind, summary: String, isAsync: Boolean,
+    ): InteractiveSubmissions.Entry? = interactiveSubmissions.accept(
+        InteractiveSubmissions.Key(sessionId, assistantId, toolCallId, kind),
+        summary,
+        isAsync,
+        generationCoordinator.observe(sessionId).value,
+    )
+
+    private fun markInteractivePersisted(entry: InteractiveSubmissions.Entry, continuationId: String? = null) {
+        val task = generationCoordinator.observe(entry.key.sessionId).value
+        interactiveSubmissions.persisted(entry, continuationId, task)
+        task?.let {
+            interactiveSubmissions.refresh(mapOf(entry.key.sessionId to it))
+        }
+    }
 
     /** 设备验证通过后取值；调用方用完立即清零。 */
     internal fun revealSecret(card: com.promenar.infinity.domain.secret.SecretOutputCard): CharArray? = secretIo.reveal(card)
@@ -1021,26 +1093,14 @@ class ChatViewModel(
             val resumptions = _currentSessionId.flatMapLatest { sessionId ->
                 if (sessionId != null) questionResumptionAttempts.remove(sessionId)
                 if (sessionId == null) flowOf(null)
-                // 并发上限由协调器排队处理，这里只等本会话的提问任务退出。
                 else combine(askUserLedger.observeResumption(sessionId), generationCoordinator.observe(sessionId)) { resumption, task ->
-                    sessionId.takeIf {
-                        resumption != null && (task == null || task.assistantMessageId != resumption.assistant.id ||
-                            task.phase in TERMINAL_GENERATION_PHASES)
-                    }
-                }
+                    resumption?.takeIf {
+                        task == null || task.phase in FOREGROUND_STOPPING_PHASES ||
+                            task.assistantMessageId == it.result.parentMessageId
+                    }?.let { sessionId to it.assistant.id }
+                }.distinctUntilChanged()
             }
-            resumptions.collect { sessionId ->
-                // 页面观察器只派发恢复；同会话由恢复锁去重，其它会话不等待旧任务收尾。
-                if (sessionId != null) viewModelScope.launch {
-                    try {
-                        resumeAfterQuestion(sessionId)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        _error.value = stringResourceResolver(R.string.ask_user_resume_failed)
-                    }
-                }
-            }
+            resumptions.collect { candidate -> candidate?.let { (sessionId, _) -> launchQuestionResumption(sessionId) } }
         }
         viewModelScope.launch {
             _currentSessionId.collectLatest { sessionId ->
@@ -1217,7 +1277,8 @@ class ChatViewModel(
             }
         }
         viewModelScope.launch {
-            generationCoordinator.sessions.collect {
+            generationCoordinator.sessions.collect { tasks ->
+                interactiveSubmissions.refresh(tasks)
                 replacingMessagesBySession.forEach { (sessionId, entry) ->
                     val task = generationCoordinator.sessions.value[sessionId]
                     if (task?.taskId != entry.first || task.phase in FOREGROUND_STOPPING_PHASES) {
@@ -1228,6 +1289,7 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             _currentSessionId.collectLatest { sessionId ->
+                interactiveSubmissions.refresh(generationCoordinator.sessions.value)
                 _generationPhase.value = null
                 if (sessionId == null) return@collectLatest
                 var observedTaskId: String? = null
@@ -2389,25 +2451,40 @@ class ChatViewModel(
                 com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT,
                 com.promenar.infinity.data.model.LoopStatus.INPUT_ANSWERED,
             )) return
-        terminateSessionWork(sessionId)
+        terminateSessionWork(sessionId, cancelAsyncInteractions = false)
     }
 
     /** 终止当前任务时同步审批终态，并在不可取消的 IO 清理中关闭该会话的 SSH owner。 */
-    private suspend fun terminateSessionWork(sessionId: String) {
+    private suspend fun terminateSessionWork(sessionId: String, cancelAsyncInteractions: Boolean = true) {
         // 准备锁等待期间可能登记了续跑任务，获锁后必须再次同步取消。
-        generationCoordinator.observe(sessionId).value?.let {
-            generationCoordinator.cancel(it.taskId, com.promenar.infinity.domain.generation.CancellationReason.USER)
-        }
-        try {
-            if (store.getSession(sessionId)?.loopStatus in setOf(
-                    com.promenar.infinity.data.model.LoopStatus.WAITING_FOR_INPUT,
-                    com.promenar.infinity.data.model.LoopStatus.INPUT_ANSWERED,
-                ) || pendingQuestion.value?.sessionId == sessionId) {
-                generationCoordinator.cancelAndJoinSession(sessionId, com.promenar.infinity.domain.generation.CancellationReason.USER)
-                askUserLedger.cancel(sessionId).forEach { messageManager.mirrorPersistedMessage(sessionId, it) }
+        fun cancelCurrentTask() {
+            generationCoordinator.observe(sessionId).value?.let {
+                generationCoordinator.cancel(it.taskId, com.promenar.infinity.domain.generation.CancellationReason.USER)
             }
-            // 停止本轮时一并关闭仍在等待的保密输入卡，协调器把“已取消”交回 Agent。
-            secretIo.cancelForSession(sessionId)
+        }
+        suspend fun closeInteractionLedger() {
+            val results = if (cancelAsyncInteractions) askUserLedger.cancel(sessionId) else askUserLedger.cancelBlocking(sessionId)
+            results.forEach { messageManager.mirrorPersistedMessage(sessionId, it) }
+        }
+        cancelCurrentTask()
+        try {
+            val session = store.getSession(sessionId)
+            val waitingForInput = session?.loopStatus in setOf(LoopStatus.WAITING_FOR_INPUT, LoopStatus.INPUT_ANSWERED) ||
+                pendingQuestion.value?.let { !it.isAsync && it.sessionId == sessionId } == true
+            val mayHaveAsyncInput = cancelAsyncInteractions && (session == null || session.messages.any { message ->
+                message.toolCalls.orEmpty().any { it.name in interactiveToolNames && hasAsyncInteractiveWait(it.arguments) }
+            })
+            if (waitingForInput) generationCoordinator.cancelAndJoinSession(sessionId, com.promenar.infinity.domain.generation.CancellationReason.USER)
+            if ((waitingForInput || mayHaveAsyncInput) &&
+                !com.promenar.infinity.startup.StartupWriteBarrier.isSubsystemIsolated(com.promenar.infinity.startup.StartupSubsystem.TOOL_LEDGER)
+            ) {
+                if (mayHaveAsyncInput) store.turnAdmission.withLock(sessionId) {
+                    // 邮箱空闲唤醒与显式停止共用准入锁，期间可能已经登记新任务。
+                    cancelCurrentTask()
+                    closeInteractionLedger()
+                } else closeInteractionLedger()
+            }
+            interactiveSubmissions.clearSession(sessionId)
             if (store.getSession(sessionId)?.approvalRequest != null) {
                 try {
                     approvalManager.cancelPendingApproval(sessionId)
@@ -2502,55 +2579,145 @@ class ChatViewModel(
                 com.promenar.infinity.ui.chat.manager.AskUserValidation.answer(expected.request, frozenAnswer) != null ||
                 !questionSubmissions.add(expected)) return false
         }
+        val summary = when {
+            frozenAnswer.skipped -> "已跳过"
+            else -> (frozenAnswer.answers.values.flatten() + listOfNotNull(frozenAnswer.other?.let { "已填写补充回答" }))
+                .joinToString("、").take(160)
+        }
+        val entry = acceptInteractiveSubmission(expected.sessionId, expected.assistantMessageId, expected.toolCallId,
+            InteractiveSubmissionKind.ASK_USER, summary, expected.isAsync)
+        if (entry == null) {
+            synchronized(questionSubmissionLock) { questionSubmissions.remove(expected) }
+            return false
+        }
         viewModelScope.launch {
+            var persisted = false
             try {
-                sendPreparationMutex(expected.sessionId).withLock {
-                    val result = askUserLedger.answer(expected, frozenAnswer) ?: return@launch
+                val needsIdleWait = sendPreparationMutex(expected.sessionId).withLock {
+                    val result = askUserLedger.answer(expected, frozenAnswer)
+                        ?: error("提问已变化或已经处理")
+                    persisted = true
+                    markInteractivePersisted(entry, result.continuation?.assistant?.id)
                     synchronized(questionSubmissionLock) { lastAnsweredQuestion = expected }
                     messageManager.mirrorPersistedMessage(expected.sessionId, result.result)
-                    messageManager.mirrorPersistedMessage(expected.sessionId, result.assistant)
-                    store.updateSession(expected.sessionId) { it.copy(loopStatus = com.promenar.infinity.data.model.LoopStatus.INPUT_ANSWERED) }
+                    val continuation = result.continuation ?: return@withLock false
+                    messageManager.mirrorPersistedMessage(expected.sessionId, continuation.assistant)
+                    store.updateSession(expected.sessionId) { it.copy(loopStatus = LoopStatus.INPUT_ANSWERED) }
+                    val oldPhase = generationCoordinator.observe(expected.sessionId).value?.phase
+                    if (oldPhase == GenerationPhase.WAITING_INPUT || oldPhase == GenerationPhase.WAITING_APPROVAL)
+                        return@withLock true
+                    // 旧任务已退出时，在本次准备租约内直接续跑。
+                    !tryStartQuestionResumption(expected.sessionId, continuation.assistant.id, entry)
                 }
-                resumeAfterQuestion(expected.sessionId)
+                if (needsIdleWait) launchQuestionResumption(expected.sessionId, entry)
             } catch (cancelled: CancellationException) {
+                interactiveSubmissions.clear(entry)
                 throw cancelled
             } catch (_: Exception) {
-                _error.value = stringResourceResolver(R.string.ask_user_answer_failed)
+                interactiveSubmissions.clear(entry)
+                if (_currentSessionId.value == expected.sessionId)
+                    _error.value = stringResourceResolver(
+                        if (persisted) R.string.ask_user_resume_failed else R.string.ask_user_answer_failed,
+                    )
             } finally {
+                if (!persisted) interactiveSubmissions.clear(entry)
                 synchronized(questionSubmissionLock) { questionSubmissions.remove(expected) }
             }
         }
         return true
     }
 
-    private suspend fun resumeAfterQuestion(sessionId: String) = questionResumeMutex(sessionId).withLock {
-        val continuation = askUserLedger.resumption(sessionId) ?: return@withLock
-        val task = generationCoordinator.observe(sessionId).value
-        if (task?.assistantMessageId == continuation.assistant.id && task.phase !in TERMINAL_GENERATION_PHASES) return@withLock
-        if (task?.phase == GenerationPhase.WAITING_INPUT) generationCoordinator.awaitSessionIdle(sessionId)
-        else if (task != null && task.phase !in TERMINAL_GENERATION_PHASES) return@withLock
-        sendPreparationMutex(sessionId).withLock questionStart@ {
-            // 等待旧任务释放期间可能已经停止、删除或被其它操作处理，不能使用此前读出的对象启动。
-            val current = askUserLedger.resumption(sessionId) ?: return@questionStart
-            if (current.assistant.id != continuation.assistant.id || questionResumptionAttempts[sessionId] == current.assistant.id) return@questionStart
-            questionResumptionAttempts[sessionId] = current.assistant.id
-            messageManager.mirrorPersistedMessage(sessionId, current.result)
-            messageManager.mirrorPersistedMessage(sessionId, current.assistant)
+    private fun launchQuestionResumption(sessionId: String, entry: InteractiveSubmissions.Entry? = null) {
+        viewModelScope.launch {
             try {
-                val result = generateMessage(sessionId, current.user.content, isResumption = true,
-                    existingAssistantMsgId = current.assistant.id, userMsgId = current.user.id,
-                    userContent = current.user.content, generationRequestId = current.assistant.id)
-                if (result is com.promenar.infinity.domain.generation.StartGenerationResult.Rejected) {
-                    _error.value = stringResourceResolver(R.string.ask_user_resume_failed)
-                } else if (result is com.promenar.infinity.domain.generation.StartGenerationResult.Busy) {
-                    questionResumptionAttempts.remove(sessionId)
-                }
+                resumeAfterQuestion(sessionId)
             } catch (cancelled: CancellationException) {
+                entry?.let(interactiveSubmissions::clear)
                 throw cancelled
             } catch (_: Exception) {
-                _error.value = stringResourceResolver(R.string.ask_user_resume_failed)
+                entry?.let(interactiveSubmissions::clear)
+                if (_currentSessionId.value == sessionId) _error.value = stringResourceResolver(R.string.ask_user_resume_failed)
             }
         }
+    }
+
+    private suspend fun resumeAfterQuestion(sessionId: String) {
+        val continuation = askUserLedger.resumption(sessionId) ?: return
+        val continuationId = continuation.assistant.id
+        if (!resumptionInFlight.add(continuationId)) return
+        var submission: InteractiveSubmissions.Entry? = null
+        try {
+            val callId = continuation.result.toolCallId
+            val kind = when (continuation.result.name) {
+                "ask_user" -> InteractiveSubmissionKind.ASK_USER
+                "request_secret" -> InteractiveSubmissionKind.SECRET_INPUT
+                "session_branch" -> InteractiveSubmissionKind.BRANCH_PLAN
+                else -> null
+            }
+            val originAssistantId = continuation.result.parentMessageId
+            if (callId != null && kind != null && originAssistantId != null) {
+                submission = interactiveSubmissions.find(InteractiveSubmissions.Key(sessionId, originAssistantId, callId, kind))
+            }
+            val task = generationCoordinator.observe(sessionId).value
+            if (task?.assistantMessageId == continuation.assistant.id && task.phase !in TERMINAL_GENERATION_PHASES) return
+            if (task != null && task.phase !in FOREGROUND_STOPPING_PHASES &&
+                task.assistantMessageId != originAssistantId) return
+            while (true) {
+                // 等待旧任务和资源退出时不持有发送准备锁或轮次准入锁。
+                generationCoordinator.awaitSessionIdle(sessionId)
+                val settled = sendPreparationMutex(sessionId).withLock {
+                    tryStartQuestionResumption(sessionId, continuationId, submission)
+                }
+                if (settled) return
+                kotlinx.coroutines.yield()
+            }
+        } catch (failure: Exception) {
+            submission?.let(interactiveSubmissions::clear)
+            throw failure
+        } finally {
+            resumptionInFlight.remove(continuationId)
+        }
+    }
+
+    private suspend fun tryStartQuestionResumption(
+        sessionId: String,
+        assistantId: String,
+        submission: InteractiveSubmissions.Entry?,
+    ): Boolean = store.turnAdmission.withLock(sessionId) {
+        if (questionResumptionAttempts[sessionId] == assistantId) return@withLock true
+        if (generationCoordinator.isSessionBusy(sessionId)) return@withLock false
+        val current = askUserLedger.resumption(sessionId)?.takeIf { it.assistant.id == assistantId }
+        if (current == null) {
+            submission?.let(interactiveSubmissions::clear)
+            return@withLock true
+        }
+        submission?.diagnostic("old_task_idle")
+        messageManager.mirrorPersistedMessage(sessionId, current.result)
+        messageManager.mirrorPersistedMessage(sessionId, current.assistant)
+        questionResumptionAttempts[sessionId] = assistantId
+        val result = try {
+            generateMessage(sessionId, current.user.content, isResumption = true,
+                existingAssistantMsgId = assistantId, userMsgId = current.user.id,
+                userContent = current.user.content, generationRequestId = assistantId)
+        } catch (failure: Exception) {
+            questionResumptionAttempts.remove(sessionId, assistantId)
+            throw failure
+        }
+        val taskId = when (result) {
+            is com.promenar.infinity.domain.generation.StartGenerationResult.Busy -> {
+                questionResumptionAttempts.remove(sessionId, assistantId)
+                return@withLock false
+            }
+            null, is com.promenar.infinity.domain.generation.StartGenerationResult.Rejected -> {
+                questionResumptionAttempts.remove(sessionId, assistantId)
+                error("续跑未被生成器接受")
+            }
+            is com.promenar.infinity.domain.generation.StartGenerationResult.Started -> result.taskId
+            is com.promenar.infinity.domain.generation.StartGenerationResult.Queued -> result.taskId
+            is com.promenar.infinity.domain.generation.StartGenerationResult.Existing -> result.snapshot.taskId
+        }
+        submission?.let { interactiveSubmissions.started(it, taskId) }
+        true
     }
 
     @Suppress("UNUSED_PARAMETER")

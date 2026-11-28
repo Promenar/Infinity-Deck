@@ -11,6 +11,7 @@ import com.promenar.infinity.domain.tool.ToolSchemaValidator
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import kotlinx.serialization.json.*
+import com.promenar.infinity.domain.tool.interactiveWait
 
 /** 持久化与暂停由生成运行时独占，普通执行入口不能创建输入请求。 */
 class RequestSecretSkill : SkillDefinition {
@@ -20,9 +21,10 @@ class RequestSecretSkill : SkillDefinition {
     override val risk = ToolRisk.SAFE_READ
     override val description = "需要用户提供密码、令牌、API Key 或私钥口令时，使用保密输入卡，值不会交回模型。" +
         "purpose 说明用途；destination 指定已配置的凭据或本会话任务。session_env 允许命令读取，只做逻辑隔离，优先选凭据去向。" +
-        "必须单独调用；同批其它工具不执行，多个请求只受理第一个；同批存在 ask_user 时由 ask_user 批次处理。"
+        "wait 默认 true，阻塞请求须单独调用，同批其它工具不执行。若有独立工作可推进，设 wait=false，后续步骤会收到保存、取消或过期状态。"
     override val parametersSchema = """{"type":"object","additionalProperties":false,"required":["purpose","destination"],"properties":{
         "purpose":{"type":"string","description":"用途，1至200个字符"},
+        "wait":{"type":"boolean","default":true,"description":"是否等待保密输入处理后再继续"},
         "kind":{"type":"string","enum":["password","token","api_key","passphrase","other"]},
         "destination":{"type":"object","additionalProperties":false,"required":["type"],"properties":{
             "type":{"type":"string","enum":["git_credential","ssh_host","provider_api_key","job_input","session_env"]},
@@ -65,7 +67,9 @@ internal object SecretRequestProtocol {
     fun validPurpose(value: String) = value.isNotBlank() && value.length <= SecretIoLimits.MAX_PURPOSE_CHARS
 
     fun decode(arguments: String): SecretInputRequest = try {
-        val raw = Json.decodeFromString<SecretInputRequest>(arguments)
+        val root = Json.parseToJsonElement(arguments) as? JsonObject ?: throw SecretIoFailure("SECRET_INVALID_ARGUMENTS")
+        val wait = root.interactiveWait()
+        val raw = Json.decodeFromJsonElement<SecretInputRequest>(root).copy(wait = wait)
         if (!validPurpose(raw.purpose)) throw SecretIoFailure("SECRET_INVALID_ARGUMENTS")
         val destination = when (val d = raw.destination) {
             is SecretDestination.GitCredential -> d.copy(host = GitCredentialHost.normalize(d.host)

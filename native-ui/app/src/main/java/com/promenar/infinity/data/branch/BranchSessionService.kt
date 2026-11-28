@@ -60,14 +60,31 @@ class BranchSessionService(
     fun observeRunningBranchCount(parentSessionId: String): Flow<Int> = observeBranches(parentSessionId).map {
         it.count { branch -> branch.activity in setOf(BranchActivity.GENERATING, BranchActivity.QUEUED) }
     }
-    override suspend fun resolvePlan(pending: PendingBranchPlan, answer: BranchPlanAnswer) = withContext(Dispatchers.IO) {
-        mailbox.resetForUserInput(pending.sessionId)
-        val result = plans.resolve(pending, answer) ?: return@withContext
-        messages.mirrorPersistedMessage(pending.sessionId, result.continuation.result)
-        messages.mirrorPersistedMessage(pending.sessionId, result.continuation.assistant)
-        store.updateSession(pending.sessionId) { it.copy(loopStatus = LoopStatus.INPUT_ANSWERED) }
-        result.branchSessionId?.let { id -> scope.launch { startBranch(id) } }
-        scope.launch { resumePlan(pending.sessionId) }
+    override suspend fun resolvePlan(pending: PendingBranchPlan, answer: BranchPlanAnswer) {
+        resolvePlan(pending, answer, onSettled = null)
+    }
+
+    internal suspend fun resolvePlan(
+        pending: PendingBranchPlan,
+        answer: BranchPlanAnswer,
+        onSettled: ((com.promenar.infinity.data.repository.InteractiveInputSettlement) -> Unit)?,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val resolution = plans.resolve(pending, answer) ?: return@withContext false
+        val settlement = resolution.settlement
+        onSettled?.invoke(settlement)
+        messages.mirrorPersistedMessage(pending.sessionId, settlement.result)
+        settlement.continuation?.let { messages.mirrorPersistedMessage(pending.sessionId, it.assistant) }
+        store.updateSession(pending.sessionId) { session ->
+            session.copy(
+                loopStatus = if (settlement.continuation != null && session.loopStatus == LoopStatus.WAITING_FOR_INPUT)
+                    LoopStatus.INPUT_ANSWERED else session.loopStatus,
+                sessionAutoWakeCount = 0,
+                sessionAutoProcessingPaused = false,
+            )
+        }
+        resolution.branchSessionId?.let { id -> scope.launch { startBranch(id) } }
+        if (settlement.continuation != null && onSettled == null) scope.launch { resumePlan(pending.sessionId) }
+        true
     }
     suspend fun prepareWorkspace(id: String) = starts.getOrPut(id) { Mutex() }.withLock {
         var session = withContext(Dispatchers.IO) { database.sessionDao().getById(id) } ?: return@withLock
@@ -134,15 +151,20 @@ class BranchSessionService(
     }
     private suspend fun resumePlan(id: String) {
         coordinator.awaitSessionIdle(id)
-        val continuation = questions.resumption(id) ?: return
-        store.getOrLoadSession(id) { load(id) }
-        messages.mirrorPersistedMessage(id, continuation.result)
-        messages.mirrorPersistedMessage(id, continuation.assistant)
-        startTurn(id, continuation.user, continuation.assistant.id)
+        store.turnAdmission.withLock(id) {
+            if (coordinator.isSessionBusy(id)) return@withLock
+            val continuation = questions.resumption(id)?.takeIf { it.result.name == BranchLimits.TOOL_NAME } ?: return@withLock
+            store.getOrLoadSession(id) { load(id) }
+            messages.mirrorPersistedMessage(id, continuation.result)
+            messages.mirrorPersistedMessage(id, continuation.assistant)
+            startAdmittedTurn(id, continuation.user, continuation.assistant.id)
+        }
     }
     private suspend fun startTurn(id: String, user: Message, assistantId: String) = store.turnAdmission.withLock(id) {
-        if (coordinator.isSessionBusy(id)) return@withLock
-        val session = store.getSession(id) ?: return@withLock
+        if (!coordinator.isSessionBusy(id)) startAdmittedTurn(id, user, assistantId)
+    }
+    private suspend fun startAdmittedTurn(id: String, user: Message, assistantId: String) {
+        val session = store.getSession(id) ?: return
         if (session.messages.none { it.id == assistantId }) messages.addMessage(id, Message(id = assistantId,
             role = MessageRole.ASSISTANT, content = "", parentMessageId = user.id, modelId = session.modelId))
         val result = coordinator.start(GenerationRequest(id, assistantId, user.id, user.content, user.userImages.orEmpty(),
@@ -151,7 +173,7 @@ class BranchSessionService(
             is StartGenerationResult.Started -> result.taskId
             is StartGenerationResult.Queued -> result.taskId
             is StartGenerationResult.Existing -> result.snapshot.taskId
-            is StartGenerationResult.Busy -> return@withLock
+            is StartGenerationResult.Busy -> return
             is StartGenerationResult.Rejected -> error("生成器未接受分支续跑请求：${result.error.code}")
         }
         if (assistantId.startsWith("branch_start_")) withContext(Dispatchers.IO) {
@@ -276,7 +298,7 @@ class BranchSessionService(
                         putMessageContentSlice(row.content, args)
                     }.toString()
                 }
-                val internal = listOf(SessionMessageStore.DELIVERY_MESSAGE_NAME, SessionMessageStore.WAKE_MESSAGE_NAME, BranchWorktreeAuthorization.MESSAGE_NAME)
+                val internal = SessionMessageStore.internalMessageNames
                 val before = args["before"]?.jsonPrimitive?.content
                 val after = args["after"]?.jsonPrimitive?.content
                 require(before == null || after == null) { "before 与 after 不能同时使用" }
@@ -303,7 +325,7 @@ class BranchSessionService(
             }
             "session_search" -> {
                 val dao = database.messageDao()
-                val internal = listOf(SessionMessageStore.DELIVERY_MESSAGE_NAME, SessionMessageStore.WAKE_MESSAGE_NAME, BranchWorktreeAuthorization.MESSAGE_NAME)
+                val internal = SessionMessageStore.internalMessageNames
                 val query = args["query"]!!.jsonPrimitive.content
                 val role = args["role"]?.jsonPrimitive?.content
                 val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 20

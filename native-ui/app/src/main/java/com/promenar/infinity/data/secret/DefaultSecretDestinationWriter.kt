@@ -3,6 +3,7 @@ package com.promenar.infinity.data.secret
 import com.promenar.infinity.data.git.remote.GitCredentialHost
 import com.promenar.infinity.data.git.remote.GitCredentialStore
 import com.promenar.infinity.data.jobs.BackgroundJobManager
+import com.promenar.infinity.data.jobs.BackgroundJobRecord
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.ssh.SshHost
 import com.promenar.infinity.data.ssh.SshHostStore
@@ -60,12 +61,20 @@ class DefaultSecretDestinationWriter(
                 if (!job.running) throw SecretIoFailure("SECRET_JOB_NOT_RUNNING")
                 if (job.runnerKind != com.promenar.infinity.domain.jobs.BackgroundJobRunner.LINUX)
                     throw SecretIoFailure("SECRET_JOB_INPUT_UNSUPPORTED")
-                SecretDestinationInfo("后台任务 ${job.id} 的终端")
+                SecretDestinationInfo(jobInputLabel(destination.jobId, job))
             }
             is SecretDestination.SessionEnv -> {
                 if (!SecretIoLimits.SLOT_NAME.matches(destination.name)) throw SecretIoFailure("SECRET_INVALID_SLOT_NAME")
                 SecretDestinationInfo("本会话环境变量 $${destination.name}")
             }
+        }
+    }
+
+    override suspend fun describeHistory(sessionId: String, destination: SecretDestination): SecretDestinationInfo {
+        if (destination !is SecretDestination.JobInput) return describe(sessionId, destination)
+        return withContext(Dispatchers.IO) {
+            val job = jobs().list(sessionId).firstOrNull { it.id == destination.jobId }
+            SecretDestinationInfo(jobInputLabel(destination.jobId, job))
         }
     }
 
@@ -90,4 +99,12 @@ class DefaultSecretDestinationWriter(
             is SecretDestination.SessionEnv -> vault.put(sessionId, destination.name, destination.name.take(SecretIoLimits.MAX_LABEL_CHARS), SecretSource.UserInput, value)
         }
     }
+}
+
+
+internal fun jobInputLabel(jobId: String, job: BackgroundJobRecord?): String {
+    val title = job?.title?.trim()?.takeIf(String::isNotEmpty)
+        ?: job?.summary?.trim()?.takeIf(String::isNotEmpty)
+        ?: jobId.take(8)
+    return "后台任务 $title 的终端"
 }

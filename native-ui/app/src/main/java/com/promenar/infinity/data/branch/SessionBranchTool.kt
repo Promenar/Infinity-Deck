@@ -12,9 +12,10 @@ class SessionBranchTool : SkillDefinition {
     override val name = id
     override val mcpServerId: String? = null
     override val risk = ToolRisk.SESSION_STATE
-    override val description = "提交可独立执行的工作方案，暂停等待用户选择派发到分支、在此执行或拒绝。" +
-        "goal 包含目标与验收。必须单独调用；同批其它工具不会执行。分支最多一层。"
+    override val description = "提交可独立执行的工作方案，由用户选择派发到分支、在此执行或拒绝。" +
+        "goal 包含目标与验收。wait 默认 true，阻塞方案须单独调用，同批其它工具不执行。若有独立工作可推进，设 wait=false，在后续步骤接收用户决定。分支最多一层。"
     override val parametersSchema = """{"type":"object","additionalProperties":false,"required":["title","goal","steps"],"properties":{
+        "wait":{"type":"boolean","default":true,"description":"是否等待用户决定后再继续"},
         "title":{"type":"string"},"goal":{"type":"string"},"steps":{"type":"array","items":{"type":"string"},"description":"1 至 12 个非空步骤"},
         "exclusions":{"type":"string"},"workMode":{"type":"string","enum":["shared","worktree"]},
         "worktree":{"type":"object","additionalProperties":false,"required":["branch","base","directory","reason"],"properties":{

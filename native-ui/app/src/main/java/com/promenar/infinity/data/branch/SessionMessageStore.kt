@@ -3,11 +3,16 @@ package com.promenar.infinity.data.branch
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.*
+import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.repository.INTERACTIVE_OUTCOME_ACK_PREFIX
+import com.promenar.infinity.data.repository.INTERACTIVE_OUTCOME_NAME
+import com.promenar.infinity.data.repository.interactiveOutcomeAck
 import com.promenar.infinity.domain.branch.*
 import com.promenar.infinity.domain.trigger.*
 import com.promenar.infinity.ui.chat.ChatStore
 import com.promenar.infinity.ui.chat.manager.MessageManager
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -31,6 +36,7 @@ class SessionMessageStore(
     private val lane = Mutex()
     private val activeLock = Any()
     private val active = mutableSetOf<String>()
+    private var interactionObserver: Job? = null
     suspend fun send(sourceId: String, targetId: String, entry: SessionMessageEntry, wrapUp: Boolean, sourceSubagentId: String? = null, sourceTitle: String? = null) = withContext(Dispatchers.IO) {
         lane.withLock {
             val prepared = database.withTransaction {
@@ -48,26 +54,14 @@ class SessionMessageStore(
             enqueue(prepared.first, prepared.second, prepared.third)
         }
     }
-    private fun enqueue(source: com.promenar.infinity.data.local.db.entity.SessionEntity,
-                        target: com.promenar.infinity.data.local.db.entity.SessionEntity, message: Message) {
+    private fun enqueue(source: SessionEntity, target: SessionEntity, message: Message) {
         if (!synchronized(activeLock) { active.add(message.id) }) return
-        // 在发送 lane 内同步入桥，直到第一次等待回执才让出；不能把整段等待放进 lane。
+        // 在发送 lane 内同步入桥，直到第一次等待回执才让出。
         scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
             try {
-                val envelope = runCatching { json.decodeFromString<SessionMessageOutbox>(message.content) }.getOrNull() ?: return@launch
                 if (source.agentId != target.agentId) return@launch
-                val received = envelope.entry.copy(direction = SessionMessageEntry.Direction.RECEIVED,
-                    peerId = envelope.sourceSubagentId ?: source.id,
-                    peerTitle = envelope.sourceTitle.ifBlank { source.title },
-                    peerRelation = when {
-                        envelope.sourceSubagentId != null -> SessionMessageEntry.PeerRelation.SUBAGENT
-                        source.parentSessionId == target.id -> SessionMessageEntry.PeerRelation.BRANCH
-                        else -> SessionMessageEntry.PeerRelation.PARENT
-                    })
-                val body = json.encodeToString(received) + if (envelope.wrapUp) "\n请尽快收尾，交回阶段结论与未完成事项。" else ""
-                val request = SystemTurnRequest(target.id, SystemTurnKind.SESSION_MESSAGE,
-                    sourceId = received.peerId, title = received.peerTitle, body = body,
-                    sequence = envelope.sequence, deliveryIds = listOf(message.id))
+                val request = if (message.name == INTERACTIVE_OUTCOME_NAME) interactiveTurn(source, message)
+                    else sessionMessageTurn(source, target, message) ?: return@launch
                 var retryMillis = 250L
                 while (currentCoroutineContext().isActive) {
                     try {
@@ -76,8 +70,10 @@ class SessionMessageStore(
                             outcome is SystemTurnOutcome.Skipped && outcome.reason == SystemTurnSkipReason.SESSION_MISSING) {
                             database.withTransaction {
                                 if (database.sessionDao().getById(source.id) != null && database.messageDao().getById(message.id)?.sessionId == source.id) {
-                                    database.messageDao().insert(Message(id = "session_ack_${message.id}", role = MessageRole.SYSTEM,
-                                        name = DELIVERY_MESSAGE_NAME, content = message.id).toEntity(source.id))
+                                    val ack = if (message.name == INTERACTIVE_OUTCOME_NAME) interactiveOutcomeAck(message)
+                                        else Message(id = "session_ack_${message.id}", role = MessageRole.SYSTEM,
+                                            name = DELIVERY_MESSAGE_NAME, content = message.id)
+                                    if (database.messageDao().getById(ack.id) == null) database.messageDao().insert(ack.toEntity(source.id))
                                 }
                             }
                             return@launch
@@ -95,8 +91,68 @@ class SessionMessageStore(
             } finally { synchronized(activeLock) { active.remove(message.id) } }
         }
     }
+
+    private fun sessionMessageTurn(source: SessionEntity, target: SessionEntity, message: Message): SystemTurnRequest? {
+        val envelope = runCatching { json.decodeFromString<SessionMessageOutbox>(message.content) }.getOrNull() ?: return null
+        val received = envelope.entry.copy(direction = SessionMessageEntry.Direction.RECEIVED,
+            peerId = envelope.sourceSubagentId ?: source.id,
+            peerTitle = envelope.sourceTitle.ifBlank { source.title },
+            peerRelation = when {
+                envelope.sourceSubagentId != null -> SessionMessageEntry.PeerRelation.SUBAGENT
+                source.parentSessionId == target.id -> SessionMessageEntry.PeerRelation.BRANCH
+                else -> SessionMessageEntry.PeerRelation.PARENT
+            })
+        val body = json.encodeToString(received) + if (envelope.wrapUp) "\n请尽快收尾，交回阶段结论与未完成事项。" else ""
+        return SystemTurnRequest(target.id, SystemTurnKind.SESSION_MESSAGE, sourceId = received.peerId,
+            title = received.peerTitle, body = body, sequence = envelope.sequence, deliveryIds = listOf(message.id))
+    }
+
+    private fun interactiveTurn(session: SessionEntity, message: Message): SystemTurnRequest {
+        val sourceId = "${SystemTriggerMessage.INTERACTIVE_SOURCE_PREFIX}${session.id}"
+        val title = "用户交互结果"
+        return SystemTurnRequest(session.id, SystemTurnKind.SESSION_MESSAGE, sourceId, title,
+            body = message.content, deliveryIds = listOf(message.id),
+            delivery = object : SystemTurnDelivery {
+                override suspend fun claim(): SystemTurnDelivery.Claim? = database.withTransaction {
+                    val rows = database.messageDao()
+                    if (rows.getById("$INTERACTIVE_OUTCOME_ACK_PREFIX${message.id}") != null ||
+                        rows.getById(message.id)?.sessionId != session.id) return@withTransaction null
+                    object : SystemTurnDelivery.Claim {
+                        override suspend fun confirm() = Unit
+                        override fun release() = Unit
+                    }
+                }
+            })
+    }
+
+    /** 进入模型安全边界时补齐已落盘记录，避免等待另一协程收到 Room 失效通知。 */
+    internal suspend fun stageInteractiveOutcomes(sessionId: String) = withContext(Dispatchers.IO) {
+        lane.withLock {
+            val outcomes = database.messageDao().getUndeliveredInteractiveOutcomes(sessionId)
+            if (outcomes.isEmpty()) return@withLock
+            val session = database.sessionDao().getById(sessionId) ?: return@withLock
+            outcomes.forEach { enqueue(session, session, it.toDomain()) }
+        }
+    }
+
+    /** Room 事务写入的是持久邮箱，启动恢复和活跃会话共用同一个送达入口。 */
+    private fun observeInteractiveOutcomes() {
+        if (interactionObserver?.isActive == true) return
+        interactionObserver = scope.launch(Dispatchers.IO) {
+            database.messageDao().observeUndeliveredInteractiveOutcomes().collect { outcomes ->
+                lane.withLock {
+                    for ((sessionId, rows) in outcomes.groupBy { it.sessionId }) {
+                        val session = database.sessionDao().getById(sessionId) ?: continue
+                        rows.forEach { enqueue(session, session, it.toDomain()) }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun recover() = withContext(Dispatchers.IO) {
         lane.withLock {
+            observeInteractiveOutcomes()
             database.sessionDao().getAll().forEach { session ->
                 val rows = database.messageDao().getBySession(session.id)
                 val confirmed = rows.filter { it.name == DELIVERY_MESSAGE_NAME }.mapTo(hashSetOf()) { it.content }
@@ -117,6 +173,8 @@ class SessionMessageStore(
     /** 仅空闲时的新消息轮计数，步骤插入不计；同一持久消息的恢复不二次累加。 */
     suspend fun admitWake(sessionId: String, userId: String, kind: SystemTurnKind): Boolean = withContext(Dispatchers.IO) {
         if (kind != SystemTurnKind.SESSION_MESSAGE) return@withContext true
+        val sourceId = database.messageDao().getById(userId)?.let { SystemTriggerMessage.parse(it.content)?.sourceId }
+        if (sourceId?.startsWith(SystemTriggerMessage.INTERACTIVE_SOURCE_PREFIX) == true) return@withContext true
         var marker: Message? = null
         val allowed = database.withTransaction {
             val session = database.sessionDao().getById(sessionId) ?: return@withTransaction false
@@ -154,7 +212,9 @@ class SessionMessageStore(
         const val DELIVERY_MESSAGE_NAME = "session_message_delivery"
         const val WAKE_MESSAGE_NAME = "session_message_wake"
         const val PAUSED_MESSAGE_NAME = "session_auto_processing_paused"
-        fun isInternal(name: String?) = name in setOf(DELIVERY_MESSAGE_NAME, WAKE_MESSAGE_NAME, BranchWorktreeAuthorization.MESSAGE_NAME)
+        internal val internalMessageNames = listOf(DELIVERY_MESSAGE_NAME, WAKE_MESSAGE_NAME,
+            BranchWorktreeAuthorization.MESSAGE_NAME, INTERACTIVE_OUTCOME_NAME, SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME)
+        fun isInternal(name: String?) = name in internalMessageNames
         /**
          * 只在会话记录里显示的条目：发送副本、发给子代理的记录与自动处理暂停标记。它们以 SYSTEM 角色写在工具调用与结果之间，
          * 不能作为用户轮次边界，也不进入模型历史（发送内容已在 `session_send` 调用参数中）。

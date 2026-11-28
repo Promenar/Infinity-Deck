@@ -22,6 +22,7 @@ data class AskUserQuestion(
 @Serializable
 data class AskUserRequest(
     val questions: List<AskUserQuestion>,
+    val wait: Boolean = true,
 )
 
 /**
@@ -42,6 +43,7 @@ data class PendingQuestion(
     val assistantMessageId: String,
     val toolCallId: String,
     val request: AskUserRequest,
+    val isAsync: Boolean = false,
 )
 
 object AskUserLimits {

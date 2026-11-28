@@ -381,7 +381,7 @@ class DefaultChatGenerationRuntimeTest {
     @Test fun `提问事务返回时取消也关闭已创建的待回答状态`() = runTest {
         val ledger = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository>()
         coEvery { ledger.consumeResumption(any(), any()) } returns false
-        coEvery { ledger.cancel("skills-session") } returns emptyList()
+        coEvery { ledger.cancelRequest("skills-session", "assistant", "q") } returns emptyList()
         coEvery { ledger.createBatch(any(), any(), any(), any()) } coAnswers {
             kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!.cancel()
             com.promenar.infinity.data.repository.AskUserBatchResult(null, emptyList())
@@ -397,7 +397,7 @@ class DefaultChatGenerationRuntimeTest {
         task.join()
 
         assertThat(task.isCancelled).isTrue()
-        coVerify(exactly = 1) { ledger.cancel("skills-session") }
+        coVerify(exactly = 1) { ledger.cancelRequest("skills-session", "assistant", "q") }
         coVerify(exactly = 0) { fixture.executor.executeTools(any(), any(), any(), any(), any(), any()) }
     }
 
@@ -2537,6 +2537,115 @@ class DefaultChatGenerationRuntimeTest {
             .isEqualTo(com.promenar.infinity.domain.generation.GenerationToolUsage(rounds = 2, calls = 3, tokens = 6, tokensEstimated = true))
         assertThat(consumedToolUsageInTurn(messages, request.copy(userMessageId = null)))
             .isEqualTo(com.promenar.infinity.domain.generation.GenerationToolUsage())
+    }
+
+    @Test fun `异步结果只在工具步骤边界送达模型并保留一次工具配对`() = runTest {
+        val bridge = com.promenar.infinity.data.trigger.SubagentCompletionSteering(backgroundScope)
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, subagentCompletions = bridge)
+        val request = fixture.request
+        val marker = com.promenar.infinity.domain.trigger.SystemTriggerMessage.INTERACTIVE_DELIVERY_NAME
+        val call = com.promenar.infinity.data.model.ToolCall("read", "read_file", "{}")
+        fixture.store.updateSession(request.sessionId) { session ->
+            session.copy(messages = session.messages.map {
+                if (it.id == request.assistantMessageId) it.copy(toolCalls = listOf(call)) else it
+            })
+        }
+        fixture.runtime.buildContext(request)
+        coEvery { fixture.executor.executeTools(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            bridge.enqueue(com.promenar.infinity.domain.trigger.SystemTurnRequest(
+                request.sessionId, com.promenar.infinity.domain.trigger.SystemTurnKind.SESSION_MESSAGE,
+                "interactive:${request.sessionId}", "用户交互结果", """{"interaction_id":"q","result":{"skipped":true}}""",
+                deliveryIds = listOf("outcome-q"),
+            ), com.promenar.infinity.data.trigger.SystemTurnAdmissionTicket())
+            assertThat(fixture.store.getSession(request.sessionId)!!.messages.none { it.name == marker }).isTrue()
+            fixture.store.updateSession(request.sessionId) { session ->
+                session.copy(messages = session.messages + Message("done", MessageRole.TOOL, "done",
+                    parentMessageId = request.assistantMessageId, toolCallId = call.id, name = call.name))
+            }
+        }
+        assertThat(fixture.runtime.handleTools(request, listOf(GenerationToolCall(call.id, call.name, call.arguments))))
+            .isEqualTo(GenerationToolDecision.CONTINUE)
+        fixture.runtime.prepareContinuation(request)
+        val session = fixture.store.getSession(request.sessionId)!!
+        assertThat(session.messages.count { it.name == marker }).isEqualTo(1)
+        assertThat(com.promenar.infinity.data.branch.SessionMessageStore.isInternal(marker)).isTrue()
+        val history = DefaultChatGenerationContentStrategy(mockk(relaxed = true), null)
+            .buildProtocolMessages(session, "", request.userMessageId, emptySet(), null)
+        assertThat(history.map { it.role }).containsExactly("user", "assistant", "tool", "user").inOrder()
+        assertThat(history.single { it.role == "tool" }.toolCallId).isEqualTo("read")
+        assertThat(history.last().content).contains("interaction_id")
+    }
+
+    @Test fun `保密请求事务返回时取消走保密账本`() = runTest {
+        val secret = mockk<com.promenar.infinity.data.secret.SecretInputLedgerRepository>()
+        val ask = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository>(relaxed = true)
+        coEvery { secret.cancelForSession("skills-session", any(), "secret") } returns emptyList()
+        coEvery { secret.createBatch(any(), any(), any(), any()) } coAnswers {
+            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!.cancel()
+            com.promenar.infinity.data.secret.SecretInputBatchResult(null, emptyList())
+        }
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, toolNames = listOf("request_secret"), askLedger = ask, secretLedger = secret)
+        fixture.runtime.buildContext(fixture.request)
+        val task = launch {
+            fixture.runtime.handleTools(fixture.request, listOf(GenerationToolCall("secret", "request_secret", "{}")))
+        }
+        task.join()
+        assertThat(task.isCancelled).isTrue()
+        coVerify(exactly = 1) { secret.cancelForSession("skills-session", fixture.request.assistantMessageId, "secret") }
+        coVerify(exactly = 0) { ask.cancel(any(), any()) }
+    }
+
+    @Test fun `异步提问与普通工具分流且审批持久化保留全部调用`() = runTest {
+        val ask = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository>(relaxed = true)
+        coEvery { ask.createBatch(any(), any(), any(), any()) } returns
+            com.promenar.infinity.data.repository.AskUserBatchResult(null, emptyList())
+        val tools = mockk<ToolExecutionLedger>(relaxed = true)
+        coEvery { tools.createToolApproval(any(), any(), any(), any(), any()) } returns
+            com.promenar.infinity.data.repository.ToolApprovalCreation.CREATED
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, toolNames = listOf("ask_user", "read_file", "shell_exec"),
+            askLedger = ask, toolLedger = tools)
+        fixture.runtime.buildContext(fixture.request)
+        val calls = listOf(GenerationToolCall("q", "ask_user", """{"wait":false}"""),
+            GenerationToolCall("read", "read_file", "{}"),
+            GenerationToolCall("write", "shell_exec", """{"command":"touch wp2-test"}"""))
+        assertThat(fixture.runtime.handleTools(fixture.request, calls)).isEqualTo(GenerationToolDecision.WAIT_FOR_APPROVAL)
+        coVerify(exactly = 1) { ask.createBatch(any(), any(), match { it.map { call -> call.id } == listOf("q") }, any()) }
+        coVerify(exactly = 1) { fixture.executor.executeTools(any(), any(),
+            match { it.map { call -> call.id } == listOf("read", "write") }, any(), any(), any(), any()) }
+        coVerify(exactly = 1) { tools.createToolApproval(any(), any(),
+            match { it.map { call -> call.id } == listOf("q", "read", "write") }, setOf("write"), any()) }
+    }
+
+    @Test fun `同批有阻塞提问时沿用批次独占规则`() = runTest {
+        val ask = mockk<com.promenar.infinity.data.repository.AskUserLedgerRepository>()
+        val secret = mockk<com.promenar.infinity.data.secret.SecretInputLedgerRepository>()
+        coEvery { ask.consumeResumption(any(), any()) } returns false
+        coEvery { ask.createBatch(any(), any(), any(), any()) } returns
+            com.promenar.infinity.data.repository.AskUserBatchResult(null, emptyList())
+        val catalog = mockk<com.promenar.infinity.data.skills.SkillCatalog> {
+            coEvery { scan(any()) } returns com.promenar.infinity.data.skills.SkillSnapshot(null, emptyList())
+        }
+        val fixture = skillsFixture(catalog, toolNames = listOf("ask_user", "request_secret", "read_file"),
+            askLedger = ask, secretLedger = secret)
+        fixture.runtime.buildContext(fixture.request)
+        val calls = listOf(GenerationToolCall("secret", "request_secret", """{"wait":false}"""),
+            GenerationToolCall("question", "ask_user", "{}"), GenerationToolCall("read", "read_file", "{}"))
+
+        fixture.runtime.handleTools(fixture.request, calls)
+
+        coVerify(exactly = 1) { ask.createBatch(any(), any(), match { it.map { call -> call.id } ==
+            listOf("secret", "question", "read") }, any()) }
+        coVerify(exactly = 0) { secret.createBatch(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { fixture.executor.executeTools(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun `流结束时已有插队则特殊交互工具整批跳过`() = runTest {

@@ -200,6 +200,22 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY created_at ASC, rowid ASC")
     fun observeBySession(sessionId: String): Flow<List<MessageEntity>>
 
+    @Query("""
+        SELECT outcome.* FROM messages AS outcome
+        WHERE outcome.name = 'interactive_outcome' AND outcome.role = 'system'
+          AND NOT EXISTS (SELECT 1 FROM messages WHERE id = 'interactive_ack_' || outcome.id)
+        ORDER BY outcome.created_at, outcome.rowid
+    """)
+    fun observeUndeliveredInteractiveOutcomes(): Flow<List<MessageEntity>>
+
+    @Query("""
+        SELECT outcome.* FROM messages AS outcome
+        WHERE outcome.session_id = :sessionId AND outcome.name = 'interactive_outcome' AND outcome.role = 'system'
+          AND NOT EXISTS (SELECT 1 FROM messages WHERE id = 'interactive_ack_' || outcome.id)
+        ORDER BY outcome.created_at, outcome.rowid
+    """)
+    suspend fun getUndeliveredInteractiveOutcomes(sessionId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY created_at ASC, rowid ASC")
     suspend fun getBySession(sessionId: String): List<MessageEntity>
 

@@ -7,10 +7,14 @@ import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.*
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
+import com.promenar.infinity.data.repository.InteractiveInputLedger
+import com.promenar.infinity.data.repository.INTERACTIVE_OUTCOME_NAME
+import com.promenar.infinity.data.repository.isAsyncInteraction
 import com.promenar.infinity.data.repository.ToolInvocationIdentityFactory
 import com.promenar.infinity.data.repository.ToolInvocationIdentityResolution
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.secret.*
+import com.promenar.infinity.domain.tool.hasAsyncInteractiveWait
 import com.promenar.infinity.startup.StartupSubsystem
 import com.promenar.infinity.startup.StartupWriteBarrier
 import com.promenar.infinity.ui.chat.manager.skills.SecretRequestProtocol
@@ -24,6 +28,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import java.nio.CharBuffer
 import java.security.MessageDigest
 import java.util.UUID
@@ -40,6 +47,7 @@ class SecretInputLedgerRepository(
     private val ledger = database.toolExecutionLedgerDao()
     private val messages = database.messageDao()
     private val sessions = database.sessionDao()
+    private val interactions = InteractiveInputLedger(database)
     private val localGate = Mutex()
 
     private suspend fun <T> writable(sessionId: String, block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -57,7 +65,7 @@ class SecretInputLedgerRepository(
         .distinctUntilChanged()
         .mapLatest { finished ->
             finished.map { item ->
-                val label = try { destinations.describe(sessionId, item.request.destination).label }
+                val label = try { destinations.describeHistory(sessionId, item.request.destination).label }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { fallbackDestinationLabel(item.request.destination) }
                 SecretInputRecord(sessionId, item.assistantMessageId, item.toolCallId, item.outcome, label,
@@ -72,8 +80,7 @@ class SecretInputLedgerRepository(
 
     private suspend fun pendingInTransaction(sessionId: String): PendingSecretInput? {
         val session = sessions.getById(sessionId) ?: return null
-        if (session.loopStatus != LoopStatus.WAITING_FOR_INPUT.toSerializedName() || session.approvalRequest != null) return null
-        val entry = ledger.getInputForSession(sessionId).singleOrNull { it.status == ToolLedgerStatus.WAITING_INPUT } ?: return null
+        val entry = interactions.pending(session, SecretIoLimits.REQUEST_TOOL_NAME) ?: return null
         if (entry.toolName != SecretIoLimits.REQUEST_TOOL_NAME || entry.runtimeToolId != SecretIoLimits.REQUEST_TOOL_NAME || entry.requiresApproval) return null
         val assistant = messages.getById(entry.assistantMessageId)?.takeIf { it.sessionId == sessionId && it.role == "assistant" } ?: return null
         val calls = assistant.toolCalls?.let { runCatching { Json.decodeFromString<List<ToolCall>>(it) }.getOrNull() } ?: return null
@@ -88,7 +95,7 @@ class SecretInputLedgerRepository(
             catch (_: Exception) { SecretDestinationInfo("去向已不可用") }
         return PendingSecretInput(sessionId, assistant.id, call.id, request, info.label,
             if (request.destination is SecretDestination.SessionEnv) SecretExposure.COMMAND_READABLE else SecretExposure.APP_ONLY,
-            info.needsUsername, info.offersGitHubBrowserLogin, entry.createdAt + SecretIoLimits.INPUT_TIMEOUT_MILLIS)
+            info.needsUsername, info.offersGitHubBrowserLogin, entry.createdAt + SecretIoLimits.INPUT_TIMEOUT_MILLIS, entry.isAsyncInteraction)
     }
 
     /** 与 ask_user 同样独占整个批次，普通工具不会在待输入批次内执行。 */
@@ -98,27 +105,25 @@ class SecretInputLedgerRepository(
                 ?: error("保密输入所属助手消息不存在")
             val session = sessions.getById(sessionId) ?: error("保密输入所属会话不存在")
             val distinct = calls.distinctBy { it.id }
-            val first = distinct.first { it.name == SecretIoLimits.REQUEST_TOOL_NAME }
+            val requests = distinct.filter { it.name == SecretIoLimits.REQUEST_TOOL_NAME }
+            val first = requests.firstOrNull { !hasAsyncInteractiveWait(it.arguments) } ?: requests.first()
+            val async = distinct.size == 1 && hasAsyncInteractiveWait(first.arguments)
             val existing = ledger.getInputForSession(sessionId)
             val persisted = ledger.get(sessionId, assistantMessageId, first.id)
             if (persisted?.status == ToolLedgerStatus.WAITING_INPUT) return@withTransaction SecretInputBatchResult(pendingInTransaction(sessionId), emptyList())
             val decoded = runCatching { SecretRequestProtocol.decode(first.arguments) }
             val identity = availableTool?.takeIf { it.function.name == SecretIoLimits.REQUEST_TOOL_NAME && it.runtimeToolId == SecretIoLimits.REQUEST_TOOL_NAME && it.sourceId == "builtin" }
                 ?.let { ToolInvocationIdentityFactory.fromPreparedToolCall(first, it, requiresApproval = false) } as? ToolInvocationIdentityResolution.Valid
-            val conflict = session.approvalRequest != null || ledger.getAwaitingApprovalForSession(sessionId).isNotEmpty() ||
-                existing.any { it.assistantMessageId != assistantMessageId || it.toolCallId != first.id }
+            val sameToolWaiting = interactions.hasPendingAsyncConflict(sessionId, first.name)
+            val conflict = sameToolWaiting || !async && (session.approvalRequest != null ||
+                ledger.getAwaitingApprovalForSession(sessionId).isNotEmpty() || existing.isNotEmpty())
             val destinationFailure = if (decoded.isSuccess && !conflict && availableTool != null) {
                 try { destinations.describe(sessionId, decoded.getOrThrow().destination); null }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: SecretIoFailure) { failure.code }
                 catch (_: Exception) { "SECRET_DESTINATION_UNAVAILABLE" }
             } else null
-            val previousCalls = if (conflict || existing.isNotEmpty()) assistant.toolCalls?.let {
-                runCatching { Json.decodeFromString<List<ToolCall>>(it) }.getOrNull()
-            }.orEmpty() else emptyList()
-            val previousIds = previousCalls.mapTo(mutableSetOf()) { it.id }
-            check(messages.updateQuestionToolCalls(sessionId, assistantMessageId,
-                Json.encodeToString(previousCalls + distinct.filterNot { it.id in previousIds })) == 1)
+            interactions.persistCalls(assistant, distinct, preserveExisting = async || conflict || existing.isNotEmpty())
             val results = mutableListOf<Message>()
             distinct.forEach { call ->
                 if (ledger.get(sessionId, assistantMessageId, call.id) != null) return@forEach
@@ -136,6 +141,7 @@ class SecretInputLedgerRepository(
                 val result = failure?.let { Message(id = "secret_result_${UUID.randomUUID()}", role = MessageRole.TOOL,
                     content = SecretRequestProtocol.failure(it), toolCallId = call.id, name = call.name,
                     parentMessageId = assistantMessageId, thoughtSignature = assistant.thoughtSignature, createdAt = now) }
+                    ?: if (async) interactions.pendingResult(assistant, call, now) else null
                 val validIdentity = identity?.identity?.takeIf { call.id == first.id }
                 check(ledger.insert(ToolExecutionLedgerEntity(sessionId = sessionId, assistantMessageId = assistantMessageId,
                     toolCallId = call.id, toolName = call.name, runtimeToolId = validIdentity?.runtimeToolId ?: "secret_input_rejected",
@@ -145,10 +151,10 @@ class SecretInputLedgerRepository(
                     resultMessageId = result?.id, error = failure, createdAt = now, updatedAt = now)) != -1L)
                 if (result != null) { messages.insert(result.toEntity(sessionId)); results += result }
             }
-            if (ledger.get(sessionId, assistantMessageId, first.id)?.status == ToolLedgerStatus.WAITING_INPUT) {
+            if (!async && ledger.get(sessionId, assistantMessageId, first.id)?.status == ToolLedgerStatus.WAITING_INPUT) {
                 check(sessions.updateToolApprovalState(sessionId, null, LoopStatus.WAITING_FOR_INPUT.toSerializedName(), clock()) == 1)
             }
-            SecretInputBatchResult(pendingInTransaction(sessionId), results)
+            SecretInputBatchResult(pendingInTransaction(sessionId)?.takeIf { it.assistantMessageId == assistantMessageId && it.toolCallId == first.id }, results)
         }
     }
 
@@ -177,6 +183,17 @@ class SecretInputLedgerRepository(
         } finally { value.fill('\u0000'); bytes?.fill(0) }
     }
 
+    suspend fun cancelForSession(
+        sessionId: String,
+        assistantMessageId: String? = null,
+        toolCallId: String? = null,
+    ): List<Message> = writable(sessionId) {
+        database.withTransaction {
+            interactions.cancel(sessionId, clock(), toolName = SecretIoLimits.REQUEST_TOOL_NAME,
+                assistantMessageId = assistantMessageId, toolCallId = toolCallId)
+        }
+    }
+
     override suspend fun cancel(expected: PendingSecretInput): SecretInputOutcome? = writable(expected.sessionId) {
         database.withTransaction {
             val current = pendingInTransaction(expected.sessionId) ?: return@withTransaction null
@@ -199,7 +216,9 @@ class SecretInputLedgerRepository(
             clock() >= it.createdAt + SecretIoLimits.INPUT_TIMEOUT_MILLIS }.forEach { entry ->
             writable(entry.sessionId) {
                 database.withTransaction {
-                    pendingInTransaction(entry.sessionId)?.takeIf { clock() >= it.expiresAtMillis }?.let { finish(it, SecretInputOutcome.Expired) }
+                    pendingInTransaction(entry.sessionId)?.takeIf {
+                        it.assistantMessageId == entry.assistantMessageId && it.toolCallId == entry.toolCallId && clock() >= it.expiresAtMillis
+                    }?.let { finish(it, SecretInputOutcome.Expired) }
                 }
             }
         }
@@ -207,13 +226,19 @@ class SecretInputLedgerRepository(
 
     /** 调用方已经持有会话事务；这里不接收任何保密值。 */
     private suspend fun finish(expected: PendingSecretInput, outcome: SecretInputOutcome): SecretInputOutcome? {
+        val now = clock()
+        val content = Json.encodeToString<SecretInputOutcome>(outcome)
+        if (expected.isAsync) {
+            val entry = ledger.get(expected.sessionId, expected.assistantMessageId, expected.toolCallId) ?: return null
+            interactions.finishAsync(entry, content, now) ?: return null
+            return outcome
+        }
         val assistant = messages.getById(expected.assistantMessageId) ?: return null
         val user = assistant.parentMessageId?.let { messages.getById(it) }?.takeIf { it.sessionId == expected.sessionId && it.role == "user" }
             ?: messages.getBySession(expected.sessionId).takeWhile { it.id != assistant.id }.lastOrNull { it.role == "user" }
             ?: error("保密输入缺少所属用户消息")
-        val now = clock()
         val result = Message(id = "secret_result_${UUID.randomUUID()}", role = MessageRole.TOOL,
-            content = Json.encodeToString<SecretInputOutcome>(outcome), toolCallId = expected.toolCallId, name = SecretIoLimits.REQUEST_TOOL_NAME,
+            content = content, toolCallId = expected.toolCallId, name = SecretIoLimits.REQUEST_TOOL_NAME,
             parentMessageId = assistant.id, thoughtSignature = assistant.thoughtSignature, createdAt = now)
         if (ledger.decideTerminal(expected.sessionId, assistant.id, expected.toolCallId, setOf(ToolLedgerStatus.WAITING_INPUT),
                 ToolLedgerStatus.INPUT_ANSWERED, result.id, null, now) != 1) return null
@@ -228,7 +253,7 @@ class SecretInputLedgerRepository(
     }
 
     private fun sameRequest(a: PendingSecretInput, b: PendingSecretInput) = a.sessionId == b.sessionId &&
-        a.assistantMessageId == b.assistantMessageId && a.toolCallId == b.toolCallId && a.request == b.request && a.expiresAtMillis == b.expiresAtMillis
+        a.assistantMessageId == b.assistantMessageId && a.toolCallId == b.toolCallId && a.request == b.request && a.expiresAtMillis == b.expiresAtMillis && a.isAsync == b.isAsync
     private fun failed(code: String) = SecretInputOutcome.Failed(code, "保密信息未保存，请检查去向后重试。")
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 }
@@ -242,26 +267,36 @@ internal data class FinishedSecretRequest(
 
 /** 会话记录里已保存、已取消或已过期的请求，按结果写入顺序；参数被拒绝的失败结果仍以工具行展示。 */
 internal fun finishedSecretRequests(entities: List<MessageEntity>): List<FinishedSecretRequest> {
-    val results = entities.filter { it.role == "tool" && it.name == SecretIoLimits.REQUEST_TOOL_NAME }
+    val results = entities.filter {
+        it.role == "tool" && it.name == SecretIoLimits.REQUEST_TOOL_NAME || it.role == "system" && it.name == INTERACTIVE_OUTCOME_NAME
+    }
     if (results.isEmpty()) return emptyList()
     val assistants = entities.filter { it.role == "assistant" }.associateBy { it.id }
     return results.mapNotNull { result ->
-        val outcome = runCatching { Json.decodeFromString<SecretInputOutcome>(result.content) }.getOrNull()
-            ?.takeUnless { it is SecretInputOutcome.Failed } ?: return@mapNotNull null
+        val envelope = if (result.name == INTERACTIVE_OUTCOME_NAME) {
+            val parsed = runCatching { Json.parseToJsonElement(result.content) as? JsonObject }.getOrNull() ?: return@mapNotNull null
+            if ((parsed["tool"] as? JsonPrimitive)?.content != SecretIoLimits.REQUEST_TOOL_NAME) return@mapNotNull null
+            parsed
+        } else null
+        val toolCallId = (envelope?.get("tool_call_id") as? JsonPrimitive)?.content ?: result.toolCallId
+        val outcome = runCatching {
+            if (envelope == null) Json.decodeFromString<SecretInputOutcome>(result.content)
+            else Json.decodeFromJsonElement<SecretInputOutcome>(envelope.getValue("result"))
+        }.getOrNull()?.takeUnless { it is SecretInputOutcome.Failed } ?: return@mapNotNull null
         val call = assistants[result.parentMessageId]?.toolCalls
             ?.let { runCatching { Json.decodeFromString<List<ToolCall>>(it) }.getOrNull() }
-            ?.firstOrNull { it.id == result.toolCallId && it.name == SecretIoLimits.REQUEST_TOOL_NAME } ?: return@mapNotNull null
+            ?.firstOrNull { it.id == toolCallId && it.name == SecretIoLimits.REQUEST_TOOL_NAME } ?: return@mapNotNull null
         val request = runCatching { SecretRequestProtocol.decode(call.arguments) }.getOrNull() ?: return@mapNotNull null
         FinishedSecretRequest(result.parentMessageId!!, call.id, request, outcome)
     }.distinctBy { it.assistantMessageId to it.toolCallId }
 }
 
-/** 去向已删除或任务已结束时，回执退回到只取自请求参数的描述。 */
+/** 去向不可用时，回执退回到只取自请求参数的描述。 */
 internal fun fallbackDestinationLabel(destination: SecretDestination): String = when (destination) {
     is SecretDestination.GitCredential -> "Git 凭据 · ${destination.host}"
     is SecretDestination.SshHost -> "SSH 主机 · " + if (destination.field == SshSecretField.PASSWORD) "登录密码" else "私钥口令"
     is SecretDestination.ProviderApiKey -> "模型服务商 · API Key"
-    is SecretDestination.JobInput -> "后台任务 ${destination.jobId} 的终端"
+    is SecretDestination.JobInput -> jobInputLabel(destination.jobId, null)
     is SecretDestination.SessionEnv -> "本会话环境变量 $${destination.name}"
 }
 

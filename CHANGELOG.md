@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 
 - Alpine Linux 的 OpenSSH 可经宿主工具桥连接内置 Tailscale。脚本可通过 `INFINITY_TAILNET_CONNECT` 发起 TCP 连接、查询节点地址或判断主机是否属于 Tailnet。
 - 前台命令及让出后的任务持有同一份保活，短命令继续写入总执行记录。Linux 仅在单任务进程树 RSS 连续两次超出预算时熔断，退出码 137 按来源未确认报告。
+- `ask_user`、`request_secret` 和 `session_branch` 支持通过 `wait=false` 异步请求用户操作。Agent 可以继续同一轮的独立工作，并在安全边界接收答复。
+- 交互提交增加即时状态，保密输入完成后直接触发续跑。修复停止生成时关错保密请求及历史回执显示原始任务编号的问题。
 
 ## [0.85.2-beta] - 2026-11-28
 

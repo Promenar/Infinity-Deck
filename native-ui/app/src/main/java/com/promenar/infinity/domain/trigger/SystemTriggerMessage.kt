@@ -15,6 +15,12 @@ import java.time.format.DateTimeParseException
  */
 object SystemTriggerMessage {
     const val MESSAGE_NAME = "system_trigger"
+    internal const val INTERACTIVE_DELIVERY_NAME = "interactive_delivery"
+    internal const val INTERACTIVE_SOURCE_PREFIX = "interactive:"
+
+    internal fun isDeliveryMessage(name: String?) = name == MESSAGE_NAME || name == INTERACTIVE_DELIVERY_NAME
+    internal fun deliveryName(sourceId: String) =
+        if (sourceId.startsWith(INTERACTIVE_SOURCE_PREFIX)) INTERACTIVE_DELIVERY_NAME else MESSAGE_NAME
 
     data class Parsed(
         val kind: SystemTurnKind,

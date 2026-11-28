@@ -171,6 +171,7 @@ object DiagnosticRedactor {
         "generation.stream_retry" to keys("sessionId providerId code elapsedMs attempt retry_after_s"),
         "generation.tool_budget_exhausted" to keys("sessionId rounds calls"),
         "generation.user_attachment_save_failed" to keys("sessionId messageId"),
+        "interaction.submission" to keys("stage kind elapsedMs monotonicMs traceId"),
         "production_review.callback_failed" to keys("delivered"),
         "production_review.queue_maintenance_failed" to emptySet(),
         "production_review.receipt_failed" to emptySet(),

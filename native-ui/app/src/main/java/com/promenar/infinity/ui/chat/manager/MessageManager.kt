@@ -145,7 +145,8 @@ class MessageManager(
     suspend fun addMessage(sessionId: String, message: Message) = store.messageInsertionLock(sessionId).withLock {
         if (store.getSession(sessionId)?.messages?.any { it.id == message.id } == true) return@withLock
         messageRepository.insert(message, sessionId)
-        val preview = message.role != MessageRole.SYSTEM
+        val preview = message.role != MessageRole.SYSTEM &&
+            !com.promenar.infinity.data.branch.SessionMessageStore.isInternal(message.name)
         if (preview) {
             // 首页按最近消息时间排序，预览写入失败时仍同步已持久化的消息。
             try {

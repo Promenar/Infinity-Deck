@@ -947,10 +947,10 @@ fun ChatRoute(
         branchParentId?.let { id -> application.database.sessionDao().observeById(id).map { it?.title } } ?: kotlinx.coroutines.flow.flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null).value
     val branchPlanJson = uiState.session?.branchPlanJson
-    val branchAccess = remember(sessionId, branchParentId, branchParentTitle, branchPlanJson) {
+    val branchAccess = remember(chatViewModel, sessionId, branchParentId, branchParentTitle, branchPlanJson) {
         BranchAccess(
             sessionId = sessionId,
-            controls = application.branchControls,
+            controls = chatViewModel.interactiveBranchControls(application.branchControls),
             onOpenSession = onNavigateToSession,
             parentSessionId = branchParentId,
             parentTitle = branchParentTitle,

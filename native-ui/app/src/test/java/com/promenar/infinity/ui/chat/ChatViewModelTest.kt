@@ -166,7 +166,7 @@ class ChatViewModelTest {
         awaitReal { viewModel.uiState.value.session?.id == "active-question-idle" }
         val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
         val continuation = app.askUserLedger.answer(question,
-            com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))!!
+            com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))!!.continuation!!
         val observed = CompletableDeferred<Unit>()
         val releaseQuery = CompletableDeferred<Unit>()
         val queries = java.util.concurrent.atomic.AtomicInteger()
@@ -281,7 +281,10 @@ class ChatViewModelTest {
         awaitReal { viewModel.pendingQuestion.value == first }
         try {
             assertThat(viewModel.answerQuestion(first, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))).isTrue()
+            assertThat(viewModel.interactiveSubmission.value).isEqualTo(
+                InteractiveSubmissionState(first.toolCallId, InteractiveSubmissionKind.ASK_USER, "已跳过", InteractiveSubmissionPhase.SUBMITTING))
             awaitReal { cleanupStarted.isCompleted }
+            assertThat(viewModel.interactiveSubmission.value?.phase).isEqualTo(InteractiveSubmissionPhase.RESUMING)
             assertThat(cleanupStarted.isCompleted).isTrue()
             viewModel.loadSession(second.sessionId)
             awaitReal { viewModel.pendingQuestion.value == second }
@@ -329,6 +332,53 @@ class ChatViewModelTest {
         assertThat(lastPromptRequest!!.messages.first { it.role == "tool" && it.toolCallId == question.toolCallId }.content)
             .contains("采用甲方案")
         assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test fun `提问续跑在等待与准入之间遇到忙碌时再次等待`() = runTest {
+        val question = seedAskUser("resume-admission-race")
+        val delegate = generationCoordinator
+        val waiting = kotlinx.coroutines.flow.MutableStateFlow<com.promenar.infinity.domain.generation.GenerationTaskSnapshot?>(
+            com.promenar.infinity.domain.generation.GenerationTaskSnapshot("old", question.sessionId, question.assistantMessageId,
+                com.promenar.infinity.domain.generation.GenerationPhase.WAITING_INPUT, 0, 0),
+        )
+        var idleChecks = 0
+        var interveningTask = false
+        val coordinator = object : com.promenar.infinity.domain.generation.GenerationCoordinator by delegate {
+            override fun observe(sessionId: String) =
+                if (sessionId == question.sessionId) waiting else delegate.observe(sessionId)
+            override fun isSessionBusy(sessionId: String) =
+                (sessionId == question.sessionId && interveningTask) || delegate.isSessionBusy(sessionId)
+            override suspend fun awaitSessionIdle(sessionId: String) {
+                if (sessionId != question.sessionId) return delegate.awaitSessionIdle(sessionId)
+                interveningTask = ++idleChecks == 1
+            }
+        }
+        ChatViewModel::class.java.getDeclaredField("generationCoordinator").apply {
+            isAccessible = true
+            set(viewModel, coordinator)
+        }
+        fakeStreamChunks = listOf(StreamChunk.TextDelta("已续跑"),
+            StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN))
+
+        assertThat(viewModel.answerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))).isTrue()
+        awaitReal { protocolRequestCount == 1 }
+
+        assertThat(idleChecks).isAtLeast(2)
+        assertThat(protocolRequestCount).isEqualTo(1)
+    }
+
+    @Test fun `不同助手复用工具调用号时提交状态按完整身份隔离`() {
+        val session = kotlinx.coroutines.flow.MutableStateFlow<String?>("s")
+        val submissions = InteractiveSubmissions(session)
+        val firstKey = InteractiveSubmissions.Key("s", "a1", "same", InteractiveSubmissionKind.ASK_USER)
+        val secondKey = firstKey.copy(assistantId = "a2")
+        val first = submissions.accept(firstKey, "甲", false, null)!!
+        val second = submissions.accept(secondKey, "乙", true, null)!!
+
+        assertThat(submissions.find(firstKey)).isSameInstanceAs(first)
+        submissions.clear(first)
+        assertThat(submissions.find(secondKey)).isSameInstanceAs(second)
+        assertThat(submissions.state.value?.summary).isEqualTo("乙")
     }
 
     private suspend fun TestScope.seedAskUser(id: String = "ask-vm"): com.promenar.infinity.domain.ask.PendingQuestion {

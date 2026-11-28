@@ -194,4 +194,51 @@ class SecretInputLedgerRepositoryTest {
         assertThat(history[0].destinationLabel).isEqualTo("后台任务 job-7 的终端")
         assertThat(history[1].username).isEqualTo("synthetic-user")
     }
+    @Test fun `保密取消只处理本工具并复用阻塞配对`() = runBlocking {
+        val pending = create().pending!!
+        assertThat(ledger.cancelForSession("s").single().toolCallId).isEqualTo(pending.toolCallId)
+        assertThat(ledger.cancelForSession("s")).isEmpty()
+        val question = ToolCall("ask", "ask_user", """{"questions":[{"header":"方案","question":"选择","options":[{"label":"甲"},{"label":"乙"}]}]}""")
+        val ask = AskUserLedgerRepository(db)
+        val expected = ask.createBatch("s", "m", listOf(question), AskUserTool().toProtocolTool()).pending!!
+        assertThat(ledger.cancelForSession("s")).isEmpty()
+        assertThat(ask.pending("s")).isEqualTo(expected)
+    }
+
+    @Test fun `新保密请求创建中断不会关闭同会话旧异步请求`() = runBlocking {
+        val async = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+        val existing = create(listOf(async)).pending!!
+        assertThat(create(listOf(async.copy(id = "new-call"))).pending).isNull()
+        assertThat(ledger.cancelForSession("s", existing.assistantMessageId, "new-call")).isEmpty()
+        assertThat(ledger.pending("s")).isEqualTo(existing)
+    }
+
+    @Test fun `异步过期只写持久回传且重建可读取回执`() = runBlocking {
+        val async = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+        assertThat(SecretRequestProtocol.decode(call.arguments).wait).isTrue()
+        assertThat(runCatching { SecretRequestProtocol.decode(async.arguments.replace("false", "\"false\"")) }.isFailure).isTrue()
+        val created = create(listOf(async))
+        val pending = created.pending!!
+        assertThat(pending.isAsync).isTrue()
+        assertThat(created.messages.single().content).contains("pending")
+        now = pending.expiresAtMillis
+        ledger.expirePending()
+        ledger.expirePending()
+        val rebuilt = SecretInputLedgerRepository(db, destinations, clock = { now })
+        assertThat(rebuilt.pending("s")).isNull()
+        assertThat(rebuilt.observeHistory("s").first().single().outcome).isEqualTo(SecretInputOutcome.Expired)
+        assertThat(db.messageDao().getBySession("s").filter { it.role == "tool" }).hasSize(1)
+        assertThat(AskUserLedgerRepository(db).resumption("s")).isNull()
+    }
+
+    @Test fun `保密取消已回答阻塞请求保留唯一已保存结果`() = runBlocking {
+        val pending = create().pending!!
+        ledger.submit(pending, "synthetic".toCharArray(), null)
+        val resume = AskUserLedgerRepository(db).resumption("s")!!
+        assertThat(ledger.cancelForSession("s")).isEmpty()
+        assertThat(AskUserLedgerRepository(db).resumption("s")).isNull()
+        assertThat(db.messageDao().getById(resume.assistant.id)!!.status).isEqualTo("cancelled")
+        assertThat(db.messageDao().getBySession("s").filter { it.role == "tool" }.single().id).isEqualTo(resume.result.id)
+    }
+
 }
