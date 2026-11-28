@@ -6,11 +6,40 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.CopyOption
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 
 class LinuxLaunchSshConfigTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun `首次发布用不覆盖移动并保留并发创建的配置`() {
+        val root = temporary.newFolder()
+        val scratch = temporary.newFolder()
+        val main = File(root, "etc/ssh/ssh_config")
+        val dropIn = File(root, "etc/ssh/ssh_config.d/99-infinity-tailnet.conf")
+        val published = mutableListOf<Path>()
+        val io = object : LinuxFileIo() {
+            override fun move(source: Path, target: Path, vararg options: CopyOption) {
+                assertThat(source.parent).isEqualTo(scratch.canonicalFile.toPath())
+                assertThat(options.asList()).isEmpty()
+                assertThat(Files.getPosixFilePermissions(source))
+                    .isEqualTo(PosixFilePermissions.fromString("rw-r--r--"))
+                published.add(target)
+                if (target.fileName.toString() == dropIn.name) target.toFile().writeText("# 并发创建的配置\n")
+                super.move(source, target, *options)
+            }
+        }
+
+        LinuxLaunchSshConfig.install(root, scratch, io)
+
+        assertThat(published.map { it.fileName.toString() }).containsExactly(main.name, dropIn.name).inOrder()
+        assertThat(main.readText()).contains("Include /etc/ssh/ssh_config.d/*.conf")
+        assertThat(dropIn.readText()).isEqualTo("# 并发创建的配置\n")
+        assertThat(scratch.list()).isEmpty()
+    }
 
     @Test fun `系统级 Include 在现有规则后生效并保留原配置和权限`() {
         val root = temporary.newFolder()

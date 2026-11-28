@@ -31,8 +31,9 @@ internal object LinuxLaunchSshConfig {
     fun installForLaunch(rootfs: File, temporaryDirectory: File) {
         try {
             install(rootfs, temporaryDirectory, LinuxFileIo(secure = Build.VERSION.SDK_INT > 0))
-        } catch (_: Exception) {
-            Logger.getLogger("LinuxLaunchSshConfig").warning("受管 OpenSSH 配置维护失败，Linux 启动继续。")
+        } catch (failure: Exception) {
+            Logger.getLogger("LinuxLaunchSshConfig")
+                .warning("受管 OpenSSH 配置维护失败(${failure.javaClass.simpleName})，Linux 启动继续。")
         }
     }
 
@@ -96,21 +97,29 @@ internal object LinuxLaunchSshConfig {
             }
             require(io.isDirectory(parent))
         }
-        // 保持父目录 fd 固定到发布结束，防止 guest 并发替换路径组件。
-        io.directory(temporaryDirectory.toPath()) { scratch ->
-            val temporary = Files.createTempFile(scratch, "ssh-config-", ".tmp")
-            try {
-                Files.write(temporary, text.toByteArray(Charsets.UTF_8))
-                io.file(target) { pinned ->
-                    val permissions = if (original == null) PosixFilePermissions.fromString("rw-r--r--")
-                        else Files.getPosixFilePermissions(pinned, NOFOLLOW_LINKS)
-                    Files.setPosixFilePermissions(temporary, permissions)
-                    if (original == null) Files.createLink(pinned, temporary)
-                    else if (readConfig(pinned, io) == original) Files.move(temporary, pinned, ATOMIC_MOVE, REPLACE_EXISTING)
+        val temporary = io.temporaryFile(temporaryDirectory.toPath(), "ssh-config-", ".tmp")
+        try {
+            io.file(temporary) { staged ->
+                Files.write(staged, text.toByteArray(Charsets.UTF_8))
+                if (original == null) {
+                    Files.setPosixFilePermissions(staged, PosixFilePermissions.fromString("rw-r--r--"))
+                    try {
+                        io.move(temporary, target)
+                    } catch (_: FileAlreadyExistsException) {
+                        // 保留在读取配置后创建的目标。
+                    }
+                } else {
+                    // 核对与替换沿用同一个目标父目录 fd。
+                    io.file(target) { pinned ->
+                        if (readConfig(pinned, io) == original) {
+                            Files.setPosixFilePermissions(staged, Files.getPosixFilePermissions(pinned, NOFOLLOW_LINKS))
+                            Files.move(staged, pinned, ATOMIC_MOVE, REPLACE_EXISTING)
+                        }
+                    }
                 }
-            } finally {
-                Files.deleteIfExists(temporary)
             }
+        } finally {
+            io.delete(temporary)
         }
     }
 

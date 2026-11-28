@@ -8,18 +8,25 @@ import com.promenar.infinity.data.tailnet.TailnetProxyEndpoint
 import com.promenar.infinity.data.tailnet.TailnetProxySelector
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.Socket
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** 在宿主进程内转发 TCP。代理凭据只用于本次 loopback 握手。 */
 internal class HostTailnetConnect(
     private val source: TailnetEndpointSource,
     private val peers: () -> List<TailnetPeer>,
+    private val refreshPeers: () -> List<TailnetPeer> = peers,
 ) {
     fun serve(args: List<String>, client: HostToolConnection, input: DataInputStream, output: DataOutputStream, socket: Socket) {
         fun sendError(message: String) = output.writeHostToolFrame(2, message.toByteArray(Charsets.UTF_8))
+        val localClosed = AtomicBoolean(false)
+        val exitFrameFinished = CountDownLatch(1)
         val exit = try {
             require(args.size == 2)
             val host = if (args[0] == "--match" || args[0] == "--resolve") args[1] else args[0]
@@ -32,7 +39,7 @@ internal class HostTailnetConnect(
                 "--match" -> {
                     val name = TailnetHosts.normalize(host)
                     val matched = source.isTailnetHost(host) &&
-                        (literal != null || '.' in name || peers().any { matchesName(it, name) })
+                        (literal != null || '.' in name || peers().ifEmpty(refreshPeers).any { matchesName(it, name) })
                     if (matched) 0 else 1
                 }
                 "--resolve" -> {
@@ -48,11 +55,24 @@ internal class HostTailnetConnect(
                         16 -> 4
                         else -> 3
                     }
-                    client.watchPeerHangup { runCatching(socket::close) }.use {
-                        val endpoint = source.awaitEndpoint(TailnetProxySelector.ROUTE_WAIT_MS)
-                            ?: throw IOException("内置 Tailscale 端点不可用。")
-                        val remote = connect(socket, endpoint, addressType, address, port)
-                        relay(client, socket, remote, input, output)
+                    client.watchPeerHangup {
+                        localClosed.set(true)
+                        runCatching(socket::close)
+                    }.use {
+                        val remote = try {
+                            val endpoint = source.awaitEndpoint(TailnetProxySelector.ROUTE_WAIT_MS)
+                                ?: throw IOException("内置 Tailscale 端点不可用。")
+                            connect(socket, endpoint, addressType, address, port)
+                        } catch (failure: IOException) {
+                            if (localClosed.get()) return@use 0
+                            throw failure
+                        }
+                        relay(socket, remote, input, output, localClosed) {
+                            // 给错误帧和退出帧留出发送时间，到期关闭仍阻塞的 Unix 写入。
+                            if (!exitFrameFinished.await(EXIT_FRAME_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                                runCatching(client::close)
+                            }
+                        }
                     }
                 }
             }
@@ -63,12 +83,19 @@ internal class HostTailnetConnect(
             sendError("Tailnet 连接失败或流已中断。\n")
             1
         }
-        output.writeHostToolFrame(3, ByteBuffer.allocate(Int.SIZE_BYTES).putInt(exit).array())
+        val payload = ByteBuffer.allocate(Int.SIZE_BYTES).putInt(exit).array()
+        try {
+            output.writeHostToolFrame(3, payload)
+        } catch (failure: IOException) {
+            if (!localClosed.get()) throw failure
+        } finally {
+            exitFrameFinished.countDown()
+        }
     }
 
     private fun resolve(host: String, literal: ByteArray?): List<String> {
         val name = TailnetHosts.normalize(host)
-        return peers().asSequence().filter { peer ->
+        return peers().ifEmpty(refreshPeers).asSequence().filter { peer ->
             if (literal != null) {
                 peer.ips.any { TailnetHosts.parseAddressLiteral(it)?.contentEquals(literal) == true }
             } else {
@@ -128,11 +155,12 @@ internal class HostTailnetConnect(
     }
 
     private fun relay(
-        client: HostToolConnection,
         socket: Socket,
         remote: DataInputStream,
         input: DataInputStream,
         output: DataOutputStream,
+        localClosed: AtomicBoolean,
+        awaitFinalFrames: () -> Unit,
     ): Int {
         val inboundFailure = AtomicReference<IOException>()
         val stream = socket.getOutputStream()
@@ -142,7 +170,13 @@ internal class HostTailnetConnect(
                 var eof = false
                 // 半关闭代理的写方向后仍读取控制帧，客户端断开时可关闭整个连接。
                 while (true) {
-                    val type = input.readUnsignedByte()
+                    // 帧边界上的 EOF 表示客户端关闭，帧内的 EOF 仍是协议错误。
+                    val type = try {
+                        input.readUnsignedByte()
+                    } catch (_: EOFException) {
+                        localClosed.set(true)
+                        break
+                    }
                     val size = input.readInt()
                     if (size !in 0..bytes.size) throw IOException("宿主工具帧长度无效。")
                     input.readFully(bytes, 0, size)
@@ -157,18 +191,18 @@ internal class HostTailnetConnect(
                             if (size != 4) throw IOException("信号帧长度无效。")
                             val signal = ByteBuffer.wrap(bytes).int
                             if (signal !in setOf(1, 2, 15)) throw IOException("信号不受支持。")
-                            // 停止时同时唤醒可能分别阻塞在两条 socket 上的写入。
-                            runCatching(socket::close)
-                            runCatching(client::close)
-                            return@Thread
+                            localClosed.set(true)
+                            break
                         }
                         6 -> if (size != 4) throw IOException("窗口尺寸帧长度无效。")
                         else -> throw IOException("未知宿主工具帧。")
                     }
                 }
             } catch (failure: IOException) {
-                inboundFailure.set(failure)
+                if (!localClosed.get()) inboundFailure.set(failure)
+            } finally {
                 runCatching(socket::close)
+                awaitFinalFrames()
             }
         }, "infinity-tools-tailnet-input").apply {
             isDaemon = true
@@ -176,10 +210,14 @@ internal class HostTailnetConnect(
         }
 
         val bytes = ByteArray(16 * 1024)
-        while (true) {
-            val count = remote.read(bytes)
-            if (count < 0) break
-            output.writeHostToolFrame(1, bytes, count)
+        try {
+            while (!localClosed.get()) {
+                val count = remote.read(bytes)
+                if (count < 0) break
+                output.writeHostToolFrame(1, bytes, count)
+            }
+        } catch (failure: IOException) {
+            if (!localClosed.get()) throw failure
         }
         inboundFailure.get()?.let { throw it }
         return 0
@@ -188,5 +226,6 @@ internal class HostTailnetConnect(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 5_000
         const val HANDSHAKE_TIMEOUT_MS = 35_000
+        const val EXIT_FRAME_WAIT_MS = 1_000L
     }
 }

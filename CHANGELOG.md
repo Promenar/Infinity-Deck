@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 修复 Android 上 Alpine Linux 的 Tailnet SSH 桥接。首次安装通过不覆盖移动发布受管 OpenSSH 配置，冷启动时按需加载节点表，本地 SSH 关闭后正常结束代理连接。
+
 ## [0.86.0-beta] - 2026-11-29
 
 - **Alpine Linux `proot` 零 root 接入内置 Tailscale 内网（[HostTailnetConnect.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/HostTailnetConnect.kt)、[LinuxLaunchSshConfig.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxLaunchSshConfig.kt)、[tool-shim.c](native-ui/app/host-tools/tool-shim.c)）**：

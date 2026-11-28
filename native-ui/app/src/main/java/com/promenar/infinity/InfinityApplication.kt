@@ -149,8 +149,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.promenar.infinity.startup.StartupBackgroundHealthMonitor
 import com.promenar.infinity.startup.StartupBackgroundTask
 import com.promenar.infinity.startup.StartupBackgroundTaskHealth
@@ -1749,9 +1751,17 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         val git = checkNotNull(hostGit)
         com.promenar.infinity.data.exec.HostToolBridgeServer(cacheDir, tools, git, launch = { request ->
             backgroundCommandRunner.startHostTool(request, com.promenar.infinity.data.exec.AndroidProcessGroupSignaller::isAlive)
-        }, tailnetConnect = com.promenar.infinity.data.exec.HostTailnetConnect(tailnetManager) {
-            tailnetManager.state.value.peers
-        })
+        }, tailnetConnect = com.promenar.infinity.data.exec.HostTailnetConnect(
+            tailnetManager,
+            peers = { tailnetManager.state.value.peers },
+            refreshPeers = {
+                runBlocking {
+                    withTimeoutOrNull(com.promenar.infinity.data.tailnet.TailnetProxySelector.ROUTE_WAIT_MS) {
+                        tailnetManager.refresh().peers
+                    } ?: tailnetManager.state.value.peers
+                }
+            },
+        ))
     }
     private val hostToolBridge by hostToolBridgeOwner
 
