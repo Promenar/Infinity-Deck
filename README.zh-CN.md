@@ -183,7 +183,7 @@ Debug APK 输出路径为 `native-ui/app/build/outputs/apk/sideload/debug/app-si
 - SSH 远程命令执行与 SFTP 文件读写（单文件最大 4 GiB）
 - 内置终端模拟器与本地端口转发，支持随时手动接管会话
 - 钥匙串支持生成 Ed25519 / RSA 4096 密钥或导入 OpenSSH / PEM / PKCS8 私钥（含带口令私钥），支持公钥批量部署与切换前登录验证
-- 内置 Tailscale 节点（支持自建 Headscale），SSH、模型端点、MCP 与内置浏览器直连 `tailnet`
+- 内置 Tailscale 节点（支持自建 Headscale），SSH、模型端点、MCP 与内置浏览器直连 `tailnet`。Alpine 内的 OpenSSH 与自定义脚本也可经宿主工具桥访问 Tailnet。 [执行环境](docs/guide/execution-environments.md#内置-linux-环境)
 - 内置独立用户态多协议代理（`libnxproxy.so`，免系统 VPN、关闭零内存）：仅监听本机回环并按次随机签发 HTTP/SOCKS5 认证，支持 YAML/Base64 订阅与分享链接导入、单节点与可拖拽排序的顺序降级模式、高级 YAML 编辑器与内核校验、AI 提供商按需勾选开关（默认直连、未开启严格失败），内置浏览器、在线模型规格库、技能商店、Agent 公网工具、版本更新检查、本地 GGUF/ASR 模型下载、云端 WebDAV 备份、公网 ComfyUI 与公网 Git / GitHub HTTPS 自动路由，并与 Tailscale P2P 共存直连
 
 **离线录音与语音整理**

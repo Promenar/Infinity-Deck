@@ -1,12 +1,9 @@
 package com.promenar.infinity.data.linux
 
-import android.app.ActivityManager
-import android.content.Context
 import android.system.Os
 import com.promenar.infinity.data.exec.BuiltinCommandRequest
 import com.promenar.infinity.domain.linux.LinuxProcessLaunch
 import java.io.File
-import java.util.concurrent.atomic.AtomicLong
 
 data class LinuxResourceBudget(
     val jobMemoryBudgetBytes: Long,
@@ -89,8 +86,6 @@ internal class LinuxResourceGovernor(
     }
 
     companion object {
-        private val criticalMemoryEpoch = AtomicLong()
-        @Volatile private var activityManager: ActivityManager? = null
         private val processMemory = LinuxProcessMemory(::readOwnProcesses) { pid ->
             readResourceFile("/proc/$pid/status")
         }
@@ -100,27 +95,11 @@ internal class LinuxResourceGovernor(
             { readResourceFile("/proc/self/stat")?.substringBefore(' ')?.toIntOrNull()?.let(processMemory::forChildren) ?: 0 },
         )
 
-        fun initialize(context: Context) {
-            activityManager = context.getSystemService(ActivityManager::class.java)
+        fun initialize() {
             system.warmUp()
         }
 
-        fun signalCriticalMemory() {
-            criticalMemoryEpoch.incrementAndGet()
-        }
-
-        fun watch(budgetBytes: Long): LinuxMemoryWatch {
-            val initialEpoch = criticalMemoryEpoch.get()
-            return LinuxMemoryWatch(
-                budgetBytes, processMemory::forGroup, { criticalMemoryEpoch.get() != initialEpoch },
-                lowMemory = {
-                    val manager = activityManager
-                    manager != null && runCatching {
-                        ActivityManager.MemoryInfo().also(manager::getMemoryInfo).lowMemory
-                    }.getOrDefault(false)
-                },
-            )
-        }
+        fun watch(budgetBytes: Long) = LinuxMemoryWatch(budgetBytes, processMemory::forGroup)
 
         private fun readOwnProcesses(): List<LinuxProcessIdentity> {
             val uid = runCatching { Os.getuid() }.getOrNull() ?: return emptyList()
@@ -135,12 +114,10 @@ internal class LinuxResourceGovernor(
     }
 }
 
-/** 无法采样时将连续越限计数清零。操作系统发出的紧急回调独立于采样频率。 */
+/** 只按本任务的实测 RSS 连续越限熔断，缺样或回落后重新计数。 */
 class LinuxMemoryWatch(
     private val budgetBytes: Long,
     private val groupMemory: (Int) -> Long?,
-    private val critical: () -> Boolean,
-    private val lowMemory: () -> Boolean = { false },
 ) {
     private var nextSampleMillis = Long.MIN_VALUE
     private var consecutiveOverBudget = 0
@@ -148,13 +125,16 @@ class LinuxMemoryWatch(
         private set
 
     internal fun check(pgid: Int?, nowMillis: Long): Boolean {
-        if (critical()) return true
-        if (pgid == null || nowMillis < nextSampleMillis) return false
+        if (pgid == null) {
+            consecutiveOverBudget = 0
+            return false
+        }
+        if (nowMillis < nextSampleMillis) return false
         val bytes = groupMemory(pgid)
         if (bytes != null) peakMemoryBytes = maxOf(peakMemoryBytes ?: 0, bytes)
         consecutiveOverBudget = if (bytes != null && bytes > budgetBytes) consecutiveOverBudget + 1 else 0
         nextSampleMillis = nowMillis + if (bytes != null && bytes >= budgetBytes * 4 / 5) 500 else 1000
-        return consecutiveOverBudget >= 2 || lowMemory()
+        return consecutiveOverBudget >= 2
     }
 }
 
@@ -185,7 +165,7 @@ internal class LinuxProcessMemory(
     fun forGroup(group: Int): Long? {
         val snapshot = processes()
         val members = snapshot.filter { it.group == group }.mapTo(linkedSetOf()) { it.pid }
-        return total(descendantsOf(members, snapshot))
+        return total(descendantsOf(members, snapshot)) { readKib(it, "VmRSS") }
     }
 
     private fun descendantsOf(roots: Set<Int>, snapshot: List<LinuxProcessIdentity>): Set<Int> {
@@ -198,8 +178,8 @@ internal class LinuxProcessMemory(
         return visited
     }
 
-    private fun total(pids: Set<Int>): Long? {
-        val readable = pids.mapNotNull { status(it)?.let(::residentBytes) }
+    private fun total(pids: Set<Int>, bytes: (String) -> Long? = ::residentBytes): Long? {
+        val readable = pids.mapNotNull { status(it)?.let(bytes) }
         return readable.takeIf { it.isNotEmpty() }?.sum()
     }
 

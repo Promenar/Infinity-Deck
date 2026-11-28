@@ -7,5 +7,6 @@ class LinuxExecAttachment(
     val control: BuiltinCommandControl,
     val processGroupFile: File,
     val logFile: File,
+    internal val foregroundState: ExecForegroundState? = null,
     val onDirectory: suspend (File) -> Unit = {},
 )

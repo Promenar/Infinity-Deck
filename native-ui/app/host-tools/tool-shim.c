@@ -257,6 +257,7 @@ enum { SHIM_FAILURE = 126, NOT_AVAILABLE = 127, MAX_REQUEST = 256 * 1024, MAX_CW
 
 static const char *const supported_tools[] = {
     "git", "rg", "fd", "jq", "sqlite3", "zstd", "bsdtar", "rsync", "ffmpeg", "ffprobe",
+    "tailnet-connect",
 };
 
 static const char *const allowed_environment[] = {

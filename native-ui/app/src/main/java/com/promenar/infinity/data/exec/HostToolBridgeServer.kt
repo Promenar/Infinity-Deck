@@ -3,7 +3,10 @@ package com.promenar.infinity.data.exec
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.system.ErrnoException
 import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import com.promenar.infinity.data.git.remote.IsolatedSocketServer
 import com.promenar.infinity.data.linux.LinuxResourceBudget
 import com.promenar.infinity.data.linux.LinuxResourceGovernor
@@ -19,6 +22,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Proxy
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -38,6 +43,7 @@ internal interface HostToolConnection : Closeable {
     val output: OutputStream
     val peerUid: Int
     fun headerTimeout(millis: Int)
+    fun watchPeerHangup(onHangup: () -> Unit): Closeable? = null
 }
 
 internal interface HostToolListener : Closeable {
@@ -51,6 +57,7 @@ class HostToolBridgeServer internal constructor(
     private val launch: (BuiltinCommandRequest) -> HostToolProcess,
     private val currentUid: () -> Int = Os::getuid,
     private val bind: (File) -> HostToolListener = AndroidToolListener::open,
+    private val tailnetConnect: HostTailnetConnect? = null,
 ) : Closeable {
     private val lock = Any()
     private val jobs = mutableMapOf<String, JobLease>()
@@ -58,7 +65,8 @@ class HostToolBridgeServer internal constructor(
     private var socketServer: IsolatedSocketServer<HostToolConnection>? = null
     private var closed = false
 
-    val available: Boolean get() = tools.isBridgeShimAvailable && tools.availableTools().isNotEmpty()
+    val available: Boolean get() =
+        tools.isBridgeShimAvailable && (tailnetConnect != null || tools.availableTools().isNotEmpty())
     val gitAvailable: Boolean get() = tools.isGitAvailable
 
     internal fun openJobLease(
@@ -124,6 +132,7 @@ class HostToolBridgeServer internal constructor(
         internal val budget: LinuxResourceBudget,
     ) : Closeable {
         private val processes = linkedMapOf<HostToolProcess, HostToolConnection>()
+        private val tunnels = mutableMapOf<HostToolConnection, Socket>()
         private var closing: CompletableFuture<Unit>? = null
 
         val environment: Map<String, String> get() = buildMap {
@@ -141,6 +150,17 @@ class HostToolBridgeServer internal constructor(
         internal fun isRevoked(): Boolean = closing != null
 
         @Synchronized
+        internal fun registerTunnel(client: HostToolConnection, socket: Socket) {
+            requireHost(closing == null && builtinBin == null, "TOOL_LEASE", "Tailnet 连接需要有效的 Linux 任务租约。")
+            tunnels[client] = socket
+        }
+
+        @Synchronized
+        internal fun unregisterTunnel(client: HostToolConnection) {
+            tunnels.remove(client)
+        }
+
+        @Synchronized
         internal fun release(process: HostToolProcess) {
             if (closing == null && process in processes) {
                 process.release()
@@ -150,19 +170,27 @@ class HostToolBridgeServer internal constructor(
 
         override fun close() {
             val result = CompletableFuture<Unit>()
-            val active = synchronized(this) {
+            val resources = synchronized(this) {
                 val previous = closing
                 if (previous == null) {
                     closing = result
-                    processes.toMap().also { processes.clear() }
+                    (processes.toMap() to tunnels.toMap()).also {
+                        processes.clear()
+                        tunnels.clear()
+                    }
                 } else null
             }
-            if (active == null) {
+            if (resources == null) {
                 synchronized(this) { checkNotNull(closing) }.join()
                 return
             }
+            val (active, connections) = resources
             synchronized(lock) { jobs.remove(nonce, this) }
             try {
+                connections.forEach { (client, socket) ->
+                    runCatching { client.close() }
+                    runCatching { socket.close() }
+                }
                 active.keys.forEach { it.signal(15) }
                 active.values.forEach { runCatching { it.close() } }
                 if (active.isNotEmpty()) {
@@ -194,6 +222,24 @@ class HostToolBridgeServer internal constructor(
             client.headerTimeout(0)
             val lease = synchronized(lock) { jobs[request.nonce] }
                 ?: throw HostToolException("TOOL_LEASE", "宿主工具任务租约已失效。")
+            if (request.tool == LinuxToolBridgeConfig.TAILNET_TOOL) {
+                val connector = tailnetConnect
+                    ?: throw HostToolException("TOOL_UNAVAILABLE", "内置 Tailnet 连接不可用。")
+                val socket = Socket(Proxy.NO_PROXY)
+                try {
+                    lease.registerTunnel(client, socket)
+                    try {
+                        reply(output)
+                        connector.serve(request.argv, client, input, output, socket)
+                    } catch (_: IOException) {
+                        // 确认首行后只使用二进制帧。客户端断开时连接直接收尾。
+                    }
+                } finally {
+                    runCatching(socket::close)
+                    lease.unregisterTunnel(client)
+                }
+                return
+            }
             val executable = tools.availableTools()[request.tool]
                 ?: throw HostToolException("TOOL_UNAVAILABLE", "该宿主工具未打包。")
             val command = if (request.tool == "git") git.request(lease.mounts, request.cwd, request.argv, lease.gitLease,
@@ -240,14 +286,11 @@ class HostToolBridgeServer internal constructor(
         }, name).apply { isDaemon = true; start() }
 
         fun send(type: Int, bytes: ByteArray, size: Int = bytes.size) = synchronized(output) {
-            output.writeByte(type)
-            output.writeInt(size)
-            output.write(bytes, 0, size)
-            output.flush()
+            output.writeHostToolFrame(type, bytes, size)
         }
         fun pump(type: Int, stream: InputStream) = worker("infinity-tools-output-$type") {
             stream.use {
-                val bytes = ByteArray(MAX_FRAME)
+                val bytes = ByteArray(MAX_HOST_TOOL_FRAME)
                 while (true) {
                     val count = it.read(bytes)
                     if (count < 0) break
@@ -286,7 +329,7 @@ class HostToolBridgeServer internal constructor(
             while (true) {
                 val type = input.readUnsignedByte()
                 val size = input.readInt()
-                if (size !in 0..MAX_FRAME) throw IOException("宿主工具帧长度无效。")
+                if (size !in 0..MAX_HOST_TOOL_FRAME) throw IOException("宿主工具帧长度无效。")
                 val payload = ByteArray(size).also(input::readFully)
                 when (type) {
                     0 -> if (!eof && payload.isNotEmpty()) enqueue(payload)
@@ -355,7 +398,6 @@ class HostToolBridgeServer internal constructor(
         private val logger = Logger.getLogger(HostToolBridgeServer::class.java.name)
         private const val MAX_TOOL_SECONDS = 24 * 60 * 60
         private const val MAX_HEADER = 256 * 1024
-        private const val MAX_FRAME = 65_536
 
         private fun readHeader(input: DataInputStream): Request {
             val header = ByteArrayOutputStream()
@@ -405,6 +447,15 @@ class HostToolBridgeServer internal constructor(
     }
 }
 
+internal const val MAX_HOST_TOOL_FRAME = 65_536
+
+internal fun DataOutputStream.writeHostToolFrame(type: Int, bytes: ByteArray, size: Int = bytes.size) {
+    writeByte(type)
+    writeInt(size)
+    write(bytes, 0, size)
+    flush()
+}
+
 private class AndroidToolListener(
     private val path: File,
     private val identity: Pair<Long, Long>,
@@ -420,6 +471,28 @@ private class AndroidToolListener(
             override val output: OutputStream get() = client.outputStream
             override val peerUid: Int get() = client.peerCredentials.uid
             override fun headerTimeout(millis: Int) { client.soTimeout = millis }
+            override fun watchPeerHangup(onHangup: () -> Unit): Closeable {
+                val fd = StructPollfd().apply {
+                    fd = client.fileDescriptor
+                    events = OsConstants.POLLHUP.toShort()
+                }
+                val descriptors = arrayOf(fd)
+                // 等待 Unix 连接关闭，即使握手尚未结束或 TCP 写入因背压停住也能回收。
+                val watcher = Thread({
+                    while (!Thread.currentThread().isInterrupted) {
+                        val ready = try { Os.poll(descriptors, 500) }
+                        catch (failure: ErrnoException) {
+                            if (failure.errno == OsConstants.EINTR) continue
+                            return@Thread
+                        }
+                        if (ready > 0) {
+                            onHangup()
+                            return@Thread
+                        }
+                    }
+                }, "infinity-tools-tailnet-peer").apply { isDaemon = true; start() }
+                return Closeable { watcher.interrupt() }
+            }
             override fun close() { client.shutdownAndClose() }
         }
     }

@@ -13,11 +13,16 @@ class InfinityApplicationTrimMemoryGateTest {
     @Test
     fun `onTrimMemory 在能力不可用的发行变体下经门禁访问引擎而不触发 lazy requireAvailable`() {
         val onTrimMemory = functionBody("override fun onTrimMemory(level: Int)")
+        val onLowMemory = functionBody("override fun onLowMemory()")
+        val trimCaches = functionBody("private fun trimLocalInferenceCaches()")
 
         // trim 路径必须复用本地推理能力门禁 createIfAvailable。
-        assertThat(onTrimMemory).contains("localInferenceRuntimeGate.createIfAvailable")
+        assertThat(onTrimMemory).contains("trimLocalInferenceCaches()")
+        assertThat(onLowMemory).contains("trimLocalInferenceCaches()")
+        assertThat(trimCaches).contains("localInferenceRuntimeGate.createIfAvailable")
+        assertThat(onTrimMemory + onLowMemory + trimCaches).doesNotContain("LinuxResourceGovernor")
         // 不得在门禁之外裸访问引擎工厂，否则能力不可用时会进入 lazy requireAvailable 抛出并崩溃。
-        assertThat(onTrimMemory).doesNotContain("localInferenceEngine.unloadModel")
+        assertThat(trimCaches).doesNotContain("localInferenceEngine.unloadModel")
     }
 
     private fun functionBody(signature: String): String {

@@ -82,10 +82,13 @@ internal open class LinuxFileIo(private val secure: Boolean = false) {
         override fun close() = closeAction()
     }
 
-    fun openRead(path: Path): ReadHandle = file(path) { bound ->
+    fun openRead(path: Path): ReadHandle = file(path, ::openPinnedRead)
+
+    /** 调用方持有 [file] 固定的父目录。Android 打开后按同一 fd 校验普通文件。 */
+    fun openPinnedRead(bound: Path): ReadHandle =
         if (!secure) {
             val channel = Files.newByteChannel(bound, setOf(READ, NOFOLLOW_LINKS))
-            ReadHandle(channel, { val state = attributes(path); "${state.fileKey()}:${state.size()}:${state.lastModifiedTime()}" }, channel::close)
+            ReadHandle(channel, { val state = attributes(bound); "${state.fileKey()}:${state.size()}:${state.lastModifiedTime()}" }, channel::close)
         } else {
             val fd = Os.open(bound.toString(), OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC or OsConstants.O_NONBLOCK, 0)
             try {
@@ -98,7 +101,6 @@ internal open class LinuxFileIo(private val secure: Boolean = false) {
                 }, stream::close)
             } finally { Os.close(fd) }
         }
-    }
     fun chmod(path: Path, mode: Int, metadata: LinuxFileMetadata) {
         if (!secure) metadata.chmod(path.toFile(), mode)
         else heldFile(path) { Os.chmod(it.toString(), mode) }

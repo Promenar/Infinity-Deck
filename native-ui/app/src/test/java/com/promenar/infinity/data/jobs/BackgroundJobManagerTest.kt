@@ -947,6 +947,41 @@ class BackgroundJobManagerTest {
         } finally { scope.cancel(); root.deleteRecursively() }
     }
 
+    @Test fun `前台命令从启动到让出后退出一直持有保活并保留短命令记录`() = runBlocking<Unit> {
+        val root = Files.createTempDirectory("job-foreground-hold").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val held = java.util.concurrent.atomic.AtomicInteger()
+        val keepAlive = object : ExecKeepAlive {
+            override suspend fun <T> hold(run: ExecRunInfo, stop: () -> Unit, block: suspend () -> T): ExecHeld<T> =
+                error("前台 worker 应读取前台服务状态")
+            override suspend fun <T> holdState(run: ExecRunInfo, stop: () -> Unit, block: suspend (ExecForegroundState) -> T): ExecHeld<T> {
+                held.incrementAndGet()
+                return try { ExecHeld(block(ExecForegroundState.NOT_ALLOWED), ExecForegroundState.NOT_ALLOWED) }
+                finally { held.decrementAndGet() }
+            }
+        }
+        val store = BackgroundJobStore(File(root, "store"))
+        val manager = manager(root, scope, store, keepAlive = keepAlive)
+        val finish = CompletableDeferred<Unit>()
+        try {
+            val yielded = manager.runForeground("s", "root", "long", 0, 1, BackgroundJobExitAction.NONE, ToolLiveOutputSink.None) { attachment, _ ->
+                assertThat(held.get()).isEqualTo(1)
+                attachment.control.requestYield()
+                finish.await()
+                com.promenar.infinity.domain.tool.CommandToolResult(exitCode = 0)
+            }
+            assertThat(yielded.guidance).contains("未允许启动前台服务")
+            assertThat(held.get()).isEqualTo(1)
+            finish.complete(Unit)
+            withTimeout(5_000) { while (held.get() != 0 || store.all().any { it.running }) delay(10) }
+            manager.runForeground("s", "root", "true", 0, 1, BackgroundJobExitAction.NONE, ToolLiveOutputSink.None) { _, _ ->
+                assertThat(held.get()).isEqualTo(1)
+                com.promenar.infinity.domain.tool.CommandToolResult(exitCode = 0)
+            }
+            assertThat(store.all().map { it.exitCode }).containsExactly(0, 0)
+        } finally { scope.coroutineContext[Job]?.cancelAndJoin(); root.deleteRecursively() }
+    }
+
     private fun fixture(sessionLimit:Int=MAX_SESSION_RUNNING, globalLimit:Int=MAX_GLOBAL_RUNNING, block:suspend CoroutineScope.(BackgroundJobManager)->Unit)=runBlocking {
         val root=Files.createTempDirectory("job-manager").toFile()
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)

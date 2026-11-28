@@ -42,12 +42,13 @@ data class BuiltinCommandOutput(
     val stderrOriginalLength: Long,
     val stdoutTruncated: Boolean,
     val stderrTruncated: Boolean,
-    /** 进程被非本端发出的 SIGKILL 结束（常见于系统内存回收或冻结）。 */
+    /** 未由运行器主动终止时观测到退出码 137，来源未确认。 */
     val killedExternally: Boolean = false,
     /** 用户经 [BuiltinCommandControl.requestStop] 结束了命令。 */
     val stoppedByUser: Boolean = false,
     /** 等待期间本进程被系统暂停（后台冻结或设备休眠）的累计毫秒数；不计入超时。 */
     val pausedMillis: Long = 0L,
+    /** 进程树 RSS 连续超出本任务预算，运行器已熔断。 */
     val memoryPressureCancelled: Boolean = false,
     val peakMemoryBytes: Long? = null,
     val forkEnosysDetected: Boolean = false,

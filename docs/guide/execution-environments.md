@@ -13,6 +13,10 @@
 
 进入 Linux 会话而环境不可用时，先尝试无损修复；不能无损修复时可重置（先显示将删除的系统、`/root` 与软件包），或把会话绑定的 Linux 工作区目录导出到会话专用空间或外部位置，每一步都可改用内置模式。重置会清空 `/root` 与已安装软件包、恢复初始系统，`/home/session` 与其它会话工作区不受影响；重置后 `/home`、`/opt`、`/srv` 下的目录同样随系统清空，绑定到旧环境任意 Linux 目录的会话需重新选择工作区。proot 下文件元数据密集的操作（大量小文件解包、编译）比原生慢。Linux 进程继承设备时区。Linux 模式的原生 git 访问 HTTPS 远端时，共用“设置 → 执行环境与连接 → Git 凭据”中保存的凭据（含 GitHub 登录），无需在 Linux 中另行登录或配置凭据助手。授权失效或缺少凭据时，命令会立即失败并给出对应的设置引导，不会停在用户名提示。工作区或挂载目录位于手机共享存储时，Linux 中看到的文件属主是系统媒体存储而不是 root，应用每次启动命令或终端时都把本次绑定的 `/workspace` 与各个 `/mnt/<别名>`（含其下子目录）作为 `safe.directory` 经 `GIT_CONFIG_*` 环境变量传给 git，因此不会出现 `dubious ownership`；这项配置不写入 Linux 系统，重置后依然有效，也不改动 `~/.gitconfig`。若在 shell 里自行设置 `GIT_CONFIG_COUNT`，会覆盖这项注入。`gh` 同样经应用代理使用已保存的 github.com 凭据：应用为每条命令生成受管的 `GH_CONFIG_DIR` 并把一次性凭证放进 `GH_TOKEN`，真实令牌只在应用侧注入 `api.github.com` 与上传请求，命令结束即失效；无需也不应运行 `gh auth login`。未保存 github.com 凭据时 gh 保持未登录状态，AI 会用保密输入卡请你填写或改用浏览器登录 GitHub。发行附件、源码包等下载地址跳转到的下载主机不带认证，私有仓库的此类下载请用 `git` 或 GitHub API。`git@主机:` 与 `ssh://` 远端在 Linux 中不经应用 SSH 桥，需要时切到内置模式。
 
+启用内置 Tailscale 且 Linux 任务具有宿主工具桥时，Alpine 内的 OpenSSH 会按 Tailnet 地址、MagicDNS 名称或已知节点短名自动选择受管 TCP 入口。OpenSSH 继续使用自己的密钥、主机校验和显式代理配置。脚本可用 `"$INFINITY_TAILNET_CONNECT" --match <host>` 判定目标，用 `"$INFINITY_TAILNET_CONNECT" --resolve <host>` 读取节点的 IPv4 和 IPv6 地址。将同一路径与目标主机、端口传给 `paramiko.ProxyCommand` 即可创建 TCP 连接。curl、pip 和 requests 可继续使用标准代理变量，`INFINITY_PROXY_*` 供按需接入独立内置代理。
+
+前台命令及让出后的同一任务共用保活，短命令也写入执行记录。系统低内存回调回收可重建的应用缓存。Linux 进程树的实测 RSS 连续两次超过单任务内存预算才会触发熔断。退出码 137 表示进程收到 SIGKILL 或命令返回 137，来源需要结合日志确认。
+
 ## Termux 接入
 
 安装 [F-Droid](https://f-droid.org/packages/com.termux/) 或 [GitHub](https://github.com/termux/termux-app/releases) 提供的 Termux，并先打开一次完成初始化。RUN_COMMAND 需要 0.109 及以上版本，在 `~/.termux/termux.properties` 开启 `allow-external-apps=true`，再为 Infinity Deck 授予 RUN_COMMAND 权限；诊断页可复制配置命令、请求权限并运行固定测试命令。协议字段和限制以 [Termux 官方说明](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) 为准。

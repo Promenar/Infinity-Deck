@@ -2,6 +2,10 @@ package com.promenar.infinity.data.exec
 
 import com.promenar.infinity.data.linux.LinuxResourceBudget
 import com.promenar.infinity.data.linux.LinuxToolBridgeConfig
+import com.promenar.infinity.data.tailnet.TailnetEndpointSource
+import com.promenar.infinity.data.tailnet.TailnetHosts
+import com.promenar.infinity.data.tailnet.TailnetPeer
+import com.promenar.infinity.data.tailnet.TailnetProxyEndpoint
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -10,16 +14,20 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 class HostToolBridgeServerTest {
@@ -78,6 +86,154 @@ class HostToolBridgeServerTest {
     }
 
     @Test(timeout = 15_000)
+    fun tailnetCommandsUseLinuxLeaseWithoutPackagedExecutables() {
+        val source = TestTailnetSource()
+        fixture("", includePackagedTools = false, tailnet = source.connector) { server, launches, _ ->
+            assertTrue(server.available)
+            server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                for (host in listOf("100.64.0.1", "fd7a:115c:a1e0::23", "host.ts.net", "host.private.test", "dev")) {
+                    connect(lease.socket).use { client ->
+                        client.startTailnet(lease, "--match", host)
+                        assertEquals(0, client.frame().exit())
+                    }
+                }
+                for (host in listOf("public.test", "local-machine")) {
+                    connect(lease.socket).use { client ->
+                        client.startTailnet(lease, "--match", host)
+                        assertEquals(1, client.frame().exit())
+                    }
+                }
+                connect(lease.socket).use { client ->
+                    client.startTailnet(lease, "--resolve", "DEV.private.test.")
+                    assertArrayEquals(
+                        "100.64.0.5\nfd7a:115c:a1e0::5\n".toByteArray(),
+                        client.stdout("100.64.0.5\nfd7a:115c:a1e0::5\n".length),
+                    )
+                    assertEquals(0, client.frame().exit())
+                }
+                connect(lease.socket).use { client ->
+                    client.startTailnet(lease, "--resolve", "missing")
+                    assertEquals(1, client.frame().exit())
+                }
+                for (arguments in listOf(listOf("dev", "65536"), listOf("bad\nhost", "22"), listOf("--match"))) {
+                    connect(lease.socket).use { client ->
+                        client.startTailnet(lease, *arguments.toTypedArray())
+                        assertEquals(2, client.frame().type)
+                        assertEquals(2, client.frame().exit())
+                    }
+                }
+                lease.close()
+                connect(lease.socket).use { client ->
+                    client.header(lease, tool = "tailnet-connect", argv = listOf("--match", "dev"))
+                    assertEquals("TOOL_LEASE", client.code())
+                }
+            }
+            assertTrue(launches.isEmpty())
+            assertEquals(0, source.awaits)
+        }
+        fixture("", peerUid = 51, includePackagedTools = false, tailnet = source.connector) { server, _, _ ->
+            server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                connect(lease.socket).use { assertEquals(-1, it.input.read()) }
+            }
+        }
+    }
+
+    @Test(timeout = 25_000)
+    fun tailnetConnectAuthenticatesRealTimeEndpointAndRelaysBothDirections() {
+        val source = TestTailnetSource()
+        val packet = byteArrayOf(0, 0xff.toByte(), 3, 10, 13)
+        val welcome = byteArrayOf(13, 0, 2)
+        fixture("", includePackagedTools = false, tailnet = source.connector) { server, launches, _ ->
+            server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                val targets = listOf(
+                    Triple("dev.private.test", 3, "dev.private.test".toByteArray()),
+                    Triple("100.64.0.5", 1, byteArrayOf(100, 64, 0, 5)),
+                    Triple("[fd7a:115c:a1e0::5]", 4, checkNotNull(TailnetHosts.parseAddressLiteral("fd7a:115c:a1e0::5"))),
+                )
+                for ((host, type, address) in targets) {
+                    socksListener().use { proxy ->
+                        source.endpoint = TailnetProxyEndpoint(proxy.localPort, "test-user-$type", "test-password-$type")
+                        val endpoint = checkNotNull(source.endpoint)
+                        val remote = proxy.exchange { input, output ->
+                            checkSocksAuth(input, output, endpoint)
+                            val requestHead = ByteArray(4).also(input::readFully)
+                            assertArrayEquals(byteArrayOf(5, 1, 0, type.toByte()), requestHead)
+                            if (type == 3) assertEquals(address.size, input.readUnsignedByte())
+                            assertArrayEquals(address, ByteArray(address.size).also(input::readFully))
+                            assertEquals(65535, input.readUnsignedShort())
+                            output.write(socksSuccess + welcome)
+                            assertArrayEquals(packet, ByteArray(packet.size).also(input::readFully))
+                            assertEquals(-1, input.read())
+                            output.write(packet)
+                        }
+                        connect(lease.socket).use { client ->
+                            client.startTailnet(lease, host, "65535")
+                            assertArrayEquals(welcome, client.stdout(welcome.size))
+                            client.send(6, byteArrayOf(0, 80, 0, 24))
+                            client.send(0, packet)
+                            client.send(4)
+                            assertArrayEquals(packet, client.stdout(packet.size))
+                            assertEquals(0, client.frame().exit())
+                        }
+                        remote.get(5, TimeUnit.SECONDS)
+                    }
+                }
+            }
+            assertTrue(launches.isEmpty())
+            assertEquals(3, source.awaits)
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun tailnetConnectReportsAuthenticationFailureInFrames() {
+        val source = TestTailnetSource()
+        fixture("", includePackagedTools = false, tailnet = source.connector) { server, _, _ ->
+            socksListener().use { proxy ->
+                val endpoint = TailnetProxyEndpoint(proxy.localPort, "test-user", "test-password")
+                source.endpoint = endpoint
+                val remote = proxy.exchange { input, output ->
+                    checkSocksAuth(input, output, endpoint, accept = false)
+                }
+                server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                    connect(lease.socket).use { client ->
+                        client.startTailnet(lease, "dev", "22")
+                        val stderr = client.frame()
+                        assertEquals(2, stderr.type)
+                        assertFalse(stderr.text().contains(endpoint.password))
+                        assertEquals(1, client.frame().exit())
+                    }
+                }
+                remote.get(5, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun revokingTailnetLeaseClosesBothSocketsDuringHandshake() {
+        val source = TestTailnetSource()
+        fixture("", includePackagedTools = false, tailnet = source.connector) { server, _, _ ->
+            socksListener().use { proxy ->
+                source.endpoint = TailnetProxyEndpoint(proxy.localPort, "test-user", "test-password")
+                val greeting = CompletableFuture<Unit>()
+                val remote = proxy.exchange { input, _ ->
+                    assertArrayEquals(byteArrayOf(5, 1, 2), ByteArray(3).also(input::readFully))
+                    greeting.complete(Unit)
+                    assertEquals(-1, input.read())
+                }
+                server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                    connect(lease.socket).use { client ->
+                        client.startTailnet(lease, "dev", "22")
+                        greeting.get(5, TimeUnit.SECONDS)
+                        lease.close()
+                        assertEquals(-1, client.input.read())
+                        remote.get(5, TimeUnit.SECONDS)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 15_000)
     fun forwardsSignalsAndRevocationReapsAllChildren() = fixture("""
         trap 'printf interrupted; exit 17' INT
         trap '' TERM
@@ -114,13 +270,15 @@ class HostToolBridgeServerTest {
         script: String,
         uid: Int = 50,
         peerUid: Int = 50,
+        includePackagedTools: Boolean = true,
+        tailnet: HostTailnetConnect? = null,
         body: (HostToolBridgeServer, List<Process>, List<Int>) -> Unit,
     ) {
-        assumeTrue(File("/usr/bin/perl").canExecute())
+        if (includePackagedTools) assumeTrue(File("/usr/bin/perl").canExecute())
         val cache = temp.newFolder()
         val libs = temp.newFolder()
         File(libs, "libnxtoolshim.so").createNewFile()
-        File(libs, "libnxrg.so").apply { writeText("#!/bin/sh\n$script\n"); setExecutable(true) }
+        if (includePackagedTools) File(libs, "libnxrg.so").apply { writeText("#!/bin/sh\n$script\n"); setExecutable(true) }
         val tools = PackagedHostTools(libs)
         val launches = CopyOnWriteArrayList<Process>()
         val signals = CopyOnWriteArrayList<Int>()
@@ -136,7 +294,7 @@ class HostToolBridgeServerTest {
             { command -> runner.startHostTool(command) { group ->
                 ProcessBuilder("/bin/kill", "-0", "-$group").redirectErrorStream(true).start().waitFor() == 0
             }.also { launches += it.process } },
-            currentUid = { uid }, bind = { socket -> JvmListener(socket, peerUid) })
+            currentUid = { uid }, bind = { socket -> JvmListener(socket, peerUid) }, tailnetConnect = tailnet)
         server.use { body(it, launches, signals) }
         assertFalse(LinuxToolBridgeConfig.socket(cache).exists())
     }
@@ -153,13 +311,19 @@ class HostToolBridgeServerTest {
         val input = DataInputStream(ChannelInput(channel))
         private val output = DataOutputStream(ChannelOutput(channel))
 
-        fun header(lease: HostToolBridgeServer.JobLease, version: Int = 1, tool: String = "rg", cwd: String = "/workspace") {
+        fun header(
+            lease: HostToolBridgeServer.JobLease,
+            version: Int = 1,
+            tool: String = "rg",
+            cwd: String = "/workspace",
+            argv: List<String> = listOf("pattern"),
+        ) {
             val request = buildJsonObject {
                 put("v", version)
                 put("nonce", lease.environment.getValue(LinuxToolBridgeConfig.ENV_NONCE))
                 put("tool", tool)
                 put("cwd", cwd)
-                putJsonArray("argv") { add("pattern") }
+                putJsonArray("argv") { argv.forEach { add(it) } }
                 putJsonObject("env") { put("LD_PRELOAD", "/missing") }
                 putJsonObject("tty") {
                     for (stream in listOf("in", "out", "err")) put(stream, false)
@@ -173,6 +337,19 @@ class HostToolBridgeServerTest {
             header(lease)
             assertEquals("""{"ok":true}""", line())
             assertEquals("ready", frame().text())
+        }
+        fun startTailnet(lease: HostToolBridgeServer.JobLease, vararg args: String) {
+            header(lease, tool = "tailnet-connect", argv = args.toList())
+            assertEquals("""{"ok":true}""", line())
+        }
+        fun stdout(size: Int): ByteArray {
+            val received = ByteArrayOutputStream()
+            while (received.size() < size) {
+                val frame = frame()
+                assertEquals(1, frame.type)
+                received.write(frame.bytes.toByteArray())
+            }
+            return received.toByteArray()
         }
         fun send(type: Int, data: ByteArray = byteArrayOf()) {
             output.writeByte(type)
@@ -230,9 +407,45 @@ class HostToolBridgeServerTest {
         }
     }
 
+    private class TestTailnetSource : TailnetEndpointSource {
+        @Volatile var endpoint: TailnetProxyEndpoint? = null
+        @Volatile var awaits = 0
+        override fun currentEndpoint() = endpoint
+        override fun awaitEndpoint(timeoutMillis: Long): TailnetProxyEndpoint? {
+            awaits++
+            return endpoint
+        }
+        override fun isTailnetHost(host: String) = TailnetHosts.isTailnetHost(host, "private.test", peerNames = null)
+        val connector = HostTailnetConnect(this) {
+            listOf(TailnetPeer("dev", "dev.private.test", listOf("100.64.0.5", "fd7a:115c:a1e0::5")))
+        }
+    }
+
     private companion object {
         val budget = LinuxResourceBudget(512L * 1024 * 1024, listOf(0, 1), 2)
+        val socksSuccess = byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0)
         fun connect(socket: File) = Client(SocketChannel.open(UnixDomainSocketAddress.of(socket.path)))
+        fun socksListener() = ServerSocket(0, 1, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+        fun ServerSocket.exchange(conversation: (DataInputStream, DataOutputStream) -> Unit) =
+            CompletableFuture.runAsync {
+                accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    conversation(DataInputStream(socket.getInputStream()), DataOutputStream(socket.getOutputStream()))
+                }
+            }
+        fun checkSocksAuth(
+            input: DataInputStream,
+            output: DataOutputStream,
+            endpoint: TailnetProxyEndpoint,
+            accept: Boolean = true,
+        ) {
+            assertArrayEquals(byteArrayOf(5, 1, 2), ByteArray(3).also(input::readFully))
+            output.write(byteArrayOf(5, 2))
+            assertEquals(1, input.readUnsignedByte())
+            assertEquals(endpoint.user, ByteArray(input.readUnsignedByte()).also(input::readFully).decodeToString())
+            assertEquals(endpoint.password, ByteArray(input.readUnsignedByte()).also(input::readFully).decodeToString())
+            output.write(byteArrayOf(1, if (accept) 0 else 1))
+        }
     }
 }
 

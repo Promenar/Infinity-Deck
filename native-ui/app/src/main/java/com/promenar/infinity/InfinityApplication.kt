@@ -1749,6 +1749,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         val git = checkNotNull(hostGit)
         com.promenar.infinity.data.exec.HostToolBridgeServer(cacheDir, tools, git, launch = { request ->
             backgroundCommandRunner.startHostTool(request, com.promenar.infinity.data.exec.AndroidProcessGroupSignaller::isAlive)
+        }, tailnetConnect = com.promenar.infinity.data.exec.HostTailnetConnect(tailnetManager) {
+            tailnetManager.state.value.peers
         })
     }
     private val hostToolBridge by hostToolBridgeOwner
@@ -2611,7 +2613,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         if (android.os.Process.isIsolated()) return
         if (com.promenar.infinity.distribution.DistributionCapabilities.linuxRuntimeAvailable) {
             startupScope.launch(Dispatchers.IO) {
-                com.promenar.infinity.data.linux.LinuxResourceGovernor.initialize(this@InfinityApplication)
+                com.promenar.infinity.data.linux.LinuxResourceGovernor.initialize()
             }
         }
         agentNetworkSettings
@@ -3791,25 +3793,24 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
-        com.promenar.infinity.data.linux.LinuxResourceGovernor.signalCriticalMemory()
+        trimLocalInferenceCaches()
     }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-            com.promenar.infinity.data.linux.LinuxResourceGovernor.signalCriticalMemory()
-        }
         when (level) {
             ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                // 能力不可用的发行变体不能在此触发引擎工厂：lazy requireAvailable 会抛出导致进程崩溃。
-                localInferenceRuntimeGate.createIfAvailable { localInferenceEngine }?.let { engine ->
-                    CoroutineScope(Dispatchers.IO).launch {
-                        engine.unloadModel(SlotType.RERANK)
-                        engine.unloadModel(SlotType.EMBEDDING)
-                    }
-                }
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> trimLocalInferenceCaches()
+        }
+    }
+
+    private fun trimLocalInferenceCaches() {
+        // 能力不可用的发行变体不能在此触发引擎工厂。
+        localInferenceRuntimeGate.createIfAvailable { localInferenceEngine }?.let { engine ->
+            startupScope.launch(Dispatchers.IO) {
+                engine.unloadModel(SlotType.RERANK)
+                engine.unloadModel(SlotType.EMBEDDING)
             }
         }
     }

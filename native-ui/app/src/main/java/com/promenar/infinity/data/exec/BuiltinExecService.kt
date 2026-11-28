@@ -449,33 +449,28 @@ class BuiltinExecService(
                 }
             }
         }
+        suspend fun runInWorkspace(): WorkspaceCommandOutcome<BuiltinCommandOutput?> =
+            if (directory != null || kind == ExecRunKind.LINUX) {
+                val root = directory?.root ?: sessionId?.let { sessionHome(it) }
+                    ?: throw IllegalStateException("会话专用空间不可用")
+                physicalRoot = root
+                val output = try { runCommand(root) } catch (_: IOException) { null }
+                WorkspaceCommandOutcome(output, changes = null)
+            } else workspace.runCommandInWorkspace(workspaceRootUuid, sessionId) { root ->
+                physicalRoot = root
+                try { runCommand(root) } catch (_: IOException) { null }
+            }
         val held = try {
-            keepAlive.hold(run, control::requestStop) {
-                val yieldHandle = if (attachment != null) {
-                    control.yielded.invokeOnCompletion { cause ->
-                        if (cause == null) {
-                            keepAlive.update(run.id) { it.copy(background = true, timeoutSeconds = control.yieldedTimeoutSeconds) }
-                        }
-                    }
-                } else null
-                try {
-                if (directory != null || kind == ExecRunKind.LINUX) {
-                    val root = directory?.root ?: sessionId?.let { sessionHome(it) }
-                        ?: throw IllegalStateException("会话专用空间不可用")
-                    physicalRoot = root
-                    val output = try { runCommand(root) } catch (_: IOException) { null }
-                    WorkspaceCommandOutcome(output, changes = null)
-                } else workspace.runCommandInWorkspace(workspaceRootUuid, sessionId) { root ->
-                    physicalRoot = root
-                    try {
-                        runCommand(root)
-                    } catch (failure: IOException) {
-                        null
+            val managedForeground = attachment?.foregroundState
+            if (managedForeground != null) {
+                ExecHeld(runInWorkspace(), managedForeground)
+            } else keepAlive.hold(run, control::requestStop) {
+                val yieldHandle = attachment?.control?.yielded?.invokeOnCompletion { cause ->
+                    if (cause == null) {
+                        keepAlive.update(run.id) { it.copy(background = true, timeoutSeconds = control.yieldedTimeoutSeconds) }
                     }
                 }
-                } finally {
-                    yieldHandle?.dispose()
-                }
+                try { runInWorkspace() } finally { yieldHandle?.dispose() }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -695,9 +690,9 @@ internal fun BuiltinCommandOutput.processFailure(): Pair<String, String>? {
     val peak = peakMemoryBytes?.let { "实测进程树内存峰值 ${it / MIB} MiB。" }.orEmpty()
     return when {
         memoryPressureCancelled -> "EXEC_MEMORY_LIMIT_CANCELLED" to
-            "Linux 进程树超出内存预算或系统发出低内存信号，已结束任务。$peak 可检查是否有本地模型常驻，或拆分任务。"
+            "Linux 进程树持续超出单任务内存预算，已熔断以保护应用进程。$peak 可拆分任务或降低并发。"
         killedExternally -> "EXEC_PROCESS_KILLED" to
-            "命令进程被系统结束（SIGKILL），可能是内存不足或后台被冻结。$peak"
+            "命令以退出码 137（SIGKILL 或子进程返回 137）结束，来源未确认（若为高频子进程脚本，可能受 Android 幽灵进程上限或系统后台策略影响）。$peak"
         forkEnosysDetected && exitCode != 0 -> "EXEC_FORK_ENOSYS" to
             "Linux 虚拟环境的进程创建系统调用受限（ENOSYS），命令未能正常创建子进程。"
         else -> null
@@ -705,6 +700,7 @@ internal fun BuiltinCommandOutput.processFailure(): Pair<String, String>? {
 }
 
 internal fun BuiltinCommandOutput.resourceFields() = buildMap {
+    if (killedExternally) put("killedExternally", JsonPrimitive(true))
     if (memoryPressureCancelled) put("memoryPressureCancelled", JsonPrimitive(true))
     if (forkEnosysDetected) put("forkEnosys", JsonPrimitive(true))
     peakMemoryBytes?.let { put("peakMemoryMb", JsonPrimitive(it / MIB)) }

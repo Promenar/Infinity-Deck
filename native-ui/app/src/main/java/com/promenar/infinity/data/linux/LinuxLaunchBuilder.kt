@@ -123,10 +123,12 @@ class LinuxLaunchBuilder(
         if (bridgeEnabled) {
             environment["PATH"] = LinuxToolBridgeConfig.GUEST_BIN_DIR + ":" + environment.getValue("PATH")
             environment[LinuxToolBridgeConfig.ENV_SOCKET] = LinuxToolBridgeConfig.GUEST_SOCKET
+            environment[LinuxToolBridgeConfig.ENV_TAILNET_CONNECT] = LinuxToolBridgeConfig.GUEST_TAILNET_CONNECT
             if (spec.argv.isEmpty() && shell == "/bin/sh") environment["ENV"] = LinuxToolBridgeConfig.GUEST_TERMINAL_PROFILE
         } else {
             environment.remove(LinuxToolBridgeConfig.ENV_NONCE)
             environment.remove(LinuxToolBridgeConfig.ENV_SOCKET)
+            environment.remove(LinuxToolBridgeConfig.ENV_TAILNET_CONNECT)
         }
         builtInProxyEndpoint()?.let { environment.putAll(BuiltInProxyConfig.environment(it)) }
         LinuxGitSafeDirectories.appendTo(environment, listOfNotNull("/workspace".takeIf { spec.workspace != null }) + spec.mounts.map { it.guestPath })
@@ -138,6 +140,7 @@ class LinuxLaunchBuilder(
         val runtimeEnvironment = environment.withLegacyWorkspaceAliases()
         // 旧受管忽略区块清理失败不阻止命令启动；修复启动不改 rootfs 配置。
         if (maintainHomeConfiguration) runCatching { LinuxLaunchGitIgnore.cleanupOnce(rootfs, runtimeEnvironment) }
+        if (maintainHomeConfiguration && bridgeEnabled) LinuxLaunchSshConfig.installForLaunch(rootfs, tmp)
         if (maintainHomeConfiguration) LinuxWakeScript.installForLaunch(rootfs)
         return LinuxProcessLaunch(proot.executable.path, arguments, runtimeEnvironment, spec.workspace ?: rootfs, budget.jobMemoryBudgetBytes)
     }

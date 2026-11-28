@@ -73,7 +73,7 @@ class ProotSeccompProbeDeviceTest {
 
     @Test fun probeHardwareProfileAndOwnProcessSampling() = runBlocking<Unit>(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        LinuxResourceGovernor.initialize(context)
+        LinuxResourceGovernor.initialize()
         val profile = DeviceHardwareProfile.read()
         val budget = LinuxResourceGovernor.system.budget()
         report(

@@ -551,6 +551,7 @@ class BackgroundJobManager(
         require(kind in setOf(BackgroundJobRunner.LINUX, BackgroundJobRunner.SHELL, BackgroundJobRunner.PYTHON))
         val result = CompletableDeferred<com.promenar.infinity.domain.tool.CommandToolResult>()
         val yielded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val foregroundWarning = java.util.concurrent.atomic.AtomicReference<String>()
         var ownedHandle: Active? = null
         var ownedRecord: BackgroundJobRecord? = null
         var directory: File? = null
@@ -571,9 +572,9 @@ class BackgroundJobManager(
                 val release = live.retain()
                 val sink = liveOutput.open("job:${record.id}", inferOutputEvents = false)
                 handle.control.outputEvents = { _, text ->
-                if (text.isNotEmpty()) handle.lastOutputAtMillis = now()
-                liveOutput.publishOutput("job:${record.id}", text)
-            }
+                    if (text.isNotEmpty()) handle.lastOutputAtMillis = now()
+                    liveOutput.publishOutput("job:${record.id}", text)
+                }
                 sink.onStop(handle.control::requestStop)
                 val tee = object : ToolLiveOutputSink by live {
                     override fun emit(stream: ToolOutputStream, text: String) { live.emit(stream, text); sink.emit(stream, text) }
@@ -582,16 +583,38 @@ class BackgroundJobManager(
                 handle.worker = scope.launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
                     var runtimeRemoved = false
                     try {
-                        val value = coroutineScope {
-                            val watcher = linuxRuntime?.takeIf { kind == BackgroundJobRunner.LINUX }?.let { runtime -> launch {
-                                runtime.state.first { it !is com.promenar.infinity.domain.linux.LinuxRuntimeState.Ready }
-                                runtimeRemoved = true; handle.control.requestStop()
-                            } }
-                            try { block(LinuxExecAttachment(handle.control, File(record.runDirectory, "pgid"), logFile(record)) { ready ->
-                                directory = ready
-                                store.updateIfPresent(record.id) { latest -> if (latest.running) latest.copy(workspaceDirectory = ready.path) else latest }
-                            }, tee) }
-                            finally { withContext(NonCancellable) { watcher?.cancelAndJoin() } }
+                        val run = runInfo(record).copy(background = startInBackground)
+                        val held = keepAlive.holdState(run, handle.control::requestStop) { foreground ->
+                            val yieldHandle = handle.control.yielded.invokeOnCompletion { cause ->
+                                if (cause == null) keepAlive.update(run.id) {
+                                    it.copy(background = true, timeoutSeconds = handle.control.yieldedTimeoutSeconds)
+                                }
+                            }
+                            try {
+                                if (foreground == ExecForegroundState.NOT_ALLOWED) {
+                                    val warning = FOREGROUND_SERVICE_NOT_ALLOWED_GUIDANCE
+                                    foregroundWarning.set(warning)
+                                    store.updateIfPresent(record.id) { it.copy(guidance = warning) }
+                                }
+                                coroutineScope {
+                                    val watcher = linuxRuntime?.takeIf { kind == BackgroundJobRunner.LINUX }?.let { runtime -> launch {
+                                        runtime.state.first { it !is com.promenar.infinity.domain.linux.LinuxRuntimeState.Ready }
+                                        runtimeRemoved = true; handle.control.requestStop()
+                                    } }
+                                    val attachment = LinuxExecAttachment(handle.control, File(record.runDirectory, "pgid"), logFile(record), foreground) { ready ->
+                                        directory = ready
+                                        store.updateIfPresent(record.id) { latest -> if (latest.running) latest.copy(workspaceDirectory = ready.path) else latest }
+                                    }
+                                    try { block(attachment, tee) }
+                                    finally { withContext(NonCancellable) { watcher?.cancelAndJoin() } }
+                                }
+                            } finally { yieldHandle.dispose() }
+                        }
+                        val value = held.value.let { command ->
+                            val warning = foregroundWarning.get()
+                            if (warning == null) command else command.copy(
+                                guidance = listOfNotNull(command.guidance, warning).joinToString(" "),
+                            )
                         }
                         withContext(NonCancellable) {
                             val safeValue = value.redacted(sessionId, redactor)
@@ -606,7 +629,9 @@ class BackgroundJobManager(
                             val detached = yielded.get() || startInBackground && handle.control.started.isCompleted
                             if (detached) {
                                 emitJobEndDiagnostic(
-                                    terminal, value.timedOut, value.errorCode == "EXEC_STOPPED", value.errorCode == "EXEC_PROCESS_KILLED",
+                                    terminal, value.timedOut, value.errorCode == "EXEC_STOPPED",
+                                    (value.backendFields["killedExternally"] as? JsonPrimitive)?.booleanOrNull
+                                        ?: (value.errorCode == "EXEC_PROCESS_KILLED"),
                                     (value.backendFields["memoryPressureCancelled"] as? JsonPrimitive)?.booleanOrNull == true,
                                     (value.backendFields["forkEnosys"] as? JsonPrimitive)?.booleanOrNull == true,
                                     (value.backendFields["peakMemoryMb"] as? JsonPrimitive)?.longOrNull,
@@ -676,7 +701,10 @@ class BackgroundJobManager(
                 put("workspace_mode", kotlinx.serialization.json.JsonPrimitive("direct_reconcile_on_exit"))
             }
             return com.promenar.infinity.domain.tool.CommandToolResult(
-                guidance = "命令仍在运行；用 job_status/job_wait 查看，用 job_input 回答提示，用 job_stop 结束。",
+                guidance = listOfNotNull(
+                    "命令仍在运行；用 job_status/job_wait 查看，用 job_input 回答提示，用 job_stop 结束。",
+                    foregroundWarning.get(),
+                ).joinToString(" "),
                 stdout = output?.stdout ?: rawTail?.text.orEmpty(),
                 stderr = output?.stderr.orEmpty(), stdoutOriginalLength = output?.stdoutOriginalLength ?: rawTail?.takeUnless { it.truncated }?.text?.length?.toLong(),
                 stderrOriginalLength = output?.stderrOriginalLength ?: 0, stdoutTruncated = output?.stdoutTruncated ?: rawTail?.truncated ?: false,

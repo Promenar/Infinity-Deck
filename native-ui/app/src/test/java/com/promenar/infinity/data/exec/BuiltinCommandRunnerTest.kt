@@ -48,23 +48,30 @@ class BuiltinCommandRunnerTest {
         assertThat(output.killedExternally).isTrue()
         assertThat(output.peakMemoryBytes).isNull()
         assertThat(output.processFailure()?.first).isEqualTo("EXEC_PROCESS_KILLED")
+        assertThat(output.processFailure()?.second).contains("来源未确认")
+        assertThat(output.processFailure()?.second).doesNotContain("内存不足")
+        assertThat(output.resourceFields()).containsEntry("killedExternally", kotlinx.serialization.json.JsonPrimitive(true))
         assertThat(output.copy(peakMemoryBytes = 128L * 1024 * 1024).processFailure()?.second).contains("128 MiB")
+        val returned = runner().run(request("exit 137"))
+        assertThat(returned.exitCode).isEqualTo(137)
+        assertThat(returned.processFailure()).isEqualTo(output.processFailure())
     }
 
     @Test
     fun `内存连续越限结束进程且峰值与外部信号区分`() = runBlocking<Unit> {
-        val watch = com.promenar.infinity.data.linux.LinuxMemoryWatch(100, { 125 }, { false })
+        val watch = com.promenar.infinity.data.linux.LinuxMemoryWatch(100) { 125 }
         val output = runner().run(request("sleep 10").copy(memoryWatch = { watch }))
         assertThat(output.exitCode).isNull()
         assertThat(output.memoryPressureCancelled).isTrue()
         assertThat(output.peakMemoryBytes).isEqualTo(125)
         assertThat(output.killedExternally).isFalse()
         assertThat(output.processFailure()?.first).isEqualTo("EXEC_MEMORY_LIMIT_CANCELLED")
+        assertThat(output.processFailure()?.second).contains("持续超出单任务内存预算")
     }
 
     @Test
     fun `fork ENOSYS 早于输出尾部截断仍可被识别`() = runBlocking<Unit> {
-        val watch = com.promenar.infinity.data.linux.LinuxMemoryWatch(100, { null }, { false })
+        val watch = com.promenar.infinity.data.linux.LinuxMemoryWatch(100) { null }
         val output = runner(outputLimit = 8).run(
             request("echo \"sh: can't fork: Function not implemented\" >&2; echo truncated-truncated >&2; exit 42")
                 .copy(memoryWatch = { watch }),

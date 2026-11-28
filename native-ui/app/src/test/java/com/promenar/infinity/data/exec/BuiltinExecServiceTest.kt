@@ -121,6 +121,13 @@ class BuiltinExecServiceTest {
     @Test fun `系统shell插队转后台后原进程完成且日志身份可恢复`() = verifyForegroundTransfer(python = false)
     @Test fun `Python插队转后台后持久身份可停止原进程`() = verifyForegroundTransfer(python = true)
 
+    @Test fun `Linux 宿主桥入口在后续环境合并中保持受管`() {
+        val key = "INFINITY_TAILNET_CONNECT"
+        val launch = mapOf(key to "/run/infinity/bin/tailnet-connect")
+        val merged = linuxCommandEnvironment(launch, mapOf(key to "lease"), mapOf(key to "slot"))
+        assertThat(merged).isEqualTo(launch)
+    }
+
     private fun verifyForegroundTransfer(python: Boolean) = runBlocking<Unit> {
         val pythonBinary = listOf("/usr/bin/python3", "/opt/homebrew/bin/python3").firstOrNull { File(it).canExecute() }
         if (python) assumeTrue("需要宿主 Python 验证托管进程", pythonBinary != null)
@@ -143,7 +150,10 @@ class BuiltinExecServiceTest {
             prepareWorkspace = { com.promenar.infinity.data.jobs.BackgroundJobLocation(workspace, workspace, false, false) },
             prepareCommand = { _, _, _, _, _ -> error("前台托管保留原命令") })
         try {
-            val exec = service(pythonDir = packaged, commandRunner = runner)
+            val exec = service(pythonDir = packaged, commandRunner = runner, keepAlive = object : ExecKeepAlive {
+                override suspend fun <T> hold(run: ExecRunInfo, stop: () -> Unit, block: suspend () -> T): ExecHeld<T> =
+                    error("由任务管理器托管的命令不重复登记保活")
+            })
             val queue = kotlinx.coroutines.flow.MutableStateFlow(com.promenar.infinity.data.chat.queue.ComposerQueueState())
             val skill = if (python) PythonExecSkill(exec, jobs) else ShellExecSkill(exec, jobs)
             val input = if (python) args("code" to "from pathlib import Path; import time; Path('ready').touch(); print('ready', flush=True);\nwhile not Path('release').exists(): time.sleep(.02)\nPath('done').touch()")

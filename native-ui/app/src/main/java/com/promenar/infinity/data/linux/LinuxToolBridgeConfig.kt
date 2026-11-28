@@ -11,6 +11,9 @@ import java.nio.file.StandardOpenOption
 internal object LinuxToolBridgeConfig {
     const val GUEST_BIN_DIR = "/run/infinity/bin"
     const val GUEST_SHIM = "$GUEST_BIN_DIR/nx-shim"
+    const val TAILNET_TOOL = "tailnet-connect"
+    const val GUEST_TAILNET_CONNECT = "$GUEST_BIN_DIR/$TAILNET_TOOL"
+    const val ENV_TAILNET_CONNECT = "INFINITY_TAILNET_CONNECT"
     const val GUEST_TERMINAL_PROFILE = "$GUEST_BIN_DIR/terminal-profile"
     const val GUEST_BRIDGE_DIR = "/run/infinity/bridge"
     const val GUEST_SOCKET = "$GUEST_BRIDGE_DIR/tools.sock"
@@ -31,7 +34,7 @@ internal object LinuxToolBridgeConfig {
     fun prepareBin(cache: File, tools: PackagedHostTools, builtin: Boolean = false): File {
         val directory = prepareDirectory(cache, File(cache, if (builtin) "builtin-tool-shim-bin" else "linux-tool-shim-bin"))
         val links = if (builtin) mapOf("git" to tools.bridgeShim.absoluteFile.toPath()) else
-            tools.availableTools().keys.associateWith { Paths.get("nx-shim") }
+            (tools.availableTools().keys + TAILNET_TOOL).associateWith { Paths.get("nx-shim") }
         val profile = directory.toPath().resolve("terminal-profile")
         Files.newDirectoryStream(directory.toPath()).use { entries ->
             for (entry in entries) {
