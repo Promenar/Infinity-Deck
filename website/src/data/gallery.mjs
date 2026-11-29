@@ -129,40 +129,52 @@ export const WORKFLOWS = [
 
 export const CRAFT_DETAILS = [
   {
-    id: 'wallpaper',
-    title: '聊天壁纸工作室',
-    tag: '内外屏独立预览',
-    desc: '内置多套低干扰程序化纹理与相册导入，支持内外屏切换预览、模糊度、压暗遮罩、正文半透衬底与一键提取壁纸主色为强调色。',
-    image: '/media/v087/v087-outer-wallpaper.webp',
-    alt: '聊天壁纸工作室外屏界面：深海微澜预设实时对话预览、压暗遮罩、半透衬底与主色提取',
-    aspect: 'outer',
+    id: 'appearance',
+    title: '外观中心与视觉个性化',
+    tag: '配色 · 流光浮岛 · 内外屏壁纸',
+    desc: '多组强调色与动态取色、网孔背光输入框流光、毛玻璃/环境光两种输入浮岛材质，以及支持内外屏独立构图与正文衬底调节的聊天壁纸，一处自由定制工作台气质。',
+    views: [
+      {
+        label: '配色与流光浮岛',
+        image: '/media/v087/v087-outer-appearance.webp',
+        alt: '外观中心：强调色盘、动态取色、输入框网孔背光流光与浮岛材质实时预览',
+        aspect: 'outer',
+      },
+      {
+        label: '壁纸与可读性调节',
+        image: '/media/v087/v087-outer-wallpaper.webp',
+        alt: '外观中心聊天壁纸预览：深海微澜纹理、模糊压暗、正文半透衬底与主色提取',
+        aspect: 'outer',
+      },
+    ],
   },
   {
     id: 'touchlock',
     title: '防误触口袋触摸锁',
     tag: '长任务放进口袋不误触',
     desc: '智能体执行长构建或生成期间点击顶栏锁图标，立即切入纯黑低功耗防误触遮罩并实时计时，向右滑动即可解锁恢复。',
-    image: '/media/v087/v087-outer-touchlock.webp',
-    alt: '防误触口袋触摸锁纯黑遮罩界面，显示智能体执行计时与底部滑动解锁条',
-    aspect: 'outer',
+    views: [
+      {
+        label: '纯黑防误触遮罩',
+        image: '/media/v087/v087-outer-touchlock.webp',
+        alt: '防误触口袋触摸锁纯黑遮罩界面，显示智能体执行计时与底部滑动解锁条',
+        aspect: 'outer',
+      },
+    ],
   },
   {
     id: 'pet',
     title: '开放格式会话宠物',
     tag: '.idpet 声明式宠物包',
     desc: '支持导入或自制 .idpet 宠物包、按模型指定不同伙伴、开启模型动态台词，并支持甩出屏幕收起与摇晃手机唤回。',
-    image: '/media/v087/v087-inner-pet.webp',
-    alt: '展开内屏对话界面中的 Astra 会话宠物与互动气泡',
-    aspect: 'inner',
-  },
-  {
-    id: 'appearance',
-    title: '外观配色与流光浮岛',
-    tag: '克制细腻的视觉反馈',
-    desc: '支持主题跟随系统、多组强调色与动态取色、网孔背光输入框流光，以及毛玻璃 / 环境光两种输入浮岛材质实时预览。',
-    image: '/media/v087/v087-outer-appearance.webp',
-    alt: '外观设置页：强调色盘、动态取色、输入框网孔背光流光与浮岛材质实时预览',
-    aspect: 'outer',
+    views: [
+      {
+        label: '展开内屏互动气泡',
+        image: '/media/v087/v087-inner-pet.webp',
+        alt: '展开内屏对话界面中的 Astra 会话宠物与互动气泡',
+        aspect: 'inner',
+      },
+    ],
   },
 ];
 

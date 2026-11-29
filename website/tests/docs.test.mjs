@@ -69,7 +69,9 @@ test('画廊与首页引用的全部媒体文件均真实存在且可通过 vers
   for (const wf of WORKFLOWS) {
     for (const v of wf.views) paths.add(v.image);
   }
-  for (const c of CRAFT_DETAILS) paths.add(c.image);
+  for (const c of CRAFT_DETAILS) {
+    for (const v of c.views) paths.add(v.image);
+  }
   for (const g of V087_GALLERY) paths.add(g.image);
   for (const m of LEGACY_MILESTONES) {
     if (m.shots) m.shots.forEach(s => paths.add(s.image));

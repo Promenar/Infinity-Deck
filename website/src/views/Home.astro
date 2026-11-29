@@ -61,8 +61,6 @@ const SECURITY_ITEMS = [
           </svg>
           <span>下载 Android 安装包</span>
         </a>
-        <a class="btn btn-secondary" href="/docs/">浏览十篇中文文档</a>
-        <button class="btn btn-ghost" id="silk-morph-btn" type="button" aria-pressed="false">切换字标形态</button>
       </div>
       <div class="hero-meta">
         <span>Android 12+ (ARM64)</span>
@@ -171,14 +169,15 @@ const SECURITY_ITEMS = [
       <p class="kicker">DAILY CRAFT · 顺手、克制、扛得住长任务</p>
       <h2 class="sec-title" id="craft-heading">大能力之外，这些打磨已久的细节让移动工作更顺手</h2>
       <p class="sec-lede">
-        把壁纸氛围、口袋防误触、开放格式会话宠物和细粒度视觉反馈做进原生交互里——不抢走正文注意力，但在真正需要时刚好顺手。
+        从支持丰富视觉个性化的外观中心，到长任务防误触口袋锁与开放格式会话宠物——不抢走正文注意力，但在每天高频使用时刚好顺手。
       </p>
 
       <div class="craft-grid">
         {CRAFT_DETAILS.map(item => {
-          const src = versioned(item.image);
+          const first = item.views[0];
+          const firstSrc = versioned(first.image);
           return (
-            <article class="craft-card">
+            <article class="craft-card" data-view-switcher={item.views.length > 1 ? '' : undefined}>
               <div class="craft-head">
                 <div class="wf-meta">
                   <span class="wf-tag">{item.tag}</span>
@@ -187,15 +186,32 @@ const SECURITY_ITEMS = [
                 <p>{item.desc}</p>
               </div>
               <div class="craft-media">
-                <div class="shot-frame" data-aspect={item.aspect}>
+                {item.views.length > 1 && (
+                  <div class="view-tabs" role="group" aria-label={`${item.title}视图切换`}>
+                    {item.views.map((view, vIdx) => (
+                      <button
+                        class="btn btn-ghost btn-xs"
+                        type="button"
+                        aria-pressed={vIdx === 0 ? 'true' : 'false'}
+                        data-view-idx={vIdx}
+                        data-src={versioned(view.image)}
+                        data-alt={view.alt}
+                        data-aspect={view.aspect}
+                      >
+                        {view.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div class="shot-frame" data-view-frame data-aspect={first.aspect}>
                   <button
                     class="shot-trigger"
                     type="button"
-                    data-lightbox-src={src}
-                    data-lightbox-alt={item.alt}
-                    aria-label={`放大查看实机截图：${item.alt}`}
+                    data-lightbox-src={firstSrc}
+                    data-lightbox-alt={first.alt}
+                    aria-label={`放大查看实机截图：${first.alt}`}
                   >
-                    <img class="shot-img" src={src} alt={item.alt} loading="lazy" decoding="async" />
+                    <img class="shot-img" data-view-img src={firstSrc} alt={first.alt} loading="lazy" decoding="async" />
                   </button>
                 </div>
               </div>

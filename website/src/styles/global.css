@@ -686,19 +686,19 @@ main {
   display: inline-block;
 }
 
-/* ==================== 日常交互巧思 4 卡网格 ==================== */
+/* ==================== 日常交互巧思 3 卡网格 ==================== */
 .craft-grid {
   margin-block-start: 44px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
 }
 
 .craft-card {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 24px;
+  padding: 22px;
   border-radius: var(--radius-lg);
   background: var(--surface-1);
   border: 1px solid var(--line);
@@ -712,14 +712,14 @@ main {
 
 .craft-head h3 {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 650;
   color: #ffffff;
 }
 
 .craft-head p {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--ink-2);
 }
@@ -729,7 +729,7 @@ main {
 }
 
 .craft-media .shot-frame[data-aspect="outer"] {
-  max-inline-size: 260px;
+  max-inline-size: 228px;
 }
 
 /* ==================== 安全与架构边界（克制 4 行表） ==================== */
