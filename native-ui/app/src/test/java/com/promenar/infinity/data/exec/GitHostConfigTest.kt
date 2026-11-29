@@ -2,6 +2,8 @@ package com.promenar.infinity.data.exec
 
 import com.promenar.infinity.data.git.remote.GitRemoteBroker
 import com.promenar.infinity.data.linux.LinuxResourceBudget
+import com.promenar.infinity.domain.tool.CommandSafetyVerdict
+import com.promenar.infinity.domain.tool.ShellCommandSafetyClassifier
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -131,10 +133,100 @@ class GitHostConfigTest {
         }
     }
 
+    @Test fun permitsExactSeparatedPagerOverrideForCommit() {
+        GitHostConfig.validateArguments(listOf("-c", "core.pager=cat", "commit", "-q", "-m", "Sample commit"))
+    }
+
+    @Test fun forwardsPagerOverrideWithCaseInsensitiveKey() {
+        val translator = HostToolPathTranslator(mapOf("/workspace" to temp.newFolder().canonicalFile))
+        val args = listOf("-c", "CORE.PAGER=cat", "log", "--oneline", "--stat")
+        assertEquals(args, translator.translate("git", "/workspace", args, 2).arguments)
+    }
+
+    @Test fun pagerOverrideStillRequiresApproval() {
+        val args = listOf("-c", "core.pager=cat", "log", "--oneline")
+        assertEquals(CommandSafetyVerdict.REQUIRES_APPROVAL, ShellCommandSafetyClassifier.classifyGitArguments(args).verdict)
+        assertEquals(CommandSafetyVerdict.REQUIRES_APPROVAL,
+            ShellCommandSafetyClassifier.classifyShell("git ${args.joinToString(" ")}").verdict)
+    }
+
+    @Test fun rejectsOtherGlobalConfigSpellingsAndValues() {
+        val rejected = listOf(
+            listOf("-c"),
+            listOf("-c", "core.pager", "log"),
+            listOf("--config-env", "core.pager=PAGER", "log"),
+            listOf("--config-env=core.pager=PAGER", "log"),
+        ) + listOf("", "CAT", " cat", "cat ", "'cat'", "\"cat\"", "x", "/bin/cat", "cat;id", "cat=").map { value ->
+            listOf("-c", "core.pager=$value", "log")
+        } + listOf("cat", "x", "/bin/cat", "cat;id").map { value ->
+            listOf("-ccore.pager=$value", "log")
+        } + listOf("pager.log=false", "diff.noprefix=true", "core.autocrlf=true", "advice.statusHints=false").map { pair ->
+            listOf("-c", pair, "log")
+        }
+        for (args in rejected) {
+            val error = assertThrows(args.toString(), HostToolException::class.java) {
+                GitHostConfig.validateArguments(args)
+            }
+            assertEquals(args.toString(), "GIT_OPTION_BLOCKED", error.code)
+        }
+    }
+
+    @Test fun rejectsSigningOverridesWithoutExplicitFalse() {
+        for (key in listOf("commit.gpgsign", "tag.gpgsign")) {
+            for (pair in listOf(key, "$key=", "$key=true", "$key=FALSE")) {
+                val error = assertThrows(pair, HostToolException::class.java) {
+                    GitHostConfig.validateArguments(listOf("-c", pair, "status"))
+                }
+                assertEquals("GIT_OPTION_BLOCKED", error.code)
+                val message = error.message.orEmpty()
+                assertTrue(message, message.contains("全局选项 -c"))
+                assertTrue(message, message.contains(key))
+                assertTrue(message, message.contains("仅接受 false"))
+            }
+        }
+    }
+
+    @Test fun pagerOverrideRejectionExplainsSafeSyntaxWithoutEchoingInput() {
+        val value = "private-pager-value-marker"
+        for (options in listOf(listOf("-c", "CORE.PAGER=$value"), listOf("-cCORE.PAGER=$value"))) {
+            val error = assertThrows(HostToolException::class.java) {
+                GitHostConfig.validateArguments(options + "log")
+            }
+            assertEquals("GIT_OPTION_BLOCKED", error.code)
+            val message = error.message.orEmpty()
+            assertTrue(message, message.contains("全局选项 -c"))
+            assertTrue(message, message.contains("分离写法"))
+            assertTrue(message, message.contains("-c core.pager=cat"))
+            assertTrue(message, message.contains("--no-pager"))
+            assertFalse(message, message.contains("CORE.PAGER"))
+            assertFalse(message, message.contains(value))
+        }
+    }
+
+    @Test fun unknownGlobalConfigRejectionDoesNotEchoKeyOrValue() {
+        val key = "remote.private-key-marker.url"
+        val value = "private-value-marker=extra"
+        val error = assertThrows(HostToolException::class.java) {
+            GitHostConfig.validateArguments(listOf("-c", "$key=$value", "status"))
+        }
+        assertEquals("GIT_OPTION_BLOCKED", error.code)
+        val message = error.message.orEmpty()
+        assertTrue(message, message.contains("全局选项 -c"))
+        assertFalse(message, message.contains("private-key-marker"))
+        assertFalse(message, message.contains("private-value-marker"))
+    }
+
     @Test fun permitsCommonGitArgumentsThroughTheTranslator() {
         val work = temp.newFolder().canonicalFile
         val translator = HostToolPathTranslator(mapOf("/workspace" to work))
         val unchanged = listOf(
+            listOf("--no-pager", "log", "--oneline"),
+            listOf("-P", "log", "--oneline"),
+            listOf("-c", "commit.gpgsign=false", "commit", "-q", "-m", "Sample commit"),
+            listOf("-c", "tag.gpgsign=false", "tag", "sample"),
+            listOf("-c", "color.ui", "status"),
+            listOf("-c", "color.ui=", "status"),
+            listOf("-c", "user.name=Sample=Author", "status"),
             listOf("push", "-u", "origin", "main"),
             listOf("log", "--follow", "README.md"),
             listOf("log", "-S", "needle"),
@@ -151,6 +243,10 @@ class GitHostConfigTest {
             listOf("rebase", "--onto", "origin/main", "HEAD~2"),
             listOf("rev-parse", "--abbrev-ref", "HEAD"),
             listOf("check-ignore", "a"),
+            listOf("config", "user.name"),
+            listOf("config", "user.name", "Sample Author"),
+            listOf("config", "user.email"),
+            listOf("config", "user.email", "author@example.com"),
             listOf("config", "--get", "remote.origin.url"),
             listOf("config", "--local", "--get-all", "remote.origin.pushurl"),
             listOf("config", "--get", "branch.main.merge"),

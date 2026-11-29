@@ -170,7 +170,7 @@ internal class GitHostConfig(private val cache: File, private val tools: Package
         internal val nonInteractiveRebaseModes = booleanValues + setOf("merges", "m")
         private val safeCommandConfig = setOf(
             "user.name", "user.email", "author.name", "author.email", "committer.name", "committer.email",
-            "color.ui", "core.quotepath", "init.defaultbranch", "commit.gpgsign", "tag.gpgsign",
+            "color.ui", "core.quotepath", "init.defaultbranch",
         )
         private val allowedCommands = setOf(
             "add", "apply", "archive", "blame", "branch", "cat-file", "check-ignore", "checkout", "cherry-pick",
@@ -237,11 +237,31 @@ internal class GitHostConfig(private val cache: File, private val tools: Package
                         index++
                     }
                     argument.startsWith("-C") || argument.startsWith("--git-dir=") || argument.startsWith("--work-tree=") -> Unit
-                    argument == "-c" || argument.startsWith("-c") && !argument.startsWith("--") -> {
-                        val pair = if (argument == "-c") arguments.getOrNull(index++) else argument.substring(2)
-                        val key = pair?.substringBefore('=')?.lowercase(Locale.ROOT)
-                        requireHost(key in safeCommandConfig && (key !in setOf("commit.gpgsign", "tag.gpgsign") ||
-                            pair?.substringAfter('=') == "false"), "GIT_OPTION_BLOCKED", "Git 配置键不在宿主执行白名单内。")
+                    argument.startsWith("-c") -> {
+                        val pair = if (argument == "-c") arguments.getOrNull(index++).orEmpty() else argument.substring(2)
+                        val separator = pair.indexOf('=')
+                        val hasEquals = separator >= 0
+                        val key = (if (hasEquals) pair.substring(0, separator) else pair).lowercase(Locale.ROOT)
+                        val value = if (hasEquals) pair.substring(separator + 1) else ""
+                        when (key) {
+                            "core.pager" -> requireHost(
+                                argument == "-c" && hasEquals && value == "cat", "GIT_OPTION_BLOCKED",
+                                "Git 全局选项 -c 的 core.pager 仅接受分离写法（-c core.pager=cat）。" +
+                                    "可在子命令前使用 --no-pager 禁用分页。",
+                            )
+                            "commit.gpgsign" -> requireHost(
+                                hasEquals && value == "false", "GIT_OPTION_BLOCKED",
+                                "Git 全局选项 -c 的 commit.gpgsign 仅接受 false。",
+                            )
+                            "tag.gpgsign" -> requireHost(
+                                hasEquals && value == "false", "GIT_OPTION_BLOCKED",
+                                "Git 全局选项 -c 的 tag.gpgsign 仅接受 false。",
+                            )
+                            else -> requireHost(
+                                key in safeCommandConfig, "GIT_OPTION_BLOCKED",
+                                "Git 全局选项 -c 的配置键或值不在宿主执行白名单内。",
+                            )
+                        }
                     }
                     argument in setOf("--no-pager", "-P", "--literal-pathspecs", "--no-optional-locks") -> Unit
                     argument in setOf("--version", "-v") && index == arguments.size -> return
