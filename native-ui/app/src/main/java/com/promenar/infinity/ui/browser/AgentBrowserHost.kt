@@ -10,6 +10,7 @@ import com.promenar.infinity.data.browser.BrowserController
 import com.promenar.infinity.data.browser.BrowserElement
 import com.promenar.infinity.data.browser.BrowserHandoffReason
 import com.promenar.infinity.data.browser.BrowserSnapshot
+import com.promenar.infinity.data.browser.BrowserScreenshot
 import com.promenar.infinity.data.browser.BrowserUiState
 import com.promenar.infinity.data.browser.BrowserConsoleEntry
 import com.promenar.infinity.data.browser.BrowserDisplayMode
@@ -86,7 +87,9 @@ class AgentBrowserHost(private val app: Context) : BrowserController {
     override suspend fun dom(sessionId: String, selector: String, limit: Int, maxChars: Int, textOnly: Boolean): String =
         withContext(main) { existing(sessionId).dom(selector, limit, maxChars, textOnly) }
     override suspend fun network(sessionId: String): List<BrowserNetworkEntry> = withContext(main) { existing(sessionId).network() }
-    override suspend fun screenshot(sessionId: String): ByteArray = withContext(main) { existing(sessionId).screenshot() }
+    override suspend fun screenshot(sessionId: String): ByteArray = captureScreenshot(sessionId).png
+
+    override suspend fun captureScreenshot(sessionId: String): BrowserScreenshot = withContext(main) { existing(sessionId).screenshot() }
     override suspend fun setDisplayMode(sessionId: String, mode: BrowserDisplayMode): BrowserUiState = withContext(main) { obtainReady(sessionId).setDisplayMode(mode) }
     override suspend fun listTabs(sessionId: String): BrowserUiState = withContext(main) { obtainReady(sessionId).listTabs() }
     override suspend fun newTab(sessionId: String, url: String): BrowserUiState = withContext(main) { obtainReady(sessionId).newTab(url) }

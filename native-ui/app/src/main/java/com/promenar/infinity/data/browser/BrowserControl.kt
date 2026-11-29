@@ -84,6 +84,16 @@ sealed interface BrowserAvailability {
 }
 
 /** 浏览器工具使用的宿主接口；实现负责线程切换、操作权等待与页面加载等待。 */
+enum class BrowserScreenshotMode { WINDOW, SOFTWARE, UNSPECIFIED }
+
+data class BrowserScreenshot(val png: ByteArray, val mode: BrowserScreenshotMode = BrowserScreenshotMode.UNSPECIFIED) {
+    val note: String? get() = when (mode) {
+        BrowserScreenshotMode.WINDOW -> "截图来自在屏浏览器窗口。"
+        BrowserScreenshotMode.SOFTWARE -> "当前浏览器页签未在屏显示，本次截图为软件绘制，WebGL 与硬件加速视频画面可能缺失；如需检查 WebGL/视频画面，请展开浏览器页签后重试。"
+        BrowserScreenshotMode.UNSPECIFIED -> null
+    }
+}
+
 interface BrowserController {
     fun availability(): BrowserAvailability
     suspend fun open(sessionId: String, url: String): BrowserSnapshot
@@ -96,6 +106,7 @@ interface BrowserController {
     suspend fun dom(sessionId: String, selector: String, limit: Int, maxChars: Int, textOnly: Boolean): String = unsupportedBrowserOperation()
     suspend fun network(sessionId: String): List<BrowserNetworkEntry> = unsupportedBrowserOperation()
     suspend fun screenshot(sessionId: String): ByteArray = unsupportedBrowserOperation()
+    suspend fun captureScreenshot(sessionId: String): BrowserScreenshot = BrowserScreenshot(screenshot(sessionId))
     suspend fun setDisplayMode(sessionId: String, mode: BrowserDisplayMode): BrowserUiState = unsupportedBrowserOperation()
     suspend fun listTabs(sessionId: String): BrowserUiState = unsupportedBrowserOperation()
     suspend fun newTab(sessionId: String, url: String): BrowserUiState = unsupportedBrowserOperation()

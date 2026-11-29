@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.browser
 
 import android.content.Context
 import android.os.Message
+import android.view.ViewGroup
 import android.webkit.WebView
 import com.promenar.infinity.data.browser.*
 import kotlinx.coroutines.CoroutineScope
@@ -55,8 +56,12 @@ class AgentBrowserSession internal constructor(
             } else throw failure
         }
     }
-    fun attach(activityContext: Context): WebView = currentPage().attach(activityContext)
-    fun detach() { pages.values.filter { it.isAttached }.forEach { it.detach() } }
+    internal fun attach(parent: ViewGroup, viewport: BrowserComposeViewport) = currentPage().attach(parent, viewport)
+    fun allowWindowCapture(parent: ViewGroup, allowed: Boolean) {
+        pages.values.firstOrNull { it.webView.parent === parent }?.allowWindowCapture(parent, allowed)
+    }
+    fun detach(parent: ViewGroup) { pages.values.firstOrNull { it.webView.parent === parent }?.detach() }
+    private fun detach() { pages.values.filter { it.isAttached }.forEach { it.detach() } }
     fun takeOver() = control.userTakeOver(explicit = true)
     fun handBack() = control.handBack()
     fun goBack() = currentPage().goBack()
@@ -95,7 +100,7 @@ class AgentBrowserSession internal constructor(
     suspend fun console(levels: Set<String>, sinceLastRead: Boolean): List<BrowserConsoleEntry> = agent { readyPage().readConsole(levels, sinceLastRead) }
     suspend fun dom(selector: String, limit: Int, maxChars: Int, textOnly: Boolean): String = agent { readyPage().dom(selector, limit, maxChars, textOnly) }
     suspend fun network(): List<BrowserNetworkEntry> = agent { readyPage().readNetwork() }
-    suspend fun screenshot(): ByteArray = agent { readyPage().screenshot() }
+    suspend fun screenshot(): BrowserScreenshot = agent { readyPage().screenshot() }
     suspend fun listTabs(): BrowserUiState = agent { control.state.value }
     suspend fun setDisplayMode(mode: BrowserDisplayMode): BrowserUiState = agent {
         changeDisplayMode(mode)

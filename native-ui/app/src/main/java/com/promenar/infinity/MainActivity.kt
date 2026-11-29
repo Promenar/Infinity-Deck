@@ -263,16 +263,22 @@ open class MainActivity : ComponentActivity() {
                                 ),
                             ),
                             chatDestination = { sessionId, onNavigateBack, onNavigateToSession, onOpenDefaultModels, onOpenKnowledgeGraph, onOpenSubagent, onOpenTailscaleSettings ->
-                                ChatRoute(
-                                    sessionId = sessionId,
-                                    onNavigateBack = onNavigateBack,
-                                    onNavigateToSession = onNavigateToSession,
-                                    dependencies = chatRouteDependencies,
-                                    onOpenDefaultModels = onOpenDefaultModels,
-                                    onOpenKnowledgeGraph = onOpenKnowledgeGraph,
-                                    onOpenSubagent = onOpenSubagent,
-                                    onOpenTailscaleSettings = onOpenTailscaleSettings,
-                                )
+                                val windowOccluded = noticeController.current != null || noticeOverlayActive ||
+                                    importState.visible || importState.pendingCount > 0
+                                CompositionLocalProvider(
+                                    com.promenar.infinity.ui.browser.LocalBrowserWindowOccluded provides windowOccluded,
+                                ) {
+                                    ChatRoute(
+                                        sessionId = sessionId,
+                                        onNavigateBack = onNavigateBack,
+                                        onNavigateToSession = onNavigateToSession,
+                                        dependencies = chatRouteDependencies,
+                                        onOpenDefaultModels = onOpenDefaultModels,
+                                        onOpenKnowledgeGraph = onOpenKnowledgeGraph,
+                                        onOpenSubagent = onOpenSubagent,
+                                        onOpenTailscaleSettings = onOpenTailscaleSettings,
+                                    )
+                                }
                             },
                             openGenerationRequest = openGenerationRequest,
                             onOpenGenerationConsumed = appIntentRouter::consume,

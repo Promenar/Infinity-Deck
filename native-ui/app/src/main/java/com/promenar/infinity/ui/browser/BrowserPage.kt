@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.browser
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -26,6 +27,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.ceil
+import kotlin.math.floor
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -583,6 +591,10 @@ private fun BrowserDisplayModeToggle(mode: BrowserDisplayMode, onChange: (Browse
     }
 }
 
+/** 只在界面确认浏览器位于前景时复制 Activity 窗口。 */
+internal val LocalBrowserWindowCaptureAllowed = androidx.compose.runtime.compositionLocalOf { false }
+internal val LocalBrowserWindowOccluded = androidx.compose.runtime.compositionLocalOf { false }
+
 /**
  * 把会话当前标签的 WebView 挂进一个容器；切换标签后重新挂载，离开组合时交还给会话离屏保持。
  * 页面配额已满、当前标签拿不到 WebView 时显示配额提示。
@@ -593,21 +605,31 @@ private fun BrowserWebViewHost(session: AgentBrowserSession, currentTabId: Strin
         Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest))
         return
     }
-    val context = LocalContext.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val allowCapture = LocalBrowserWindowCaptureAllowed.current && !LocalBrowserWindowOccluded.current &&
+        lifecycle == Lifecycle.State.RESUMED
     key(session, currentTabId) {
+        val viewport = remember { BrowserComposeViewport() }
         if (session.currentWebViewOrNull() == null) {
             BrowserNotice(title = stringResource(R.string.browser_capacity_title), detail = stringResource(R.string.browser_dev_capacity))
         } else AndroidView(
             factory = { FrameLayout(it) },
-            modifier = modifier,
+            modifier = modifier.onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                viewport.update(Rect(
+                    ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
+                    floor(bounds.right).toInt(), floor(bounds.bottom).toInt(),
+                ).takeUnless(Rect::isEmpty))
+            },
             update = { container ->
                 val page = session.currentWebViewOrNull()
-                if (page != null && page.parent !== container) {
-                    container.removeAllViews()
-                    container.addView(session.attach(context))
+                if (page != null && page.parent !== container && (allowCapture || page.parent == null)) {
+                    session.detach(container)
+                    session.attach(container, viewport)
                 }
+                session.allowWindowCapture(container, allowCapture)
             },
-            onRelease = { session.detach() },
+            onRelease = { container -> session.detach(container) },
         )
     }
 }

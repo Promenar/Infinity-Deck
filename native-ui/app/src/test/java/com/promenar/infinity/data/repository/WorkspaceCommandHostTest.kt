@@ -10,6 +10,24 @@ import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.rag.FileIndexEvent
 import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.domain.repository.IWorkspaceRepository
+import com.promenar.infinity.domain.storage.ExternalFolderBackend
+import com.promenar.infinity.domain.storage.ExternalFolderEntry
+import com.promenar.infinity.domain.storage.ExternalWorkspaceAccess
+import com.promenar.infinity.ui.chat.diff.PrivateWorkspaceReader
+import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
+import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
+import com.promenar.infinity.ui.chat.manager.skills.FileListSkill
+import com.promenar.infinity.ui.chat.manager.skills.FileReadSkill
+import com.promenar.infinity.ui.chat.manager.skills.LinuxSessionExternalWorkspaceAccess
+import com.promenar.infinity.ui.chat.manager.skills.LinuxSessionFileSkill
+import com.promenar.infinity.ui.chat.manager.skills.PrivateWorkspaceTransferBackend
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -23,7 +41,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.SecureDirectoryStream
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
@@ -32,6 +52,15 @@ class WorkspaceCommandHostTest {
     private lateinit var repo: WorkspaceRepository
     private lateinit var workspace: File
     private val events = mutableListOf<FileIndexEvent>()
+    private val fileOps = TestWorkspaceFileOps()
+    private val privateReader = object : PrivateWorkspaceReader {
+        override suspend fun read(workspace: IWorkspaceRepository, rootUuid: String, path: String, maxBytes: Long): ByteArray =
+            readStream(workspace, rootUuid, path, maxBytes) { it.readBytes() }
+
+        override suspend fun <T> readStream(
+            workspace: IWorkspaceRepository, rootUuid: String, path: String, maxBytes: Long, consume: suspend (InputStream) -> T,
+        ): T = (workspace as WorkspaceRepository).readPrivateDiskFile(rootUuid, path, maxBytes, fileOps, consume)
+    }
 
     @Before
     fun setUp() {
@@ -39,7 +68,7 @@ class WorkspaceCommandHostTest {
         db = Room.inMemoryDatabaseBuilder(context, InfinityDatabase::class.java).allowMainThreadQueries().build()
         workspace = Files.createTempDirectory(java.nio.file.Path.of(System.getProperty("user.dir")), ".infinity-workspace-cmd").toFile()
         repo = WorkspaceRepository(
-            db.fileEntryDao(), db.workspaceSeqDao(), fileOps = TestWorkspaceFileOps(),
+            db.fileEntryDao(), db.workspaceSeqDao(), fileOps = fileOps,
             deleteCommitter = WorkspaceDeletionTransaction(db)::delete,
             treeScanner = PathWorkspaceTreeScanner,
             identityBaselines = WorkspaceIdentityBaselineStore(File(workspace.parentFile, workspace.name + "-baselines"), PathWorkspaceTreeScanner),
@@ -58,6 +87,155 @@ class WorkspaceCommandHostTest {
         val now = System.currentTimeMillis()
         db.sessionDao().insert(SessionEntity(id = "s", agentId = "agent", workspacePath = workspace.absolutePath, createdAt = now, updatedAt = now))
         return repo.ensureSessionRoot("s")
+    }
+
+    @Test
+    fun `后台直接写入的点目录文件可以立即读取与列出`() = runBlocking<Unit> {
+        val root = root()
+        val directory = File(workspace, ".debug").apply { mkdir() }
+        File(directory, "snap.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        val backend = PrivateWorkspaceTransferBackend(repo, root.uuid, privateReader = privateReader)
+        assertThat(repo.getByMaterializedPath(root.uuid, "/.debug/snap.jpg")).isNull()
+        assertThat(backend.stat("/.debug/snap.jpg")?.size).isEqualTo(3L)
+        assertThat(backend.read("/.debug/snap.jpg", 3)).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(backend.readStream("/.debug/snap.jpg", 3) { it.readBytes() }).isEqualTo(byteArrayOf(1, 2, 3))
+        assertThat(backend.list("/.debug").map { it.name }).containsExactly("snap.jpg")
+    }
+
+    @Test
+    fun `宿主缺少安全目录能力时默认流式补读不调用消费者`() = runBlocking<Unit> {
+        val supportsSecureDirectory = Files.newDirectoryStream(workspace.toPath()).use { it is SecureDirectoryStream<*> }
+        org.junit.Assume.assumeFalse("具备安全目录能力的宿主无需该环境探针", supportsSecureDirectory)
+        val root = root()
+        val path = "/command-output.txt"
+        File(workspace, path.trimStart('/')).writeText("输出")
+        assertThat(repo.getByMaterializedPath(root.uuid, path)).isNull()
+        val backend = PrivateWorkspaceTransferBackend(repo, root.uuid)
+        assertThat(backend.stat(path)).isNotNull()
+
+        val failure = runCatching {
+            backend.readStream<Unit>(path, 1024) { error("默认流式读取不应调用消费者") }
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(SecurityException::class.java)
+        assertThat(failure?.message).contains("不支持 SecureDirectoryStream")
+    }
+
+    @Test
+    fun `前台 Linux 结束后在后台任务仍存活时双入口立即读取列出并统计新文件`() = runBlocking<Unit> {
+        val root = root()
+        val sessions = SessionRepository(db.sessionDao(), db.messageDao())
+        val files = FileOperationRepository(db.fileEntryDao(), db.fileVersionDao(), fileOps = TestWorkspaceFileOps())
+        val mounts = mockk<ExternalWorkspaceAccess> { coEvery { visible(any()) } returns emptyList() }
+        val rootfs = mockk<ExternalFolderBackend> {
+            coEvery { stat("/") } returns ExternalFolderEntry("/", "", true, 0, 0, identity = "根目录")
+        }
+        val access = LinuxSessionExternalWorkspaceAccess(
+            mounts, repo, files, { SessionWorkspace.Private }, rootfs, sessions = sessions, privateReader = privateReader,
+        )
+        fun linux(skill: SkillDefinition) = LinuxSessionFileSkill(skill, { SessionRunMode.LINUX }, access, repo, files, FileIndexEventSink.None)
+        val read = linux(FileReadSkill(files, repo))
+        val list = linux(FileListSkill(repo))
+        val context = object : SkillExecutionContext {
+            override val sessionId = "s"
+            override val agentId = "agent"
+            override val workspacePath = workspace.path
+            override val workspaceRootUuid = root.uuid
+        }
+        val release = WorkspaceExternalMutationCoordinator.beginLinuxCommand(workspace, workspace, longRunning = true) {
+            repo.captureSessionCommandIdentity("s", workspace)
+        }
+        try {
+            val foreground = repo.beginSessionCommand("s")
+            val content = "第一行\n第二行\n"
+            try { File(workspace, ".debug/snap.txt").apply { parentFile!!.mkdir(); writeText(content) } }
+            finally { foreground() }
+            assertThat(repo.getByMaterializedPath(root.uuid, "/.debug/snap.txt")).isNull()
+            for (prefix in listOf("/workspace", "/home/session")) {
+                val path = "$prefix/.debug/snap.txt"
+                for (mode in listOf("page", "range", "stat")) {
+                    val result = read.execute(buildJsonObject {
+                        put("path", path)
+                        put("mode", mode)
+                        if (mode == "range") { put("startLine", 2); put("endLine", 2) }
+                    }, context)
+                    assertThat(result.status).isEqualTo("success")
+                    assertThat(result.content).contains(path)
+                    when (mode) {
+                        "stat" -> {
+                            assertThat(result.content).contains("大小: ${content.toByteArray().size} B")
+                            assertThat(result.content).contains(Sha256Utils.hash(content))
+                        }
+                        "page" -> assertThat(result.content).contains("1| 第一行")
+                        "range" -> assertThat(result.content).contains("2| 第二行")
+                    }
+                }
+                val result = list.execute(buildJsonObject { put("path", "$prefix/.debug") }, context)
+                assertThat(result.status).isEqualTo("success")
+                assertThat(result.content).contains(path)
+            }
+        } finally { release() }
+        repo.reconcileSessionWorkspace(root.uuid, "s")
+        assertThat(repo.getByMaterializedPath(root.uuid, "/.debug/snap.txt")).isNotNull()
+    }
+
+    @Test
+    fun `长期写入登记允许截图落盘而临时移走的文件保留原索引`() = runBlocking<Unit> {
+        val root = root()
+        val original = repo.createFileInWorkspace(root.uuid, "original", "before.txt", "保留", root.uuid, "/before.txt")
+        repo.confirmCreatedEntry(root.uuid, original.uuid)
+        val coordinator = WorkspaceExternalMutationCoordinator
+        val path = workspace.toPath()
+        val epoch = coordinator.scanEpoch(path)
+        var restored = 0
+        val release = coordinator.beginLinuxCommand(workspace, File(workspace, "."), longRunning = true) {
+            val finish = repo.captureSessionCommandIdentity("s", workspace)
+            suspend { finish(); restored++ }
+        }
+        try {
+            assertThat(coordinator.hasLongTasks(path)).isTrue()
+            assertThat(coordinator.scanEpoch(path)).isEqualTo(epoch + 1)
+            Files.move(path.resolve("before.txt"), path.resolve(".暂存.txt"))
+            withTimeout(2_000) {
+                val screenshot = repo.createFileInWorkspaceStreaming(root.uuid, "frame", "frame.png", "image/png",
+                    root.uuid, "/frame.png", 64) { it.write(byteArrayOf(1, 2)) }
+                repo.confirmCreatedEntry(root.uuid, screenshot.uuid)
+                assertThat(repo.reconcileSessionWorkspace(root.uuid, "s").isEmpty).isTrue()
+            }
+            assertThat(repo.getByUuid(root.uuid, original.uuid)).isNotNull()
+            Files.move(path.resolve(".暂存.txt"), path.resolve("before.txt"))
+        } finally { release(); release() }
+
+        assertThat(restored).isEqualTo(1)
+        assertThat(coordinator.hasLongTasks(path)).isFalse()
+        assertThat(coordinator.scanEpoch(path)).isEqualTo(epoch + 2)
+        repo.reconcileSessionWorkspace(root.uuid, "s")
+        assertThat(repo.getByMaterializedPath(root.uuid, "/before.txt")?.uuid).isEqualTo(original.uuid)
+        assertThat(repo.getByMaterializedPath(root.uuid, "/frame.png")?.uuid).isEqualTo("frame")
+    }
+
+    @Test
+    fun `磁盘补读拒绝保留路径点片段与符号链接并核验工作区根`() = runBlocking<Unit> {
+        val root = root()
+        val backend = PrivateWorkspaceTransferBackend(repo, root.uuid, privateReader = privateReader)
+        val link = workspace.toPath().resolve("secret-link")
+        Files.createSymbolicLink(link, workspace.toPath().resolve(".infinity_root_identity"))
+        assertThat(backend.list("/").map { it.name }).isEmpty()
+        for (path in listOf("/secret-link", "/.infinity_root_identity", "/.recycle_bin/a", "/../other")) {
+            assertThat(runCatching { backend.stat(path) }.isFailure).isTrue()
+            assertThat(runCatching { backend.read(path, 512) }.isFailure).isTrue()
+        }
+        Files.delete(link)
+        val original = workspace.toPath().resolveSibling(workspace.name + "-original")
+        Files.move(workspace.toPath(), original)
+        try {
+            Files.createDirectory(workspace.toPath())
+            Files.copy(original.resolve(".infinity_root_identity"), workspace.toPath().resolve(".infinity_root_identity"))
+            File(workspace, "fake.txt").writeText("替换后的文件")
+            assertThat(runCatching { backend.stat("/fake.txt") }.isFailure).isTrue()
+        } finally {
+            workspace.deleteRecursively()
+            Files.move(original, workspace.toPath())
+        }
     }
 
     @Test

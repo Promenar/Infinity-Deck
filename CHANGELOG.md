@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.87.4-beta] - 2026-11-30
+
+- **修复内置浏览器 `browser_screenshot` 无法捕获 WebGL/GPU 合成画面与预览错误掩盖（[BrowserScreenshotCapture.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotCapture.kt)、[AgentBrowserTab.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/AgentBrowserTab.kt)、[BrowserPage.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserPage.kt)、[BrowserScreenshotPublisher.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotPublisher.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[MainActivity.kt](native-ui/app/src/main/java/com/promenar/infinity/MainActivity.kt)）**：
+  - 在浏览器页签位于前景且无遮挡时改为通过 `PixelCopy` 捕获窗口硬件合成帧（严格校验 Activity 窗口令牌、挂载代次、Compose 独占可见区域与帧提交，2 秒时限且 `ERROR_SOURCE_NO_DATA` 至多重试一次，最长边等比缩放至 2048 像素），彻底解决 WebGL/WebGL2 与硬件视频区域截成全黑的问题；
+  - 浏览器页签未展开或被遮挡时严格跳过 `PixelCopy` 防隐私串屏，回退软件绘制并在返回结果中明确提示 WebGL/硬件视频画面可能缺失；发布器保留真实预览失败状态与已保存 PNG 媒体引用。
+- **修复「本会话文件夹」Linux 后台服务/终端长时间阻塞工作区写入与对账及磁盘文件 `NOT_FOUND` 盲区（[WorkspaceExternalMutationCoordinator.kt](native-ui/app/src/main/java/com/promenar/infinity/data/repository/WorkspaceExternalMutationCoordinator.kt)、[WorkspaceMutationCoordinator.kt](native-ui/app/src/main/java/com/promenar/infinity/data/repository/WorkspaceMutationCoordinator.kt)、[BuiltinExecService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/BuiltinExecService.kt)、[LinuxTerminalSessionsImpl.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxTerminalSessionsImpl.kt)、[WorkspaceRepository.kt](native-ui/app/src/main/java/com/promenar/infinity/data/repository/WorkspaceRepository.kt)、[DefaultWorkspaceMedia.kt](native-ui/app/src/main/java/com/promenar/infinity/data/media/DefaultWorkspaceMedia.kt)、[MountedWorkspaceSkill.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/MountedWorkspaceSkill.kt)）**：
+  - 将共享私有物理根的 Linux 后台任务与交互终端改为独立长期进程登记（按物理根去重、保留根身份守卫与退出后合并对账），不再长期占用排他租约 `active > 0`，彻底消除本地预览服务运行期间 `browser_screenshot` 落盘与文件写入挂起数十至上百秒的问题；
+  - 打通私有会话工作区在 `/workspace` 与 `/home/session` 下对 shell 或后台进程新建文件的安全磁盘即时读取、统计、枚举与媒体版本核验（默认传输继续严格经 `SecureWorkspaceFileOps` 失败关闭并校验符号链接与保留路径），消除 `read_file`/`view_media`/`list_files` 对未入库新文件返回虚假 `NOT_FOUND` 的缺陷。
+
 ## [0.87.3-beta] - 2026-11-30
 
 - **同步首次启动引导设备回归测试至新手引导 v2（[OnboardingAndroidEndToEndTest.kt](native-ui/app/src/androidTest/java/com/promenar/infinity/onboarding/OnboardingAndroidEndToEndTest.kt)）**：

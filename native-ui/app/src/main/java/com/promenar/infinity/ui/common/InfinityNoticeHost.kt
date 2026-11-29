@@ -407,7 +407,7 @@ fun InfinityNoticeHost(
         visibilityState.targetState = currentMessage != null
     }
 
-    val overlayActive = visibilityState.currentState || visibilityState.targetState
+    val overlayActive = visibilityState.currentState || visibilityState.targetState || !visibilityState.isIdle
     LaunchedEffect(overlayActive) {
         onOverlayActiveChange(overlayActive)
     }

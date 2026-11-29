@@ -63,6 +63,27 @@ class TestWorkspaceFileOps(
     override fun exists(root: Path, relative: List<String>): Boolean =
         Files.exists(resolve(root, relative, requireTarget = true), LinkOption.NOFOLLOW_LINKS)
 
+    override fun statUserPath(root: Path, relative: List<String>): WorkspaceDiskEntry? {
+        ensureRoot(root, initializeIdentity = false, expectedIdentity = WorkspaceMutationCoordinator.expectedIdentity(root))
+        val path = if (relative.isEmpty()) root else resolve(root, relative, requireTarget = true)
+        val attrs = try {
+            Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: java.nio.file.NoSuchFileException) { return null }
+        if (!attrs.isDirectory && !attrs.isRegularFile) throw SecurityException("工作区路径只能访问普通文件或目录")
+        return WorkspaceDiskEntry(path.fileName.toString(), attrs.isDirectory,
+            if (attrs.isDirectory) 0L else attrs.size(), attrs.lastModifiedTime().toMillis())
+    }
+
+    override fun listUserPaths(root: Path, relative: List<String>): List<WorkspaceDiskEntry> {
+        ensureRoot(root, initializeIdentity = false, expectedIdentity = WorkspaceMutationCoordinator.expectedIdentity(root))
+        return listChildren(root, relative).filter { isIndexableWorkspaceName(it) && !isReservedWorkspaceName(it) }
+            .mapNotNull { name ->
+                try { statUserPath(root, relative + name) }
+                catch (_: java.nio.file.NoSuchFileException) { null }
+                catch (_: SecurityException) { null }
+            }
+    }
+
     override fun inspect(root: Path, relative: List<String>): WorkspaceNodeIdentity {
         val target = resolve(root, relative, requireTarget = true)
         val actualKey = Files.readAttributes(

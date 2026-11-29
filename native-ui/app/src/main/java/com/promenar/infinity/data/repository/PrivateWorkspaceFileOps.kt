@@ -10,6 +10,9 @@ class PrivateWorkspaceFileOps(
 ) : WorkspaceFileOps {
     private data class Location(val root: Path, val path: List<String>)
 
+    /** 保留私有根身份存储，并为默认传输建立独立的安全目录端口。 */
+    internal fun secureTransferReadOps(): WorkspaceFileOps = PrivateWorkspaceFileOps(storage)
+
     override fun ensureRoot(root: Path, initializeIdentity: Boolean, expectedIdentity: String?, allowUnboundParent: Boolean): String =
         delegate.ensureRoot(root, initializeIdentity, expectedIdentity, allowUnboundParent)
 
@@ -136,6 +139,10 @@ class PrivateWorkspaceFileOps(
     override fun <T> readStreamLimited(root: Path, relative: List<String>, maxBytes: Long, consume: (java.io.InputStream) -> T): T =
         at(root, relative) { delegate.readStreamLimited(it.root, it.path, maxBytes, consume) }
     override fun exists(root: Path, relative: List<String>): Boolean = at(root, relative) { delegate.exists(it.root, it.path) }
+    override fun statUserPath(root: Path, relative: List<String>): WorkspaceDiskEntry? =
+        delegate.statUserPath(root, relative)
+    override fun listUserPaths(root: Path, relative: List<String>): List<WorkspaceDiskEntry> =
+        delegate.listUserPaths(root, relative)
     override fun inspect(root: Path, relative: List<String>): WorkspaceNodeIdentity = at(root, relative) { delegate.inspect(it.root, it.path) }
     override fun listChildren(root: Path, relative: List<String>): List<String> = at(root, relative) { delegate.listChildren(it.root, it.path) }
     override fun deleteNonRecursive(root: Path, relative: List<String>) = at(root, relative) { delegate.deleteNonRecursive(it.root, it.path) }

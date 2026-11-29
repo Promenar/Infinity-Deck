@@ -105,6 +105,18 @@ class LinuxTerminalSessionsTest {
         assertThat(f.keep.runs.values.single().kind).isEqualTo(ExecRunKind.TERMINAL)
     }
 
+    @Test fun `交互终端存活时工作区可以提交索引写入并在退出后注销`() = runTest {
+        val f = fixture()
+        f.manager.open(LinuxTerminalLocation.SessionWorkspace("chat"))
+        val coordinator = com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator
+        val root = File("/workspace-host").toPath()
+        assertThat(coordinator.hasLongTasks(root)).isTrue()
+        assertThat(coordinator.indexedMutation(root) { "可以写入" }).isEqualTo("可以写入")
+        f.ptys.single().finish(0)
+        runCurrent()
+        assertThat(coordinator.hasLongTasks(root)).isFalse()
+    }
+
     @Test fun `会话终端启动和退出均对账且home绑定不受主工作区影响`() = runTest {
         val f = fixture()
         f.manager.open(LinuxTerminalLocation.SessionWorkspace("chat"))

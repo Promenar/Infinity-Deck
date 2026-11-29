@@ -66,4 +66,24 @@ class BrowserScreenshotMediaContextTest {
         assertThat(result.media).containsExactly(ref)
         assertThat(result.viewedMedia).isNull()
     }
+    @Test fun `截图落盘后保留预览失败状态与文件引用`() = runBlocking<Unit> {
+        val target = MediaViewTarget()
+        val expected = viewer.view("chat", MediaViewRequest(listOf(ref.path)), target)
+        assertThat(expected.status).isNotEqualTo("success")
+        val result = WorkspaceBrowserScreenshotPublisher(store, viewer) { target }.publish("chat", png)
+        assertThat(result.status).isEqualTo(expected.status)
+        assertThat(result.content).contains(expected.content)
+        assertThat(result.content).contains("PNG: ${ref.path}")
+        assertThat(result.media).containsExactly(ref)
+    }
+    @Test fun `软件截图说明与预处理真实诊断一起保留`() = runBlocking<Unit> {
+        val failed = WorkspaceMediaViewer(resolver, MediaViewPreprocessor { _, _, _, _ -> error("测试预处理失败") })
+        val target = MediaViewTarget(ModelCapabilities(vision = true))
+        val result = WorkspaceBrowserScreenshotPublisher(store, failed) { target }.publish("chat",
+            com.promenar.infinity.data.browser.BrowserScreenshot(png, com.promenar.infinity.data.browser.BrowserScreenshotMode.SOFTWARE))
+        assertThat(result.status).isEqualTo("error")
+        assertThat(result.content).contains("预处理失败")
+        assertThat(result.content).contains("请展开浏览器页签后重试")
+        assertThat(result.media).containsExactly(ref)
+    }
 }

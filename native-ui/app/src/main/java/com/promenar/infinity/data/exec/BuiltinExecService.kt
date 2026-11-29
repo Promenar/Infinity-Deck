@@ -69,7 +69,7 @@ class BuiltinExecService(
     private val sessionMode: suspend (String?) -> SessionRunMode? = { SessionRunMode.BUILTIN },
     private val sessionHome: suspend (String) -> File? = { null },
     private val requestSessionHomeReconcile: (String) -> Unit = {},
-    private val beginSessionMutation: suspend (String) -> (suspend () -> Unit) = { {} },
+    private val beginSessionMutation: suspend (String, File) -> (suspend () -> Unit) = { _, _ -> {} },
     private val messages: RunModeMessages = RunModeMessages(),
     /** 分支保留创建 worktree 时的父挂载；解析失败须抛出异常，null 只表示普通会话。 */
     private val linuxLaunchBinding: suspend (sessionId: String) -> com.promenar.infinity.data.branch.BranchLinuxCommandWorkspace? = { null },
@@ -109,7 +109,7 @@ class BuiltinExecService(
 
     /** Git 与宿主工具租约在工作区结束对账前关闭。 */
     private suspend fun linuxRequest(root: File, kind: String, sessionId: String?, source: String, stdin: String?, seconds: Int, expectedWorkspace: SessionWorkspace? = null,
-                                     job: HostToolJob? = null): BuiltinCommandRequest = withContext(Dispatchers.IO) {
+                                     job: HostToolJob? = null): Pair<BuiltinCommandRequest, File?> = withContext(Dispatchers.IO) {
         val runtime = checkNotNull(linuxRuntime)
         val spec = linuxSpec(root, kind, sessionId, source, expectedWorkspace)
         if (job != null && hostBridge?.available == true) {
@@ -118,7 +118,7 @@ class BuiltinExecService(
         }
         val gitEnvironment = job?.let { LinuxGitEnvironment.from(it.git.environment) }.orEmpty()
         val launch = runtime.prepareLaunch(spec.copy(environment = spec.environment + gitEnvironment + job?.bridge?.environment.orEmpty()))
-        launch.commandRequest(seconds, stdin, terminal = true)
+        launch.commandRequest(seconds, stdin, terminal = true) to spec.sessionHome
     }
 
     private suspend fun builtinEnvironment(base: Map<String, String>, root: File, sessionId: String?, job: HostToolJob, secrets: Map<String, String>): Map<String, String> {
@@ -295,19 +295,26 @@ class BuiltinExecService(
                     throw LinuxUnavailableException(runtime?.state?.value ?: com.promenar.infinity.domain.linux.LinuxRuntimeState.NotInstalled(0))
                 }
                 val launchSource = if (kind == com.promenar.infinity.domain.jobs.BackgroundJobRunner.PYTHON || location.pythonSource) linuxPythonCommand(source) else source
-                val request = linuxRequest(root, workspaceKind, resolvedSessionId, launchSource, stdin, minutes * 60, job = job)
+                val (request, home) = linuxRequest(root, workspaceKind, resolvedSessionId, launchSource, stdin, minutes * 60, job = job)
+                val command = request.copy(environment = linuxCommandEnvironment(request.environment, job.git.environment, secrets))
                 val title = titleOrNull(resolvedSessionId)
                 val before = packageProvenance.before()
-                val finishMutation = resolvedSessionId?.let { beginSessionMutation(it) }
-                val finishWorkspace = try { com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator.begin(root.toPath()) }
-                catch (failure: Throwable) { withContext(kotlinx.coroutines.NonCancellable) { finishMutation?.invoke() }; throw failure }
+                val finish = beginLinuxMutation(root, home, resolvedSessionId, longRunning = true)
+                val closed = AtomicBoolean()
+                val close: suspend () -> Unit = {
+                    if (closed.compareAndSet(false, true)) {
+                        try { job.close() } finally {
+                            try { finish() } finally { resolvedSessionId?.let(requestSessionHomeReconcile) }
+                        }
+                    }
+                }
                 return com.promenar.infinity.data.jobs.PreparedBackgroundCommand(
-                    request.copy(environment = linuxCommandEnvironment(request.environment, job.git.environment, secrets)),
-                    close = job::close,
+                    command,
+                    close = close,
                     afterRun = {
                         try {
                             try { job.close() } finally { packageProvenance.after(before, resolvedSessionId, title) }
-                        } finally { try { finishMutation?.invoke() } finally { finishWorkspace() } }
+                        } finally { close() }
                     },
                 )
             }
@@ -324,6 +331,11 @@ class BuiltinExecService(
             )
         } catch (failure: Throwable) { job.close(); throw failure }
     }
+
+    private suspend fun beginLinuxMutation(root: File, home: File?, sessionId: String?, longRunning: Boolean): suspend () -> Unit =
+        com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator.beginLinuxCommand(root, home, longRunning) {
+            if (home != null && sessionId != null) beginSessionMutation(sessionId, home) else ({})
+        }
 
     private suspend fun titleOrNull(sessionId: String?): String? = withContext(Dispatchers.IO) {
         try { sessionId?.let { sessionTitle(it) } }
@@ -383,9 +395,9 @@ class BuiltinExecService(
         var runtimeFields = JsonObject(emptyMap())
         suspend fun runCommand(root: File): BuiltinCommandOutput {
             attachment?.onDirectory?.invoke(root)
-            val base = if (kind == ExecRunKind.LINUX) {
+            val (base, home) = if (kind == ExecRunKind.LINUX) {
                 linuxRequest(root, workspaceKind, sessionId, linuxSource ?: source, stdin, timeoutSeconds, target, job)
-            } else request(root, workspaceKind, job.git)
+            } else request(root, workspaceKind, job.git) to null
             if (kind == ExecRunKind.LINUX) {
                 releaseProxySecrets()
                 releaseProxySecrets = retainSecretEnvironment(sessionId, builtInProxyOutputSecrets(base.environment), redactor)
@@ -406,10 +418,7 @@ class BuiltinExecService(
             val title = if (linux) titleOrNull(sessionId) else null
             val packagesBefore = if (linux) packageProvenance.before() else null
             var before: RuntimeDataMonitor.Snapshot? = null
-            val finishMutation = if (linux && sessionId != null) beginSessionMutation(sessionId) else null
-            val finishWorkspace = try {
-                if (linux) com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator.begin(root.toPath()) else null
-            } catch (failure: Throwable) { withContext(kotlinx.coroutines.NonCancellable) { finishMutation?.invoke() }; throw failure }
+            val finishMutation = if (linux) beginLinuxMutation(root, home, sessionId, longRunning = false) else null
             try {
                 before = runtimeDataMonitor?.capture()
                 if (linux && commandRequest.terminal) return runner.runTerminal(commandRequest, control,
@@ -436,7 +445,7 @@ class BuiltinExecService(
                     finally {
                         try {
                             withContext(kotlinx.coroutines.NonCancellable) {
-                                try { finishMutation?.invoke() } finally { finishWorkspace?.invoke() }
+                                finishMutation?.invoke()
                             }
                         } finally {
                             if (sessionId != null && attachment == null) requestSessionHomeReconcile(sessionId)
@@ -535,7 +544,7 @@ class BuiltinExecService(
                 if (kind == ExecRunKind.LINUX) {
                     require(path.isNotBlank() && '\u0000' !in path) { "SECRET_CAPTURE_FILE_INVALID" }
                     val quoted = "'${path.replace("'", "'\\''")}'"
-                    val read = linuxRequest(root, workspaceKind, sessionId,
+                    val (read) = linuxRequest(root, workspaceKind, sessionId,
                         "test -f $quoted && head -c ${SecretIoLimits.MAX_SECRET_BYTES + 1} $quoted | base64", null, minOf(timeoutSeconds, 60), target)
                     val encoded = runner.run(read.copy(terminal = false, outputLimitOverride = (SecretIoLimits.MAX_SECRET_BYTES + 1) * 2), BuiltinCommandControl())
                     require(encoded.exitCode == 0 && !encoded.timedOut && !encoded.stdoutTruncated) { "SECRET_CAPTURE_READ_FAILED" }

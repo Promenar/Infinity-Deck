@@ -71,8 +71,8 @@ class LinuxHostServices(
     val sessionHome: suspend (sessionId: String) -> File? = { null },
     /** 终端启动与结束时请求整理会话私有索引，不等待全量扫描。 */
     val reconcileSession: suspend (sessionId: String) -> Unit = {},
-    /** 登记活跃写入，返回在终端退出后归还的租约。 */
-    val beginSessionMutation: suspend (sessionId: String) -> (suspend () -> Unit) = { {} },
+    /** 保留会话根身份与待对账记录，返回在终端退出后执行的收尾。 */
+    val beginSessionMutation: suspend (sessionId: String, home: File) -> (suspend () -> Unit) = { _, _ -> {} },
     /** 准备会话收件箱并开始监听；维护终端不调用。 */
     val wakeInbox: suspend (sessionId: String) -> File? = { null },
     val gitRemote: com.promenar.infinity.data.git.remote.GitRemoteSessions = com.promenar.infinity.data.git.remote.GitRemoteSessions.None,

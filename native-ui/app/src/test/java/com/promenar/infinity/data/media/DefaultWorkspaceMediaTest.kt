@@ -192,6 +192,50 @@ class DefaultWorkspaceMediaTest {
         assertThat(service.resolve("session", saved.path)).isInstanceOf(MediaResolution.Available::class.java)
     }
 
+    @Test fun `Linux 双入口立即解析尚未入索引的点目录图片且后台任务期间可以保存截图`() = runBlocking {
+        db.sessionDao().updateRunMode("session", "LINUX", 2)
+        val release = WorkspaceExternalMutationCoordinator.beginLinuxCommand(privateRoot, privateRoot, longRunning = true) {
+            repo.captureSessionCommandIdentity("session", privateRoot)
+        }
+        try {
+            File(privateRoot, ".debug/snap.png").apply { parentFile!!.mkdir(); writeBytes(png) }
+            for (prefix in listOf("/workspace", "/home/session")) {
+                val result = available("$prefix/.debug/snap.png")
+                assertThat(result.ref.sizeBytes).isEqualTo(png.size.toLong())
+                assertThat(service.open(result).use { it.readBytes() }).isEqualTo(png)
+            }
+            val screenshot = kotlinx.coroutines.withTimeout(3_000) {
+                service.save("session", MediaPayload.Bytes(png), MediaOrigin.FRAME, "image/png", "browser.png")
+            }
+            assertThat(service.open(available(screenshot.path)).use { it.readBytes() }).isEqualTo(png)
+        } finally { release() }
+    }
+
+    @Test fun `Linux 私有媒体解析后同路径替换不能沿用旧引用`() = runBlocking {
+        db.sessionDao().updateRunMode("session", "LINUX", 2)
+        privateFile("/a.png")
+        val old = available("/workspace/a.png")
+        val replacement = File(privateRoot, "replacement.png").apply { writeBytes(png) }
+        java.nio.file.Files.move(replacement.toPath(), File(privateRoot, "a.png").toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        assertThat(runCatching { service.open(old).use { it.readBytes() } }.isFailure).isTrue()
+        val fresh = available("/workspace/a.png")
+        assertThat(service.open(fresh).use { it.readBytes() }).isEqualTo(png)
+    }
+
+    @Test fun `Linux 私有媒体打开后被原地改写时读取结果失效`() = runBlocking {
+        db.sessionDao().updateRunMode("session", "LINUX", 2)
+        privateFile("/a.png")
+        val resolved = available("/workspace/a.png")
+        val result = runCatching {
+            service.open(resolved).use { input ->
+                File(privateRoot, "a.png").appendBytes(byteArrayOf(1))
+                input.readBytes()
+            }
+        }
+        assertThat(result.isFailure).isTrue()
+    }
+
     @Test fun `Linux私有主根双入口同源且SAF和workspace内同名虚拟根不串根`() = runBlocking {
         db.sessionDao().updateRunMode("session", "LINUX", 2)
         privateFile("/a.png")

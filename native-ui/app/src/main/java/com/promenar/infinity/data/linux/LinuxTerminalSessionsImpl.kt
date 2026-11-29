@@ -110,15 +110,10 @@ internal class LinuxTerminalSessionsImpl(
                         } ?: error("Workspace is unavailable for session ${location.sessionId}")
                         com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(sessionId = location.sessionId, path = workspace.canonicalPath)
                         com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(sessionId = location.sessionId, path = home.canonicalPath)
-                        val finishHome = host.beginSessionMutation(location.sessionId)
-                        val finishWorkspace = try { com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator.begin(workspace.toPath()) }
-                        catch (failure: Throwable) { withContext(NonCancellable) { finishHome() }; throw failure }
-                        val closed = java.util.concurrent.atomic.AtomicBoolean()
-                        finishMutation = {
-                            if (closed.compareAndSet(false, true)) {
-                                try { finishHome() } finally { finishWorkspace() }
+                        finishMutation = com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator
+                            .beginLinuxCommand(workspace, home, longRunning = true) {
+                                host.beginSessionMutation(location.sessionId, home)
                             }
-                        }
                         mutationStarted = true
                         reconcileSession(location.sessionId)
                         host.terminalSpec(location.sessionId, workspace, home).copy(wakeInbox = wakeInbox(location.sessionId))

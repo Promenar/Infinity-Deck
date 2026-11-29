@@ -78,8 +78,8 @@ internal fun AttachmentActionMenu(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onSketch: (() -> Unit)? = null,
+    visibilityState: MutableTransitionState<Boolean> = remember { MutableTransitionState(expanded) },
 ) {
-    val visibilityState = remember { MutableTransitionState(expanded) }
     visibilityState.targetState = expanded
     val interceptTouches = visibilityState.currentState || visibilityState.targetState
     val layoutDirection = LocalLayoutDirection.current

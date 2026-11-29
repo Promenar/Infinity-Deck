@@ -23,6 +23,7 @@ import com.promenar.infinity.domain.repository.*
 import com.promenar.infinity.domain.storage.*
 import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.domain.tool.ToolExecutionTargets
+import com.promenar.infinity.ui.chat.diff.PrivateWorkspaceReader
 import java.util.UUID
 import java.util.Base64
 import java.io.File
@@ -45,6 +46,7 @@ class LinuxSessionExternalWorkspaceAccess(
     private val rootfs: ExternalFolderBackend,
     private val indexEvents: FileIndexEventSink = FileIndexEventSink.None,
     private val sessions: com.promenar.infinity.data.repository.ISessionRepository? = null,
+    private val privateReader: PrivateWorkspaceReader? = null,
     private val branchNamespace: suspend (sessionId: String) -> BranchLinuxFileNamespace? = { null },
 ) : SessionNamespaceWorkspaceAccess, ExternalWorkspaceAccess by original {
     private data class Namespace(val root: FileEntry, val workspace: SessionWorkspace, val mount: ExternalMount,
@@ -664,7 +666,7 @@ class LinuxSessionExternalWorkspaceAccess(
         }
     }
 
-    private fun privateBackend(current: Namespace) = PrivateWorkspaceTransferBackend(workspace, current.root.uuid, indexEvents)
+    private fun privateBackend(current: Namespace) = PrivateWorkspaceTransferBackend(workspace, current.root.uuid, indexEvents, privateReader)
     private suspend fun <T> withExternal(current: Namespace, sessionId: String, path: String, action: suspend (String) -> T): T {
         val checked = checkedExternal(sessionId, path)
         return withOriginalBindings(current) { action(checked) }

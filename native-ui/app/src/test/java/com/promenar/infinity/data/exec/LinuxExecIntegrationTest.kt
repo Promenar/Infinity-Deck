@@ -330,12 +330,32 @@ class LinuxExecIntegrationTest {
         environment = BuiltinExecEnvironment(PackagedPython(File(root, "absent")), File(root, "home"), File(root, "tmp"), { null }, inherited = mapOf("PATH" to "/usr/bin:/bin")),
         shell = "/bin/sh", keepAlive = keepAlive, linuxRuntime = runtime, linuxProvenance = provenance, sessionWorkspace = { resolveSelected() },
         visibleMounts = { assertThat(it).isEqualTo("s"); mounts }, sessionTitle = { "会话标题" }, sessionMode = { mode }, sessionHome = { homeResolutions++; workspace },
-        beginSessionMutation = beginMutation, requestSessionHomeReconcile = requestReconcile, wakeInbox = wakeInbox, gitRemote = gitRemote, vault = vault, redactor = vault?.let(::SecretOutputRedactor),
+        beginSessionMutation = { id, _ -> beginMutation(id) }, requestSessionHomeReconcile = requestReconcile, wakeInbox = wakeInbox, gitRemote = gitRemote, vault = vault, redactor = vault?.let(::SecretOutputRedactor),
     )
 
     private suspend fun shell(service: BuiltinExecService, command: String, timeout: Int = 3, live: ToolLiveOutputSink = ToolLiveOutputSink.None) =
         service.runShell("root", "s", command, null, timeout, live)
 
+
+    @Test fun `后台 Linux 命令存活期间私有根仍可执行索引写入`() = runBlocking<Unit> {
+        val prepared = service().prepareBackgroundCommand(
+            BackgroundJobRunner.LINUX, "true", null,
+            BackgroundJobLocation(workspace, workspace, false, false, workspaceKindOverride = "private"),
+            1, "s",
+        )
+        try {
+            val coordinator = com.promenar.infinity.data.repository.WorkspaceExternalMutationCoordinator
+            withTimeout(500) {
+                coordinator.awaitIdle(workspace.toPath())
+                coordinator.indexedMutation(workspace.toPath()) {
+                    File(workspace, "browser.png").writeBytes(byteArrayOf(1))
+                }
+            }
+        } finally {
+            prepared.afterRun()
+            prepared.close()
+        }
+    }
 
     @Test fun `Linux私有工作区命令不进入同步对账宿主`() = runBlocking<Unit> {
         val blockingHost = object : WorkspaceCommandHost {

@@ -37,6 +37,8 @@ interface WorkspaceFileOps {
     fun <T> readStreamLimited(root: Path, relative: List<String>, maxBytes: Long, consume: (java.io.InputStream) -> T): T =
         consume(readLimited(root, relative, maxBytes).inputStream())
     fun exists(root: Path, relative: List<String>): Boolean
+    fun statUserPath(root: Path, relative: List<String>): WorkspaceDiskEntry?
+    fun listUserPaths(root: Path, relative: List<String>): List<WorkspaceDiskEntry>
     fun inspect(root: Path, relative: List<String>): WorkspaceNodeIdentity
     fun listChildren(root: Path, relative: List<String>): List<String>
     fun deleteNonRecursive(root: Path, relative: List<String>)
@@ -72,6 +74,10 @@ interface WorkspaceFileOps {
     /** 根认领改写为等价现行身份前，把按旧身份寻址的私有元数据移到新身份下；可重入。 */
     fun adoptLegacyRootPrivateData(legacyIdentity: String, identity: String) = Unit
 }
+
+data class WorkspaceDiskEntry(
+    val name: String, val isDirectory: Boolean, val sizeBytes: Long, val lastModified: Long,
+)
 
 @kotlinx.serialization.Serializable
 data class WorkspaceNodeIdentity(
@@ -181,6 +187,37 @@ class SecureWorkspaceFileOps(
         } catch (_: java.nio.file.NoSuchFileException) {
             false
         }
+
+    override fun statUserPath(root: Path, relative: List<String>): WorkspaceDiskEntry? = try {
+        relative.forEach(com.promenar.infinity.domain.storage.ExternalFolderPaths::validateName)
+        if (relative.isEmpty()) openSecure(root).use { diskEntry(it, Paths.get(".")) }
+        else withParent(root, relative, ::diskEntry)
+    } catch (_: java.nio.file.NoSuchFileException) { null }
+
+    override fun listUserPaths(root: Path, relative: List<String>): List<WorkspaceDiskEntry> {
+        relative.forEach(com.promenar.infinity.domain.storage.ExternalFolderPaths::validateName)
+        return openSecure(root).use { secure ->
+            openDirectory(secure, relative).use { directory ->
+                directory.mapNotNull { child ->
+                    val name = child.fileName
+                    if (!isIndexableWorkspaceName(name.toString()) || isReservedWorkspaceName(name.toString())) null
+                    else try { diskEntry(directory, name) }
+                    catch (_: java.nio.file.NoSuchFileException) { null }
+                    catch (_: UnsupportedWorkspaceDiskEntryException) { null }
+                }
+            }
+        }
+    }
+
+    private fun diskEntry(directory: SecureDirectoryStream<Path>, name: Path): WorkspaceDiskEntry {
+        val attributes = directory.getFileAttributeView(name, java.nio.file.attribute.BasicFileAttributeView::class.java,
+            LinkOption.NOFOLLOW_LINKS).readAttributes()
+        if (!attributes.isDirectory && !attributes.isRegularFile) throw UnsupportedWorkspaceDiskEntryException()
+        return WorkspaceDiskEntry(name.toString(), attributes.isDirectory,
+            if (attributes.isDirectory) 0L else attributes.size(), attributes.lastModifiedTime().toMillis())
+    }
+
+    private class UnsupportedWorkspaceDiskEntryException : SecurityException("工作区路径只能访问普通文件或目录")
 
     override fun inspect(root: Path, relative: List<String>): WorkspaceNodeIdentity =
         try {
@@ -997,8 +1034,13 @@ class SecureWorkspaceFileOps(
             secure.close()
             throw SecurityException("工作区根目录在打开期间发生替换")
         }
-        if (requireIdentity) verifyRootIdentity(root, secure, actual.fileKey())
-        return secure
+        try {
+            if (requireIdentity) verifyRootIdentity(root, secure, actual.fileKey())
+            return secure
+        } catch (failure: Throwable) {
+            secure.close()
+            throw failure
+        }
     }
 
     private fun ensureRootIdentity(

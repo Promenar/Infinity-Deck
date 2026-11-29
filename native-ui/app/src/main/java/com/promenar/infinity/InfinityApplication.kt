@@ -570,11 +570,11 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         return File(root.physicalRootPath)
     }
 
-    private suspend fun beginSessionMutation(sessionId: String): suspend () -> Unit {
+    private suspend fun beginSessionMutation(sessionId: String, home: File): suspend () -> Unit {
         val row = database.sessionDao().getById(sessionId)
         val sharedRootUuid = row?.workspaceId?.let { database.workspaceDao().getById(it) }
             ?.takeIf { it.kind == "branch_shared" }?.location
-        val finish = (workspaceRepository as WorkspaceRepository).beginSessionCommand(sessionId)
+        val finish = (workspaceRepository as WorkspaceRepository).captureSessionCommandIdentity(sessionId, home)
         var homeMarked = false
         try {
             workspaceIndexReconciliation.markDirty(sessionId)

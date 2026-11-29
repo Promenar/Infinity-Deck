@@ -743,11 +743,39 @@ internal class PrivateWorkspaceTransferBackend(
     private val privateReader: PrivateWorkspaceReader? = null,
 ) : ExternalFolderBackend {
     private val created = mutableListOf<String>()
+    private val disk = workspace as? com.promenar.infinity.data.repository.WorkspaceRepository
     private suspend fun find(path: String) = workspace.getByMaterializedPath(rootUuid, ExternalFolderPaths.normalize(path))
-    override suspend fun stat(path: String) = find(path)?.let { ExternalFolderEntry(path, it.name, it.isDirectory, it.sizeBytes, it.updatedAt, it.hash, identity = it.uuid) }
-    override suspend fun list(path: String) = workspace.observeChildren(rootUuid, find(path)?.uuid ?: fail("NOT_FOUND", "目录不存在")).first()
-        .filterNot(FileEntry::isSystemEntry).map { ExternalFolderEntry(it.materializedPath, it.name, it.isDirectory, it.sizeBytes, it.updatedAt, it.hash) }
+    override suspend fun stat(path: String): ExternalFolderEntry? {
+        val entry = if (disk == null) find(path) else disk.privateDiskEntry(rootUuid, path)
+        return entry?.let { ExternalFolderEntry(path, it.name, it.isDirectory, it.sizeBytes, it.updatedAt,
+            it.hash.takeIf(String::isNotBlank), identity = it.uuid.takeIf(String::isNotBlank)) }
+    }
+    override suspend fun list(path: String): List<ExternalFolderEntry> {
+        if (disk != null) {
+            val normalized = ExternalFolderPaths.normalize(path)
+            val children = try { disk.privateDiskChildren(rootUuid, normalized) }
+            catch (_: java.nio.file.NoSuchFileException) { fail("NOT_FOUND", "目录不存在") }
+            return children.map {
+                ExternalFolderEntry(normalized.trimEnd('/') + "/" + it.name, it.name, it.isDirectory, it.sizeBytes, it.lastModified)
+            }
+        }
+        return workspace.observeChildren(rootUuid, find(path)?.uuid ?: fail("NOT_FOUND", "目录不存在")).first()
+            .filterNot(FileEntry::isSystemEntry).map { ExternalFolderEntry(it.materializedPath, it.name, it.isDirectory, it.sizeBytes, it.updatedAt, it.hash) }
+    }
     override suspend fun read(path: String, maxBytes: Long): ByteArray {
+        if (disk != null) return readStream(path, maxBytes) { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var size = 0L
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                size += count
+                if (size > maxBytes) throw com.promenar.infinity.data.repository.WorkspaceFileTooLargeException(maxBytes)
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
         val entry = find(path) ?: fail("NOT_FOUND", "文件不存在")
         if (entry.isDirectory) fail("IS_DIRECTORY", "目标为目录")
         privateReader?.let { return it.read(workspace, rootUuid, path, maxBytes) }
@@ -758,15 +786,16 @@ internal class PrivateWorkspaceTransferBackend(
     }
     override suspend fun <T> readStream(path: String, maxBytes: Long, consume: suspend (java.io.InputStream) -> T): T {
         privateReader?.let { return it.readStream(workspace, rootUuid, path, maxBytes, consume) }
+        disk?.let { return it.readPrivateDiskFile(rootUuid, path, maxBytes, consume = consume) }
         val entry = find(path) ?: fail("NOT_FOUND", "文件不存在")
         if (entry.isDirectory) fail("IS_DIRECTORY", "目标为目录")
         val root = workspace.getByUuid(rootUuid, rootUuid) ?: fail("NOT_FOUND", "工作区不可用")
         val context = kotlinx.coroutines.currentCoroutineContext()
-        return WorkspaceMutationCoordinator.withBoundRoot(File(root.physicalRootPath).toPath(), root.hash) {
+        return WorkspaceMutationCoordinator.withBoundReadLock(File(root.physicalRootPath).toPath(), root.hash) { lock ->
             SecureWorkspaceFileOps().readStream(File(root.physicalRootPath).toPath(), ExternalFolderPaths.normalize(path).trim('/').split('/'), maxBytes) { input ->
                 // 仓库的文件句柄回调是同步 API；保留取消与挂载绑定，移除调度器以免单线程调用死锁。
                 kotlinx.coroutines.runBlocking(context.minusKey(kotlin.coroutines.ContinuationInterceptor)) {
-                    WorkspaceMutationCoordinator.consumeUnlocked(File(root.physicalRootPath).toPath()) { consume(input) }
+                    lock.consumeUnlocked { consume(input) }
                 }
             }
         }

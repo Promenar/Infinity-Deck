@@ -33,20 +33,23 @@ object WorkspaceMutationCoordinator {
     }
 
     /** 扫描和只读句柄使用根锁；扫描仅在应用计划时取得外部命令提交门。 */
-    suspend fun <T> withBoundRoot(root: Path, identity: String, block: suspend () -> T): T {
+    suspend fun <T> withBoundRoot(root: Path, identity: String, block: suspend () -> T): T =
+        withBoundReadLock(root, identity) { block() }
+
+    internal suspend fun <T> withBoundReadLock(root: Path, identity: String, block: suspend (BoundReadLock) -> T): T {
         if (identity.isBlank()) throw SecurityException("工作区根缺少数据库身份绑定")
         val key = root.toFile().canonicalPath
         val lock = acquire(key, identity)
-        return use(key, lock, block)
+        return use(key, lock) { block(BoundReadLock(lock.mutex)) }
     }
 
-    /** 安全读取句柄已打开时允许回调进入同根条件删除，返回前重新持锁复核读取版本。 */
-    internal suspend fun <T> consumeUnlocked(root: Path, block: suspend () -> T): T {
-        val key = root.toFile().canonicalPath
-        val mutex = synchronized(monitor) { roots[key]?.mutex } ?: error("工作区读取未持有根锁")
-        mutex.unlock()
-        try { return block() }
-        finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { mutex.lock() } }
+    /** 读回调释放已持有的锁，避免按可能已被替换的根路径重新寻锁。 */
+    internal class BoundReadLock(private val mutex: Mutex) {
+        suspend fun <T> consumeUnlocked(block: suspend () -> T): T {
+            mutex.unlock()
+            try { return block() }
+            finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { mutex.lock() } }
+        }
     }
 
     private fun acquire(key: String, identity: String?): RootLock = synchronized(monitor) {

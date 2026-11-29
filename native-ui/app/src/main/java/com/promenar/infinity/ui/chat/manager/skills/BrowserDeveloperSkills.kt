@@ -81,7 +81,7 @@ private class BrowserDeveloperSkill(
                 BrowserDeveloperTool.NETWORK -> result(BROWSER_NETWORK_LIMITATIONS + "\n" + records(controller.network(session).map { browserOutputJson.encodeToJsonElement(BrowserNetworkEntry.serializer(), it) }))
                 BrowserDeveloperTool.SCREENSHOT -> {
                     val publisher = screenshots ?: throw BrowserActionException("SCREENSHOT_UNAVAILABLE", "截图媒体存储不可用。")
-                    publisher.publish(session, controller.screenshot(session))
+                    publisher.publish(session, controller.captureScreenshot(session))
                 }
                 BrowserDeveloperTool.SET_MODE -> state(controller.setDisplayMode(session, BrowserDevArguments.displayMode(args)))
                 BrowserDeveloperTool.TABS -> state(controller.listTabs(session))

@@ -34,7 +34,7 @@ data class BackgroundJobLocation(val commandDirectory: File, val workspaceDirect
 }
 class PreparedBackgroundCommand(
     val request: BuiltinCommandRequest,
-    val close: () -> Unit = {},
+    val close: suspend () -> Unit = {},
     val afterRun: suspend () -> Unit = {},
 )
 data class BackgroundJobStatus(val record: BackgroundJobRecord, val tail: JobLogTail, val timedOut: Boolean = false,
@@ -452,6 +452,7 @@ class BackgroundJobManager(
                         }
                         if (!environment.keys.containsAll(record.secretNames)) throw JobAccessException("JOB_SECRET_UNAVAILABLE", "引用的保密槽位已销毁，任务未执行。")
                         val original = prepareCommand(actualKind,source,stdin,location.copy(sessionId=record.sessionId, pythonSource = kind == BackgroundJobRunner.PYTHON),minutes)
+                        command = original
                         val linux = actualKind == BackgroundJobRunner.LINUX
                         val protected = original.request.environment.filterKeys {
                             it == com.promenar.infinity.data.linux.LinuxToolBridgeConfig.ENV_NONCE ||
@@ -514,7 +515,7 @@ class BackgroundJobManager(
                             if(store.all().find{it.id==record.id}?.running==true) finish(terminal,handle)
                         }
                         if(!started.isCompleted) started.completeExceptionally(failure)
-                    } finally { command?.close?.invoke() }
+                    } finally { withContext(NonCancellable) { command?.close?.invoke() } }
                 }
             } catch (failure:Exception) {
                 if(!started.isCompleted) started.completeExceptionally(failure)

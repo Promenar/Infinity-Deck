@@ -52,7 +52,8 @@ internal class DefaultWorkspaceMedia(
     private val metadata = MediaMetadataReader(context)
     // 弱键不延长卡片生命周期；open 必须重新核验会话和挂载身份，不能接受任意本机文件。
     private val expiredBindings = ReferenceQueue<MediaResolution.Available>()
-    private val bindings = HashMap<ResolutionKey, Target>()
+    private data class MediaBinding(val target: Target, val revision: String?)
+    private val bindings = HashMap<ResolutionKey, MediaBinding>()
 
     override suspend fun productionPath(sessionId: String, path: String): String {
         com.promenar.infinity.data.production.ProductionManifestCodec.validatePath(path)
@@ -103,15 +104,16 @@ internal class DefaultWorkspaceMedia(
             normalized = normalize(sessionId, path)
             val target = target(sessionId, normalized, writing = false)
             withContext(ExternalMountOperationBindings(target.mountIds)) {
-                val entry = entry(target, normalized) ?: return@withContext MediaResolution.Unavailable(normalized, MediaUnavailableReason.NOT_FOUND)
+                val entry = mediaReadEntry(target, normalized) ?: return@withContext MediaResolution.Unavailable(normalized, MediaUnavailableReason.NOT_FOUND)
                 if (entry.isDirectory) return@withContext MediaResolution.Unavailable(normalized, MediaUnavailableReason.IS_DIRECTORY)
                 val source = source(target, normalized)
-                val header = openSource(target, normalized, source).use { readHeader(it) }
-                val type = MediaTypeSniffer.sniff(header, entry.name)
-                val info = metadata.read(type.kind, source) { openSource(target, normalized, source) }
+                val preview = readPreview(target, normalized, source, entry)
+                val type = MediaTypeSniffer.sniff(preview.header, entry.name)
+                val info = metadata.read(type.kind, source) { openSource(target, normalized, source, preview.revision) }
+                if (preview.revision != null) openSource(target, normalized, source, preview.revision).close()
                 MediaResolution.Available(
-                    MediaRef(normalized, type.mimeType, type.kind, entry.sizeBytes, entry.hash.takeIf(String::isNotBlank), info.width, info.height, info.durationMs), source,
-                ).also { binding(it, target) }
+                    MediaRef(normalized, type.mimeType, type.kind, preview.size, preview.hash, info.width, info.height, info.durationMs), source,
+                ).also { binding(it, MediaBinding(target, preview.revision)) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -123,14 +125,14 @@ internal class DefaultWorkspaceMedia(
     override suspend fun open(resolution: MediaResolution.Available): InputStream = withContext(Dispatchers.IO) {
         val bound = binding(resolution) ?: fail("INVALID_PATH", "媒体引用未经过当前解析器核验，请重新解析路径")
         try {
-            val current = target(bound.sessionId, resolution.ref.path, writing = false)
-            if (current.identity != bound.identity) fail("WORKSPACE_UNAVAILABLE", "会话工作区或挂载身份已变化，请重新解析媒体")
+            val current = target(bound.target.sessionId, resolution.ref.path, writing = false)
+            if (current.identity != bound.target.identity) fail("WORKSPACE_UNAVAILABLE", "会话工作区或挂载身份已变化，请重新解析媒体")
             withContext(ExternalMountOperationBindings(current.mountIds)) {
-                val entry = entry(current, resolution.ref.path) ?: fail("IO", "媒体文件已不存在")
+                val entry = mediaReadEntry(current, resolution.ref.path) ?: fail("IO", "媒体文件已不存在")
                 if (entry.isDirectory) fail("IO", "媒体路径当前指向目录")
                 val source = source(current, resolution.ref.path)
                 if (source != resolution.source) fail("WORKSPACE_UNAVAILABLE", "媒体来源已变化，请重新解析路径")
-                openSource(current, resolution.ref.path, source)
+                openSource(current, resolution.ref.path, source, bound.revision)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -220,7 +222,7 @@ internal class DefaultWorkspaceMedia(
         override fun equals(other: Any?): Boolean = this === other || other is ResolutionKey && get()?.let { it === other.get() } == true
     }
 
-    private fun binding(resolution: MediaResolution.Available, target: Target? = null): Target? = synchronized(bindings) {
+    private fun binding(resolution: MediaResolution.Available, target: MediaBinding? = null): MediaBinding? = synchronized(bindings) {
         while (true) { val expired = expiredBindings.poll() ?: break; bindings.remove(expired) }
         if (target != null) {
             bindings[ResolutionKey(resolution, expiredBindings)] = target
@@ -233,6 +235,14 @@ internal class DefaultWorkspaceMedia(
 
     private suspend fun checkCurrent(bound: Target, path: String) {
         targets.checkCurrent(bound, path)
+    }
+
+    private suspend fun mediaReadEntry(target: Target, path: String): FileEntry? {
+        val repository = workspace as? com.promenar.infinity.data.repository.WorkspaceRepository
+        val root = target.root
+        return if (repository != null && target.linuxNamespace && root != null) {
+            repository.privateDiskEntry(root.uuid, target.materialized(path))
+        } else entry(target, path)
     }
 
     private suspend fun entry(target: Target, path: String): FileEntry? = when {
@@ -256,8 +266,42 @@ internal class DefaultWorkspaceMedia(
         MediaSource.ContentUri(uri.toString())
     }
 
-    private fun openSource(target: Target, path: String, source: MediaSource): InputStream = when (source) {
-        is MediaSource.LocalFile -> local.open(target.directory!!, target.relative(path))
+    private data class MediaPreview(val header: ByteArray, val size: Long, val hash: String?, val revision: String? = null)
+
+    private suspend fun readPreview(target: Target, path: String, source: MediaSource, entry: FileEntry): MediaPreview =
+        openSource(target, path, source).use { stream ->
+            val local = (stream as? MediaFileStream)?.takeIf { target.linuxNamespace && target.root != null }
+            val before = local?.state()
+            val header = readHeader(stream)
+            if (local == null || before == null) {
+                MediaPreview(header, entry.sizeBytes, entry.hash.takeIf(String::isNotBlank))
+            } else {
+                // 文件头、大小和摘要来自同一个已核验句柄；无索引的文件也可立即解析。
+                val hash = if (before.size <= MAX_WORKSPACE_MEDIA_BYTES) hashPreview(stream, header, before.size) else null
+                if (local.state().revision != before.revision) fail("CONFLICT", "媒体文件在解析期间发生变化，请重试")
+                MediaPreview(header, before.size, hash, before.revision)
+            }
+        }
+
+    private suspend fun hashPreview(stream: InputStream, header: ByteArray, size: Long): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(header)
+        val buffer = ByteArray(BUFFER_SIZE)
+        var remaining = size - header.size
+        while (remaining > 0) {
+            currentCoroutineContext().ensureActive()
+            val read = stream.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+            if (read <= 0) fail("CONFLICT", "媒体文件在解析期间发生变化，请重试")
+            digest.update(buffer, 0, read)
+            remaining -= read
+        }
+        if (remaining < 0 || stream.read() >= 0) fail("CONFLICT", "媒体文件在解析期间发生变化，请重试")
+        return digest.externalHex()
+    }
+
+    private fun openSource(target: Target, path: String, source: MediaSource, revision: String? = null): InputStream = when (source) {
+        is MediaSource.LocalFile -> local.open(target.directory!!, target.relative(path),
+            expectedRootKey = target.sourceIdentity.takeIf { target.linuxNamespace && target.root != null }, expectedRevision = revision)
         is MediaSource.ContentUri -> context.contentResolver.openInputStream(source.uri.toUri())
             ?: fail("IO", "无法打开媒体文件，请检查目录与授权")
     }

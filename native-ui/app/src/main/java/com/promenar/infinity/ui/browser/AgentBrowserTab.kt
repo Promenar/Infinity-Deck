@@ -1,10 +1,10 @@
 package com.promenar.infinity.ui.browser
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.webkit.ConsoleMessage
 import android.webkit.WebResourceResponse
 import android.net.Uri
@@ -42,6 +42,7 @@ import com.promenar.infinity.data.browser.BrowserFieldPolicy
 import com.promenar.infinity.data.browser.BrowserHandoffReason
 import com.promenar.infinity.data.browser.BrowserMode
 import com.promenar.infinity.data.browser.BrowserSnapshot
+import com.promenar.infinity.data.browser.BrowserScreenshot
 import com.promenar.infinity.data.browser.BrowserDisplayMode
 import com.promenar.infinity.data.browser.BrowserConsoleBuffer
 import com.promenar.infinity.data.browser.BrowserConsoleEntry
@@ -72,7 +73,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -90,6 +90,7 @@ internal class AgentBrowserTab(
     private val assertCurrent: () -> Unit,
     private val onNewWindow: (Message) -> Boolean,
     private val onRenderGone: () -> Unit,
+    private val screenshotCapture: BrowserScreenshotCapture = BrowserScreenshotCapture(),
 ) {
     private val page = MutableStateFlow(BrowserUiState())
     val pageState: BrowserUiState get() = page.value
@@ -113,6 +114,11 @@ internal class AgentBrowserTab(
     private val navigations = MutableStateFlow(0)
     private var mainFrameError: String? = null
     private var destroyed = false
+    private var mountedActivity: Activity? = null
+    private var mountedParent: ViewGroup? = null
+    private var mountedViewport: BrowserComposeViewport? = null
+    private var mountGeneration = 0L
+    private var windowCaptureAllowed = false
     private var lastWidth = app.resources.displayMetrics.widthPixels
     private var lastHeight = app.resources.displayMetrics.heightPixels
 
@@ -128,16 +134,33 @@ internal class AgentBrowserTab(
     val waitingForUser: Boolean get() = control.state.value.mode.let { it == BrowserMode.USER || it == BrowserMode.HANDOFF }
 
     /** 交给界面挂载；Activity Context 让下拉框、JS 对话框等页面弹窗可以显示。 */
-    fun attach(activityContext: Context): WebView {
+    fun attach(parent: ViewGroup, viewport: BrowserComposeViewport) {
         (webView.parent as? ViewGroup)?.removeView(webView)
-        contextWrapper.baseContext = themed(activityContext)
-        return webView
+        mountGeneration++
+        mountedActivity = browserActivity(parent.context)
+        mountedParent = parent
+        mountedViewport = viewport
+        windowCaptureAllowed = false
+        contextWrapper.baseContext = themed(parent.context)
+        parent.addView(webView)
     }
 
     fun detach() {
+        mountGeneration++
+        mountedActivity = null
+        mountedParent = null
+        mountedViewport = null
+        windowCaptureAllowed = false
         (webView.parent as? ViewGroup)?.removeView(webView)
         contextWrapper.baseContext = detachedContext
         if (!destroyed) layoutDetached(webView)
+    }
+
+    fun allowWindowCapture(parent: ViewGroup, allowed: Boolean) {
+        if (mountedParent === parent && windowCaptureAllowed != allowed) {
+            windowCaptureAllowed = allowed
+            mountGeneration++
+        }
     }
 
     fun restore(url: String) {
@@ -186,23 +209,11 @@ internal class AgentBrowserTab(
         network.read() + timing
     }
 
-    suspend fun screenshot(): ByteArray = act(BrowserAgentAction(BrowserActionKind.SNAPSHOT, label = "browser_screenshot")) {
-        val width = webView.width
-        val height = webView.height
-        if (width <= 0 || height <= 0) throw BrowserActionException("SCREENSHOT_FAILED", "页面可见区域尺寸为空。")
-        val scale = minOf(1f, 2048f / width, 2048f / height)
-        val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        try {
-            val canvas = Canvas(bitmap)
-            canvas.scale(scale, scale)
-            webView.draw(canvas)
-            withContext(Dispatchers.IO) {
-                ByteArrayOutputStream().use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw BrowserActionException("SCREENSHOT_FAILED", "PNG 编码失败。")
-                    output.toByteArray()
-                }
-            }
-        } finally { bitmap.recycle() }
+    suspend fun screenshot(): BrowserScreenshot = act(BrowserAgentAction(BrowserActionKind.SNAPSHOT, label = "browser_screenshot")) {
+        screenshotCapture.capture(webView, source = {
+            if (destroyed || !windowCaptureAllowed || webView.parent !== mountedParent) null
+            else mountedViewport?.let { browserWindowCaptureSource(webView, mountedActivity, mountGeneration, it) }
+        }, requireCurrent = ::requireControl)
     }
 
     private suspend fun developerCall(op: String, args: JsonObject): String {
@@ -217,7 +228,7 @@ internal class AgentBrowserTab(
         destroyed = true
         operations.end("NO_PAGE", "标签页已关闭，请重新打开页面。")
         page.value = page.value.copy(loading = false)
-        (webView.parent as? ViewGroup)?.removeView(webView)
+        detach()
         if (!rendererGone) webView.stopLoading()
         webView.destroy()
     }
@@ -416,6 +427,21 @@ internal class AgentBrowserTab(
             // Agent 操作时用户触碰页面即视为接手。
             if (event.actionMasked == MotionEvent.ACTION_DOWN) control.userTakeOver(explicit = false)
             return super.dispatchTouchEvent(event)
+        }
+
+        override fun onDetachedFromWindow() {
+            mountGeneration++
+            super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            mountGeneration++
+            super.onVisibilityAggregated(isVisible)
+        }
+
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            mountGeneration++
+            super.onWindowFocusChanged(hasWindowFocus)
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

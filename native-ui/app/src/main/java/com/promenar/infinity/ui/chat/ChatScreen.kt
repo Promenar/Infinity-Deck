@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.scaleIn
@@ -530,6 +531,9 @@ fun ChatScreenContent(
     }
     var showModelHint by remember { mutableStateOf(false) }
     var attachmentMenuExpanded by attachmentMenuExpandedState
+    val attachmentMenuVisibility = remember { MutableTransitionState(attachmentMenuExpanded) }
+    val attachmentMenuCoversWindow = attachmentMenuExpanded || attachmentMenuVisibility.currentState ||
+        attachmentMenuVisibility.targetState || !attachmentMenuVisibility.isIdle
     var chatRootBounds by remember { mutableStateOf(Rect.Zero) }
     // 输入框浮岛在根坐标系中的范围：宠物站在它的上沿。
     var petIslandBounds by remember { mutableStateOf(Rect.Zero) }
@@ -1073,7 +1077,8 @@ fun ChatScreenContent(
             hubEntries.filter { it.available }.map { it.page }.ifEmpty { listOf(ChatPage.Run) }
         }
         val stackedInspectorPage = state.inspectorPages.lastOrNull()?.takeIf { state.inspectorPages.size > 1 }
-        val renderInspectorBody: @Composable (ChatPage, Boolean, Boolean) -> Unit = { shownRoot, collapseOnAction, animateTabSwitch ->
+        val renderInspectorBody: @Composable (ChatPage, Boolean, Boolean, Boolean) -> Unit =
+            { shownRoot, collapseOnAction, animateTabSwitch, inspectorExposed ->
             val activeRoot = shownRoot.takeIf { it in availableInspectorPages } ?: availableInspectorPages.first()
             val outerPagerState = com.promenar.infinity.ui.common.rememberPanelTabPagerState(
                 tabs = availableInspectorPages,
@@ -1086,6 +1091,11 @@ fun ChatScreenContent(
                 key = uiState.session?.id,
                 animateSelection = animateTabSwitch,
             )
+            val heldStacked = rememberLastNonNull(stackedInspectorPage, key = "inspector-stacked-page")
+            val stackedVisible = stackedInspectorPage != null && heldStacked != null
+            val stackedVisibility = remember { MutableTransitionState(stackedVisible) }.apply {
+                targetState = stackedVisible
+            }
             Box(Modifier.fillMaxSize().clipToBounds()) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = outerPagerState,
@@ -1173,16 +1183,22 @@ fun ChatScreenContent(
                                 }
                             }
                             ChatPage.Explorer, ChatPage.Git, ChatPage.Browser -> {
-                                if (inspectorPageSlot != null) inspectorPageSlot(page, null)
-                                else inspectorPageContent()
+                                val allowCapture = inspectorExposed && !attachmentMenuCoversWindow && page == activeRoot &&
+                                    outerPagerState.settledPage == pageIndex && !outerPagerState.isScrollInProgress &&
+                                    stackedVisibility.isIdle && !stackedVisibility.currentState && !stackedVisibility.targetState
+                                CompositionLocalProvider(
+                                    com.promenar.infinity.ui.browser.LocalBrowserWindowCaptureAllowed provides allowCapture,
+                                ) {
+                                    if (inspectorPageSlot != null) inspectorPageSlot(page, null)
+                                    else inspectorPageContent()
+                                }
                             }
                         }
                     }
                 }
                 // 栈式推入的二级覆盖页（如制作页内定位工作区文件）叠在大页签之上。
-                val heldStacked = rememberLastNonNull(stackedInspectorPage, key = "inspector-stacked-page")
                 AnimatedVisibility(
-                    visible = stackedInspectorPage != null && heldStacked != null,
+                    visibleState = stackedVisibility,
                     enter = InfinityMotion.sharedAxisXEnter(forward = true),
                     exit = InfinityMotion.sharedAxisXExit(forward = false),
                     modifier = Modifier.fillMaxSize(),
@@ -1195,8 +1211,14 @@ fun ChatScreenContent(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             Box(Modifier.fillMaxSize()) {
-                                if (inspectorPageSlot != null) inspectorPageSlot(stacked, actions.onInspectorBack)
-                                else inspectorPageContent()
+                                val allowCapture = inspectorExposed && !attachmentMenuCoversWindow && stackedInspectorPage == stacked &&
+                                    !transition.isRunning && transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                                CompositionLocalProvider(
+                                    com.promenar.infinity.ui.browser.LocalBrowserWindowCaptureAllowed provides allowCapture,
+                                ) {
+                                    if (inspectorPageSlot != null) inspectorPageSlot(stacked, actions.onInspectorBack)
+                                    else inspectorPageContent()
+                                }
                             }
                         }
                     }
@@ -2142,7 +2164,9 @@ fun ChatScreenContent(
                             backdrop = chatBackdrop,
                             onLockTouch = actions.onLockTouch.takeIf { uiState.isGenerating },
                         ) {
-                            renderInspectorBody(shownRoot, false, inspectorWidthSettled)
+                            val exposed = inspectorRoot != null && inspectorWidthSettled &&
+                                !transition.isRunning && transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                            renderInspectorBody(shownRoot, false, inspectorWidthSettled, exposed)
                         }
                     }
                     // 收起后右缘常驻边缘条，是检视器唯一的开合入口；正文列表末端已让出它的宽度。长按可上下拖动。
@@ -2233,7 +2257,9 @@ fun ChatScreenContent(
                         backdrop = chatBackdrop,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        renderInspectorBody(shownRoot, true, true)
+                        val exposed = portraitDrawerOpen &&
+                            !transition.isRunning && transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                        renderInspectorBody(shownRoot, true, true, exposed)
                     }
                 }
             }
@@ -2253,6 +2279,7 @@ fun ChatScreenContent(
         }
         AttachmentActionMenu(
             expanded = attachmentMenuExpanded,
+            visibilityState = attachmentMenuVisibility,
             anchorBounds = attachmentAnchorBounds,
             maximumBottom = if (attachmentPositionsReady) {
                 composerTopInRoot - chatRootBounds.top

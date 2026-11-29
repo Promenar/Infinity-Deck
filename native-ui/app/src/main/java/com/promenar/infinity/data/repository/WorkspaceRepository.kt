@@ -72,6 +72,9 @@ class WorkspaceRepository(
     @Volatile
     private var defaultParentIdentity: String? = null
     private val creationRollbackAuthorizations = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val transferReadOps by lazy {
+        (fileOps as? PrivateWorkspaceFileOps)?.secureTransferReadOps() ?: SecureWorkspaceFileOps()
+    }
 
     override suspend fun ensureSessionRoot(sessionId: String): FileEntry = withSessionAdmission(sessionId) {
         withContext(Dispatchers.IO) {
@@ -110,16 +113,27 @@ class WorkspaceRepository(
     /** 活跃命令使旧扫描失效；根身份恢复完成后才允许索引提交。 */
     suspend fun beginSessionCommand(sessionId: String): suspend () -> Unit {
         val root = sessionRootForCommand(sessionId)
+        val home = File(root.physicalRootPath)
+        return WorkspaceExternalMutationCoordinator.beginLinuxCommand(home, home, longRunning = false) {
+            captureSessionCommandIdentity(sessionId, home, root)
+        }
+    }
+
+    internal suspend fun captureSessionCommandIdentity(
+        sessionId: String, home: File,
+        claimedRoot: FileEntry? = null,
+    ): suspend () -> Unit = withContext(Dispatchers.IO) {
+        val root = claimedRoot ?: sessionRootForCommand(sessionId)
         val path = File(root.physicalRootPath).toPath()
-        val finish = WorkspaceExternalMutationCoordinator.begin(path)
-        val identity = try { WorkspaceRootIdentityGuard.capture(path, fileOps.captureRootIdentityRestorer(path)) }
-        catch (failure: Throwable) { withContext(NonCancellable) { finish() }; throw failure }
+        if (path.toFile().canonicalFile != home.canonicalFile) throw SecurityException("会话私有目录在命令启动前发生变化")
+        val identity = WorkspaceRootIdentityGuard.capture(path, fileOps.captureRootIdentityRestorer(path))
         val closed = java.util.concurrent.atomic.AtomicBoolean()
-        return {
+        val finish: suspend () -> Unit = {
             if (closed.compareAndSet(false, true)) withContext(NonCancellable + Dispatchers.IO) {
-                try { identity.restoreIfChanged() } finally { finish() }
+                identity.restoreIfChanged()
             }
         }
+        finish
     }
 
     override suspend fun ensureSessionRoot(
@@ -293,6 +307,59 @@ class WorkspaceRepository(
     ): FileEntry? = withContext(Dispatchers.IO) {
         val root = requireRoot(workspaceRootUuid)
         dao.getActiveByMaterializedPath(workspaceRootUuid, validateMaterializedPath(root, materializedPath))
+    }
+
+    /** 即时读取磁盘状态，索引行只提供既有的持久身份。 */
+    internal suspend fun privateDiskEntry(workspaceRootUuid: String, path: String): FileEntry? {
+        val normalized = com.promenar.infinity.domain.storage.ExternalFolderPaths.normalize(path)
+        return withPrivateDiskRoot(workspaceRootUuid) { root, directory, _ ->
+            val parts = relative(normalized)
+            val stat = fileOps.statUserPath(directory, parts) ?: return@withPrivateDiskRoot null
+            if (parts.isEmpty()) return@withPrivateDiskRoot root.copy(updatedAt = stat.lastModified)
+            val indexed = getByMaterializedPath(workspaceRootUuid, normalized)
+            FileEntry(
+                uuid = indexed?.takeIf { it.isDirectory == stat.isDirectory }?.uuid.orEmpty(),
+                workspaceRootUuid = root.uuid, parentUuid = indexed?.parentUuid,
+                name = stat.name, hash = "", isDirectory = stat.isDirectory, sizeBytes = stat.sizeBytes,
+                physicalRootPath = root.physicalRootPath, materializedPath = normalized,
+                createdAt = indexed?.createdAt ?: stat.lastModified, updatedAt = stat.lastModified,
+            )
+        }
+    }
+
+    internal suspend fun privateDiskChildren(workspaceRootUuid: String, path: String): List<WorkspaceDiskEntry> {
+        val parts = relative(com.promenar.infinity.domain.storage.ExternalFolderPaths.normalize(path))
+        return withPrivateDiskRoot(workspaceRootUuid) { _, directory, _ -> fileOps.listUserPaths(directory, parts) }
+    }
+
+    internal suspend fun <T> readPrivateDiskFile(
+        workspaceRootUuid: String,
+        path: String,
+        maxBytes: Long,
+        readOps: WorkspaceFileOps = transferReadOps,
+        consume: suspend (java.io.InputStream) -> T,
+    ): T {
+        val parts = relative(com.promenar.infinity.domain.storage.ExternalFolderPaths.normalize(path))
+        return withPrivateDiskRoot(workspaceRootUuid) { _, directory, lock ->
+            val stat = readOps.statUserPath(directory, parts)
+                ?: throw com.promenar.infinity.domain.storage.ExternalFolderException("NOT_FOUND", "文件不存在")
+            if (stat.isDirectory) throw com.promenar.infinity.domain.storage.ExternalFolderException("IS_DIRECTORY", "目标为目录")
+            val context = currentCoroutineContext()
+            readOps.readStreamLimited(directory, parts, maxBytes) { input ->
+                kotlinx.coroutines.runBlocking(context.minusKey(kotlin.coroutines.ContinuationInterceptor)) {
+                    lock.consumeUnlocked { consume(input) }
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withPrivateDiskRoot(
+        workspaceRootUuid: String,
+        block: suspend (FileEntry, java.nio.file.Path, WorkspaceMutationCoordinator.BoundReadLock) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val root = requireRoot(workspaceRootUuid)
+        val directory = File(root.physicalRootPath).toPath()
+        WorkspaceMutationCoordinator.withBoundReadLock(directory, root.hash) { block(root, directory, it) }
     }
 
     override suspend fun getSubtree(
@@ -883,6 +950,8 @@ class WorkspaceRepository(
         withContext(Dispatchers.IO) {
             val path = File(requireRoot(workspaceRootUuid).physicalRootPath).toPath()
             WorkspaceExternalMutationCoordinator.awaitIdle(path)
+            // 共享进程的中间目录状态不能用于全量提交，退出后合并请求会重新扫描。
+            if (WorkspaceExternalMutationCoordinator.hasLongTasks(path)) return@withContext WorkspaceChangeReport()
             withRootMutation(workspaceRootUuid, indexScan = true) { root ->
                 reconcileCommandLocked(root, before = null, sessionId = sessionId)
             }
@@ -923,7 +992,7 @@ class WorkspaceRepository(
     /** 上次命令未完成对账（进程被杀或崩溃）时，下一次修改工作区前先按磁盘收敛索引。 */
     private suspend fun recoverInterruptedCommandLocked(root: FileEntry, externalCommitHeld: Boolean) {
         val rootPath = File(root.physicalRootPath).toPath()
-        if (!fileOps.exists(rootPath, listOf(COMMAND_PENDING_MARKER))) return
+        if (WorkspaceExternalMutationCoordinator.hasLongTasks(rootPath) || !fileOps.exists(rootPath, listOf(COMMAND_PENDING_MARKER))) return
         try {
             withContext(NonCancellable) {
                 reconcileCommandLocked(root, before = null, sessionId = null, externalCommitHeld = externalCommitHeld)
@@ -941,6 +1010,7 @@ class WorkspaceRepository(
         externalCommitHeld: Boolean = false,
     ): WorkspaceChangeReport {
         val rootPath = File(root.physicalRootPath).toPath()
+        if (WorkspaceExternalMutationCoordinator.hasLongTasks(rootPath)) return WorkspaceChangeReport()
         val scanEpoch = if (externalCommitHeld) 0L else WorkspaceExternalMutationCoordinator.scanEpoch(rootPath)
         val effectiveBefore = before ?: identityBaselines?.load(root)
         val after = treeScanner.scan(rootPath)
@@ -967,7 +1037,8 @@ class WorkspaceRepository(
                 ?.takeIf { it.kind == "file" }?.sha256
         }
         val stagedBaseline = identityBaselines?.stage(root, after)
-        val apply: suspend () -> WorkspaceChangeReport = {
+        val apply: suspend () -> WorkspaceChangeReport = apply@{
+            if (WorkspaceExternalMutationCoordinator.hasLongTasks(rootPath)) return@apply WorkspaceChangeReport()
             // 任何部分提交或进程中断都不能让旧身份映射跨越索引事务。
             identityBaselines?.invalidate(root)
             if (!plan.isEmpty) applyCommandReconcile(root, plan, byUuid, sessionId)
