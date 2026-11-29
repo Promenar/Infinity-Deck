@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   DOC_MANIFEST,
@@ -88,9 +88,14 @@ test('画廊与首页引用的全部媒体文件均真实存在且可通过 vers
 });
 
 test('对外公开文案（README、十篇指南、精简 Release 说明、画廊数据）不含内部视觉黑话与禁用表述', () => {
+  const releaseNotesDir = resolve(REPO_ROOT, 'docs/release-notes');
+  const releaseNotesFiles = readdirSync(releaseNotesDir)
+    .filter(name => name.endsWith('.md'))
+    .map(name => resolve(releaseNotesDir, name));
+  assert.ok(releaseNotesFiles.length >= 2, '应包含精简 Release 说明文件');
   const targets = [
     resolve(REPO_ROOT, 'README.md'),
-    resolve(REPO_ROOT, 'docs/release-notes/v0.87.0-beta.md'),
+    ...releaseNotesFiles,
     resolve(REPO_ROOT, 'website/src/data/gallery.mjs'),
     ...DOC_MANIFEST.map(m => resolve(REPO_ROOT, 'docs/guide', m.file)),
   ];

@@ -61,7 +61,7 @@ lint 不分析测试源码（`lint { ignoreTestSources = true }`），门禁只�
 
 本机签名构建入口为 `python3 scripts/release/build-signed-local.py --sha <提交> [--play]`：它在仓库同级的长期发行工作树 `Nexara-release` 中切换到目标提交，复用 Gradle 增量编译、守护进程与构建缓存，并从 `secure_env/` 向 Gradle 子进程注入签名变量；默认只构建侧载渠道并检查 16KB 对齐，`--play` 同时构建 Play 渠道并检查发行清单。Release 构建需要安全注入既有四个 `INFINITY_*` 签名变量，在获得签名构建授权的主控会话执行 `:app:assembleSideloadRelease :app:assemblePlayRelease`，随后执行 `python3 ../scripts/ci/check-distribution-manifests.py --build-type release` 与 `python3 ../scripts/ci/check-native-page-alignment.py --build-type release`。不把秘密写入命令、文档或报告。
 
-Android CI 在 PR 与手动触发时运行 `scripts/ci/android-static-checks.sh`，检查内置模型目录、文本换行和工作流脚本契约；该入口也由发行工作流执行。发行工作流 `.github/workflows/release.yml` 只在推送 `v*` 注释标签（或在 `main` 上手动触发候选验证）时运行，日常推送不会构建 APK。`scripts/ci/release-metadata.py` 从 `native-ui/app/build.gradle.kts` 读取 versionName 与 versionCode，要求标签等于 `v<versionName>`、指向 `main` 历史中的提交，且 `CHANGELOG.md` 存在非空的 `## [<versionName>]` 工程小节；生成 GitHub Release 正文时优先读取 `docs/release-notes/v<versionName>.md` 并按 [docs/release-notes-style.md](release-notes-style.md) 自动校验公开文案规范，若该文件不存在则回退读取 `CHANGELOG.md` 对应小节。
+Android CI 在 PR 与手动触发时运行 `scripts/ci/android-static-checks.sh`，检查内置模型目录、文本换行和工作流脚本契约；该入口也由发行工作流执行。发行工作流 `.github/workflows/release.yml` 只在推送 `v*` 注释标签（或在 `main` 上手动触发候选验证）时运行，日常推送不会构建 APK。`scripts/ci/release-metadata.py` 从 `native-ui/app/build.gradle.kts` 读取 versionName 与 versionCode，要求标签等于 `v<versionName>`、指向 `main` 历史中的提交，且 `CHANGELOG.md` 存在非空的 `## [<versionName>]` 工程小节；工作流在校验与发布两阶段均启用 `--check-style`，优先读取 `docs/release-notes/v<versionName>.md` 并按 [docs/release-notes-style.md](release-notes-style.md) 自动校验公开文案规范（若漏建精选说明且回退的 `CHANGELOG.md` 含源码路径、内部黑话或超长则直接拦截发版）。
 
 发行流水线的设备覆盖为 API 31 / `minimum` 的未混淆 deviceTest 核心可达性，以及 API 36 的 Release 等价 R8 minifiedTest 黑盒。签名构建使用 release 环境的 `NEXARA_*` 签名机密，整理侧载资产 `dist/infinity-v<版本>.apk` 及其 `.sha256`；R8 证据进入 `dist/r8/sideload/`，只作为保留 3 天的 Actions 制品。实际签名 APK 冷安装覆盖 API 31 与 API 36，校验哈希、包名、版本与发行证书。`publish` 等待版本输入校验、全部冷安装、API 31 deviceTest 及 API 36 minifiedTest 黑盒通过，再以 draft 上传资产、逐个回读哈希，最后公开 Release；版本名无后缀或为 `-beta` 时设为 Latest，其它后缀（如 `-alpha`、`-rc.1`）标为 prerelease。GitHub Release 不发布 Play 渠道安装包。手动触发只做候选验证，不发布。
 
@@ -69,7 +69,10 @@ Android CI 在 PR 与手动触发时运行 `scripts/ci/android-static-checks.sh`
 
 `scripts/ci/android-release-upgrade-smoke.sh` 依赖已下线的 v0.1 公开基线，目前不在工作流中运行，可在本机用同签名旧包手动执行。发行不代表 Play 商店审核通过。
 
-发布步骤：完成版本提交并推送 `main` 后，在用户授权下执行 `git tag -a v<版本> -m "Infinity Deck v<版本>"` 与 `git push origin v<版本>`。
+发布步骤：
+1. 核对上一公开 GitHub Release 标签；若自上一公开版以来跨越多个内部装机版，先将 `docs/release-notes/v<版本>.md` 补全为覆盖自上一公开版至今的用户向汇总说明（≤ 600 字，符合 [docs/release-notes-style.md](release-notes-style.md)），运行 `python3 scripts/ci/release-metadata.py --check-style` 验证无误并推送 `main`。
+2. 在用户授权下执行 `git tag -a v<版本> -m "Infinity Deck v<版本>"` 与 `git push origin v<版本>`，跟踪 `.github/workflows/release.yml` 全程通过并核对公开 Release 资产与校验值。
+3. GitHub Release 公开后完成官网收尾闭环：在 `website/` 运行 `npm run snapshot` 刷新 `website/src/data/release-snapshot.json`，核对 `README.md`、`docs/guide/` 与官网画廊/文案后执行 `npm test && npm run build`，提交推送至 `main`，再通过 `npx wrangler@4.152.0 pages deploy dist --project-name infinity-workbench --branch main --commit-hash <HEAD_SHA>` 部署到 Cloudflare Pages（`https://infinityware.work`）并实测回读 `/download/` 与 `/changelog/`；最后同步 `.agent/registry.md` 与 HLG 交接记录。
 
 ## 录音听写和本地推理
 

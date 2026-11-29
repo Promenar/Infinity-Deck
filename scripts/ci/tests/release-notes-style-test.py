@@ -92,6 +92,23 @@ class ReleaseNotesStyleTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_check_style_rejects_missing_curated_file_with_engineering_changelog(self) -> None:
+        build = '        versionCode = 261\n        versionName = "0.88.0-beta"\n'
+        changelog = (
+            "## [0.88.0-beta] - 2026-11-30\n\n"
+            "- 重构 InfinityButtons.kt 并同步原生构建脚本\n"
+        )
+        result, _ = self.run_metadata(build, changelog, extra_args=["--check-style"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("docs/release-notes/v0.88.0-beta.md", result.stderr)
+
+    def test_release_workflow_enforces_check_style_in_validate_and_publish(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        validate_job = workflow.split("\n  validate-release-inputs:", 1)[1].split("\n  device-e2e:", 1)[0]
+        publish_job = workflow.split("\n  publish:", 1)[1]
+        self.assertIn("--check-style", validate_job)
+        self.assertIn("python3 scripts/ci/release-metadata.py --notes release-notes.md --check-style", publish_job)
+
 
 if __name__ == "__main__":
     unittest.main()

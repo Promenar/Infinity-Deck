@@ -48,12 +48,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: 读取源码版本与 CHANGELOG 发布说明
+      - name: 读取源码版本与发布说明并校验文案规范
         id: metadata
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/ci/release-metadata.py \
+            --check-style \
             --notes "${RUNNER_TEMP}/release-notes.md" \
             --github-output "${GITHUB_OUTPUT}"
 
@@ -584,11 +585,11 @@ jobs:
         shell: bash
         run: sha256sum -c "infinity-${RELEASE_TAG}.apk.sha256"
 
-      - name: 由 CHANGELOG 生成发布说明
+      - name: 生成并校验发布说明
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/ci/release-metadata.py --notes release-notes.md >/dev/null
+          python3 scripts/ci/release-metadata.py --notes release-notes.md --check-style >/dev/null
           {
             echo
             echo "### 安装包"

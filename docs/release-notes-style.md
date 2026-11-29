@@ -9,6 +9,7 @@
 ## 1. 篇幅与结构
 
 - **篇幅控制**：常规版本正文控制在 **150–450 字**（约 3–8 条要点）；跨多个大功能的里程碑版本不超过 **600 字**。
+- **跨公开版本合并（必检）**：正式对外推送 GitHub Release 前，必须先核对上一公开 GitHub Release 标签（`gh release list --limit 3` 或 `.agent/registry.md`）。若自上一公开版以来跨越了多个仅本地装机的内部版本（例如 `v0.82.0-beta → v0.87.1-beta`），本版 `docs/release-notes/v<versionName>.md` **必须汇总自上一公开版以来的所有用户可见新功能、体验优化与重要修复**（按里程碑上限 ≤ 600 字），不得只写最后一个补丁版本的局部修复；`CHANGELOG.md` 仍保持各版本独立的工程记录小节。
 - **固定分段（按需保留，无对应改动时直接省略空节）**：
   - `### 新功能`：用户可以直接打开、开启或使用的新能力。
   - `### 体验优化`：界面布局、速度、稳定性、可读性或交互细节的可见改进。
@@ -24,7 +25,7 @@
 面向用户的 Release 正文不得包含以下内容（`scripts/ci/release-metadata.py` 会在读取 `docs/release-notes/v<versionName>.md` 时自动拦截）：
 
 1. **源码路径与文件名**：如 `.kt`、`.ts`、`.tsx`、`.py`、`.xml`、`.gradle`、`native-ui/` 等。
-2. **内部实现标识符与设计系统代号**：如内部类名、工具原始 ID、框架 API（`RenderEffect`、`graphicsLayer`、`ViewModel`、`Room Flow`、`labelMedium`、`bodySmall` 等），以及仅供内部设计文档使用的视觉黑话（`熏黑玻璃`、`黑曜石`、`光轨胶囊`、`暗室光学`、`方案 C` 等）。
+2. **内部实现标识符与设计系统代号**：如内部类名、工具原始 ID、框架 API（`RenderEffect`、`graphicsLayer`、`ViewModel`、`Room Flow`、`labelMedium`、`bodySmall` 等），以及仅供内部设计文档使用的视觉与概念黑话（`熏黑玻璃`、`黑曜石`、`光轨胶囊`、`暗室光学`、`方案 C`、`工程甲板`、`逐条审批` 等）。
 3. **夸张与空洞的宣传词**：如 `史诗级`、`革命性`、`颠覆性`、`全面重构`、`彻底重构`、`全站治理`、`零延迟闭环`、`震撼`、`极致体验`、`全面飞跃` 等。
 4. **纯研发内部事务**：单元测试增补、CI 流水线重构、截图基线更新、静态门禁调整、仓库文档排版等对安装包用户无直接感知的条目。
 
@@ -33,9 +34,9 @@
 ## 3. 文件位置与自动提取规则
 
 - 发版升版本时，在 `docs/release-notes/v<versionName>.md` 写入本版面向用户的发布说明，同时继续维护 `CHANGELOG.md` 对应 `## [<versionName>] - YYYY-MM-DD` 工程记录。
-- `scripts/ci/release-metadata.py` 按以下优先级生成 GitHub Release 正文：
-  1. 若存在 `docs/release-notes/v<versionName>.md`，优先采用该文件，并自动执行本规范的风格校验（违规时拒绝发版）；
-  2. 若不存在对应文件，则回退读取 `CHANGELOG.md` 中精确匹配的 `## [<versionName>]` 小节，保持历史发版流程兼容。
+- `.github/workflows/release.yml` 在版本校验与发布阶段均以 `--check-style` 运行 `scripts/ci/release-metadata.py`：
+  1. 存在 `docs/release-notes/v<versionName>.md` 时优先采用该文件，并强制校验公开文案规范（违规直接阻断发版）；
+  2. 若缺失对应文件，会回退读取 `CHANGELOG.md` 中精确匹配的 `## [<versionName>]` 小节并同样执行 `--check-style` 校验，因此包含源码路径或超长的工程级 `CHANGELOG` 会被 CI 自动拦截，防止误发冗长工程日志。
 - 本地预检命令：
 
 ```bash

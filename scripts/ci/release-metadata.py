@@ -30,6 +30,8 @@ FORBIDDEN_TERMS = (
     "光轨胶囊",
     "暗室光学",
     "方案 C",
+    "工程甲板",
+    "逐条审批",
     "RenderEffect",
     "graphicsLayer",
     "LocalFrostedChromeMaterial",
@@ -134,7 +136,10 @@ def resolve_release_notes(
         violations = lint_release_notes(fallback_notes)
         if violations:
             joined = "\n".join(f"  - {item}" for item in violations)
-            raise SystemExit(f"CHANGELOG 的 ## [{version_name}] 未通过公开文案规范校验：\n{joined}")
+            raise SystemExit(
+                f"未找到精选发布说明 docs/release-notes/v{version_name}.md，"
+                f"且 CHANGELOG 的 ## [{version_name}] 未通过公开文案规范校验（请按 docs/release-notes-style.md 编写精选发布说明）：\n{joined}"
+            )
     return fallback_notes, "changelog"
 
 

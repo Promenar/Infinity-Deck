@@ -70,10 +70,14 @@
   - `-beta` 后缀保留到用户决定转为正式版。
 - 升版本与出包在同一提交完成：
   - 把 `CHANGELOG.md` 顶部 `[Unreleased]` 的内容切为 `## [版本名] - YYYY-MM-DD` 工程记录小节，并新开空的 `[Unreleased]`；
-  - 按 [docs/release-notes-style.md](docs/release-notes-style.md) 在 `docs/release-notes/v<versionName>.md` 编写面向用户的精简版 GitHub Release 说明（150–450 字、无源码路径/内部设计代号/夸张词），并用 `python3 scripts/ci/release-metadata.py --check-style` 校验；
-  - 同步 README 与 `.agent/registry.md` 中的当前版本描述。
+  - 按 [docs/release-notes-style.md](docs/release-notes-style.md) 在 `docs/release-notes/v<versionName>.md` 编写面向用户的精简版 GitHub Release 说明（常规版 150–450 字、跨多版里程碑 ≤600 字，禁源码路径、内部设计代号与夸张词），并用 `python3 scripts/ci/release-metadata.py --check-style` 校验；**准备对外发版前必须先核对上一公开 GitHub Release 标签——若自上一公开版以来跨越了多个内部装机版，须将本版 `docs/release-notes/v<versionName>.md` 补全为覆盖自上一公开版至今的完整用户向汇总说明，不能只写最后一个补丁版**；
+  - 同步 `README.md`、`docs/guide/` 与 `.agent/registry.md` 中的当前版本描述。
 - 交付报告写明版本名、versionCode 与安装包 SHA-256。
-- 对外发布：版本提交推送 `main` 后，经用户授权推送注释标签 `v<versionName>`，由 `.github/workflows/release.yml` 构建、验签并发布 GitHub Release；发布说明优先取自 `docs/release-notes/v<versionName>.md`（不存在时回退取 `CHANGELOG.md` 对应版本小节）。流程见 [docs/distribution-builds.md](docs/distribution-builds.md)。
+- 对外发布与官网同步闭环（发版会话须完整执行以下四步，缺一不可）：
+  1. **发版前核验**：确认本版已通过 L3 门禁，且 `docs/release-notes/v<versionName>.md` 已覆盖自上一公开 Release 以来的全部用户可见变更并通过 `python3 scripts/ci/release-metadata.py --check-style`，版本提交已推送 `main`；
+  2. **推送注释标签并跟踪 CI**：经用户明确授权后执行 `git tag -a v<versionName> -m "Infinity Deck v<versionName>"` 与 `git push origin v<versionName>`，追踪 `.github/workflows/release.yml`（已对 `release-metadata.py` 强制启用 `--check-style` 拦截漏写精选说明）全部作业通过，并核对 GitHub Release 公开页面正文、侧载 APK 与 `.sha256` 资产一致；
+  3. **发版后刷新官网与部署上线**：GitHub Release 公开后，在 `website/` 执行 `npm run snapshot`（将最新公开 Release 写入 `website/src/data/release-snapshot.json`），核对 `README.md`、`docs/guide/` 与官网 `website/src/data/gallery.mjs` / `website/src/i18n.mjs` 内容后运行 `npm test && npm run build`，将快照与同步改动提交推送 `main`，再执行 `npx wrangler@4.152.0 pages deploy dist --project-name infinity-workbench --branch main --commit-hash <HEAD_SHA>` 部署到 Cloudflare Pages（`https://infinityware.work`），实测回读 `/download/` 与 `/changelog/` 确认新版本与校验值已生效；
+  4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-11-25。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-11-29。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
