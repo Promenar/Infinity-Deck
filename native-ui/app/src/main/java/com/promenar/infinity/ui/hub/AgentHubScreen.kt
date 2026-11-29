@@ -294,6 +294,46 @@ fun AgentHubScreen(
 // AddAgentDialog —— overlay，依赖 ProviderManager / SettingsViewModel，由 Route 持有
 // =====================================================================================
 
+internal data class AddAgentModelDisplay(
+    val displayName: String,
+    val providerName: String? = null,
+    val brandModelId: String? = null,
+)
+
+private val OPAQUE_EXTRA_PROVIDER_PREFIX = Regex("^extra_[0-9a-fA-F-]{8,}$")
+private val OPAQUE_EXTRA_COMPOSITE_PREFIX = Regex("^extra_[0-9a-fA-F-]{8,}[:/](.+)$")
+
+/**
+ * 将「创建新智能体」弹窗里的模型 selectionId 解析为可读展示名与提供商副标题。
+ * 优先复用 [ModelSelectionUiModel]；若列表尚未加载或遇旧数据中的裸 `extra_<uuid>`，
+ * 绝不向用户暴露内部 UUID。
+ */
+internal fun resolveAddAgentModelDisplay(
+    modelId: String,
+    resolvedModels: List<ModelSelectionUiModel>,
+    selectedDisplayName: String? = null,
+): AddAgentModelDisplay? {
+    val trimmed = modelId.trim()
+    if (trimmed.isEmpty()) return null
+    val matched = resolvedModels.firstOrNull { it.selectionId == trimmed }
+        ?: resolvedModels.firstOrNull { it.remoteModelId == trimmed }
+    if (matched != null) {
+        return AddAgentModelDisplay(
+            displayName = matched.displayName,
+            providerName = matched.providerName.takeIf { it.isNotBlank() },
+            brandModelId = matched.remoteModelId.ifBlank { matched.displayName },
+        )
+    }
+    selectedDisplayName?.trim()?.takeIf { it.isNotEmpty() && !OPAQUE_EXTRA_PROVIDER_PREFIX.matches(it) }?.let {
+        return AddAgentModelDisplay(displayName = it, brandModelId = it)
+    }
+    OPAQUE_EXTRA_COMPOSITE_PREFIX.matchEntire(trimmed)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { slug ->
+        return AddAgentModelDisplay(displayName = slug, brandModelId = slug)
+    }
+    if (OPAQUE_EXTRA_PROVIDER_PREFIX.matches(trimmed)) return null
+    return AddAgentModelDisplay(displayName = trimmed, brandModelId = trimmed)
+}
+
 @Composable
 private fun AddAgentDialog(
     onDismiss: () -> Unit,
@@ -305,6 +345,7 @@ private fun AddAgentDialog(
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AgentCreationType.CHAT) }
     var model by remember { mutableStateOf(defaultModel) }
+    var selectedModelName by remember { mutableStateOf<String?>(null) }
     var systemPrompt by remember { mutableStateOf("") }
     var showPromptEditor by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
@@ -315,8 +356,16 @@ private fun AddAgentDialog(
     )
     val allModels by settingsViewModel.providerModels.collectAsState()
     val resolver = ModelCatalogRuntime.resolver
-    val modelItems = remember(allModels, resolver) {
-        allModels.filter { it.enabled }.map { it.toModelSelectionUiModel(resolver) }
+    val resolvedModels = remember(allModels, resolver) {
+        allModels.map { it.toModelSelectionUiModel(resolver) }
+    }
+    val modelItems = remember(allModels, resolvedModels) {
+        resolvedModels.filter { resolved ->
+            allModels.firstOrNull { it.id == resolved.selectionId }?.enabled == true
+        }
+    }
+    val modelDisplay = remember(model, resolvedModels, selectedModelName) {
+        resolveAddAgentModelDisplay(model, resolvedModels, selectedModelName)
     }
 
     UnifiedPromptEditor(
@@ -339,6 +388,7 @@ private fun AddAgentDialog(
         models = modelItems,
         onSelect = { modelId, modelName ->
             model = modelId
+            selectedModelName = modelName
             showModelPicker = false
         },
         currentModelId = model
@@ -379,23 +429,42 @@ private fun AddAgentDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        modelDisplay?.brandModelId?.let { brandId ->
+                            ModelBrandIcon(
+                                modelId = brandId,
+                                modifier = Modifier.size(20.dp),
+                                contentDescription = null,
+                                fallbackTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
                             Text(
                                 text = stringResource(R.string.hub_dialog_label_model),
                                 style = InfinityTypography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = model.ifBlank { stringResource(R.string.hub_dialog_placeholder_select_model) },
+                                text = modelDisplay?.displayName ?: stringResource(R.string.hub_dialog_placeholder_select_model),
                                 style = InfinityTypography.bodyMedium,
-                                color = if (model.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                color = if (modelDisplay != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            modelDisplay?.providerName?.let { providerLabel ->
+                                Text(
+                                    text = providerLabel,
+                                    style = InfinityTypography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,

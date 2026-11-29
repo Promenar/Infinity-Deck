@@ -1,5 +1,6 @@
 package com.promenar.infinity
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
@@ -17,6 +18,35 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ShareIntentStagingCoordinatorTest {
+    @Test
+    fun `并发纯文本按正文区分并合并同一待处理分享的重放`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<String>()
+        val coordinator = ShareIntentStagingCoordinator(
+            scope = backgroundScope,
+            stage = { intent, _ ->
+                seen += intent.getCharSequenceExtra(Intent.EXTRA_TEXT).toString()
+                gate.await()
+                ShareEnqueueResult.Accepted
+            },
+            awaitCapacity = {},
+        )
+        fun shareText(text: String) = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "标题")
+        val first = coordinator.submit(shareText("第一段"), ShareDelivery.Fresh)
+        val second = coordinator.submit(shareText("第二段"), ShareDelivery.Fresh)
+        val clipReplay = Intent(Intent.ACTION_SEND).setType("text/plain").apply {
+            putExtra(Intent.EXTRA_SUBJECT, "标题")
+            clipData = ClipData.newPlainText("标题", "第一段")
+        }
+        val replay = coordinator.submit(clipReplay, ShareDelivery.Redelivered)
+        gate.complete(Unit)
+        runCurrent()
+        assertThat(replay).isEqualTo(first)
+        assertThat(second).isNotEqualTo(first)
+        assertThat(seen).containsExactly("第一段", "第二段").inOrder()
+    }
+
     @Test
     fun `首个SEND正在staging时第二个SEND仍按FIFO各执行一次`() = runTest {
         val firstGate = CompletableDeferred<Unit>()

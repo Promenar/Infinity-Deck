@@ -61,6 +61,37 @@ class GeminiProtocolTest {
         PromptRequest(messages.toList(), "gemini-3-flash-preview", tools = tools)
 
     @Test
+    fun `状态工具拒收后续轮以原工具名配对并保留签名`() = runBlocking {
+        val recorder = Recorder()
+        val schema = com.promenar.infinity.ui.chat.manager.skills.StateDefineSkill(io.mockk.mockk()).parametersSchema
+        val arguments = """{"title":"进度","fields":[{"key":"name","label":"名称","type":"text"},{"key":"progress","label":"进度","type":"meter","meter":{"current":1,"max":3}}]}"""
+        val args = Json.parseToJsonElement(arguments).jsonObject
+        val validation = com.promenar.infinity.domain.tool.ToolSchemaValidator().validate(schema, args)
+            as com.promenar.infinity.domain.tool.ToolSchemaValidation.Invalid
+        val failure = "${validation.error.code.name} @ ${validation.error.path}"
+        assertThat(failure).isEqualTo("ADDITIONAL_PROPERTY_NOT_ALLOWED @ $.fields[1].meter")
+        gemini(recorder).sendPrompt(prompt(
+            ProtocolMessage("user", "定义进度"),
+            ProtocolMessage("assistant", "", toolCalls = listOf(ProtocolToolCall("state-1", "state_define", arguments)),
+                reasoningReplay = ReasoningReplay.GeminiSignatures(calls = mapOf("state-1" to "sig-state-1"))),
+            ProtocolMessage("tool", failure, toolCallId = "state-1", name = "invalid_tool"),
+            tools = listOf(ProtocolTool(function = ProtocolToolFunction("state_define", "定义状态", schema))),
+        ).copy(model = "gemini-3.5-flash-lite")).toList()
+
+        val request = body(recorder.bodies.single())
+        val contents = request["contents"]!!.jsonArray.map { it.jsonObject }
+        assertThat(contents.map { it["role"]!!.jsonPrimitive.content }).containsExactly("user", "model", "user").inOrder()
+        val signed = contents[1]["parts"]!!.jsonArray.single().jsonObject
+        assertThat(signed["thoughtSignature"]!!.jsonPrimitive.content).isEqualTo("sig-state-1")
+        val call = signed["functionCall"]!!.jsonObject
+        assertThat(call["args"]).isEqualTo(args)
+        val receipt = contents[2]["parts"]!!.jsonArray.single().jsonObject["functionResponse"]!!.jsonObject
+        assertThat(receipt["id"]).isEqualTo(call["id"])
+        assertThat(receipt["name"]).isEqualTo(call["name"])
+        assertThat(receipt["response"]!!.jsonObject["content"]!!.jsonPrimitive.content).isEqualTo(failure)
+    }
+
+    @Test
     fun `流式与同步请求走官方 v1beta 路径且 API Key 只在请求头`() = runBlocking {
         val recorder = Recorder()
         gemini(recorder).sendPrompt(prompt(ProtocolMessage("user", "hi"), tools = null)).toList()

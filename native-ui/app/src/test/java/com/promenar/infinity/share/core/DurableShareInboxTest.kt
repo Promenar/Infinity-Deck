@@ -25,6 +25,46 @@ class DurableShareInboxTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun `纯文本与主题通过私有暂存并按交付类型去重`() = runTest {
+        val root = temporary.newFolder("text")
+        val resolver = mockk<ContentResolver>()
+        val inbox = DurableShareInbox(root)
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "第一行\n第二行")
+            .putExtra(Intent.EXTRA_SUBJECT, "分享笔记")
+        assertThat(inbox.stageFresh(intent, resolver)).isEqualTo(ShareEnqueueResult.Accepted)
+        assertThat(inbox.stageFresh(intent, resolver)).isEqualTo(ShareEnqueueResult.Duplicate)
+        val restored = DurableShareInbox(root)
+        val lease = restored.claimNext()!!
+        val uri = lease.request.uris.single()
+        val source = restored.contentSource()
+        assertThat(source.metadata(uri).displayName).isEqualTo("分享笔记.txt")
+        assertThat(source.open(uri).bufferedReader().use { it.readText() }).isEqualTo("第一行\n第二行")
+        assertThat(restored.ack(lease.token)).isTrue()
+        assertThat(restored.stage(intent, resolver, ShareDelivery.Redelivered)).isEqualTo(ShareEnqueueResult.Duplicate)
+        assertThat(restored.stageFresh(intent, resolver)).isEqualTo(ShareEnqueueResult.Accepted)
+    }
+
+    @Test
+    fun `纯文本ClipData可暂存且空白超限及非法URI均拒绝`() = runTest {
+        val inbox = DurableShareInbox(temporary.newFolder("clip-text"), maxItemBytes = 6, maxBatchBytes = 5)
+        val resolver = mockk<ContentResolver>()
+        fun extra(text: String) = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        assertThat(inbox.stageFresh(extra(" \n"), resolver)).isEqualTo(ShareEnqueueResult.RejectedInvalid)
+        assertThat(inbox.stageFresh(extra("中文"), resolver)).isEqualTo(ShareEnqueueResult.RejectedInvalid)
+        assertThat(inbox.stageFresh(extra("七个字"), resolver)).isEqualTo(ShareEnqueueResult.RejectedInvalid)
+        val unsafe = extra("safe").putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/unsafe"))
+        assertThat(inbox.stageFresh(unsafe, resolver)).isEqualTo(ShareEnqueueResult.RejectedInvalid)
+        val clip = Intent(Intent.ACTION_SEND).setType("text/plain").apply {
+            clipData = android.content.ClipData.newPlainText("label", "好")
+            putExtra(Intent.EXTRA_SUBJECT, "../unsafe")
+        }
+        assertThat(inbox.stageFresh(clip, resolver)).isEqualTo(ShareEnqueueResult.Accepted)
+        val uri = inbox.claimNext()!!.request.uris.single()
+        assertThat(inbox.contentSource().metadata(uri).displayName).isEqualTo("shared.txt")
+    }
+
+    @Test
     fun `ContentResolver每项只打开一次且进程重建恢复同一lease`() = runTest {
         val uri = Uri.parse("content://fixture/data.json")
         var opens = 0

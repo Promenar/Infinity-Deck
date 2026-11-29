@@ -28,6 +28,13 @@ class WebViewTailnetProxyTest {
     private val first = TailnetProxyEndpoint(41001, "user-aaaaaaaaaaaaaaaa", "pass-aaaaaaaaaaaaaaaa")
     private val second = TailnetProxyEndpoint(41002, "user-bbbbbbbbbbbbbbbb", "pass-bbbbbbbbbbbbbbbb")
 
+    @Test fun `WebView代理规则明确绕过IPv4 IPv6和localhost环回`() {
+        val config = AndroidxWebViewProxyOverride.config("http://127.0.0.1:41001")
+        assertThat(config.bypassRules).containsExactly("localhost", "*.localhost", "127.0.0.0/8", "[::1]")
+        assertThat(config.isReverseBypassEnabled).isFalse()
+        assertThat(config.proxyRules.single().url).isEqualTo("http://127.0.0.1:41001")
+    }
+
     @Test fun `仅代理时使用独立realm，双开时优先Tailscale，关闭后撤销`() {
         val override = FakeOverride()
         val webView = WebViewTailnetProxy(NoSource, override) { _, _ -> }

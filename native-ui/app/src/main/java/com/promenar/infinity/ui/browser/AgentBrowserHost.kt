@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.promenar.infinity.data.browser.BrowserActionException
+import com.promenar.infinity.data.browser.withBrowserTimeout
 import com.promenar.infinity.data.browser.BrowserAvailability
 import com.promenar.infinity.data.browser.BrowserController
 import com.promenar.infinity.data.browser.BrowserElement
@@ -124,7 +125,16 @@ class AgentBrowserHost(private val app: Context) : BrowserController {
     }
 
     private suspend fun loadScripts() {
-        if (loadedScripts == null) loadedScripts = scripts.await()
+        if (loadedScripts != null) return
+        loadedScripts = withBrowserTimeout(5_000L, "BROWSER_INITIALIZING", "浏览器脚本加载超时，请稍后重试。") {
+            try {
+                scripts.await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                throw BrowserActionException("BROWSER_INIT_FAILED", "无法读取浏览器脚本，请重启应用后重试。")
+            }
+        }
     }
 
     private fun existing(sessionId: String): AgentBrowserSession =

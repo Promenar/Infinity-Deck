@@ -25,6 +25,8 @@ import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Test
 
 /** 内置工具必须通过与执行台账相同的 Schema 定义预检。 */
@@ -80,6 +82,25 @@ class BuiltInToolSchemaDefinitionTest {
         assertWithMessage("运行时预检工具 ID").that(schemas.map { it.id }).containsNoDuplicates()
         println("内置工具运行时 Schema 预检共 ${schemas.size} 项。")
         assertValid(schemas.map { it.id to it.parametersSchema })
+    }
+
+    @Test
+    fun `精确文本补丁和状态进度字段通过执行门禁`() {
+        val workspace = mockk<IWorkspaceRepository>()
+        val files = mockk<IFileOperationRepository>()
+        val patch = FilePatchSkill(files, workspace)
+        val mountedPatch = MountedWorkspaceSkill(patch, mockk(), workspace, files, FileIndexEventSink.None)
+        val patchArgs = """{"path":"/notes.txt","expected_sha256":"hash","operations":[{"action":"replace_text","expectedContent":"旧值","newContent":"新值","startLine":200}]}"""
+        val definitions = listOf(
+            patch to patchArgs,
+            mountedPatch to patchArgs,
+            StateDefineSkill(mockk()) to """{"title":"进度","fields":[{"key":"progress","label":"进度","type":"meter","value":{"current":1,"max":100}}]}""",
+            StateUpdateSkill(mockk()) to """{"operations":[{"key":"progress","op":"set","value":{"current":2,"max":100}}]}""",
+        )
+        for ((tool, args) in definitions) {
+            val result = validator.validate(tool.parametersSchema, Json.parseToJsonElement(args).jsonObject)
+            assertWithMessage(tool.id).that(result).isInstanceOf(ToolSchemaValidation.Valid::class.java)
+        }
     }
 
     @Test

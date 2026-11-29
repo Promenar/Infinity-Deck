@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import com.promenar.infinity.R
+import com.promenar.infinity.data.browser.BROWSER_HANDOFF_TIMEOUT_MS
 import com.promenar.infinity.data.browser.BrowserActionException
 import com.promenar.infinity.data.browser.BrowserActionKind
 import com.promenar.infinity.data.browser.BrowserAgentAction
@@ -46,19 +47,20 @@ import com.promenar.infinity.data.browser.BrowserConsoleBuffer
 import com.promenar.infinity.data.browser.BrowserConsoleEntry
 import com.promenar.infinity.data.browser.BrowserNetworkBuffer
 import com.promenar.infinity.data.browser.BrowserNetworkEntry
+import com.promenar.infinity.data.browser.BrowserOperationLifetime
 import com.promenar.infinity.data.browser.BrowserUiState
 import com.promenar.infinity.data.browser.parseBrowserElement
 import com.promenar.infinity.data.browser.parseBrowserSnapshot
 import com.promenar.infinity.ui.theme.InfinityBrowserAgentHighlight
 import com.promenar.infinity.ui.theme.InfinityBrowserHandoffHighlight
+import com.promenar.infinity.data.browser.withBrowserTimeout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -106,7 +108,8 @@ internal class AgentBrowserTab(
     private val detachedContext = themed(app)
     private val contextWrapper = MutableContextWrapper(detachedContext)
     private val key = "__nx" + UUID.randomUUID().toString().replace("-", "")
-    private val mutex = Mutex()
+    private val operations = BrowserOperationLifetime()
+    private var rendererGone = false
     private val navigations = MutableStateFlow(0)
     private var mainFrameError: String? = null
     private var destroyed = false
@@ -141,10 +144,7 @@ internal class AgentBrowserTab(
         updatePage { it.copy(url = url, loading = true) }
         webView.loadUrl(url)
     }
-    suspend fun awaitRestored() {
-        if (page.value.loading) withTimeoutOrNull(LOAD_TIMEOUT_MS) { page.first { !it.loading } }
-        if (destroyed) throw BrowserActionException("NO_PAGE", "标签页已释放。")
-    }
+    suspend fun awaitRestored() = operations.run { awaitLoad() }
     fun takeOver() = control.userTakeOver(explicit = true)
     fun handBack() = control.handBack()
     // 用户点导航按钮与触摸网页一样视为接手，Agent 正在操作时会暂停等待交回。
@@ -215,9 +215,10 @@ internal class AgentBrowserTab(
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        operations.end("NO_PAGE", "标签页已关闭，请重新打开页面。")
         page.value = page.value.copy(loading = false)
         (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.stopLoading()
+        if (!rendererGone) webView.stopLoading()
         webView.destroy()
     }
 
@@ -226,8 +227,12 @@ internal class AgentBrowserTab(
             val before = navigations.value
             mainFrameError = null
             webView.loadUrl(url)
-            awaitNavigation(before, OPEN_START_TIMEOUT_MS)
-            mainFrameError?.let { throw BrowserActionException("LOAD_FAILED", "The page failed to load: $it") }
+            if (!awaitNavigation(before, OPEN_START_TIMEOUT_MS) &&
+                (page.value.loading || webView.url != url)
+            ) {
+                throw BrowserActionException("NAVIGATION_TIMEOUT", "页面未开始导航，请检查网址或本机服务后重试。")
+            }
+            mainFrameError?.let { throw BrowserActionException("LOAD_FAILED", "页面加载失败：$it") }
             settledSnapshot()
         }
 
@@ -242,7 +247,7 @@ internal class AgentBrowserTab(
         act(BrowserAgentAction(BrowserActionKind.CLICK, element.ref, element.name)) {
             checked(call("highlight", buildJsonObject { put("ref", element.ref); put("color", AGENT_COLOR) }))
             delay(HIGHLIGHT_LEAD_MS)
-            awaitControl()
+            requireControl()
             val before = navigations.value
             checked(call("click", buildJsonObject { put("ref", element.ref) }))
             awaitNavigation(before, ACTION_START_TIMEOUT_MS)
@@ -253,14 +258,15 @@ internal class AgentBrowserTab(
         act(BrowserAgentAction(BrowserActionKind.TYPE, element.ref, text)) {
             checked(call("highlight", buildJsonObject { put("ref", element.ref); put("color", AGENT_COLOR) }))
             delay(HIGHLIGHT_LEAD_MS)
-            awaitControl()
+            requireControl()
             val before = navigations.value
             checked(call("type", buildJsonObject { put("ref", element.ref); put("text", text); put("submit", submit) }))
             if (submit) awaitNavigation(before, SUBMIT_START_TIMEOUT_MS) else delay(SETTLE_MS)
             settledSnapshot()
         }
 
-    suspend fun handOff(element: BrowserElement, reason: BrowserHandoffReason): BrowserSnapshot = mutex.withLock {
+    suspend fun handOff(element: BrowserElement, reason: BrowserHandoffReason): BrowserSnapshot = operations.run {
+        requireControl()
         requirePage()
         control.requestHandoff(reason, BrowserAgentAction(BrowserActionKind.TYPE, element.ref, element.name))
         try {
@@ -268,23 +274,31 @@ internal class AgentBrowserTab(
                 put("ref", element.ref); put("color", HANDOFF_COLOR); put("keep", true)
                 put("label", app.getString(R.string.browser_handoff_field_badge))
             })
-            if (!control.awaitHandBack(USER_WAIT_MS)) {
-                throw BrowserActionException("USER_TIMEOUT", "The user did not hand the browser back within ${USER_WAIT_MS / 60_000} minutes.")
+            if (!control.awaitHandBack(BROWSER_HANDOFF_TIMEOUT_MS)) {
+                throw BrowserActionException("USER_TIMEOUT", "人工交接已等待 10 分钟。请交回浏览器操作权后重试。")
             }
         } finally {
             withContext(NonCancellable) {
                 control.endHandoff()
-                if (!destroyed) runCatching { call("clearHighlight", JsonObject(emptyMap())) }
+                if (!destroyed) withTimeoutOrNull(1_000L) {
+                    try {
+                        call("clearHighlight", JsonObject(emptyMap()))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // 页面失效时，高亮随页面释放。
+                    }
+                }
             }
         }
         delay(SETTLE_MS)
-        awaitControl()
+        requireControl()
         snapshotNow(includeText = false, textOffset = 0)
     }
 
-    private suspend fun <T> act(action: BrowserAgentAction, block: suspend () -> T): T = mutex.withLock {
+    private suspend fun <T> act(action: BrowserAgentAction, block: suspend () -> T): T = operations.run {
+        requireControl()
         if (action.kind != BrowserActionKind.OPEN) requirePage()
-        awaitControl()
         busy = true
         control.agentStarted(action)
         try {
@@ -295,10 +309,9 @@ internal class AgentBrowserTab(
         }
     }
 
-    private suspend fun awaitControl() {
-        if (!control.awaitAgentTurn(USER_WAIT_MS)) throw BrowserActionException("USER_TIMEOUT", "用户尚未交回浏览器操作权。")
+    private fun requireControl() {
         assertCurrent()
-        if (destroyed) throw BrowserActionException("NO_PAGE", "标签页已释放。")
+        if (waitingForUser) throw BrowserActionException("USER_CONTROLLED", "用户已接手浏览器。请等待用户交回后重试。")
     }
 
     private fun requirePage() {
@@ -324,10 +337,18 @@ internal class AgentBrowserTab(
     }
 
     /** 有导航就等它加载完成；只是页面内更新时稍等脚本渲染。 */
-    private suspend fun awaitNavigation(before: Int, startTimeoutMs: Long) {
+    private suspend fun awaitNavigation(before: Int, startTimeoutMs: Long): Boolean {
         val started = withTimeoutOrNull(startTimeoutMs) { navigations.first { it > before } } != null
-        if (started) withTimeoutOrNull(LOAD_TIMEOUT_MS) { page.first { !it.loading } }
+        if (started) awaitLoad()
         delay(SETTLE_MS)
+        return started
+    }
+
+    private suspend fun awaitLoad() {
+        if (!page.value.loading) return
+        withBrowserTimeout(LOAD_TIMEOUT_MS, "NAVIGATION_TIMEOUT", "页面加载超时，请检查目标服务后重试。") {
+            page.first { !it.loading }
+        }
     }
 
     private suspend fun call(op: String, args: JsonObject): String? {
@@ -339,11 +360,11 @@ internal class AgentBrowserTab(
 
     private suspend fun evaluateSource(source: String): String? {
         if (destroyed) throw BrowserActionException("NO_PAGE", "标签页已释放，请重新读取页面。")
-        return withTimeoutOrNull(SCRIPT_TIMEOUT_MS) {
+        return withBrowserTimeout(SCRIPT_TIMEOUT_MS, "PAGE_UNRESPONSIVE", "页面未响应脚本，请重新打开标签页后重试。") {
             suspendCancellableCoroutine { continuation ->
                 webView.evaluateJavascript(source, ValueCallback { if (continuation.isActive) continuation.resume(it) })
             }
-        } ?: throw BrowserActionException("PAGE_UNRESPONSIVE", "The page did not respond to the browser script.")
+        }
     }
 
     private fun checked(raw: String?) {
@@ -421,8 +442,8 @@ internal class AgentBrowserTab(
             console.clear()
             network.clear()
             mainFrameError = null
-            navigations.value += 1
             updatePage { it.copy(url = url ?: it.url, loading = true, progress = 0, canGoBack = view.canGoBack(), canGoForward = view.canGoForward()) }
+            navigations.value += 1
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -445,6 +466,8 @@ internal class AgentBrowserTab(
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // 渲染进程退出后该 WebView 不可再用；交给宿主销毁，下次打开时重建。
+            rendererGone = true
+            operations.end("RENDERER_GONE", "页面渲染进程已结束，请用 browser_open 重新打开页面。")
             onRenderGone()
             return true
         }
@@ -492,7 +515,6 @@ internal class AgentBrowserTab(
         const val SUBMIT_START_TIMEOUT_MS = 3_000L
         const val LOAD_TIMEOUT_MS = 25_000L
         const val SCRIPT_TIMEOUT_MS = 10_000L
-        const val USER_WAIT_MS = 10 * 60_000L
 
         fun themed(context: Context) = ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat_DayNight_NoActionBar)
     }

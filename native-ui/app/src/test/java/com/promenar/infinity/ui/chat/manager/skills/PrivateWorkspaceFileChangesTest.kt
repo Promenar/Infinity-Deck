@@ -162,6 +162,10 @@ class PrivateWorkspaceFileChangesTest {
 
         val write = loader.load("write_file", args("""{"path":"/a.txt","content":"one\n2\nthree\n"}"""), "session", "root") as ApprovalDiffPreview.Diff
         assertThat(write.model.countsLabel).isEqualTo("+1 −1")
+        val patch = loader.load("patch_file", args("""{"path":"/a.txt","operations":[{"action":"replace_text","expectedContent":"two","newContent":"2"}]}"""), "session", "root") as ApprovalDiffPreview.Diff
+        assertThat(patch.model).isEqualTo(write.model)
+        val ambiguous = loader.load("patch_file", args("""{"path":"/a.txt","operations":[{"action":"replace_text","expectedContent":"o","newContent":"2"}]}"""), "session", "root")
+        assertThat(ambiguous).isNull()
         val byUuid = loader.load("write_file", args("""{"uuid":"uuid:/a.txt","content":"one\n"}"""), "session", "root") as ApprovalDiffPreview.Diff
         assertThat(byUuid.model.countsLabel).isEqualTo("+0 −2")
         assertThat(loader.load("delete_file", args("""{"path":"/a.txt"}"""), "session", "root")).isEqualTo(ApprovalDiffPreview.Deletion(3))

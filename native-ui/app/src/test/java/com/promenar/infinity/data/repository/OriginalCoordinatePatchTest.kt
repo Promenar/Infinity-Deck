@@ -39,6 +39,65 @@ class OriginalCoordinatePatchTest {
     private lateinit var directory: File
     private var nextCase = 0
 
+    @Test
+    fun `内容锚定可以与原始行坐标组合并保留乐观锁`() = runBlocking<Unit> {
+        val fixture = Fixture("A\nkey = old\nC\nkey = old", listOf(
+            PatchOperation("replace_text", startLine = 2, endLine = 3, expectedContent = "old", newContent = "new"),
+            PatchOperation("insert_after", afterLine = 1, newContent = "HEAD"),
+            PatchOperation("delete_lines", startLine = 3, endLine = 3),
+        ), "A\nHEAD\nkey = new\nkey = old")
+        assertPrivatePermutations(fixture)
+        assertMountedPermutations(fixture)
+        val (entry, file) = privateFile(fixture.original)
+        val stale = repository.patchFile(entry.workspaceRootUuid, entry.uuid, fixture.operations, "stale")
+        assertThat((stale as PatchResult.Failure).error.code).isEqualTo("HASH_MISMATCH")
+        assertThat(file.readText()).isEqualTo(fixture.original)
+    }
+
+    @Test
+    fun `内容锚定要求唯一精确匹配并检测重叠`() {
+        val content = "one\nkey = old\nthree\nkey = old"
+        fun rejected(vararg edits: PatchOperation) =
+            (applyWorkspaceLinePatch(content, edits.toList(), "file") as WorkspaceLinePatchResult.Rejected).error
+        fun anchor(expected: String) = PatchOperation("replace_text", expectedContent = expected, newContent = "new")
+        assertThat(rejected(anchor("")).code).isEqualTo("EMPTY_EXPECTED_CONTENT")
+        assertThat(rejected(anchor("missing")).code).isEqualTo("TEXT_NOT_FOUND")
+        val ambiguous = rejected(anchor("old"))
+        assertThat(ambiguous.code).isEqualTo("AMBIGUOUS_TEXT_MATCH")
+        assertThat(ambiguous.message).contains("第 2 行")
+        assertThat(ambiguous.message).contains("第 4 行")
+        assertThat(rejected(
+            anchor("old").copy(startLine = 2, endLine = 2),
+            PatchOperation("delete_lines", startLine = 2, endLine = 2),
+        ).code).isEqualTo("OVERLAPPING_OPERATIONS")
+        assertThat(applyWorkspaceLinePatch("first\r\nkey=old\r\nlast", listOf(anchor("old\r\nlast")), "file"))
+            .isEqualTo(WorkspaceLinePatchResult.Applied("first\r\nkey=new"))
+    }
+
+    @Test
+    fun `行上下文不匹配返回有界原文与唯一当前行区间`() {
+        val content = "first\n" + "X".repeat(700) + "\nstart\nend"
+        for (action in listOf("replace_lines", "delete_lines")) {
+            val edit = PatchOperation(action, startLine = 2, endLine = 2, expectedContent = "start\nend")
+            val error = (applyWorkspaceLinePatch(content, listOf(edit), "file") as WorkspaceLinePatchResult.Rejected).error
+            assertThat(error.code).isEqualTo("CONTEXT_MISMATCH")
+            assertThat(error.message).contains("XXXX")
+            assertThat(error.message.length).isLessThan(550)
+            assertThat(error.suggestion).contains("第 3–4 行")
+        }
+    }
+
+    @Test
+    fun `挂载补丁返回实际片段与重定位提示并保持源文件`() = runBlocking<Unit> {
+        val content = "first\nactual\nexpected"
+        val edit = PatchOperation("delete_lines", startLine = 2, endLine = 2, expectedContent = "expected")
+        val (result, stored) = patchMounted(content, listOf(edit))
+        assertThat(result.status).isEqualTo("error")
+        assertThat(result.content).contains("actual")
+        assertThat(result.content).contains("第 3 行")
+        assertThat(stored).isEqualTo(content)
+    }
+
     @Before
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), InfinityDatabase::class.java)

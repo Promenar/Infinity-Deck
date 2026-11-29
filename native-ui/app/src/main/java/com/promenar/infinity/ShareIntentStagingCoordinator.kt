@@ -2,6 +2,7 @@ package com.promenar.infinity
 
 import android.content.Intent
 import android.net.Uri
+import com.promenar.infinity.share.core.DurableShareInbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -98,6 +99,9 @@ class ShareIntentStagingCoordinator(
             return "invalid-${nextId.incrementAndGet()}"
         } catch (_: ClassCastException) {
             return "invalid-${nextId.incrementAndGet()}"
+        }
+        if (uris.isEmpty() && intent.action == Intent.ACTION_SEND) {
+            return DurableShareInbox.coalescingTextFingerprint(intent) ?: "invalid-${nextId.incrementAndGet()}"
         }
         val canonical = buildString {
             append(intent.action).append('\u0000').append(intent.type)

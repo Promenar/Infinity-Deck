@@ -26,10 +26,18 @@ internal object AndroidxWebViewProxyOverride : WebViewProxyOverride {
     override val supported: Boolean
         get() = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
 
-    // 只给出代理规则，保留 Chromium 隐式绕过（localhost、回环与链路本地地址），本机 Linux 与 Termux 端口直连。
     override fun set(proxyRule: String) {
-        ProxyController.getInstance().setProxyOverride(ProxyConfig.Builder().addProxyRule(proxyRule).build(), Runnable::run) {}
+        ProxyController.getInstance().setProxyOverride(config(proxyRule), Runnable::run) {}
     }
+
+    // 保留 Chromium 的隐式绕过，同时明确本机 Linux、Termux 与其他环回服务始终直连。
+    internal fun config(proxyRule: String): ProxyConfig = ProxyConfig.Builder()
+        .addProxyRule(proxyRule)
+        .addBypassRule("localhost")
+        .addBypassRule("*.localhost")
+        .addBypassRule("127.0.0.0/8")
+        .addBypassRule("[::1]")
+        .build()
 
     override fun clear() {
         ProxyController.getInstance().clearProxyOverride(Runnable::run) {}

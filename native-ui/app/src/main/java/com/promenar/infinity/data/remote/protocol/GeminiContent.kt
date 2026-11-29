@@ -78,11 +78,14 @@ internal object GeminiContentCodec {
         // 合成媒体消息属于工具结果，不能重置原始用户轮次的签名范围。
         val currentUser = originalMessages.lastOrNull { it.role == "user" && !it.isRuntimeInstruction }
         val currentTurnStart = contentMessages.indexOfLast { it === currentUser }
-        val callNames = contentMessages.flatMap { it.toolCalls.orEmpty() }.associate { it.id to it.name }
         val hasFunctionTools = !request.tools.isNullOrEmpty()
 
+        var callNames = emptyMap<String, String>()
         val turns = normalizeTurns(
             contentMessages.mapIndexed { index, message ->
+                if (message.role == "assistant") {
+                    callNames = message.toolCalls.orEmpty().associate { it.id to it.name }
+                }
                 message to formatParts(message, json, callNames, inCurrentTurn = index > currentTurnStart)
             },
         )
@@ -229,7 +232,8 @@ internal object GeminiContentCodec {
             listOf(buildJsonObject {
                 put("functionResponse", buildJsonObject {
                     if (callId.isNotBlank() && !callId.startsWith(LOCAL_CALL_ID_PREFIX)) put("id", callId)
-                    put("name", message.name ?: callNames[callId] ?: "unknown")
+                    // 本地预检拒收记录使用 invalid_tool；协议回执必须与同一批次的原始调用名称配对。
+                    put("name", callNames[callId] ?: message.name ?: "unknown")
                     put("response", buildJsonObject { put("content", message.content) })
                     if (!message.imageUrls.isNullOrEmpty()) {
                         put("parts", JsonArray(message.imageUrls.map { image ->

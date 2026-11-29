@@ -61,7 +61,7 @@ class DurableShareInbox(
     suspend fun stage(intent: Intent, resolver: ContentResolver, delivery: ShareDelivery): ShareEnqueueResult =
         withContext(Dispatchers.IO + NonCancellable) {
             mutex.withLock {
-                val raw = RawShareIntent.parse(intent) ?: return@withLock ShareEnqueueResult.RejectedInvalid
+                val raw = RawShareIntent.parse(intent, minOf(maxItemBytes, maxBatchBytes)) ?: return@withLock ShareEnqueueResult.RejectedInvalid
                 recoverStaleLeasesLocked()
                 val replayOfConsumed = delivery == ShareDelivery.Redelivered && raw.fingerprint in index.consumed
                 if (replayOfConsumed || index.requests.any { it.fingerprint == raw.fingerprint }) {
@@ -76,6 +76,7 @@ class DurableShareInbox(
                 var batchBytes = 0L
                 val items = mutableListOf<StagedItem>()
                 try {
+                    raw.text?.let { items += stageText(temporary, it) }
                     raw.uris.forEachIndexed { position, uri ->
                         val metadata = try {
                             queryMetadata(resolver, uri, raw.mimeType)
@@ -640,6 +641,32 @@ class DurableShareInbox(
         }
     }
 
+    private fun stageText(directory: File, text: RawSharedText): StagedItem {
+        val stagedName = "item-000"
+        val target = File(directory, stagedName)
+        FileOutputStream(target).use { output ->
+            output.write(text.bytes)
+            output.fd.sync()
+        }
+        if (validateStaged(target, PLAIN_TEXT, PLAIN_TEXT, text.name) != null) {
+            throw IOException("分享文本未通过文本校验")
+        }
+        return StagedItem(
+            id = "0",
+            stagedName = stagedName,
+            displayName = text.name,
+            mimeType = PLAIN_TEXT,
+            sizeBytes = text.bytes.size.toLong(),
+            sha256 = text.sha256,
+            rejection = null,
+            importedName = null,
+            importedSize = null,
+            importedMime = null,
+            importedFileUuid = null,
+            indexTaskId = null,
+        )
+    }
+
     private fun stageSingleStream(
         resolver: ContentResolver,
         uri: Uri,
@@ -813,14 +840,16 @@ class DurableShareInbox(
     private class StageTooLargeException(val reason: ShareRejectReason) : Exception()
     private class RecoverableInboxException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+    private data class RawSharedText(val name: String, val bytes: ByteArray, val sha256: String)
+
     private data class RawShareIntent(
-        val action: String,
         val mimeType: String,
         val uris: List<Uri>,
         val fingerprint: String,
+        val text: RawSharedText? = null,
     ) {
         companion object {
-            fun parse(intent: Intent): RawShareIntent? {
+            fun parse(intent: Intent, textLimit: Long): RawShareIntent? {
                 return try {
                     val action = intent.action?.takeIf { it == Intent.ACTION_SEND || it == Intent.ACTION_SEND_MULTIPLE }
                         ?: return null
@@ -830,30 +859,54 @@ class DurableShareInbox(
                     val extras = if (action == Intent.ACTION_SEND) {
                         listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
                     } else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-                    val clipCount = intent.clipData?.itemCount ?: 0
-                    if (extras.size + clipCount !in 1..MAX_ITEMS) return null
-                    val clip = buildList {
-                        intent.clipData?.let { data -> repeat(data.itemCount) { data.getItemAt(it).uri?.let(::add) } }
-                    }
-                    val uris = LinkedHashSet(extras + clip).toList()
-                    if (uris.size !in 1..MAX_ITEMS || uris.any {
+                    val clipData = intent.clipData
+                    val clipCount = clipData?.itemCount ?: 0
+                    if (extras.size + clipCount > MAX_ITEMS) return null
+                    val clipItems = clipData?.let { data -> List(clipCount, data::getItemAt) }.orEmpty()
+                    val uris = LinkedHashSet(extras + clipItems.mapNotNull { it.uri }).toList()
+                    if (uris.any {
                             val value = it.toString()
                             it.scheme != ContentResolver.SCHEME_CONTENT || it.authority.isNullOrBlank() ||
                                 value.length > MAX_URI_CHARS || value.any { character -> character.isISOControl() }
                         }) return null
+                    if (uris.isEmpty()) {
+                        @Suppress("DEPRECATION")
+                        val malformedStream = intent.extras?.get(Intent.EXTRA_STREAM) != null
+                        if (action != Intent.ACTION_SEND || malformedStream ||
+                            clipItems.any { it.intent != null } ||
+                            (mime.isNotEmpty() && mime != PLAIN_TEXT && mime != "text/*" && mime != "*/*")
+                        ) return null
+                        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                            ?: clipItems.singleOrNull()?.text ?: return null
+                        if (text.length > textLimit || text.isBlank()) return null
+                        val bytes = text.toString().toByteArray(Charsets.UTF_8)
+                        if (bytes.size > textLimit) return null
+                        val name = textName(intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT))
+                        val digest = sha256(bytes)
+                        val fingerprint = sha256("$action\u0000$PLAIN_TEXT\u0000text\u0000$name\u0000$digest".toByteArray(Charsets.UTF_8))
+                        return RawShareIntent(PLAIN_TEXT, emptyList(), fingerprint, RawSharedText(name, bytes, digest))
+                    }
                     val canonical = buildString {
                         append(action).append('\u0000').append(mime)
                         uris.forEach { append('\u0000').append(it) }
                     }.toByteArray(Charsets.UTF_8)
-                    val fingerprint = MessageDigest.getInstance("SHA-256").digest(canonical)
-                        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                    RawShareIntent(action, mime, uris, fingerprint)
+                    RawShareIntent(mime, uris, sha256(canonical))
                 } catch (_: IllegalArgumentException) {
                     null
                 } catch (_: ClassCastException) {
                     null
                 }
             }
+
+            private fun textName(subject: CharSequence?): String {
+                val safeSubject = subject?.takeIf { it.length <= 255 }?.toString()
+                    ?.let { SharedFileImporter.normalizeName(it) } ?: return "shared.txt"
+                val filename = if (safeSubject.endsWith(".txt", ignoreCase = true)) safeSubject else "$safeSubject.txt"
+                return SharedFileImporter.normalizeName(filename) ?: "shared.txt"
+            }
+
+            private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
     }
 
@@ -907,6 +960,11 @@ class DurableShareInbox(
     }
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 0xff) }
     companion object {
+        /** Activity 线程只合并 Binder 大小以内的文本；正式大小校验与去重仍在 IO 暂存时进行。 */
+        internal fun coalescingTextFingerprint(intent: Intent): String? =
+            RawShareIntent.parse(intent, MAX_COALESCING_TEXT_BYTES)?.takeIf { it.text != null }?.fingerprint
+
+
         private val instances = ConcurrentHashMap<String, DurableShareInbox>()
 
         fun get(noBackupFilesDir: File): DurableShareInbox {
@@ -925,6 +983,8 @@ class DurableShareInbox(
         private const val STAGED_SCHEME = "infinity-stage"
         private const val STATE_PENDING = "pending"
         private const val STATE_LEASED = "leased"
+        private const val PLAIN_TEXT = "text/plain"
+        private const val MAX_COALESCING_TEXT_BYTES = 1024L * 1024L
         private const val MAX_ITEMS = 32
         private const val MAX_PENDING = 16
         private const val MAX_URI_CHARS = 4_096

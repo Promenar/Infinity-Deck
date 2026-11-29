@@ -41,11 +41,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
@@ -89,10 +86,12 @@ internal fun RunDockRow(
     val leading = jobsLabel != null || state.tone == RunDockTone.DONE || state.tone == RunDockTone.PAUSED || state.tone == RunDockTone.IDLE
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier.fillMaxWidth().testTag(UiTags.CHAT_RUN_DOCK)) {
-        // 点阵屏宽度随剩余空间伸缩：先给文字留够（至多 150dp 随字号放大、不超过行宽 42%），余下的给屏，限在 72～140dp。
-        val labelReserve = minOf(RunDockLabelReserve * fontScale, maxWidth * 0.42f) + if (leading) RunDockLeadStart + RunDockLeadSize + RunDockGap else ComposerTextInset
-        val scopeWidth = (maxWidth - labelReserve - RunDockEndPadding - RunDockGap)
-            .coerceIn(ScopeScreenSpec.MinWidthDp.dp, ScopeScreenSpec.MaxWidthDp.dp)
+        val scopeWidth = runDockScopeWidth(
+            maxWidth = maxWidth,
+            fontScale = fontScale,
+            hasLeading = leading,
+            hasMeta = meta.isNotBlank(),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -116,30 +115,58 @@ internal fun RunDockRow(
                     }
                 }
             }
-            // 标签与进度同一行文字：窄屏大字号时先截掉尾部的进度与用时，保住当前在做什么。
+            // 步骤标题与尾部进度/计时分离：窄屏大字号下优先省略长标题，确保「0/13 · 10:28」数字完整可读。
             val metaStyle = MaterialTheme.typography.labelMedium
             val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(
-                text = buildAnnotatedString {
-                    append(label)
-                    if (meta.isNotBlank()) {
-                        append("\u2002")
-                        withStyle(SpanStyle(fontSize = metaStyle.fontSize, color = metaColor, fontFeatureSettings = "tnum")) { append(meta) }
-                    }
-                },
+            Row(
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RunDockGap),
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = metaStyle.copy(fontFeatureSettings = "tnum"),
+                        color = metaColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             if (showScope) RunDockScope(runDockScopeMode(state.tone), Modifier.width(scopeWidth))
         }
     }
 }
 
+/**
+ * 计算右侧点阵屏宽度：带计划步数或计时后缀时提高文字区保留上限，使外屏与大字号下
+ * 点阵屏平滑收缩至 [ScopeScreenSpec.MinWidthDp] 而不挤断两位数步数或 10+ 分钟计时。
+ */
+internal fun runDockScopeWidth(
+    maxWidth: Dp,
+    fontScale: Float,
+    hasLeading: Boolean,
+    hasMeta: Boolean,
+): Dp {
+    val reserveBase = if (hasMeta) RunDockLabelReserveWithMeta else RunDockLabelReserve
+    val maxShare = if (hasMeta) 0.56f else 0.44f
+    val leadWidth = if (hasLeading) RunDockLeadStart + RunDockLeadSize + RunDockGap else ComposerTextInset
+    val labelReserve = minOf(reserveBase * fontScale.coerceAtLeast(1f), maxWidth * maxShare) + leadWidth
+    return (maxWidth - labelReserve - RunDockEndPadding - RunDockGap)
+        .coerceIn(ScopeScreenSpec.MinWidthDp.dp, ScopeScreenSpec.MaxWidthDp.dp)
+}
+
 /** 运行坞文字至少保留的宽度（按 1 倍字号），随系统字号放大。 */
 private val RunDockLabelReserve = 150.dp
+private val RunDockLabelReserveWithMeta = 168.dp
 private val RunDockGap = 6.dp
 
 /** 前置标记盒尺寸；圆环 24dp 居中，盒边比圆环多 2dp。 */

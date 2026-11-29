@@ -13,6 +13,45 @@ import kotlin.math.roundToInt
 /** 缩略图的排版宽度：画布按手机宽度排版后整体缩小，卡片多窄都不会挤乱网页布局。 */
 internal val CanvasThumbnailVirtualWidth = 400.dp
 
+/** Compose Constraints 位打包安全上限，避免极窄或零宽瞬态时按反比放大出越界高度。 */
+private const val MAX_CANVAS_THUMBNAIL_VIRTUAL_PX = 8_192
+
+internal data class CanvasThumbnailMetrics(
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val virtualWidthPx: Int,
+    val virtualHeightPx: Int,
+    val scale: Float,
+)
+
+/**
+ * 计算缩略图虚拟排版尺寸与等比缩放因子。
+ * 折叠屏双侧栏与右侧检视器同时展开时，聊天区可能出现 0 宽或极窄过渡态；
+ * 返回 null 表示当前帧无可绘制空间，直接跳过子项测量以避免 Constraints.fixed 溢出崩溃。
+ */
+internal fun resolveCanvasThumbnailMetrics(
+    constraints: Constraints,
+    virtualWidthPx: Int,
+): CanvasThumbnailMetrics? {
+    val safeVirtualWidth = virtualWidthPx.coerceIn(1, MAX_CANVAS_THUMBNAIL_VIRTUAL_PX)
+    val frameWidth = (if (constraints.hasBoundedWidth) constraints.maxWidth else safeVirtualWidth)
+        .coerceAtLeast(0)
+    val frameHeight = (if (constraints.hasBoundedHeight) constraints.maxHeight else frameWidth * 10 / 16)
+        .coerceAtLeast(0)
+    if (frameWidth <= 0 || frameHeight <= 0) return null
+    val scale = frameWidth.toFloat() / safeVirtualWidth.toFloat()
+    val rawVirtualHeight = frameHeight.toFloat() / scale
+    if (!rawVirtualHeight.isFinite() || rawVirtualHeight <= 0f) return null
+    val virtualHeightPx = rawVirtualHeight.roundToInt().coerceIn(1, MAX_CANVAS_THUMBNAIL_VIRTUAL_PX)
+    return CanvasThumbnailMetrics(
+        frameWidth = frameWidth,
+        frameHeight = frameHeight,
+        virtualWidthPx = safeVirtualWidth,
+        virtualHeightPx = virtualHeightPx,
+        scale = scale,
+    )
+}
+
 /**
  * 按固定虚拟宽度测量内容，再等比缩小到外框大小绘制。外框尺寸由 [modifier] 决定，
  * 虚拟高度随外框宽高比换算，内容超出外框的部分裁掉。
@@ -24,16 +63,22 @@ internal fun ScaledCanvasThumbnail(
     content: @Composable () -> Unit,
 ) {
     Layout(content = content, modifier = modifier.clipToBounds()) { measurables, constraints ->
-        val frameWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else virtualWidth.roundToPx()
-        val frameHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else frameWidth * 10 / 16
-        val scale = frameWidth / virtualWidth.toPx()
-        val virtualHeight = (frameHeight / scale).roundToInt().coerceAtLeast(1)
-        val placeables = measurables.map { it.measure(Constraints.fixed(virtualWidth.roundToPx(), virtualHeight)) }
-        layout(frameWidth, frameHeight) {
+        val metrics = resolveCanvasThumbnailMetrics(constraints, virtualWidth.roundToPx())
+        if (metrics == null) {
+            val emptyWidth = (if (constraints.hasBoundedWidth) constraints.maxWidth else 0)
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
+            val emptyHeight = (if (constraints.hasBoundedHeight) constraints.maxHeight else 0)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            return@Layout layout(emptyWidth, emptyHeight) {}
+        }
+        val placeables = measurables.map {
+            it.measure(Constraints.fixed(metrics.virtualWidthPx, metrics.virtualHeightPx))
+        }
+        layout(metrics.frameWidth, metrics.frameHeight) {
             placeables.forEach { placeable ->
                 placeable.placeWithLayer(0, 0) {
-                    scaleX = scale
-                    scaleY = scale
+                    scaleX = metrics.scale
+                    scaleY = metrics.scale
                     transformOrigin = TransformOrigin(0f, 0f)
                 }
             }

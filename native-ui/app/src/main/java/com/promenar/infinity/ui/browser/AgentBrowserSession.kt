@@ -23,6 +23,7 @@ class AgentBrowserSession internal constructor(
     private val tabs = BrowserTabs()
     private val pages = mutableMapOf<String, AgentBrowserTab>()
     private val mutex = Mutex()
+    private val operations = BrowserOperationLifetime()
     private val protectedPages = mutableSetOf<String>()
     private var destroyed = false
     private var idleJob: Job? = null
@@ -86,7 +87,10 @@ class AgentBrowserSession internal constructor(
     suspend fun describe(ref: String): BrowserElement? = agent { readyPage().describe(ref)?.copy(browserTabId = tabs.currentId) }
     suspend fun click(element: BrowserElement): BrowserSnapshot = agent { checkedPage(element).click(element) }
     suspend fun type(element: BrowserElement, text: String, submit: Boolean): BrowserSnapshot = agent { checkedPage(element).type(element, text, submit) }
-    suspend fun handOff(element: BrowserElement, reason: BrowserHandoffReason): BrowserSnapshot = agent { checkedPage(element).handOff(element, reason) }
+    suspend fun handOff(element: BrowserElement, reason: BrowserHandoffReason): BrowserSnapshot =
+        agent(timeoutMs = BROWSER_HANDOFF_TIMEOUT_MS + BROWSER_ACTION_TIMEOUT_MS) {
+            checkedPage(element).handOff(element, reason)
+        }
     suspend fun evaluate(code: String): String = agent { readyPage().evaluate(code) }
     suspend fun console(levels: Set<String>, sinceLastRead: Boolean): List<BrowserConsoleEntry> = agent { readyPage().readConsole(levels, sinceLastRead) }
     suspend fun dom(selector: String, limit: Int, maxChars: Int, textOnly: Boolean): String = agent { readyPage().dom(selector, limit, maxChars, textOnly) }
@@ -110,17 +114,26 @@ class AgentBrowserSession internal constructor(
         control.state.value
     }
 
-    private suspend fun <T> agent(block: suspend () -> T): T = mutex.withLock {
-        if (destroyed) throw BrowserActionException("NO_PAGE", "浏览器会话已关闭。")
-        if (!control.awaitAgentTurn(USER_WAIT_MS)) throw BrowserActionException("USER_TIMEOUT", "用户尚未交回浏览器操作权。")
-        if (destroyed) throw BrowserActionException("NO_PAGE", "浏览器会话已关闭。")
-        idleJob?.cancel()
-        control.updatePage { it.copy(lastErrorCode = null) }
-        control.agentStarted(BrowserAgentAction(BrowserActionKind.SNAPSHOT))
-        tabs.currentId?.let { protectedPages += it }
-        try { block() } finally {
-            protectedPages.clear()
-            if (!destroyed) idleJob = scope.launch { delay(6_000L); control.agentIdle() }
+    private suspend fun <T> agent(
+        timeoutMs: Long = BROWSER_ACTION_TIMEOUT_MS,
+        block: suspend () -> T,
+    ): T = withBrowserTimeout(timeoutMs, "BROWSER_TIMEOUT", "浏览器操作超时。请检查当前标签页后重试。") {
+        operations.run {
+            mutex.withLock {
+                if (!control.awaitAgentTurn(BROWSER_CONTROL_TIMEOUT_MS)) {
+                    throw BrowserActionException("USER_TIMEOUT", "浏览器由用户操作。请在浏览器中交回操作权后重试。")
+                }
+                idleJob?.cancel()
+                control.updatePage { it.copy(lastErrorCode = null) }
+                control.agentStarted(BrowserAgentAction(BrowserActionKind.SNAPSHOT))
+                tabs.currentId?.let { protectedPages += it }
+                try {
+                    block()
+                } finally {
+                    protectedPages.clear()
+                    if (!destroyed) idleJob = scope.launch { delay(6_000L); control.agentIdle() }
+                }
+            }
         }
     }
 
@@ -244,10 +257,10 @@ class AgentBrowserSession internal constructor(
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        operations.end("NO_PAGE", "浏览器会话已关闭。")
         idleJob?.cancel()
         pages.keys.toList().forEach(::releasePage)
         control.endHandoff()
     }
 
-    private companion object { const val USER_WAIT_MS = 10 * 60_000L }
 }

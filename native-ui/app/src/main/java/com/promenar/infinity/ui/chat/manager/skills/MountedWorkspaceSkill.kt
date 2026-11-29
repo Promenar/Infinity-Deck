@@ -716,7 +716,8 @@ private class MountedFileOperations(
                     "CONTEXT_MISMATCH" -> "CONFLICT"
                     else -> patch.error.code
                 }
-                fail(code, patch.error.message)
+                val detail = listOfNotNull(patch.error.message, patch.error.suggestion).joinToString("\n")
+                fail(code, detail)
             }
         }
         val newBytes = patched.toByteArray(Charsets.UTF_8)

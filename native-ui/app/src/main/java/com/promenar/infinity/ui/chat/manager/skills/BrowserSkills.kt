@@ -127,8 +127,9 @@ private class BrowserSkill(
 
     private fun suggestionFor(code: String) = when (code) {
         "STALE_REF" -> "Call browser_snapshot to get current refs."
-        "NO_PAGE" -> "Call browser_open first."
-        "USER_TIMEOUT" -> "Ask the user whether to continue in the browser."
+        "NO_PAGE", "RENDERER_GONE", "PAGE_UNRESPONSIVE" -> "请用 browser_open 重新打开页面。"
+        "USER_TIMEOUT", "USER_CONTROLLED" -> "请等用户交回操作权后再调用浏览器。"
+        "NAVIGATION_TIMEOUT", "LOAD_FAILED" -> "请确认目标服务可访问，再用 browser_open 重试。"
         else -> "Call browser_snapshot to check the page before retrying."
     }
 
