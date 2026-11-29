@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
@@ -49,11 +51,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +75,7 @@ import com.promenar.infinity.domain.storage.SftpRemoteProbeResult
 import com.promenar.infinity.ui.chat.components.isGeneratedMountAlias
 import com.promenar.infinity.ui.chat.components.mountAliasFromFolderName
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -95,6 +103,7 @@ internal fun SftpMountSheet(
     editingMount: ExternalMount? = null,
     existingAliases: Collection<String> = emptyList(),
     onOpenSshSettings: () -> Unit,
+    onRemove: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as InfinityApplication
@@ -125,6 +134,7 @@ internal fun SftpMountSheet(
     var saving by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<SftpRemoteProbeResult?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var confirmRemoveOpen by rememberSaveable(editingMount?.id) { mutableStateOf(false) }
 
     LaunchedEffect(hosts) {
         if (selectedHostAlias.isBlank() && hosts.isNotEmpty()) {
@@ -239,6 +249,9 @@ internal fun SftpMountSheet(
                             }
                         }
                     },
+                    onRequestRemove = if (editingMount != null && onRemove != null) {
+                        { confirmRemoveOpen = true }
+                    } else null,
                     onSave = {
                         if (saving || selectedHostAlias.isBlank() || remotePath.isBlank() || mountAlias.isBlank()) return@SftpMountFormBody
                         saving = true
@@ -276,6 +289,28 @@ internal fun SftpMountSheet(
             }
         }
     }
+    if (confirmRemoveOpen && editingMount != null && onRemove != null) {
+        val displayTitle = editingMount.alias.ifBlank { mountAlias.trim() }
+        val displayPath = editingSpec?.let { "${it.hostAlias}:${it.rootPath}" }
+            ?: selectedHostAlias.takeIf { it.isNotBlank() }?.let { "$it:${remotePath.trim()}" }
+        InfinityConfirmDialog(
+            title = stringResource(R.string.library_workspace_unlink_title),
+            message = stringResource(R.string.sftp_mount_unlink_message, displayTitle),
+            confirmText = stringResource(R.string.library_workspace_unlink_confirm),
+            cancelText = stringResource(R.string.fm_cancel),
+            isDestructive = true,
+            icon = Icons.Rounded.LinkOff,
+            onConfirm = {
+                confirmRemoveOpen = false
+                onRemove()
+                onDismiss()
+            },
+            onCancel = { confirmRemoveOpen = false },
+            content = displayPath?.takeIf { it.isNotBlank() }?.let { path ->
+                { LocationPathChip(path) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -298,6 +333,7 @@ private fun SftpMountFormBody(
     onReadOnlyChange: (Boolean) -> Unit,
     onBrowseRemote: () -> Unit,
     onProbe: () -> Unit,
+    onRequestRemove: (() -> Unit)? = null,
     onSave: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -525,6 +561,52 @@ private fun SftpMountFormBody(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            // 5. 编辑模式下的移出列表危险操作区
+            if (editing && onRequestRemove != null) {
+                val removeLabel = stringResource(R.string.library_location_action_remove_list)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = scheme.errorContainer.copy(alpha = 0.42f),
+                        border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = !busy, role = Role.Button, onClickLabel = removeLabel, onClick = onRequestRemove)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = removeLabel
+                            }
+                            .testTag("sftp_mount_remove_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = removeLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                color = scheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.sftp_mount_remove_footer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
             }
             Spacer(Modifier.height(InfinitySpacing.Small))

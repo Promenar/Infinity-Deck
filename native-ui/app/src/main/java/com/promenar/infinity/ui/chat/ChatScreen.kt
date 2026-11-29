@@ -580,6 +580,13 @@ fun ChatScreenContent(
             state.interactiveSubmission.toolCallId == question.toolCallId
     }
     val blockingPendingQuestion = visiblePendingQuestion?.takeUnless { it.isAsync }
+    val visiblePendingSecretInput = state.pendingSecretInput?.takeUnless { pending ->
+        val err = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }?.error
+        err == null &&
+            state.interactiveSubmission?.kind == InteractiveSubmissionKind.SECRET_INPUT &&
+            state.interactiveSubmission.toolCallId == pending.toolCallId
+    }
+    val blockingPendingSecretInput = visiblePendingSecretInput?.takeUnless { it.isAsync }
     val liveStep = remember(
         lastAssistantGroup?.messages, state.generationPhase, uiState.isGenerating, uiState.streamingContent.isNotEmpty(),
         visibleApproval, blockingPendingQuestion, liveToolKeys, state.generationStartedAt, liveRetry,
@@ -853,7 +860,7 @@ fun ChatScreenContent(
         phase = com.promenar.infinity.ui.common.motion.generationMotionPhase(
             phase = state.generationPhase,
             awaitingUser = visibleApproval != null || state.subagentApprovals.isNotEmpty() ||
-                state.pendingQuestion != null || state.pendingSecretInput != null,
+                blockingPendingQuestion != null || blockingPendingSecretInput != null,
         ),
         retry = state.generationRetry,
         sessionKey = uiState.session?.id,
@@ -985,7 +992,7 @@ fun ChatScreenContent(
             runningJobs = activitySummary?.runningJobs ?: 0,
             enabledSchedules = activitySummary?.enabledSchedules ?: 0,
             boardTitle = boardTitle,
-            awaitingAnswer = state.pendingQuestion != null || state.pendingSecretInput != null,
+            awaitingAnswer = blockingPendingQuestion != null || blockingPendingSecretInput != null,
             elapsedMillis = null,
         )
         var lastDock by remember(uiState.session?.id) { mutableStateOf(dock) }
@@ -1527,6 +1534,7 @@ fun ChatScreenContent(
                                     request = question.request,
                                     stateKey = question.toolCallId,
                                     isAsync = question.isAsync,
+                                    agentRunning = uiState.isGenerating,
                                     onSubmit = { answer -> actions.onAnswerQuestion(question, answer) },
                                     onSkip = { actions.onAnswerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true)) },
                                 )
@@ -1551,6 +1559,7 @@ fun ChatScreenContent(
                                 error = submission?.error,
                                 onGitHubBrowserLogin = actions.onGitHubBrowserLogin,
                                 isAsync = pending.isAsync,
+                                agentRunning = uiState.isGenerating,
                             )
                         }
                     }
@@ -1565,6 +1574,7 @@ fun ChatScreenContent(
                                 pending = pending,
                                 enabled = resolvingBranchPlan != pending.toolCallId,
                                 isAsync = pending.isAsync,
+                                agentRunning = uiState.isGenerating,
                                 onResolve = { answer ->
                                     val controls = branchAccess?.controls ?: return@BranchPlanCard
                                     resolvingBranchPlan = pending.toolCallId
@@ -1584,10 +1594,17 @@ fun ChatScreenContent(
                 activeSubmission?.let { submitting ->
                     item(key = "interactive_submission") {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
+                            val midRunAsync = submitting.isAsync && uiState.isGenerating
                             val title = when (submitting.kind) {
-                                InteractiveSubmissionKind.ASK_USER -> stringResource(R.string.interactive_submitting_ask)
-                                InteractiveSubmissionKind.SECRET_INPUT -> stringResource(R.string.interactive_submitting_secret)
-                                InteractiveSubmissionKind.BRANCH_PLAN -> stringResource(R.string.interactive_submitting_branch)
+                                InteractiveSubmissionKind.ASK_USER -> stringResource(
+                                    if (midRunAsync) R.string.interactive_submitting_ask_queued else R.string.interactive_submitting_ask,
+                                )
+                                InteractiveSubmissionKind.SECRET_INPUT -> stringResource(
+                                    if (midRunAsync) R.string.interactive_submitting_secret_queued else R.string.interactive_submitting_secret,
+                                )
+                                InteractiveSubmissionKind.BRANCH_PLAN -> stringResource(
+                                    if (midRunAsync) R.string.interactive_submitting_branch_queued else R.string.interactive_submitting_branch,
+                                )
                             }
                             InteractiveSubmissionProgressCard(
                                 title = title,
@@ -2011,8 +2028,8 @@ fun ChatScreenContent(
                 islandBounds = petIslandBounds,
                 phase = state.generationPhase,
                 awaitingApproval = visibleApproval != null || state.subagentApprovals.isNotEmpty() ||
-                    state.pendingSecretInput != null,
-                awaitingAnswer = state.pendingQuestion != null,
+                    blockingPendingSecretInput != null,
+                awaitingAnswer = blockingPendingQuestion != null,
                 contentLength = uiState.streamingContent.length,
                 reasoningLength = latestAssistantMsg?.reasoning?.length ?: 0,
                 modelId = uiState.session?.modelId,

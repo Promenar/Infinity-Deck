@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -195,6 +197,7 @@ internal fun branchPlanSteps(steps: List<com.promenar.infinity.data.model.Execut
  * 待处理的工作方案卡：工作方式、上下文、审批模式三项轻点切换，完整方案可展开；
  * [onResolve] 交回用户的选择与三项最终取值。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BranchPlanCard(
     pending: PendingBranchPlan,
@@ -203,6 +206,7 @@ internal fun BranchPlanCard(
     enabled: Boolean = true,
     initiallyExpanded: Boolean = false,
     isAsync: Boolean = false,
+    agentRunning: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val plan = pending.plan
@@ -226,24 +230,30 @@ internal fun BranchPlanCard(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
     ) {
         Column {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    stringResource(R.string.branch_plan_header),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = accent,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (isAsync) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (isAsync) Modifier.padding(end = 8.dp) else Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    InteractiveAsyncBadge()
+                    Text(
+                        stringResource(R.string.branch_plan_header),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                if (isAsync) {
+                    InteractiveAsyncBadge(agentRunning = agentRunning)
                 }
             }
             Column(

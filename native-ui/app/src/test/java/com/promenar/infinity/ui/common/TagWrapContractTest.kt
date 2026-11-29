@@ -19,6 +19,9 @@ class TagWrapContractTest {
 
     /** 允许保留流式换行的文件：每处只有 1–4 个固定徽标或图例，或是固定列数的对齐网格。 */
     private val allowedFlowRowFiles = setOf(
+        // 卡片标题行仅含标题与 1 枚固定异步状态徽标，窄屏大字号下自动折行防挤压。
+        "chat/AskUserCard.kt",
+        "chat/BranchViews.kt",
         "common/CacheSegmentBar.kt",
         "common/params/SamplingParamsEditor.kt",
         "linux/output/CommandOutputScreen.kt",

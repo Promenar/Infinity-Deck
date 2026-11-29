@@ -14,6 +14,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.86.2-beta] - 2026-11-29
+
+- **修复 5 项 SFTP 远程挂载 Agent 工具 Schema 校验失败并补齐 139 项全量内置工具预检门禁（[RemoteMountSkills.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/RemoteMountSkills.kt)、[BuiltInToolSchemaDefinitionTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/chat/manager/skills/BuiltInToolSchemaDefinitionTest.kt)、[RemoteMountSkillsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/storage/RemoteMountSkillsTest.kt)）**：
+  - 移除 `RemoteMountSkills` 生成 Schema 时输出的不受支持关键字 `minimum`、`maximum` 与 `pattern`（将 `wait_ms` 取值 `0–15000` 毫秒及 `expected_sha256`/`expected_source_sha256` 64 位十六进制要求写入字段说明，运行期仍由 `RemoteMountArguments.parse` 严格拦截），恢复 `remote_mount_archive`、`remote_mount_download`、`remote_mount_transfer_status`、`remote_mount_rename`、`remote_mount_delete` 全部 6 项远程挂载工具在真实执行台账中的校验与逐次审批执行；
+  - 将 `BuiltInToolSchemaDefinitionTest` 扩展为实例化并预检全部 139 项内置工具定义，并增加源码级覆盖门禁拦截任何新增的动态/插值 Schema 漏测。
+- **异步交互状态同步、编辑远程挂载移除入口与 L2 全量门禁回归修复（[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[AskUserCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/AskUserCard.kt)、[ChatCardSurface.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatCardSurface.kt)、[InteractiveSubmissionState.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/InteractiveSubmissionState.kt)、[SftpMountSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/SftpMountSheet.kt)、[LibraryLocationDialogs.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryLocationDialogs.kt)、[HostTailnetConnect.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/HostTailnetConnect.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)）**：
+  - `RunDock`、浮岛光效与宠物图层仅对阻塞式待填交互切入等待态，异步 `ask_user`/`request_secret` 与工具并发运行期间不再误显「等待你的回答」；
+  - 精简异步交互卡徽章为「Agent 继续运行中」（运行态）与「提交后自动继续」（空闲态），标题行窄屏大字号自动折行防挤压，异步并发运行期平滑隐藏误导性的底部自由回答提示，运行中提交 0ms 过渡卡改为「已提交回答/保密信息/方案决定 · 本步后送达」并允许两行完整显示；
+  - 在「编辑远程挂载」表单底部新增「移出列表」危险操作区与二次确认弹窗，并将远程 SFTP 移出确认文案修正为「不会删除远程服务器中的原文件夹和文件」；
+  - 将 `HostTailnetConnect` 冷启节点刷新等待下沉至宿主工具后台线程（移除 `InfinityApplication.kt` 中的 `runBlocking` 以恢复 `BackupRuntimeWiringTest`），同步更新 `BackgroundJobSkillsTest` 断言。
+
 ## [0.86.1-beta] - 2026-11-29
 
 - **真机实测闭环修复：Alpine Tailnet SSH 自动配置落盘、冷启节点解析、桥接正常收尾与内联保密回执匹配（[LinuxLaunchSshConfig.kt](native-ui/app/src/main/java/com/promenar/infinity/data/linux/LinuxLaunchSshConfig.kt)、[HostTailnetConnect.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/HostTailnetConnect.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[PipelineBubble.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/PipelineBubble.kt)、[SecretInputCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SecretInputCard.kt)）**：

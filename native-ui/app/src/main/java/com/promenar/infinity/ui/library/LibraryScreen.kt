@@ -155,10 +155,23 @@ fun LibraryScreen(
     if (mountsOpen) LibraryMountsSheet(onDismiss = { mountsOpen = false })
     val editingMount = editingSftpMountId?.let { id -> libraryMounts.firstOrNull { it.id == id } }
     if (sftpAddOpen || editingMount != null) {
+        val twoPane = layout is LibraryLayout.TwoPane
+        val mountNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
         SftpMountSheet(
             editingMount = editingMount,
             existingAliases = libraryMounts.map { it.alias },
             onOpenSshSettings = { onNavigateToSecondary(NavDestinations.SSH_CONFIG) },
+            onRemove = editingMount?.let { mount ->
+                {
+                    val locationId = "external:${mount.id}"
+                    viewModel.removeExternalMount(mount.id) {
+                        val current = mountNavigator.stack.lastOrNull()?.let(LibraryPageKeys::parse)
+                        if (current is LibraryPage.Browse && current.ref.locationId == locationId) {
+                            if (!mountNavigator.back()) mountNavigator.openRoot(LibraryPageKeys.OVERVIEW)
+                        }
+                    }
+                }
+            },
             onDismiss = {
                 sftpAddOpen = false
                 editingSftpMountId = null

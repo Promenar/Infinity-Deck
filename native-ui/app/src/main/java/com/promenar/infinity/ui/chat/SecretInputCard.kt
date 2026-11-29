@@ -203,6 +203,7 @@ internal fun SecretInputCard(
     onGitHubBrowserLogin: (() -> Unit)? = null,
     nowMillis: () -> Long = System::currentTimeMillis,
     isAsync: Boolean = false,
+    agentRunning: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val warning = MaterialTheme.infinityDomainColors.warning
@@ -261,7 +262,7 @@ internal fun SecretInputCard(
                 )
             }
             if (isAsync) {
-                InteractiveAsyncBadge(Modifier.padding(top = 8.dp))
+                InteractiveAsyncBadge(agentRunning = agentRunning, modifier = Modifier.padding(top = 8.dp))
             }
             Text(
                 stringResource(R.string.secret_input_agent_note),

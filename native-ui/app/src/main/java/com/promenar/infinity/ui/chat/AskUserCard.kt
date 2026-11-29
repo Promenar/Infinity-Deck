@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +63,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
 
@@ -188,6 +191,7 @@ internal fun AskUserCard(
     /** 区分不同提问的键（工具调用 ID），换题时选择状态重置。 */
     stateKey: String = "",
     isAsync: Boolean = false,
+    agentRunning: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
     val warning = MaterialTheme.infinityDomainColors.warning
@@ -209,19 +213,28 @@ internal fun AskUserCard(
         border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = warning, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (count > 1) pluralStringResource(R.plurals.ask_card_title_many, count, count)
-                        else stringResource(R.string.ask_card_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = warning,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (isAsync) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (isAsync) Modifier.padding(end = 8.dp) else Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = warning, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    InteractiveAsyncBadge()
+                    Text(
+                        text = if (count > 1) pluralStringResource(R.plurals.ask_card_title_many, count, count)
+                            else stringResource(R.string.ask_card_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = warning,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                if (isAsync) {
+                    InteractiveAsyncBadge(agentRunning = agentRunning)
                 }
             }
             if (count > 1) {
@@ -304,17 +317,23 @@ internal fun AskUserCard(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(
+                visible = !(isAsync && agentRunning),
+                enter = InfinityMotion.expandIn,
+                exit = InfinityMotion.shrinkOut,
             ) {
-                Icon(Icons.Rounded.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    stringResource(R.string.ask_card_other_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.ask_card_other_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             // 未到最后一题时主按钮是“下一题”；到最后一题时提交，所有题都答了才可用。
             val primaryEnabled = enabled && if (last) complete else selections[tab].isNotEmpty()

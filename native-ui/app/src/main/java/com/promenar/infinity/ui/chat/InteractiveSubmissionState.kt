@@ -13,6 +13,7 @@ data class InteractiveSubmissionState(
     val kind: InteractiveSubmissionKind,
     val summary: String,
     val phase: InteractiveSubmissionPhase,
+    val isAsync: Boolean = false,
 )
 
 enum class InteractiveSubmissionKind { ASK_USER, SECRET_INPUT, BRANCH_PLAN }
@@ -101,7 +102,9 @@ internal class InteractiveSubmissions(private val currentSession: StateFlow<Stri
 
     private fun publish() {
         val visible = entries.values.lastOrNull { it.key.sessionId == currentSession.value }
-        mutableState.value = visible?.let { InteractiveSubmissionState(it.key.toolCallId, it.key.kind, it.summary, it.phase) }
+        mutableState.value = visible?.let {
+            InteractiveSubmissionState(it.key.toolCallId, it.key.kind, it.summary, it.phase, it.isAsync)
+        }
     }
 
     companion object {

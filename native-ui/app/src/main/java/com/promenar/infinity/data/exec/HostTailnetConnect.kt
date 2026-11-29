@@ -6,6 +6,8 @@ import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.data.tailnet.TailnetProxyAddress
 import com.promenar.infinity.data.tailnet.TailnetProxyEndpoint
 import com.promenar.infinity.data.tailnet.TailnetProxySelector
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -21,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class HostTailnetConnect(
     private val source: TailnetEndpointSource,
     private val peers: () -> List<TailnetPeer>,
-    private val refreshPeers: () -> List<TailnetPeer> = peers,
+    private val refreshPeers: (suspend () -> List<TailnetPeer>)? = null,
 ) {
     fun serve(args: List<String>, client: HostToolConnection, input: DataInputStream, output: DataOutputStream, socket: Socket) {
         fun sendError(message: String) = output.writeHostToolFrame(2, message.toByteArray(Charsets.UTF_8))
@@ -39,7 +41,7 @@ internal class HostTailnetConnect(
                 "--match" -> {
                     val name = TailnetHosts.normalize(host)
                     val matched = source.isTailnetHost(host) &&
-                        (literal != null || '.' in name || peers().ifEmpty(refreshPeers).any { matchesName(it, name) })
+                        (literal != null || '.' in name || peersWithColdRefresh().any { matchesName(it, name) })
                     if (matched) 0 else 1
                 }
                 "--resolve" -> {
@@ -93,9 +95,17 @@ internal class HostTailnetConnect(
         }
     }
 
+    private fun peersWithColdRefresh(): List<TailnetPeer> = peers().ifEmpty {
+        val refresh = refreshPeers ?: return@ifEmpty peers()
+        // 在宿主工具连接的工作线程等待刷新，超时后重新读取最新节点缓存。
+        runBlocking {
+            withTimeoutOrNull(TailnetProxySelector.ROUTE_WAIT_MS) { refresh() } ?: peers()
+        }
+    }
+
     private fun resolve(host: String, literal: ByteArray?): List<String> {
         val name = TailnetHosts.normalize(host)
-        return peers().ifEmpty(refreshPeers).asSequence().filter { peer ->
+        return peersWithColdRefresh().asSequence().filter { peer ->
             if (literal != null) {
                 peer.ips.any { TailnetHosts.parseAddressLiteral(it)?.contentEquals(literal) == true }
             } else {

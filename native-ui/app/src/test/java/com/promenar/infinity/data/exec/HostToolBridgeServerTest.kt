@@ -6,6 +6,8 @@ import com.promenar.infinity.data.tailnet.TailnetEndpointSource
 import com.promenar.infinity.data.tailnet.TailnetHosts
 import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.data.tailnet.TailnetProxyEndpoint
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -152,6 +154,7 @@ class HostToolBridgeServerTest {
         val refreshes = AtomicInteger()
         val connector = HostTailnetConnect(source, peers = cached::get, refreshPeers = {
             refreshes.incrementAndGet()
+            yield()
             listOf(peer).also(cached::set)
         })
         fixture("", includePackagedTools = false, tailnet = connector) { server, _, _ ->
@@ -182,6 +185,29 @@ class HostToolBridgeServerTest {
                 match("unknown", 1)
                 assertEquals(2, refreshes.get())
                 assertEquals(0, source.awaits)
+            }
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun tailnetColdRefreshTimeoutUsesLatestPeerCache() {
+        val source = TestTailnetSource()
+        val peer = TailnetPeer("dev", "dev.private.test", listOf("100.64.0.5"))
+        val cached = AtomicReference(emptyList<TailnetPeer>())
+        val connector = HostTailnetConnect(source, peers = cached::get, refreshPeers = {
+            try {
+                awaitCancellation()
+            } finally {
+                cached.set(listOf(peer))
+            }
+        })
+        fixture("", includePackagedTools = false, tailnet = connector) { server, _, _ ->
+            server.openJobLease(mounts(), emptyMap(), budget).use { lease ->
+                connect(lease.socket).use { client ->
+                    client.startTailnet(lease, "--resolve", "dev")
+                    assertEquals("100.64.0.5\n", client.frame().text())
+                    assertEquals(0, client.frame().exit())
+                }
             }
         }
     }

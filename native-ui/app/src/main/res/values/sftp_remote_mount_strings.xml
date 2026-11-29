@@ -66,6 +66,8 @@
     <string name="sftp_mount_browser_use_here">Use this folder</string>
     <string name="sftp_mount_browser_empty">No subfolders in this directory</string>
     <string name="sftp_mount_action_edit">Edit remote mount</string>
+    <string name="sftp_mount_unlink_message">Only removes \"%1$s\" from the locations list. Original files on the remote server will not be deleted.</string>
+    <string name="sftp_mount_remove_footer">Only removes this mount from the locations list. Original files on the remote server will not be deleted.</string>
     <string name="sftp_mount_action_toggle_ro">Switch to read-only</string>
     <string name="sftp_mount_action_toggle_rw">Switch to archivable</string>
     <string name="sftp_mount_action_upload_archive">Upload archive…</string>

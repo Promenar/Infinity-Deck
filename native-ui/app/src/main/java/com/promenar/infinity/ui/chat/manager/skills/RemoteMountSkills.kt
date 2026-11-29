@@ -55,9 +55,8 @@ private class RemoteMountSkill(
                     when (key) {
                         "wait_ms" -> {
                             put("type", "integer")
-                            put("minimum", 0)
-                            put("maximum", 15_000)
                             put("default", operation.defaultWaitMs)
+                            put("description", "取值 0–15000 毫秒。0 表示立即返回当前状态，省略时默认等待 ${operation.defaultWaitMs} 毫秒。")
                         }
                         "overwrite" -> {
                             put("type", "boolean")
@@ -67,7 +66,9 @@ private class RemoteMountSkill(
                         }
                         else -> {
                             put("type", "string")
-                            if ("sha256" in key) put("pattern", "^[A-Fa-f0-9]{64}$")
+                            if (key == "expected_sha256" || key == "expected_source_sha256") {
+                                put("description", "待操作的远端源文件的 SHA-256 摘要，必须为 64 位十六进制字符。")
+                            }
                             if (key.endsWith("mount_path")) put("description", "/mnt/<alias>/ 下的完整路径")
                             if (key == "workspace_path") put("description", "工作区相对路径或当前会话文件工具使用的工作区绝对路径")
                         }

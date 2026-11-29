@@ -66,6 +66,8 @@
     <string name="sftp_mount_browser_use_here">选择当前目录</string>
     <string name="sftp_mount_browser_empty">当前目录没有子文件夹</string>
     <string name="sftp_mount_action_edit">编辑远程挂载</string>
+    <string name="sftp_mount_unlink_message">仅将「%1$s」从位置列表中移除，不会删除远程服务器中的原文件夹和文件。</string>
+    <string name="sftp_mount_remove_footer">仅从资料库位置列表移除，不会删除远程服务器中的原文件夹和文件。</string>
     <string name="sftp_mount_action_toggle_ro">切换为只读</string>
     <string name="sftp_mount_action_toggle_rw">切换为可读写归档</string>
     <string name="sftp_mount_action_upload_archive">上传归档…</string>

@@ -13,15 +13,21 @@ import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.domain.repository.IFileOperationRepository
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.storage.*
+import com.promenar.infinity.domain.tool.ToolSchemaErrorCode
+import com.promenar.infinity.domain.tool.ToolSchemaValidation
+import com.promenar.infinity.domain.tool.ToolSchemaValidator
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import com.promenar.infinity.ui.chat.manager.skills.BuiltinRealPathWorkspaceAccess
 import com.promenar.infinity.ui.chat.manager.skills.LinuxSessionExternalWorkspaceAccess
 import com.promenar.infinity.ui.chat.manager.skills.remoteMountTools
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
@@ -32,6 +38,89 @@ import org.junit.rules.TemporaryFolder
 
 class RemoteMountSkillsTest {
     @get:Rule val directory = TemporaryFolder()
+    private val validator = ToolSchemaValidator()
+
+    @Test fun `六种远程挂载定义均通过严格预检`() {
+        val tools = remoteMountTools(mockk(), { error("预检无需传输控制器") }, { _, _ -> error("预检无需后端") })
+        assertEquals(6, tools.size)
+        val invalid = tools.associate { it.id to validator.validateDefinition(it.parametersSchema) }
+            .filterValues { it !is ToolSchemaValidation.Valid }
+        assertTrue(invalid.toString(), invalid.isEmpty())
+    }
+
+    @Test fun `状态查询接受等待边界且省略等待时立即返回`() = runBlocking<Unit> {
+        val task = mockk<RemoteTransferTask>(relaxed = true) {
+            every { id } returns "transfer"
+            every { sessionId } returns "s1"
+            every { state } returns RemoteTransferState.QUEUED
+            every { receipt } returns null
+        }
+        val controller = mockk<RemoteTransferController> {
+            every { tasks } returns MutableStateFlow(listOf(task))
+            coEvery { awaitTask("transfer", any()) } returns task
+        }
+        val fixture = RemoteMountTestFixture(directory.root)
+        val tool = fixture.tools(controller).getValue("transfer_status")
+        for (raw in listOf(
+            """{"transfer_id":"transfer","wait_ms":0}""",
+            """{"transfer_id":"transfer","wait_ms":15000}""",
+            """{"transfer_id":"transfer"}""",
+        )) {
+            val args = Json.parseToJsonElement(raw).jsonObject
+            assertArguments(tool.parametersSchema, args)
+            assertEquals("QUEUED", tool.execute(args, fixture.context()).field("state"))
+        }
+        coVerify(exactly = 2) { controller.awaitTask("transfer", 0) }
+        coVerify(exactly = 1) { controller.awaitTask("transfer", 15_000) }
+    }
+
+    @Test fun `传输工具在执行时拒绝越界等待值且预检拒绝错误类型`() = runBlocking<Unit> {
+        val fixture = RemoteMountTestFixture(directory.root)
+        val tools = fixture.tools(mockk())
+        val transfer = """{"mount_path":"/mnt/drive/data.txt","workspace_path":"data.txt"}"""
+        for ((name, raw) in mapOf("archive" to transfer, "download" to transfer,
+            "transfer_status" to """{"transfer_id":"transfer"}""")) {
+            val tool = tools.getValue(name)
+            val base = Json.parseToJsonElement(raw).jsonObject
+            val cases = listOf(
+                JsonPrimitive(-1) to null,
+                JsonPrimitive(15_001) to null,
+                JsonPrimitive("0") to ToolSchemaErrorCode.TYPE_MISMATCH,
+                JsonPrimitive(0.5) to ToolSchemaErrorCode.TYPE_MISMATCH,
+                JsonNull to ToolSchemaErrorCode.TYPE_MISMATCH,
+            )
+            for ((value, schemaError) in cases) {
+                val args = JsonObject(base + ("wait_ms" to value))
+                assertArguments(tool.parametersSchema, args, schemaError)
+                assertEquals("$name：$args", "INVALID_ARGUMENTS", tool.execute(args, fixture.context()).field("errorCode"))
+            }
+        }
+    }
+
+    @Test fun `重命名和删除拒绝缺失或格式错误的摘要`() = runBlocking<Unit> {
+        val fixture = RemoteMountTestFixture(directory.root)
+        val tools = fixture.tools(mockk())
+        for ((name, key) in mapOf("rename" to "expected_source_sha256", "delete" to "expected_sha256")) {
+            val tool = tools.getValue(name)
+            val base = buildJsonObject {
+                put("mount_path", "/mnt/drive/data.txt")
+                if (name == "rename") put("target_mount_path", "/mnt/drive/new.txt")
+            }
+            val cases = listOf(
+                null to ToolSchemaErrorCode.REQUIRED_PROPERTY_MISSING,
+                JsonPrimitive(123) to ToolSchemaErrorCode.TYPE_MISMATCH,
+                JsonPrimitive("a".repeat(63)) to null,
+                JsonPrimitive("a".repeat(65)) to null,
+                JsonPrimitive("g".repeat(64)) to null,
+                JsonPrimitive("a".repeat(63) + " ") to null,
+            )
+            for ((value, schemaError) in cases) {
+                val args = if (value == null) base else JsonObject(base + (key to value))
+                assertArguments(tool.parametersSchema, args, schemaError)
+                assertEquals("$name：$args", "INVALID_ARGUMENTS", tool.execute(args, fixture.context()).field("errorCode"))
+            }
+        }
+    }
 
     @Test fun `六种工具使用封闭参数并完成归档下载状态建目录重命名和删除`() = runBlocking<Unit> {
         val fixture = RemoteMountTestFixture(directory.root)
@@ -39,12 +128,16 @@ class RemoteMountSkillsTest {
             val tools = fixture.tools(controller)
             assertEquals(6, tools.size)
             for (tool in tools.values) assertEquals(JsonPrimitive(false), Json.parseToJsonElement(tool.parametersSchema).jsonObject["additionalProperties"])
+            suspend fun call(name: String, raw: String): ToolResult {
+                assertArguments(tools.getValue(name).parametersSchema, Json.parseToJsonElement(raw).jsonObject)
+                return fixture.call(tools, name, raw)
+            }
             val source = File(fixture.workspaceDir, "原文件.txt").apply { writeText("远程归档内容") }
             val hash = mountTestHash(source.readBytes())
             val mkdir = """{"mount_path":"/mnt/drive/nested"}"""
-            assertEquals("SUCCEEDED", fixture.call(tools, "mkdir", mkdir).field("state"))
+            assertEquals("SUCCEEDED", call("mkdir", mkdir).field("state"))
             val archive = """{"mount_path":"/mnt/drive/nested/data.txt","workspace_path":"原文件.txt","wait_ms":15000}"""
-            val uploaded = fixture.call(tools, "archive", archive)
+            val uploaded = call("archive", archive)
             assertEquals("SUCCEEDED", uploaded.field("state"))
             val receipt = uploaded.json().getValue("receipt").jsonObject
             assertEquals("/mnt/drive/nested/data.txt", receipt.getValue("mount_path").jsonPrimitive.content)
@@ -54,18 +147,18 @@ class RemoteMountSkillsTest {
             assertEquals("ssh_exec_sha256sum", receipt.getValue("verification_method").jsonPrimitive.content)
             assertEquals(uploaded.field("transfer_id"), receipt.getValue("transfer_id").jsonPrimitive.content)
             assertEquals(JsonPrimitive(false), receipt["deduplicated"])
-            val duplicate = fixture.call(tools, "archive", archive)
+            val duplicate = call("archive", archive)
             assertEquals(JsonPrimitive(true), duplicate.json().getValue("receipt").jsonObject["deduplicated"])
             val status = """{"transfer_id":"${uploaded.field("transfer_id")}"}"""
-            assertEquals(receipt, fixture.call(tools, "transfer_status", status).json()["receipt"])
+            assertEquals(receipt, call("transfer_status", status).json()["receipt"])
             assertEquals("NOT_FOUND", fixture.call(tools, "transfer_status", status, sessionId = "another").field("errorCode"))
 
-            val renamed = """{"mount_path":"/mnt/drive/nested/data.txt","target_mount_path":"/mnt/drive/nested/renamed.txt","expected_source_sha256":"$hash"}"""
-            assertEquals("SUCCEEDED", fixture.call(tools, "rename", renamed).field("state"))
+            val renamed = """{"mount_path":"/mnt/drive/nested/data.txt","target_mount_path":"/mnt/drive/nested/renamed.txt","expected_source_sha256":"${hash.uppercase()}"}"""
+            assertEquals("SUCCEEDED", call("rename", renamed).field("state"))
             assertNull(fixture.transport.bytes("/mount/nested/data.txt"))
-            val pulled = fixture.call(tools, "download",
-                """{"mount_path":"/mnt/drive/nested/renamed.txt","workspace_path":"/home/session/download.txt","wait_ms":15000}""",
-                mode = SessionRunMode.LINUX)
+            val download = """{"mount_path":"/mnt/drive/nested/renamed.txt","workspace_path":"/home/session/download.txt","wait_ms":15000}"""
+            assertArguments(tools.getValue("download").parametersSchema, Json.parseToJsonElement(download).jsonObject)
+            val pulled = fixture.call(tools, "download", download, mode = SessionRunMode.LINUX)
             assertEquals("SUCCEEDED", pulled.field("state"))
             val downloaded = pulled.json().getValue("receipt").jsonObject
             assertEquals("/home/session/download.txt", downloaded.getValue("local_path").jsonPrimitive.content)
@@ -73,7 +166,7 @@ class RemoteMountSkillsTest {
             assertArrayEquals(source.readBytes(), File(fixture.workspaceDir, "download.txt").readBytes())
             assertEquals(listOf("root"), fixture.refreshedRoots.toList())
             val delete = """{"mount_path":"/mnt/drive/nested/renamed.txt","expected_sha256":"$hash"}"""
-            assertEquals("SUCCEEDED", fixture.call(tools, "delete", delete).field("state"))
+            assertEquals("SUCCEEDED", call("delete", delete).field("state"))
             assertNull(fixture.transport.bytes("/mount/nested/renamed.txt"))
         }
     }
@@ -174,6 +267,15 @@ class RemoteMountSkillsTest {
             assertEquals("LOCAL_AUTHORIZATION_CHANGED", result?.errorCode)
             assertEquals("排队后本地新内容", local.readText())
             assertTrue(fixture.transport.readOffsets.isEmpty())
+        }
+    }
+
+    private fun assertArguments(schema: String, args: JsonObject, error: ToolSchemaErrorCode? = null) {
+        val result = validator.validate(schema, args)
+        if (error == null) {
+            assertTrue("$args -> $result", result is ToolSchemaValidation.Valid)
+        } else {
+            assertEquals("$args -> $result", error, (result as? ToolSchemaValidation.Invalid)?.error?.code)
         }
     }
 

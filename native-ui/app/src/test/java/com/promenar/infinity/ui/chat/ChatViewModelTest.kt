@@ -373,12 +373,14 @@ class ChatViewModelTest {
         val firstKey = InteractiveSubmissions.Key("s", "a1", "same", InteractiveSubmissionKind.ASK_USER)
         val secondKey = firstKey.copy(assistantId = "a2")
         val first = submissions.accept(firstKey, "甲", false, null)!!
+        assertThat(submissions.state.value?.isAsync).isFalse()
         val second = submissions.accept(secondKey, "乙", true, null)!!
 
         assertThat(submissions.find(firstKey)).isSameInstanceAs(first)
         submissions.clear(first)
         assertThat(submissions.find(secondKey)).isSameInstanceAs(second)
         assertThat(submissions.state.value?.summary).isEqualTo("乙")
+        assertThat(submissions.state.value?.isAsync).isTrue()
     }
 
     private suspend fun TestScope.seedAskUser(id: String = "ask-vm"): com.promenar.infinity.domain.ask.PendingQuestion {

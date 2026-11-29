@@ -56,9 +56,12 @@ internal fun chatCardChipColor(): Color =
 internal fun chatCardBorderColor(darkAlpha: Float = 0.55f, lightAlpha: Float = 0.6f): Color =
     MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isChatDarkSurface()) darkAlpha else lightAlpha)
 
-/** 异步非阻塞交互卡的右上角状态徽章：告知用户 Agent 正在继续运行，可随时提交。 */
+/** 异步非阻塞交互卡的状态徽章：按 Agent 运行中/空闲态分别提示继续运行或提交后自动继续。 */
 @Composable
-internal fun InteractiveAsyncBadge(modifier: Modifier = Modifier) {
+internal fun InteractiveAsyncBadge(
+    agentRunning: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         shape = CircleShape,
         color = chatCardChipColor(),
@@ -77,7 +80,9 @@ internal fun InteractiveAsyncBadge(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(12.dp),
             )
             Text(
-                text = stringResource(R.string.interactive_async_badge),
+                text = stringResource(
+                    if (agentRunning) R.string.interactive_async_badge else R.string.interactive_async_badge_idle,
+                ),
                 style = InfinityTypography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -119,7 +124,7 @@ internal fun InteractiveSubmissionProgressCard(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 summary?.takeIf(String::isNotBlank)?.let {

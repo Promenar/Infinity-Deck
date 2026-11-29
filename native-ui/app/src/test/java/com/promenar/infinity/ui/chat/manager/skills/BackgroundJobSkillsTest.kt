@@ -60,7 +60,17 @@ class BackgroundJobSkillsTest {
         )
         val linux = com.promenar.infinity.data.generation.SessionRunModeToolDefinitions.forSession(tool, com.promenar.infinity.domain.model.SessionRunMode.LINUX).function.description
         assertThat(linux).doesNotContain("/system/bin/sh")
-        listOf("伪终端", "自动让出", "job_*", "apk add", "/workspace", "/mnt/<别名>", "references/background-processes.md").forEach { assertThat(linux).contains(it) }
+        listOf(
+            "伪终端",
+            "background:true 与让出任务不随本轮生成结束或取消而停止",
+            "job_*",
+            "apk add",
+            "/workspace",
+            "/mnt/<别名>",
+            "内置 Tailscale 开启时 OpenSSH 自动走 tailnet-connect",
+            "INFINITY_TAILNET_CONNECT",
+            "references/background-processes.md",
+        ).forEach { assertThat(linux).contains(it) }
         assertThat(com.promenar.infinity.data.generation.SessionRunModeToolDefinitions.forSession(tool, com.promenar.infinity.domain.model.SessionRunMode.BUILTIN).function.description).contains("/system/bin/sh")
     }
 

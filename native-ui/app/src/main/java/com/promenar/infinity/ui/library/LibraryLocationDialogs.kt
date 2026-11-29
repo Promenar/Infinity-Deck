@@ -110,7 +110,13 @@ internal fun categorizeLibraryLocations(locations: List<FileLocation>): Categori
 internal sealed interface LibraryLocationDialog {
     data class RenameWorkspace(val workspaceId: String, val currentName: String) : LibraryLocationDialog
     data class DeleteWorkspace(val summary: WorkspaceDeleteSummary, val onRemoved: () -> Unit) : LibraryLocationDialog
-    data class RemoveMount(val mountId: String, val title: String, val displayPath: String?, val onRemoved: () -> Unit) : LibraryLocationDialog
+    data class RemoveMount(
+        val mountId: String,
+        val title: String,
+        val displayPath: String?,
+        val isRemote: Boolean = false,
+        val onRemoved: () -> Unit,
+    ) : LibraryLocationDialog
     data class Details(val title: String, val location: FileLocation, val relativePath: String = "/") : LibraryLocationDialog
 }
 
@@ -160,7 +166,13 @@ internal class LibraryLocationActions(
             return
         }
         val mountId = location.mountId ?: return
-        dialog = LibraryLocationDialog.RemoveMount(mountId, location.title, location.displayPath, afterRemoved)
+        dialog = LibraryLocationDialog.RemoveMount(
+            mountId = mountId,
+            title = location.title,
+            displayPath = location.displayPath,
+            isRemote = location.storageKind == FileLocationStorageKind.SFTP_REMOTE,
+            onRemoved = afterRemoved,
+        )
     }
 
     fun unpin(ref: FileRef) {
@@ -371,7 +383,10 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
 
         is LibraryLocationDialog.RemoveMount -> InfinityConfirmDialog(
             title = stringResource(R.string.library_workspace_unlink_title),
-            message = stringResource(R.string.library_workspace_unlink_message, active.title),
+            message = stringResource(
+                if (active.isRemote) R.string.sftp_mount_unlink_message else R.string.library_workspace_unlink_message,
+                active.title,
+            ),
             confirmText = stringResource(R.string.library_workspace_unlink_confirm),
             cancelText = stringResource(R.string.fm_cancel),
             isDestructive = true,
@@ -393,7 +408,7 @@ internal fun LibraryLocationActionDialogHost(actions: LibraryLocationActions) {
 }
 
 @Composable
-private fun LocationPathChip(path: String) {
+internal fun LocationPathChip(path: String) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Surface(
         color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHighest,
