@@ -536,8 +536,8 @@ android {
         applicationId = "com.promenar.infinity"
         minSdk = 31
         targetSdk = 36
-        versionCode = 260
-        versionName = "0.87.1-beta"
+        versionCode = 261
+        versionName = "0.87.2-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PACKAGED_PYTHON_VERSION", "\"$packagedPythonVersion\"")
@@ -654,10 +654,15 @@ android {
     testBuildType = selectedDeviceE2eBuildType
 
     sourceSets {
+        getByName("debug") {
+            java.directories.add("src/testSupport/java")
+            kotlin.directories.add("src/testSupport/java")
+        }
         getByName("deviceTest") {
             manifest.srcFile("src/debug/AndroidManifest.xml")
-            java.directories.add("src/debug/java")
-            kotlin.directories.add("src/debug/java")
+            // 只纳入设备测试辅助组件，避免把 src/debug 下大量历史 Compose 原型编进 deviceTest 导致 CI Kotlin 守护进程 OOM。
+            java.directories.add("src/testSupport/java")
+            kotlin.directories.add("src/testSupport/java")
             res.directories.add("src/debug/res")
         }
         getByName("androidTest") {

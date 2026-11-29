@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.87.2-beta] - 2026-11-29
+
+- **修复发行 CI `deviceTest` 编译内存溢出（[build.gradle.kts](native-ui/app/build.gradle.kts)、[gradle.properties](native-ui/gradle.properties)）**：
+  - 将 5 个设备测试辅助组件（`StartupGateTestActivity`、`RestoreRelayDebugReceiver`、`ScriptIsolationProbeService`、`BackupTestActivity`、`SecretFieldTestActivity`）独立至 `src/testSupport/java` 供 `debug` 与 `deviceTest` 共用，`deviceTest` 不再纳入 `src/debug/java` 下 63 个历史 Compose 预览原型，消除托管 Runner 上 `:app:compileSideloadDeviceTestKotlin` 触发的 `KotlinCompileDaemon` OOM；
+  - 在 `native-ui/gradle.properties` 显式配置 `kotlin.daemon.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g`，提升多模块并发编译堆上限余量。
+
 ## [0.87.1-beta] - 2026-11-29
 
 - **实机全链路回归修复 7 项客户端与后端缺陷（[CanvasThumbnail.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasThumbnail.kt)、[AgentHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/hub/AgentHubScreen.kt)、[RunDock.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/RunDock.kt)、[GeminiContent.kt](native-ui/app/src/main/java/com/promenar/infinity/data/remote/protocol/GeminiContent.kt)、[StateBoardSkills.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/StateBoardSkills.kt)、[DurableShareInbox.kt](native-ui/app/src/main/java/com/promenar/infinity/share/core/DurableShareInbox.kt)、[ShareIntentStagingCoordinator.kt](native-ui/app/src/main/java/com/promenar/infinity/ShareIntentStagingCoordinator.kt)、[AgentBrowserSession.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/AgentBrowserSession.kt)、[AgentBrowserTab.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/AgentBrowserTab.kt)、[BrowserOperation.kt](native-ui/app/src/main/java/com/promenar/infinity/data/browser/BrowserOperation.kt)、[WebViewTailnetProxy.kt](native-ui/app/src/main/java/com/promenar/infinity/data/tailnet/WebViewTailnetProxy.kt)、[WorkspaceLinePatch.kt](native-ui/app/src/main/java/com/promenar/infinity/data/repository/WorkspaceLinePatch.kt)、[FilePatchSkill.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/FilePatchSkill.kt)、[MountedWorkspaceSkill.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/MountedWorkspaceSkill.kt)）**：
