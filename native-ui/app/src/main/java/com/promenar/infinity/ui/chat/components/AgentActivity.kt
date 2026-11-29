@@ -31,9 +31,7 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -91,11 +89,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.animation.AnimatedVisibility
 import com.promenar.infinity.ui.chat.chatCardBorderColor
 import com.promenar.infinity.ui.chat.chatCardContainerColor
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.InfinityMetaLine
 
@@ -124,23 +123,33 @@ internal fun BackgroundJobsContent(
         modifier = modifier.fillMaxWidth().testTag(UiTags.BACKGROUND_JOBS_SHEET),
         contentPadding = PaddingValues(start = InfinitySpacing.Medium, end = InfinitySpacing.Medium, bottom = InfinitySpacing.Large),
     ) {
-        if (!keepAliveAvailable) {
-            item(key = "limit") {
-                Row(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small), horizontalArrangement = Arrangement.End) {
-                    ChannelLimitChip(
-                        label = stringResource(R.string.agent_jobs_limit_label),
-                        title = stringResource(R.string.agent_jobs_limit_title),
-                        body = null,
-                        icon = Icons.Rounded.Visibility,
-                    )
+        val limitChip: (@Composable () -> Unit)? = if (!keepAliveAvailable) {
+            {
+                ChannelLimitChip(
+                    label = stringResource(R.string.agent_jobs_limit_label),
+                    title = stringResource(R.string.agent_jobs_limit_title),
+                    body = null,
+                    icon = Icons.Rounded.Visibility,
+                )
+            }
+        } else null
+        if (jobs.isEmpty()) {
+            if (limitChip != null) {
+                item(key = "limit") {
+                    Row(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small), horizontalArrangement = Arrangement.End) {
+                        limitChip()
+                    }
                 }
             }
-        }
-        if (jobs.isEmpty()) {
             item(key = "empty") { EmptyHint(Icons.Rounded.Terminal, stringResource(R.string.agent_jobs_empty)) }
         }
         if (groups.running.isNotEmpty()) {
-            item(key = "running_label") { JobGroupLabel(stringResource(R.string.agent_jobs_group_running, groups.running.size)) }
+            item(key = "running_label") {
+                JobGroupLabel(
+                    text = stringResource(R.string.agent_jobs_group_running, groups.running.size),
+                    trailing = limitChip,
+                )
+            }
             items(groups.running, key = { it.id }) { job ->
                 RunningJobCard(
                     job = job,
@@ -159,6 +168,7 @@ internal fun BackgroundJobsContent(
                 FinishedJobsGroupHeader(
                     finishedCount = groups.finished.size,
                     onClearFinished = onClearFinished?.let { { showClearConfirm = true } },
+                    leadingTrailingChip = limitChip.takeIf { groups.running.isEmpty() },
                 )
             }
             item(key = "finished") {
@@ -208,6 +218,7 @@ internal fun BackgroundJobsContent(
 private fun FinishedJobsGroupHeader(
     finishedCount: Int,
     onClearFinished: (() -> Unit)?,
+    leadingTrailingChip: (@Composable () -> Unit)? = null,
 ) {
     val showClear = onClearFinished != null && finishedCount > 0
     Row(
@@ -215,8 +226,8 @@ private fun FinishedJobsGroupHeader(
             .fillMaxWidth()
             .padding(
                 start = InfinitySpacing.XSmall,
-                top = if (showClear) InfinitySpacing.Small else InfinitySpacing.Medium,
-                bottom = if (showClear) InfinitySpacing.XSmall else InfinitySpacing.Small,
+                top = if (showClear || leadingTrailingChip != null) InfinitySpacing.Small else InfinitySpacing.Medium,
+                bottom = if (showClear || leadingTrailingChip != null) InfinitySpacing.XSmall else InfinitySpacing.Small,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
@@ -229,6 +240,7 @@ private fun FinishedJobsGroupHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        leadingTrailingChip?.invoke()
         val heldClear = rememberLastNonNull(onClearFinished, key = "finished-jobs-clear")
         AnimatedVisibility(
             visible = showClear && heldClear != null,
@@ -250,13 +262,22 @@ private fun FinishedJobsGroupHeader(
 }
 
 @Composable
-private fun JobGroupLabel(text: String) {
-    Text(
-        text,
-        style = InfinityTypography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = InfinitySpacing.XSmall, top = InfinitySpacing.Medium, bottom = InfinitySpacing.Small),
-    )
+private fun JobGroupLabel(text: String, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = InfinitySpacing.XSmall, top = InfinitySpacing.Medium, bottom = InfinitySpacing.Small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+    ) {
+        Text(
+            text,
+            style = InfinityTypography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
+    }
 }
 
 /** 运行中的任务：命令、执行环境与已运行时长，右侧停止；展开时下面是终端风格的实时输出与查看日志。 */
@@ -300,22 +321,28 @@ private fun RunningJobCard(
                     }
                     job.transfer?.let { SftpTransferProgress(it, Modifier.padding(top = 2.dp)) }
                 }
-                OutlinedIconButton(
+                InfinityIconButton(
                     onClick = onStop,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
+                    variant = InfinityIconButtonVariant.Outline,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.agent_jobs_stop),
                     modifier = Modifier.testTag(UiTags.backgroundJobStop(job.id)),
                 ) {
-                    Icon(Icons.Rounded.Stop, contentDescription = stringResource(R.string.agent_jobs_stop), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
             AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                Column(Modifier.padding(top = InfinitySpacing.Small, end = InfinitySpacing.XSmall)) {
+                Column(
+                    Modifier.padding(top = InfinitySpacing.Small, end = InfinitySpacing.XSmall),
+                    verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+                ) {
                     liveOutput()
                     if (onOpenLog != null) {
                         InfinityPillButton(
                             text = stringResource(R.string.agent_jobs_open_log),
                             onClick = onOpenLog,
                             icon = Icons.Rounded.FolderOpen,
+                            compact = true,
                             modifier = Modifier.align(Alignment.End),
                         )
                     }
@@ -369,13 +396,25 @@ private fun FinishedJobRow(
             }
         }
         AnimatedVisibility(visible = expanded, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            Column(Modifier.padding(start = 18.dp + InfinitySpacing.Medium, top = InfinitySpacing.XSmall)) {
-                InfinityMetaLine(jobMetaSegments(job, nowMillis), style = InfinityTypography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp + InfinitySpacing.Medium, top = InfinitySpacing.XSmall),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            ) {
+                InfinityMetaLine(
+                    jobMetaSegments(job, nowMillis),
+                    style = InfinityTypography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
                 if (onOpenLog != null) {
                     InfinityPillButton(
                         text = stringResource(R.string.agent_jobs_open_log),
                         onClick = onOpenLog,
                         icon = Icons.Rounded.FolderOpen,
+                        compact = true,
                     )
                 }
             }
@@ -459,8 +498,14 @@ internal fun BackgroundJobRow(
                 enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
                 exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
             ) {
-                FilledTonalIconButton(onClick = onStop, modifier = Modifier.testTag(UiTags.backgroundJobStop(job.id))) {
-                    Icon(Icons.Rounded.Stop, contentDescription = stringResource(R.string.agent_jobs_stop), modifier = Modifier.size(18.dp))
+                InfinityIconButton(
+                    onClick = onStop,
+                    variant = InfinityIconButtonVariant.Surface,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.agent_jobs_stop),
+                    modifier = Modifier.testTag(UiTags.backgroundJobStop(job.id)),
+                ) {
+                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -479,6 +524,7 @@ internal fun BackgroundJobRow(
                         text = stringResource(R.string.agent_jobs_open_log),
                         onClick = onOpenLog,
                         icon = Icons.Rounded.FolderOpen,
+                        compact = true,
                     )
                 }
             }
@@ -712,10 +758,16 @@ internal fun ScheduledTaskRow(
                 .semantics { stateDescription = stateText }
                 .testTag(UiTags.scheduledTaskToggle(task.id)),
         )
-        IconButton(onClick = onDelete, modifier = Modifier.testTag(UiTags.scheduledTaskDelete(task.id))) {
+        InfinityIconButton(
+            onClick = onDelete,
+            variant = InfinityIconButtonVariant.Ghost,
+            size = InfinityIconButtonSize.Standard,
+            contentDescription = stringResource(R.string.agent_schedules_delete_title),
+            modifier = Modifier.testTag(UiTags.scheduledTaskDelete(task.id)),
+        ) {
             Icon(
                 Icons.Outlined.DeleteOutline,
-                contentDescription = stringResource(R.string.agent_schedules_delete_title),
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

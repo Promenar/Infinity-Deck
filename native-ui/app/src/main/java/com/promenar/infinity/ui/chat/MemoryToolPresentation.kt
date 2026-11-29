@@ -14,7 +14,9 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.IconButton
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -230,8 +232,14 @@ private fun MemoryChangeRow(change: MemoryChange, undo: MemoryUndoState, onUndo:
         when (undo) {
             MemoryUndoState.AVAILABLE -> {
                 val description = stringResource(R.string.chat_memory_undo_cd, change.written.title)
-                IconButton(onClick = onUndo, modifier = Modifier.testTag(UiTags.chatMemoryUndo(change.callId))) {
-                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = description, tint = tone, modifier = Modifier.size(20.dp))
+                InfinityIconButton(
+                    onClick = onUndo,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = description,
+                    modifier = Modifier.testTag(UiTags.chatMemoryUndo(change.callId)),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = tone, modifier = Modifier.size(20.dp))
                 }
             }
             MemoryUndoState.UNDONE -> Text(

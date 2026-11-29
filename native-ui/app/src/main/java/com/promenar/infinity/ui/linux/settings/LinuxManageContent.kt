@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,10 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxStorageUsage
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -62,15 +64,18 @@ internal fun LinuxManageContent(
     val info = runtime.info
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
     ) {
         val startup = info.lastDiagnostics?.startupMs
         LinuxStatusLine(
             text = if (startup != null) stringResource(R.string.linux_status_ready_startup, info.version, linuxDuration(startup))
             else stringResource(R.string.linux_status_ready, info.version),
             dot = MaterialTheme.infinityDomainColors.success,
+            modifier = Modifier.padding(bottom = InfinitySpacing.Medium),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = InfinitySpacing.Large),
+        ) {
             LinuxQuickAction(Icons.Rounded.Terminal, stringResource(R.string.linux_action_terminal), actions.onOpenTerminal, Modifier.weight(1f))
             LinuxQuickAction(Icons.Rounded.FolderOpen, stringResource(R.string.linux_action_files), actions.onOpenFiles, Modifier.weight(1f))
             LinuxQuickAction(Icons.Rounded.Inventory2, stringResource(R.string.linux_action_packages), actions.onOpenPackages, Modifier.weight(1f))
@@ -78,12 +83,15 @@ internal fun LinuxManageContent(
         LinuxDefaultModeSection(state.defaultMode, actions.onSetDefaultMode)
         LinuxOptionalPackagesSection(state, onToggle = actions.onSetOptionalPackage, onInstall = actions.onInstallOptionalPackages)
         LinuxStorageSection(state.usage, busy = state.busy, onClearCache = actions.onClearCache)
-        InfinitySettingsSection(title = stringResource(R.string.linux_section_maintenance)) {
+        InfinitySettingsSection(
+            title = stringResource(R.string.linux_section_maintenance),
+            footer = stringResource(R.string.linux_phantom_procs_subtitle),
+        ) {
             InfinitySettingsRowLayout(
                 title = stringResource(R.string.linux_paths_title),
                 subtitle = stringResource(R.string.linux_paths_subtitle),
                 subtitleIsIdentifier = true,
-                subtitleMaxLines = 2,
+                subtitleMaxLines = 3,
             )
             val mirror = linuxMirrorLabel(state.mirror)
             InfinitySettingsItem(
@@ -108,11 +116,6 @@ internal fun LinuxManageContent(
                     { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
                 } else null,
                 modifier = Modifier.testTag(UiTags.LINUX_DIAGNOSTICS),
-            )
-            InfinitySettingsRowLayout(
-                title = stringResource(R.string.linux_phantom_procs_title),
-                subtitle = stringResource(R.string.linux_phantom_procs_subtitle),
-                subtitleMaxLines = 4,
             )
             LinuxDangerRows(
                 uninstallSubtitle = state.usage?.let { stringResource(R.string.linux_uninstall_subtitle, linuxBytes(it.totalBytes)) }
@@ -181,13 +184,14 @@ private fun LinuxStorageSection(usage: LinuxStorageUsage?, busy: LinuxBusyAction
                     }
                 }
             }
-            FilledTonalButton(
+            InfinityButton(
                 onClick = onClearCache,
+                variant = InfinityButtonVariant.Surface,
                 enabled = busy == null && (usage?.cacheBytes ?: 0) > 0,
                 modifier = Modifier.heightIn(min = 40.dp).testTag(UiTags.LINUX_CLEAR_CACHE),
             ) {
                 if (busy == LinuxBusyAction.CLEAR_CACHE) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.linux_storage_clear_cache))
+                else Text(stringResource(R.string.linux_storage_clear_cache), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

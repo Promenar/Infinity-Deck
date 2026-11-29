@@ -41,12 +41,10 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -94,6 +93,9 @@ import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.model.params.SamplingParam
 import com.promenar.infinity.data.model.params.SamplingValues
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityMenuDivider
@@ -299,9 +301,17 @@ fun ParameterSchemeSection(
                 }) {
                     if (changed.isNotEmpty()) {
                         HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.padding(start = 4.dp, end = 8.dp).size(6.dp)
-                                .background(MaterialTheme.infinityDomainColors.warning, CircleShape))
+                        val singleActionInline = selectedScheme == null && LocalDensity.current.fontScale < 1.3f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(start = 4.dp)
+                                    .size(6.dp)
+                                    .background(MaterialTheme.infinityDomainColors.warning, CircleShape),
+                            )
                             Text(
                                 stringResource(
                                     R.string.params_scheme_diff,
@@ -312,25 +322,37 @@ fun ParameterSchemeSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f).testTag("params_scheme_diff"),
                             )
-                        }
-                        // 说明独占一行，按钮靠右另起一行，窄屏大字号下也不会把说明挤成碎片。
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        ) {
-                            if (selectedScheme != null) {
-                                OutlinedButton(
-                                    onClick = { own { actions.onOverwriteScheme(selectedScheme) } },
-                                    contentPadding = CompactButtonPadding,
-                                    modifier = Modifier.heightIn(min = 36.dp).testTag("params_scheme_overwrite"),
-                                ) { Text(stringResource(R.string.params_scheme_overwrite)) }
+                            if (singleActionInline) {
+                                InfinityButton(
+                                    text = stringResource(R.string.params_scheme_save),
+                                    onClick = { naming = SchemeNaming.Create },
+                                    variant = InfinityButtonVariant.AccentSurface,
+                                    size = InfinityButtonSize.Compact,
+                                    modifier = Modifier.testTag("params_scheme_save_as"),
+                                )
                             }
-                            FilledTonalButton(
-                                onClick = { naming = SchemeNaming.Create },
-                                contentPadding = CompactButtonPadding,
-                                modifier = Modifier.heightIn(min = 36.dp).testTag("params_scheme_save_as"),
+                        }
+                        if (!singleActionInline) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                             ) {
-                                Text(stringResource(if (selectedScheme != null) R.string.params_scheme_save_as else R.string.params_scheme_save))
+                                if (selectedScheme != null) {
+                                    InfinityButton(
+                                        text = stringResource(R.string.params_scheme_overwrite),
+                                        onClick = { own { actions.onOverwriteScheme(selectedScheme) } },
+                                        variant = InfinityButtonVariant.Outline,
+                                        size = InfinityButtonSize.Compact,
+                                        modifier = Modifier.testTag("params_scheme_overwrite"),
+                                    )
+                                }
+                                InfinityButton(
+                                    text = stringResource(if (selectedScheme != null) R.string.params_scheme_save_as else R.string.params_scheme_save),
+                                    onClick = { naming = SchemeNaming.Create },
+                                    variant = InfinityButtonVariant.AccentSurface,
+                                    size = InfinityButtonSize.Compact,
+                                    modifier = Modifier.testTag("params_scheme_save_as"),
+                                )
                             }
                         }
                     }
@@ -378,8 +400,6 @@ fun ParameterSchemeSection(
 }
 
 private const val OWN_ACTION_WINDOW_MS = 1_000L
-
-private val CompactButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
 
 private sealed interface SchemeNaming {
     data object Create : SchemeNaming
@@ -668,12 +688,14 @@ private fun SamplingParamEditor(
             // 恢复按钮始终占位且宽度固定：值写入后才出现会把加号挤走，连点时第二下就会落到恢复上。
             val shownLabel = resetLabel ?: resetLabels.first()
             Spacer(Modifier.width(4.dp))
-            FilledTonalButton(
+            InfinityButton(
                 onClick = {
                     haptics.select(false)
                     focusManager.clearFocus()
                     onChange(null, true)
                 },
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Standard,
                 enabled = resetLabel != null || draft != null,
                 contentPadding = PaddingValues(start = 10.dp, end = 12.dp),
                 modifier = Modifier.heightIn(min = 44.dp).testTag("params_reset_${param.name.lowercase()}"),

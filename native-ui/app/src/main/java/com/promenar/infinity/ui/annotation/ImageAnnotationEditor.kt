@@ -41,12 +41,10 @@ import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,8 +96,12 @@ import com.promenar.infinity.domain.media.ImageAnnotation
 import com.promenar.infinity.domain.media.ImageAnnotationExport
 import com.promenar.infinity.domain.media.ImageAnnotationKind
 import com.promenar.infinity.domain.media.ImageAnnotationSource
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -494,9 +496,13 @@ internal class AnnotationEditorState(initial: AnnotationBoard) {
 @Composable
 private fun EditorMessage(text: String, loading: Boolean, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        IconButton(onClick = onClose, modifier = Modifier.padding(4.dp)) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.annotation_cd_close), tint = MaterialTheme.colorScheme.onSurface)
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.annotation_cd_close),
+            onClick = onClose,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(4.dp),
+        )
         Column(Modifier.align(Alignment.Center).padding(InfinitySpacing.XLarge), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
             if (loading) InfinityLoadingIndicator()
@@ -583,10 +589,14 @@ internal fun AnnotationEditorContent(
             )
             if (state.zoom > 1.01f) {
                 val resetDescription = stringResource(R.string.annotation_cd_reset_zoom)
-                TextButton(onClick = state::resetView, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-                    .semantics { contentDescription = resetDescription }) {
-                    Text("${(state.zoom * 100).roundToInt()}%", style = InfinityTypography.labelMedium)
-                }
+                InfinityButton(
+                    text = "${(state.zoom * 100).roundToInt()}%",
+                    onClick = state::resetView,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        .semantics { contentDescription = resetDescription },
+                )
             }
             Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
@@ -595,12 +605,18 @@ internal fun AnnotationEditorContent(
                 contentColor = colors.onSurface,
             ) {
                 Row {
-                    IconButton(onClick = state::undo, enabled = state.board.canUndo) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.annotation_cd_undo))
-                    }
-                    IconButton(onClick = state::redo, enabled = state.board.canRedo) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.annotation_cd_redo))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.Undo,
+                        contentDescription = stringResource(R.string.annotation_cd_undo),
+                        onClick = state::undo,
+                        enabled = state.board.canUndo,
+                    )
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.Redo,
+                        contentDescription = stringResource(R.string.annotation_cd_redo),
+                        onClick = state::redo,
+                        enabled = state.board.canRedo,
+                    )
                 }
             }
         }
@@ -617,7 +633,11 @@ private fun EditorTopBar(state: AnnotationEditorState, onClose: () -> Unit, onDo
             .height(56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.annotation_cd_close)) }
+        InfinityIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.annotation_cd_close),
+            onClick = onClose,
+        )
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (state.kind == ImageAnnotationKind.SKETCH) {
                 val selected = SketchCanvasSizes.firstOrNull { it.width == state.board.width && it.height == state.board.height }
@@ -666,9 +686,12 @@ private fun NoticeBar(state: AnnotationEditorState) {
     ) {
         Text(text, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
         if (notice is EditorNotice.Resize) {
-            TextButton(onClick = { state.applySketchSize(notice.size) }) {
-                Text(stringResource(R.string.annotation_notice_resize_action), maxLines = 1)
-            }
+            InfinityButton(
+                text = stringResource(R.string.annotation_notice_resize_action),
+                onClick = { state.applySketchSize(notice.size) },
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+            )
         }
     }
 }
@@ -763,19 +786,21 @@ private fun BottomPanel(state: AnnotationEditorState) {
                 }
             }
         }
-        Text(
-            stringResource(
-                when (state.kind) {
-                    ImageAnnotationKind.MARKUP -> R.string.annotation_hint_markup
-                    ImageAnnotationKind.MASK -> R.string.annotation_hint_mask
-                    ImageAnnotationKind.SKETCH -> R.string.annotation_hint_sketch
-                },
-            ),
-            style = InfinityTypography.bodySmall,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small),
-        )
+        if (state.board.isEmpty) {
+            Text(
+                stringResource(
+                    when (state.kind) {
+                        ImageAnnotationKind.MARKUP -> R.string.annotation_hint_markup
+                        ImageAnnotationKind.MASK -> R.string.annotation_hint_mask
+                        ImageAnnotationKind.SKETCH -> R.string.annotation_hint_sketch
+                    },
+                ),
+                style = InfinityTypography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small),
+            )
+        }
     }
 }
 

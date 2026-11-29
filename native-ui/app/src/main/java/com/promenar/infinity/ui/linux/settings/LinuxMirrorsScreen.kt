@@ -14,13 +14,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +45,9 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxMirrorChoice
 import com.promenar.infinity.domain.linux.LinuxMirrorId
 import com.promenar.infinity.domain.linux.LinuxMirrorSettings
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -129,9 +130,14 @@ fun LinuxMirrorsScreen(onBack: () -> Unit) {
         onBack = onBack,
         topContentPadding = 0.dp,
         actions = {
-            TextButton(onClick = viewModel::speedTest, enabled = !state.testing, modifier = Modifier.testTag(UiTags.LINUX_MIRROR_SPEED_TEST)) {
-                Text(stringResource(if (state.testing) R.string.linux_mirrors_testing else R.string.linux_mirrors_speed_test))
-            }
+            InfinityButton(
+                text = stringResource(if (state.testing) R.string.linux_mirrors_testing else R.string.linux_mirrors_speed_test),
+                onClick = viewModel::speedTest,
+                variant = InfinityButtonVariant.Subtle,
+                size = InfinityButtonSize.Compact,
+                enabled = !state.testing,
+                modifier = Modifier.testTag(UiTags.LINUX_MIRROR_SPEED_TEST),
+            )
         },
     ) { padding ->
         LinuxMirrorsContent(state, onSelect = viewModel::select, onDone = onBack, modifier = Modifier.padding(padding))
@@ -150,14 +156,7 @@ internal fun LinuxMirrorsContent(
     Column(modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
         ) {
-            Text(
-                stringResource(R.string.linux_mirrors_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = InfinitySpacing.XSmall),
-            )
             InfinitySettingsSection(
                 title = stringResource(R.string.linux_mirror_title),
                 footer = stringResource(R.string.linux_mirrors_note),
@@ -227,9 +226,13 @@ internal fun LinuxMirrorsContent(
                 )
             }
         }
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = InfinitySpacing.Large)) {
-            Text(stringResource(R.string.linux_mirrors_done))
-        }
+        InfinityButton(
+            text = stringResource(R.string.linux_mirrors_done),
+            onClick = onDone,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Large,
+            modifier = Modifier.padding(bottom = InfinitySpacing.Large).fillMaxWidth().heightIn(min = 48.dp),
+        )
     }
 }
 

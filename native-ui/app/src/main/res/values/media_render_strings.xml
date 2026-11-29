@@ -48,4 +48,11 @@
     <string name="media_action_next">Next item</string>
     <string name="media_carousel_page">%1$d / %2$d</string>
     <string name="media_gallery_more">+%1$d</string>
+    <string name="media_toast_load_image_failed">Failed to load image</string>
+    <string name="media_toast_saved_to_photos">Saved to Photos</string>
+    <string name="media_toast_save_failed">Failed to save</string>
+    <string name="media_toast_share_failed">Failed to share</string>
+    <string name="media_toast_storage_permission_required">Storage permission required</string>
+    <string name="media_toast_diagram_not_ready">Diagram not ready</string>
+    <string name="media_share_image_chooser">Share image</string>
 </resources>

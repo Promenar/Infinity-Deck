@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +40,12 @@ import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.domain.media.MediaSource
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.document.DocumentBody
@@ -104,9 +108,13 @@ internal fun FileArtifactViewer(
             model = snapshot.file,
             onDismiss = onClose,
             overlay = {
-                FilledTonalButton(onClick = openWith, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = InfinitySpacing.XLarge)) {
-                    Text(stringResource(R.string.artifact_open_with))
-                }
+                InfinityButton(
+                    text = stringResource(R.string.artifact_open_with),
+                    onClick = openWith,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = InfinitySpacing.XLarge),
+                )
             },
         )
         return
@@ -137,10 +145,16 @@ internal fun FileArtifactViewer(
                     title = snapshot.summary.title.takeIf(String::isNotBlank) ?: displayName,
                     autoPlay = true,
                     trailingActions = {
-                        IconButton(onClick = openWith, modifier = Modifier.size(36.dp)) {
+                        InfinityIconButton(
+                            onClick = openWith,
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(R.string.artifact_open_with),
+                            modifier = Modifier.size(36.dp),
+                        ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = stringResource(R.string.artifact_open_with),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),
                             )

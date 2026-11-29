@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
@@ -32,6 +31,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.rounded.Add
 import com.promenar.infinity.data.ssh.SshHost
 import com.promenar.infinity.data.tailnet.TailnetPingResult
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -400,9 +401,14 @@ private fun TailscaleStatusSection(state: TailscaleSettingsUiState, actions: Tai
             leadingContent = { TailscaleStatusDot(tailscaleStatusTone(tailnet), Modifier.size(StatusDotSize)) },
             modifier = Modifier.testTag("tailscale_status"),
         ) {
-            IconButton(onClick = actions.onRefresh, enabled = !state.busy, modifier = Modifier.testTag("tailscale_refresh")) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.tailscale_refresh))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.tailscale_refresh),
+                onClick = actions.onRefresh,
+                enabled = !state.busy,
+                variant = InfinityIconButtonVariant.Ghost,
+                modifier = Modifier.testTag("tailscale_refresh"),
+            )
         }
         summary?.selfName?.let { name ->
             InfinitySettingsRowLayout(

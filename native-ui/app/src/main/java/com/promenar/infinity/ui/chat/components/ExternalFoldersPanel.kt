@@ -48,17 +48,12 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.SdStorage
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -116,7 +111,13 @@ import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderEntriesList
 import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNavigationHeader
@@ -642,15 +643,9 @@ internal fun ExternalMountManagerContent(
             .padding(top = InfinitySpacing.Small)
             .testTag("external_mounts_list"),
     ) {
-        val hasSftpMounted = mounts.any { it.isSftpRemoteSource }
         InfinitySettingsSection(
             title = stringResource(R.string.mount_section_mounted),
-            footer = when {
-                libraryScope -> stringResource(R.string.library_mounts_empty_hint)
-                mounts.isEmpty() && !loading -> stringResource(R.string.mount_empty_hint)
-                hasSftpMounted -> stringResource(R.string.mount_sftp_security_footer)
-                else -> null
-            },
+            footer = stringResource(R.string.library_mounts_empty_hint).takeIf { libraryScope },
         ) {
             Column(Modifier.animateContentSize(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate))) {
                 if (mounts.isEmpty()) {
@@ -680,9 +675,9 @@ internal fun ExternalMountManagerContent(
                             val modeLabel = stringResource(
                                 if (library.readOnly) R.string.library_remote_readonly else R.string.library_remote_archivable,
                             )
-                            stringResource(R.string.library_mounts_attach_sftp_desc, sftpSpec.hostAlias, modeLabel, library.alias)
+                            stringResource(R.string.library_mounts_attach_sftp_desc, sftpSpec.hostAlias, modeLabel)
                         } else {
-                            stringResource(R.string.library_mounts_attach_desc, library.alias)
+                            stringResource(R.string.library_mounts_attach_desc)
                         }
                         InfinitySettingsItem(
                             title = library.alias,
@@ -705,11 +700,7 @@ internal fun ExternalMountManagerContent(
         }
         InfinitySettingsSection(
             title = stringResource(R.string.agent_panels_mount_add),
-            footer = listOfNotNull(
-                stringResource(R.string.run_mode_folder_real_path_only).takeIf { linuxSession },
-                stringResource(R.string.mount_system_limits),
-                stringResource(R.string.mount_termux_hint),
-            ).joinToString("\n"),
+            footer = stringResource(R.string.run_mode_folder_real_path_only).takeIf { linuxSession },
         ) {
             sources.forEach { source ->
                 val saf = source == ExternalMountSource.Saf
@@ -762,8 +753,13 @@ private fun MountRefreshAction(refreshing: Boolean, onRefresh: () -> Unit) {
             if (active) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.mount_refresh))
+                InfinityIconButton(
+                    onClick = onRefresh,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.mount_refresh),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null)
                 }
             }
         }
@@ -874,8 +870,14 @@ private fun ExternalMountRow(
                     if (readOnlyKnowledge) KnowledgeReadOnlyTag() else KnowledgeReadWriteTag()
                 }
                 Box {
-                    IconButton(onClick = { menuOpen = true }, enabled = !busy) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.mount_more_actions, mount.alias))
+                    InfinityIconButton(
+                        onClick = { menuOpen = true },
+                        enabled = !busy,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.mount_more_actions, mount.alias),
+                    ) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = null)
                     }
                     InfinityDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         InfinityMenuItem(
@@ -972,7 +974,7 @@ internal fun ExternalMountFormContent(
         InfinitySettingsSection(
             title = stringResource(R.string.mount_form_section_target),
             footer = if (isSaf) {
-                listOf(R.string.mount_saf_command_note, R.string.mount_system_limits, R.string.mount_termux_hint)
+                listOf(R.string.mount_saf_command_note, R.string.mount_system_limits)
             } else {
                 listOf(R.string.mount_real_path_command_note, R.string.mount_real_path_help)
             }.map { stringResource(it) }.joinToString("\n"),
@@ -1056,8 +1058,11 @@ internal fun ExternalMountFormContent(
     AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
         LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small))
     }
-    Button(
+    InfinityButton(
+        text = stringResource(R.string.mount_confirm),
         onClick = onConfirm,
+        variant = InfinityButtonVariant.Primary,
+        size = InfinityButtonSize.Standard,
         enabled = hasCurrentSession && !busy && alias.isNotBlank() &&
             (if (isSaf) pickedFolder != null else realPathPermission && sourcePath.isNotBlank()),
         modifier = Modifier
@@ -1065,7 +1070,7 @@ internal fun ExternalMountFormContent(
             .padding(top = InfinitySpacing.Small)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .testTag("external_mount_confirm"),
-    ) { Text(stringResource(R.string.mount_confirm)) }
+    )
 }
 
 @Composable
@@ -1185,8 +1190,14 @@ private fun ExternalMountBrowserPage(
                 onExitRoot = onExit,
                 titleStyle = MaterialTheme.typography.titleLarge,
                 actions = {
-                    IconButton(onClick = { reload++ }, enabled = !loading) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.mount_refresh))
+                    InfinityIconButton(
+                        onClick = { reload++ },
+                        enabled = !loading,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.mount_refresh),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
                     }
                 },
             )
@@ -1239,11 +1250,10 @@ private fun ExternalMountBrowserPage(
                 modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium),
                 horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             ) {
-                FilledTonalButton(
-                    modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget),
-                    enabled = !busy && workspaceRootUuid != null && mount.unavailableReason == null,
-                    onClick = {
-                        val rootUuid = workspaceRootUuid ?: return@FilledTonalButton
+                InfinityButton(
+                    text = stringResource(if (sourceChanged) R.string.mount_reimport_to_kb else R.string.mount_import_to_kb),
+                    onClick = click@{
+                        val rootUuid = workspaceRootUuid ?: return@click
                         busy = true
                         notice = null
                         scope.launch {
@@ -1261,16 +1271,13 @@ private fun ExternalMountBrowserPage(
                             }
                         }
                     },
-                ) {
-                    Text(
-                        stringResource(if (sourceChanged) R.string.mount_reimport_to_kb else R.string.mount_import_to_kb),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                OutlinedButton(
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Standard,
+                    enabled = !busy && workspaceRootUuid != null && mount.unavailableReason == null,
                     modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget),
-                    enabled = !busy && mount.unavailableReason == null,
+                )
+                InfinityButton(
+                    text = externalOpenTitle,
                     onClick = {
                         if (entry.size > EXTERNAL_OPEN_BYTES) {
                             notice = R.string.mount_open_limit
@@ -1295,7 +1302,11 @@ private fun ExternalMountBrowserPage(
                             }
                         }
                     },
-                ) { Text(externalOpenTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Standard,
+                    enabled = !busy && mount.unavailableReason == null,
+                    modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget),
+                )
             }
             AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))

@@ -18,7 +18,7 @@
         <item quantity="one">%d+ change</item>
         <item quantity="other">%d+ changes</item>
     </plurals>
-    <string name="git_panel_entry_python_unavailable">Built-in Python is unavailable on this device</string>
+    <string name="git_panel_entry_python_unavailable">Git status unavailable on this device</string>
     <string name="git_panel_entry_loading">Reading status…</string>
     <string name="git_panel_entry_failed">Couldn\'t read Git status</string>
     <string name="git_panel_group_staged">Staged</string>
@@ -50,11 +50,11 @@
         <item quantity="other">Only the first %1$d files are shown</item>
     </plurals>
     <string name="git_panel_commit_no_files">This commit changes no files</string>
-    <string name="git_panel_diff_staged">Staged · HEAD → index</string>
-    <string name="git_panel_diff_unstaged">Unstaged · index → working tree</string>
+    <string name="git_panel_diff_staged">Staged changes</string>
+    <string name="git_panel_diff_unstaged">Unstaged changes</string>
     <string name="git_panel_diff_untracked">Untracked · new file</string>
     <string name="git_panel_diff_commit">%1$s · compared with parent</string>
-    <string name="git_panel_error_python">Can\'t show Git info here. Run git through Termux or SSH.</string>
+    <string name="git_panel_error_python">Git status view isn\'t supported on this device</string>
     <string name="git_panel_error_not_repository">The current workspace is not a Git repository</string>
     <string name="git_panel_error_workspace">The session workspace is unavailable</string>
     <string name="git_panel_error_timeout">Reading Git data timed out</string>

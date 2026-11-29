@@ -35,9 +35,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -64,6 +62,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySearchBar
@@ -173,9 +174,12 @@ fun CommandOutputContent(
         modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SCREEN),
         actions = {
             if (loaded) {
-                IconButton(onClick = onShare, modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SHARE)) {
-                    Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.linux_output_share))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = stringResource(R.string.linux_output_share),
+                    onClick = onShare,
+                    modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SHARE),
+                )
             }
         },
     ) {
@@ -328,12 +332,20 @@ private fun SearchRow(search: OutputSearch, onQueryChange: (String) -> Unit, onP
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = InfinitySpacing.Small).testTag(UiTags.LINUX_OUTPUT_SEARCH_COUNT),
             )
-            IconButton(onClick = onPrevious, enabled = search.matches.isNotEmpty(), modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SEARCH_PREVIOUS)) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.linux_output_search_previous))
-            }
-            IconButton(onClick = onNext, enabled = search.matches.isNotEmpty(), modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SEARCH_NEXT)) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.linux_output_search_next))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.linux_output_search_previous),
+                onClick = onPrevious,
+                enabled = search.matches.isNotEmpty(),
+                modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SEARCH_PREVIOUS),
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.linux_output_search_next),
+                onClick = onNext,
+                enabled = search.matches.isNotEmpty(),
+                modifier = Modifier.testTag(UiTags.LINUX_OUTPUT_SEARCH_NEXT),
+            )
         }
     }
 }
@@ -440,8 +452,9 @@ private fun androidx.compose.foundation.layout.RowScope.OutputAction(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    FilledTonalButton(
+    InfinityButton(
         onClick = onClick,
+        variant = InfinityButtonVariant.Surface,
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.Small),
         modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(tag),

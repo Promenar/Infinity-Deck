@@ -25,8 +25,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.theme.InfinityShapes
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
@@ -109,27 +108,24 @@ fun EChartsBlock(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { showFullScreen = true }) {
-                Icon(
-                    Icons.Rounded.Fullscreen,
-                    contentDescription = "Fullscreen",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = { exportCSV(optionJson, context) }) {
-                Icon(
-                    Icons.Rounded.TableChart,
-                    contentDescription = "Export CSV",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = { exportPNG(webView, context) }) {
-                Icon(
-                    Icons.Rounded.Download,
-                    contentDescription = "Export PNG",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Fullscreen,
+                contentDescription = "Fullscreen",
+                onClick = { showFullScreen = true },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.TableChart,
+                contentDescription = "Export CSV",
+                onClick = { exportCSV(optionJson, context) },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Download,
+                contentDescription = "Export PNG",
+                onClick = { exportPNG(webView, context) },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 
@@ -150,22 +146,17 @@ fun EChartsBlock(
                     minHeight = 40,
                     maxHeight = Int.MAX_VALUE
                 )
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close",
                     onClick = { showFullScreen = false },
+                    tint = MaterialTheme.infinityDomainColors.overlayContent,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
-                        .size(40.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.infinityDomainColors.overlayContent.copy(alpha = 0.2f))
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = null,
-                        tint = MaterialTheme.infinityDomainColors.overlayContent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                )
             }
         }
     }

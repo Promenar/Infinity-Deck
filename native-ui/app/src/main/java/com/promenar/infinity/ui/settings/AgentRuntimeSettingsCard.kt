@@ -42,7 +42,6 @@ internal fun AgentRuntimeSettingsCard(
             title = stringResource(R.string.p0_token_limit),
             value = state.tokenLimit,
             spec = ToolTokenLimitSpec,
-            description = stringResource(R.string.p0_runtime_limits_desc),
             onValueChange = { actions.onTokenLimitChange(it.toInt()) },
         )
         InfinityStepperSetting(

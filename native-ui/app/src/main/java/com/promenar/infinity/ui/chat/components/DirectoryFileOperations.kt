@@ -16,16 +16,11 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,9 +34,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.theme.InfinitySpacing
 
 /**
@@ -70,11 +68,20 @@ internal fun DirectorySelectionBar(
                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
             topActions()
-            IconButton(onClick = onClear, modifier = Modifier.testTag("directory_selection_clear")) {
-                Icon(Icons.Rounded.Close, stringResource(R.string.common_btn_cancel))
+            InfinityIconButton(
+                onClick = onClear,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.common_btn_cancel),
+                modifier = Modifier.testTag("directory_selection_clear"),
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.XSmall)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             if (onCopy != null) DirectorySelectionAction(Icons.Rounded.ContentCopy, R.string.directory_action_copy, !busy, onCopy, "directory_action_copy")
             DirectorySelectionAction(Icons.AutoMirrored.Rounded.DriveFileMove, R.string.directory_action_move, !busy, onMove, "directory_action_move")
             DirectorySelectionAction(Icons.Rounded.DriveFileRenameOutline, R.string.directory_action_rename, !busy && count == 1, onRename, "directory_action_rename")
@@ -94,18 +101,23 @@ internal fun RowScope.DirectorySelectionAction(
     tag: String,
     danger: Boolean = false,
 ) {
-    TextButton(
+    InfinityButton(
         onClick = onClick,
+        variant = if (danger) InfinityButtonVariant.DestructiveSurface else InfinityButtonVariant.Subtle,
+        size = InfinityButtonSize.Compact,
         enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        ),
-        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
-        modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag(tag),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag(tag),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, modifier = Modifier.size(20.dp))
-            Text(stringResource(label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+            Icon(icon, null, modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -119,9 +131,12 @@ internal fun DirectoryPasteBar(
     onPaste: () -> Unit,
     onCancel: () -> Unit,
 ) = Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = InfinitySpacing.Large, end = InfinitySpacing.XSmall, top = InfinitySpacing.XSmall, bottom = InfinitySpacing.XSmall),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         Text(
             pluralStringResource(
@@ -132,21 +147,25 @@ internal fun DirectoryPasteBar(
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-        InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
-            InfinityPillButton(
-                text = stringResource(R.string.common_btn_cancel),
-                onClick = onCancel,
-                enabled = !busy,
-            )
-            InfinityPillButton(
-                text = stringResource(R.string.directory_paste_here),
-                onClick = onPaste,
-                tone = InfinityPillTone.PRIMARY,
-                enabled = canPaste && !busy,
-                icon = Icons.Rounded.ContentPaste,
-                modifier = Modifier.testTag("directory_paste"),
-            )
+        InfinityButton(
+            text = stringResource(R.string.directory_paste_here),
+            onClick = onPaste,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Compact,
+            enabled = canPaste && !busy,
+            icon = Icons.Rounded.ContentPaste,
+            modifier = Modifier.testTag("directory_paste"),
+        )
+        InfinityIconButton(
+            onClick = onCancel,
+            enabled = !busy,
+            variant = InfinityIconButtonVariant.Ghost,
+            size = InfinityIconButtonSize.Compact,
+            contentDescription = stringResource(R.string.common_btn_cancel),
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
         }
     }
 }

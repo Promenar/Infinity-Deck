@@ -197,12 +197,12 @@ internal fun ragReferenceParts(reference: RagReference, scoring: String?): List<
     reference.rerankScore?.let { add(RagText(R.string.rag_details_score_rerank_value, listOf(percent(it)))) }
     val change = reference.rankChange
     val recallRank = reference.recallRank
-    if (change != null && recallRank != null) {
+    if (change != null && change != 0 && recallRank != null) {
         add(
-            when {
-                change > 0 -> RagText(R.string.rag_details_rank_from_up, listOf(recallRank, change))
-                change < 0 -> RagText(R.string.rag_details_rank_from_down, listOf(recallRank, -change))
-                else -> RagText(R.string.rag_details_rank_unchanged)
+            if (change > 0) {
+                RagText(R.string.rag_details_rank_from_up, listOf(recallRank, change))
+            } else {
+                RagText(R.string.rag_details_rank_from_down, listOf(recallRank, -change))
             },
         )
     }

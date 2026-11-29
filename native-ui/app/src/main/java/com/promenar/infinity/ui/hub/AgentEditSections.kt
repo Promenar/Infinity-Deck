@@ -182,7 +182,6 @@ internal fun AgentKnowledgeMemorySection(
     val accessAnchor = rememberInfinityPopoverAnchor()
     InfinitySettingsSection(
         title = stringResource(R.string.agent_edit_section_knowledge_memory),
-        footer = stringResource(R.string.agent_edit_knowledge_footer),
     ) {
         InfinityValueRow(
             icon = Icons.Rounded.TravelExplore,

@@ -33,4 +33,5 @@
     <string name="settings_retrieval_icon_bolt">闪电</string>
     <string name="settings_retrieval_icon_target">目标</string>
     <string name="settings_retrieval_default_prompt_footer">默认提示词：%1$s</string>
+    <string name="settings_retrieval_depth_summary">每次检索约 %1$d 条记忆、%2$d 篇文档</string>
 </resources>

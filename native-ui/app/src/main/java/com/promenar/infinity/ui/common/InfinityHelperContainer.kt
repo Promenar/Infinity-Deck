@@ -135,7 +135,7 @@ private fun InfinitySectionFooterShell(
 }
 
 /**
- * 设置分组内部的结构化键值状态摘要容器，每条状态作为独立短行呈现，避免长段散文折行产生大块留白。
+ * 分组与弹窗内部的结构化状态附注行：去盒化轻量排印，避免在卡片/弹窗内部再套一层厚重描边卡片。
  */
 @Composable
 fun InfinityEmbeddedNoteCard(
@@ -146,39 +146,35 @@ fun InfinityEmbeddedNoteCard(
     if (visible.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    Surface(
-        shape = EmbeddedNoteCardShape,
-        color = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
-        modifier = modifier.fillMaxWidth(),
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            visible.forEach { row ->
-                val tint = when (row.tone) {
-                    InfinityNoteTone.DEFAULT -> scheme.onSurfaceVariant
-                    InfinityNoteTone.PRIMARY -> scheme.onSurface
-                    InfinityNoteTone.WARNING -> domain.warning
-                }
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = row.icon,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(15.dp),
-                        tint = if (row.tone == InfinityNoteTone.PRIMARY) scheme.primary else tint,
-                    )
-                    Text(
-                        text = row.text.keepCjkTailTogether(),
-                        style = MaterialTheme.typography.bodySmall.forReading(),
-                        color = tint,
-                    )
-                }
+        visible.forEach { row ->
+            val tint = when (row.tone) {
+                InfinityNoteTone.DEFAULT -> scheme.onSurfaceVariant.copy(alpha = 0.84f)
+                InfinityNoteTone.PRIMARY -> scheme.onSurface
+                InfinityNoteTone.WARNING -> domain.warning
+            }
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = row.icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(14.dp),
+                    tint = if (row.tone == InfinityNoteTone.PRIMARY) scheme.primary else tint,
+                )
+                Text(
+                    text = row.text.keepCjkTailTogether(),
+                    style = MaterialTheme.typography.bodySmall.forReading(),
+                    color = tint,
+                )
             }
         }
     }

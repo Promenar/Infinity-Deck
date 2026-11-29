@@ -26,10 +26,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.ViewQuilt
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,6 +68,9 @@ import com.promenar.infinity.data.production.populatedSlots
 import com.promenar.infinity.domain.mediagen.MediaChannel
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -410,18 +411,14 @@ private fun CharacterDualModeLookCard(
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 )
-                FilledTonalIconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.p2_new_look),
                     onClick = onNewLook,
+                    variant = InfinityIconButtonVariant.Surface,
+                    size = InfinityIconButtonSize.Compact,
                     enabled = !busy,
-                    modifier = Modifier.size(36.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = scheme.surfaceContainerHigh,
-                        contentColor = scheme.onSurface,
-                    ),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.p2_new_look), modifier = Modifier.size(20.dp))
-                }
+                )
             }
 
             val separateSection: @Composable () -> Unit = {
@@ -459,7 +456,7 @@ private fun CharacterDualModeLookCard(
             val sheetSection: @Composable () -> Unit = {
                 if (sheetPath != null) {
                     val sheetTitle = look.name
-                    val sheetSubtitle = look.sheetNote?.takeIf(String::isNotBlank) ?: stringResource(R.string.p2_mode_sheet_default_subtitle)
+                    val sheetSubtitle = look.sheetNote?.takeIf(String::isNotBlank)
                     val openSheet = {
                         val idx = galleryItems.indexOfFirst { it.path == sheetPath }.coerceAtLeast(0)
                         if (galleryItems.isNotEmpty()) onOpenGallery(galleryItems, idx)
@@ -657,7 +654,7 @@ private fun VisualAssetDualModeCard(
             val sheetSection: @Composable () -> Unit = {
                 if (version != null) {
                     val sheetTitle = asset.name
-                    val sheetSubtitle = version.note?.takeIf(String::isNotBlank) ?: stringResource(singleCopy.defaultSubtitleRes)
+                    val sheetSubtitle = version.note?.takeIf(String::isNotBlank)
                     val openVersionInGallery = {
                         val idx = galleryItems.indexOfFirst { it.path == version.path }.coerceAtLeast(0)
                         if (galleryItems.isNotEmpty()) onOpenGallery(galleryItems, idx)
@@ -778,7 +775,7 @@ private fun VersionReviewCard(
             SheetFeaturedCard(
                 path = version.path,
                 title = asset.name,
-                subtitle = version.note ?: stringResource(R.string.p2_mode_sheet_default_subtitle),
+                subtitle = version.note?.takeIf(String::isNotBlank),
                 active = true,
                 showHeader = false,
                 onOpen = {
@@ -816,7 +813,7 @@ private fun SecondaryVersionsCard(
             SheetCompactCard(
                 path = version.path,
                 title = asset.name,
-                subtitle = version.note ?: stringResource(R.string.p2_concept_versions_secondary),
+                subtitle = version.note?.takeIf(String::isNotBlank),
                 active = false,
                 headerOverride = stringResource(R.string.p2_concept_versions_secondary),
                 versions = versionLabels,
@@ -895,7 +892,7 @@ private fun ModeSectionHeader(
 private fun SheetFeaturedCard(
     path: String,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     active: Boolean,
     copy: AssetSingleImageCopy = singleImageCopyFor(AssetKind.CHARACTER),
     versions: List<Pair<Int, String>> = emptyList(),
@@ -970,11 +967,13 @@ private fun SheetFeaturedCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -985,7 +984,7 @@ private fun SheetFeaturedCard(
 private fun SheetCompactCard(
     path: String,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     active: Boolean,
     copy: AssetSingleImageCopy = singleImageCopyFor(AssetKind.CHARACTER),
     headerOverride: String? = null,
@@ -1051,13 +1050,15 @@ private fun SheetCompactCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1106,39 +1107,45 @@ private fun EmptyModeCollapseBar(
     enabled: Boolean,
     onAdd: () -> Unit,
 ) {
+    @Suppress("UNUSED_EXPRESSION")
+    active
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ModeSectionHeader(
-            title = sectionTitle,
-            badge = stringResource(R.string.p2_mode_unregistered_badge),
-            active = false,
-        )
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = scheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = sectionTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (showAddButton) {
-                    InfinityPillButton(
-                        text = stringResource(R.string.p2_supplement),
-                        onClick = onAdd,
-                        tone = InfinityPillTone.NEUTRAL,
-                        icon = Icons.Rounded.Add,
-                        enabled = enabled,
-                        compact = true,
-                    )
-                }
+            }
+            if (showAddButton) {
+                InfinityPillButton(
+                    text = stringResource(R.string.p2_supplement),
+                    onClick = onAdd,
+                    tone = InfinityPillTone.NEUTRAL,
+                    icon = Icons.Rounded.Add,
+                    enabled = enabled,
+                    compact = true,
+                )
             }
         }
     }

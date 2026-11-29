@@ -49,8 +49,7 @@ import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.domain.export.SessionExportResult
 import com.promenar.infinity.ui.chat.export.ContentResolverExportWriter
 import com.promenar.infinity.ui.chat.export.buildSessionExportShareIntent
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteCard
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteRow
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.SettingsInput
@@ -575,14 +574,6 @@ private fun RecordingScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         RecordingLanguageChoices(language) { language = it }
-                        InfinityEmbeddedNoteCard(
-                            rows = listOf(
-                                InfinityEmbeddedNoteRow(
-                                    icon = Icons.Rounded.Info,
-                                    text = stringResource(R.string.recording_dialog_language_support),
-                                ),
-                            ),
-                        )
                     }
                 }
                 RecordingDialogNote(stringResource(R.string.recording_language_detail))
@@ -594,7 +585,7 @@ private fun RecordingScreen(
             if (current != null && key != null && name != null) {
                 RecordingConfirm(R.string.recording_enable_cloud, stringResource(R.string.recording_consent_detail, name),
                     R.string.recording_allow, { dialog = null }, { dialog = null; controller.allowCloud(current.id, key) },
-                    icon = Icons.Rounded.Cloud, note = stringResource(R.string.recording_dialog_cloud_audio))
+                    icon = Icons.Rounded.Cloud)
             }
         }
         "organize" -> if (current != null) {
@@ -607,7 +598,7 @@ private fun RecordingScreen(
                         controller.retry(current.id, language)
                         organized = true
                     } else controller.report(if (route == RecordingRoute.Raw) R.string.recording_mode_raw else R.string.recording_route_unavailable)
-                }, icon = Icons.Rounded.Refresh, note = stringResource(R.string.recording_dialog_output_note, language.label))
+                }, icon = Icons.Rounded.Refresh)
         }
         "delete" -> if (current != null && !active) {
             RecordingConfirm(
@@ -850,14 +841,6 @@ internal fun RecordingWorkspaceSettings(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RecordingLanguageChoices(output) { output = it }
-                InfinityEmbeddedNoteCard(
-                    rows = listOf(
-                        InfinityEmbeddedNoteRow(
-                            icon = Icons.Rounded.Info,
-                            text = stringResource(R.string.recording_dialog_language_support),
-                        ),
-                    ),
-                )
             }
         }
     }
@@ -946,9 +929,11 @@ internal fun LibraryRecordingPlayback(documentId: String) {
     val controller = (context.applicationContext as? InfinityApplication)?.recordings ?: return
     val state by controller.state.collectAsStateWithLifecycle()
     if (state.sessions.none { it.id == documentId && it.durationMs > 0 }) return
-    IconButton(onClick = {
-        context.startActivity(recordingIntent(context).putExtra("viewSession", documentId))
-    }) {
-        Icon(Icons.Rounded.PlayArrow, stringResource(R.string.recording_play))
-    }
+    InfinityIconButton(
+        icon = Icons.Rounded.PlayArrow,
+        contentDescription = stringResource(R.string.recording_play),
+        onClick = {
+            context.startActivity(recordingIntent(context).putExtra("viewSession", documentId))
+        },
+    )
 }

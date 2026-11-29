@@ -5,7 +5,7 @@
     <string name="kda_row_follow">跟随文件夹 · %1$s</string>
     <string name="kda_row_collection">其它合集 · %1$s</string>
     <string name="kda_title">合集归属 · %1$s</string>
-    <string name="kda_desc">已抽取的图谱随之迁移，不重新调用模型。</string>
+    <string name="kda_desc">已抽取图谱会一并迁移</string>
     <string name="kda_mode_follow">跟随文件夹</string>
     <string name="kda_follow_desc">当前：%1$s</string>
     <string name="kda_mode_standalone">独立合集</string>

@@ -8,7 +8,6 @@
     <string name="ask_card_tab_done">Answered</string>
     <string name="ask_card_single_hint">Pick one</string>
     <string name="ask_card_multi_hint">Pick any</string>
-    <string name="ask_card_other_hint">None fit? Write your own answer in the box below</string>
     <string name="ask_card_skip">Skip</string>
     <string name="ask_card_next">Next</string>
     <string name="ask_card_submit">Submit</string>
@@ -20,7 +19,7 @@
     <string name="ask_card_answered_skipped">Skipped</string>
     <string name="ask_card_input_placeholder">Write another answer…</string>
     <string name="ask_card_send_other_cd">Send as your answer</string>
-    <string name="ask_card_status_waiting">Awaiting answer</string>
+    <string name="ask_card_status_waiting">Reply</string>
     <string name="ask_card_status_queued">Queued</string>
     <string name="run_dock_waiting_answer">Waiting for your answer</string>
 </resources>

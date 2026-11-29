@@ -14,8 +14,8 @@
     <string name="kg_scope_meta_document">%1$d entities</string>
     <string name="kg_scope_meta_session">%1$d turns · %2$d entities</string>
     <string name="kg_select_session">Select a conversation</string>
-    <string name="kg_session_required">Select a conversation</string>
-    <string name="kg_session_options_empty">No conversation graphs yet. Turn on Extract knowledge graph from chats in Settings › Advanced Retrieval</string>
+    <string name="kg_session_required">No conversation selected</string>
+    <string name="kg_session_options_empty">No chat graphs yet. Enable chat extraction in Knowledge base settings.</string>
     <string name="kg_session_options_load_failed">Couldn\'t load the conversation list</string>
     <string name="kg_session_untitled">Untitled conversation</string>
     <string name="kg_session_option_meta">%1$d turns · %2$d entities</string>

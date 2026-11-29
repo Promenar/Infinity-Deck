@@ -8,12 +8,7 @@
     <plurals name="turn_memory_chunk_count">
         <item quantity="other">%d 个记忆片段</item>
     </plurals>
-    <string name="turn_memory_visibility_title">可检索范围</string>
-    <string name="turn_memory_visibility_session">始终可检索</string>
-    <string name="turn_memory_visibility_agent">开启全局记忆后可检索</string>
-    <string name="turn_memory_visibility_shared">全局记忆范围为“全部会话”时可检索</string>
     <string name="turn_memory_chunks_title">已写入的片段</string>
-    <string name="turn_memory_writing_hint">正在把本轮写入记忆…</string>
     <string name="turn_memory_removed_hint">消息仍保留</string>
     <string name="turn_memory_failed_hint">请检查嵌入模型后重试</string>
     <string name="turn_memory_remove">从记忆中移除本轮</string>
@@ -57,16 +52,13 @@
     <string name="rag_trace_source_memory">记忆 %1$d 条</string>
     <string name="rag_trace_source_documents">文档 %1$d 条</string>
     <string name="rag_trace_ranking_vector">向量相似度</string>
-    <string name="rag_trace_ranking_hybrid">向量与关键词混合</string>
+    <string name="rag_trace_ranking_hybrid">混合检索</string>
     <string name="rag_trace_rerank_value_api">%1$s</string>
     <string name="rag_trace_rerank_value_llm">大模型打分（%1$s）</string>
     <string name="rag_trace_rerank_value_skipped">候选不足两条，未重排</string>
     <string name="rag_trace_rerank_value_failed">失败，保持原有顺序</string>
     <string name="rag_trace_rerank_value_off">未开启</string>
     <string name="rag_trace_duration">%1$d 毫秒</string>
-    <string name="turn_memory_visibility_label_session">本会话</string>
-    <string name="turn_memory_visibility_label_agent">本智能体其他会话</string>
-    <string name="turn_memory_visibility_label_others">其他智能体</string>
     <string name="turn_memory_role_user">你</string>
     <string name="turn_memory_role_assistant">智能体</string>
 </resources>

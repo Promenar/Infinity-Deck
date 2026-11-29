@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -77,6 +76,7 @@ import com.promenar.infinity.ui.chat.components.mountAliasFromFolderName
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -363,9 +363,13 @@ private fun SftpMountFormBody(
                 .heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, enabled = !saving) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.fm_back), tint = scheme.onSurface)
-            }
+            InfinityIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.fm_back),
+                onClick = onBack,
+                enabled = !saving,
+                tint = scheme.onSurface,
+            )
             Text(
                 text = stringResource(if (editing) R.string.sftp_mount_sheet_edit_title else R.string.sftp_mount_sheet_add_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -381,7 +385,6 @@ private fun SftpMountFormBody(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
         ) {
             // 1. 选择 SSH 主机（直接复用设置 -> SSH）
             InfinitySettingsSection(
@@ -429,7 +432,10 @@ private fun SftpMountFormBody(
             }
 
             // 2. 远端根目录与别名
-            Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
+            Column(
+                modifier = Modifier.padding(bottom = InfinitySpacing.SectionGap),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -507,13 +513,9 @@ private fun SftpMountFormBody(
 
             // 4. 连通性探测结果或错误提示
             if (probeResult != null && probeResult.reachable) {
-                val capSegments = buildList {
-                    add(stringResource(if (probeResult.writable) R.string.sftp_mount_probe_caps_writable else R.string.sftp_mount_probe_caps_readonly))
-                    if (probeResult.supportsHardlink) add(stringResource(R.string.sftp_mount_probe_caps_hardlink))
-                    probeResult.checksumTool?.takeIf { it.isNotBlank() }?.let { tool ->
-                        add(stringResource(R.string.sftp_mount_probe_caps_checksum, formatRemoteChecksumMethod(tool)))
-                    }
-                }
+                val capSegments = listOf(
+                    stringResource(if (probeResult.writable) R.string.sftp_mount_probe_caps_writable else R.string.sftp_mount_probe_caps_readonly),
+                )
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = domain.successContainer.copy(alpha = 0.35f),
@@ -567,46 +569,38 @@ private fun SftpMountFormBody(
             // 5. 编辑模式下的移出列表危险操作区
             if (editing && onRequestRemove != null) {
                 val removeLabel = stringResource(R.string.library_location_action_remove_list)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = scheme.errorContainer.copy(alpha = 0.42f),
-                        border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.35f)),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = scheme.errorContainer.copy(alpha = 0.42f),
+                    border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !busy, role = Role.Button, onClickLabel = removeLabel, onClick = onRequestRemove)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = removeLabel
+                        }
+                        .testTag("sftp_mount_remove_btn"),
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = !busy, role = Role.Button, onClickLabel = removeLabel, onClick = onRequestRemove)
-                            .semantics {
-                                role = Role.Button
-                                contentDescription = removeLabel
-                            }
-                            .testTag("sftp_mount_remove_btn"),
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = removeLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                color = scheme.error,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = removeLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        text = stringResource(R.string.sftp_mount_remove_footer),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
                 }
             }
             Spacer(Modifier.height(InfinitySpacing.Small))
@@ -766,9 +760,12 @@ private fun SftpRemoteDirectoryBrowser(
                 .heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.fm_back), tint = scheme.onSurface)
-            }
+            InfinityIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.fm_back),
+                onClick = onBack,
+                tint = scheme.onSurface,
+            )
             Column(Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.sftp_mount_browser_title),
@@ -785,9 +782,13 @@ private fun SftpRemoteDirectoryBrowser(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = { reloadNonce++ }, enabled = !loading) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.fm_retry), tint = scheme.onSurfaceVariant)
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.fm_retry),
+                onClick = { reloadNonce++ },
+                enabled = !loading,
+                tint = scheme.onSurfaceVariant,
+            )
         }
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
 

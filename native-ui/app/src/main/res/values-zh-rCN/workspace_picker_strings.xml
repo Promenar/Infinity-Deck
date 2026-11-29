@@ -16,7 +16,7 @@
     <string name="workspace_picker_folder_name">文件夹名称</string>
     <string name="workspace_picker_create">创建</string>
     <string name="workspace_picker_name_empty">请输入名称</string>
-    <string name="workspace_picker_name_invalid_project">名称只能包含英文字母、数字、“.”、“_”和“-”，最长 128 个字符</string>
+    <string name="workspace_picker_name_invalid_project">仅支持字母、数字、.、_、-（128 字内）</string>
     <string name="workspace_picker_name_invalid_folder">名称包含不允许的字符或保留名</string>
     <string name="workspace_picker_name_reserved">这是保留名称，请换一个</string>
     <string name="workspace_picker_name_exists">同名文件夹已存在</string>
@@ -32,8 +32,6 @@
     <string name="workspace_missing_name">已删除的工作区</string>
     <string name="workspace_unavailable_reason">工作区不可用：%1$s</string>
 
-    <string name="workspace_session_current">当前工作区</string>
-    <string name="workspace_session_busy">生成中，暂不能切换</string>
     <string name="workspace_switch_notice">已从“%1$s”切换到“%2$s”</string>
     <string name="chat_top_workspace_cd">工作区 %1$s，切换工作区</string>
     <string name="workspace_picker_reach_link">可达范围</string>

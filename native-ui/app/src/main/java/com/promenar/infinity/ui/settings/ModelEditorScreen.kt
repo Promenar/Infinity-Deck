@@ -11,18 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -37,8 +34,8 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,6 +79,9 @@ import com.promenar.infinity.data.model.withRecordedUserEdits
 import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityChoice
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFieldRow
@@ -227,17 +227,20 @@ internal fun ModelEditorScreen(
                     )
                 },
                 actions = {
-                    FilledTonalButton(
+                    InfinityButton(
                         onClick = if (isTesting) onCancel else onTest,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
                         modifier = Modifier
                             .padding(end = 8.dp)
-                            .height(34.dp)
                             .testTag(UiTags.providerModelsEditorTestAction(model.id)),
                     ) {
                         if (isTesting) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current,
+                            )
                         } else {
                             Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -422,7 +425,6 @@ internal fun ModelEditorScreen(
                 }
                 InfinitySettingsSection(
                     title = stringResource(R.string.model_editor_group_specs),
-                    trailingHeader = stringResource(R.string.model_editor_autosave_hint),
                     footer = stringResource(R.string.model_editor_specs_footer_merged),
                     typographicFooter = true,
                 ) {

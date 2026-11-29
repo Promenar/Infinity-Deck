@@ -635,9 +635,8 @@ class DocEditorInteractionTest {
             )
         }
         rule.onNodeWithTag(UiTags.DOC_EDITOR_STATE_LARGE_FILE).assertIsDisplayed()
-        rule.onNodeWithTag(UiTags.DOC_EDITOR_WARNING_DISMISS)
-            .assertHasClickAction()
-            .assertHeightIsAtLeast(48.dp)
+        // 大文件态已收拢至单一状态面板，不再叠放三层重复的顶部红色警示条。
+        rule.onNodeWithTag(UiTags.DOC_EDITOR_WARNING_DISMISS).assertDoesNotExist()
         rule.onNodeWithTag(UiTags.DOC_EDITOR_SAVE).assertDoesNotExist()
         rule.onNodeWithTag(UiTags.DOC_EDITOR_MODE_EDIT).assertDoesNotExist()
         rule.onNodeWithTag(UiTags.DOC_EDITOR_MODE_SPLIT).assertDoesNotExist()

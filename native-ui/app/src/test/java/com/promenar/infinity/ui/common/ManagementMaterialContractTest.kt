@@ -43,7 +43,7 @@ class ManagementMaterialContractTest {
 
         val source = searchTopBarSourceFile.readText()
 
-        assertThat(source).contains("IconButton(")
+        assertThat(source).contains("InfinityIconButton(")
         assertThat(source).contains("fun InfinitySearchTopBar(")
         assertThat(source).contains("val onActiveChange: (Boolean) -> Unit")
         assertThat(source).contains("val onQueryChange: (String) -> Unit")

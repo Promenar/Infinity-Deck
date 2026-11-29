@@ -15,9 +15,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +48,10 @@ import com.promenar.infinity.data.rag.KgResolutionLink
 import com.promenar.infinity.data.rag.KgResolutionPair
 import com.promenar.infinity.data.rag.KgResolutionRun
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -231,9 +233,7 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
                     stringResource(
                         R.string.kgc_batch_estimate,
                         modelLabel,
-                        number.format(selected.windows),
                         number.format(selected.calls),
-                        number.format(selected.outputTokenLimit),
                     ),
                 )
             }
@@ -440,12 +440,18 @@ private fun ArticleOrderSection(
                     )
                 }
             }
-            IconButton(onClick = { onMove(article.docId, index - 1) }, enabled = !busy && index > 0) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.kgc_order_up, article.title))
-            }
-            IconButton(onClick = { onMove(article.docId, index + 1) }, enabled = !busy && index < articles.lastIndex) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.kgc_order_down, article.title))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.kgc_order_up, article.title),
+                onClick = { onMove(article.docId, index - 1) },
+                enabled = !busy && index > 0,
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.kgc_order_down, article.title),
+                onClick = { onMove(article.docId, index + 1) },
+                enabled = !busy && index < articles.lastIndex,
+            )
         }
     }
 }
@@ -463,7 +469,6 @@ private fun EntityMergeSection(
     onCheck: () -> Unit,
 ) {
     SectionHeader(R.string.kgc_merge_header)
-    SheetNote(stringResource(R.string.kgc_merge_desc))
     val candidates = data.candidates
     // 候选数、用量估算与“检查合并”同处一行：按钮紧跟它要处理的对象，不单独悬在右侧。
     Row(
@@ -489,7 +494,13 @@ private fun EntityMergeSection(
             }
         }
         if (candidates.isNotEmpty()) {
-            FilledTonalButton(onClick = onCheck, enabled = !busy && modelLabel != null, modifier = Modifier.testTag("kg_merge_check")) {
+            InfinityButton(
+                onClick = onCheck,
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                enabled = !busy && modelLabel != null,
+                modifier = Modifier.testTag("kg_merge_check"),
+            ) {
                 if (checking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
                     stringResource(if (checking) R.string.kgc_merge_checking else R.string.kgc_merge_check),
@@ -613,14 +624,20 @@ private fun SheetActions(
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InfinityPillButton(
+        InfinityButton(
             text = stringResource(R.string.common_btn_cancel),
             onClick = onCancel,
-            tone = InfinityPillTone.NEUTRAL,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Compact,
             enabled = !busy,
-            compact = true,
         )
-        FilledTonalButton(onClick = onConfirm, enabled = confirmEnabled, modifier = Modifier.testTag(confirmTag)) {
+        InfinityButton(
+            onClick = onConfirm,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Compact,
+            enabled = confirmEnabled,
+            modifier = Modifier.testTag(confirmTag),
+        ) {
             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(confirmText, maxLines = 1, modifier = Modifier.padding(start = if (busy) InfinitySpacing.Small else 0.dp))
         }

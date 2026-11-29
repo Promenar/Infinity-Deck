@@ -21,7 +21,10 @@
     <string name="skill_store_update">更新</string>
     <string name="skill_store_installed">已安装</string>
     <string name="skill_store_uninstall">卸载</string>
-    <string name="skill_store_view_skill_md">查看 SKILL.md</string>
+    <string name="skill_store_view_skill_md">查看说明</string>
+    <string name="skill_store_instructions_title">技能说明</string>
+    <string name="skill_store_files_expand">展开全部</string>
+    <string name="skill_store_files_collapse">收起</string>
     <string name="skill_store_installing">安装中</string>
     <string name="skill_store_downloading">%1$s / %2$s</string>
 
@@ -53,7 +56,7 @@
     <plurals name="skill_store_skill_count">
         <item quantity="other">%d 个技能</item>
     </plurals>
-    <string name="skill_store_document_unavailable">SKILL.md 读取失败</string>
+    <string name="skill_store_document_unavailable">无法加载说明</string>
 
     <string name="skill_store_confirm_overwrite_title">替换 %1$s</string>
     <string name="skill_store_confirm_overwrite_message">已有名为 %1$s 的技能。</string>
@@ -61,7 +64,7 @@
     <string name="skill_store_confirm_modified_title">更新 %1$s</string>
     <string name="skill_store_confirm_modified_message">%1$s 的本地修改将被替换。</string>
     <string name="skill_store_confirm_uninstall_title">卸载 %1$s</string>
-    <string name="skill_store_confirm_uninstall_message">/skills/%1$s</string>
+    <string name="skill_store_confirm_uninstall_message">将移除此技能及其附带文件。</string>
 
     <string name="skill_store_event_installed">已安装 %1$s</string>
     <string name="skill_store_event_installed_disabled">已安装 %1$s，未启用</string>

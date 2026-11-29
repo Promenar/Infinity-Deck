@@ -67,8 +67,8 @@
     <string name="library_pending_queued_plain">Queued</string>
     <string name="library_pending_indexing">Indexing</string>
     <string name="library_pending_preparing">Preparing</string>
-    <string name="library_pending_vectorizing">Embedding</string>
-    <string name="library_pending_vectorizing_progress">Embedding %1$d / %2$d</string>
+    <string name="library_pending_vectorizing">Indexing</string>
+    <string name="library_pending_vectorizing_progress">Indexing %1$d / %2$d</string>
     <string name="library_pending_retrying">Retrying · %1$s</string>
     <string name="library_pending_graph">Extracting graph</string>
     <string name="library_pending_graph_progress">Extracting graph %1$d / %2$d</string>
@@ -118,8 +118,7 @@
     <string name="library_doc_not_found">This document no longer exists</string>
     <string name="library_doc_no_body">No readable content.</string>
 
-    <string name="library_fragments_desc">Raw passages agents saved during conversations, grouped by conversation. Deleting them doesn\'t touch the conversation itself.</string>
-    <string name="library_fragments_empty">No conversation snippets yet.</string>
+    <string name="library_fragments_empty">No saved snippets yet</string>
     <string name="library_fragments_deleted_session">Deleted conversation</string>
     <string name="library_fragments_clear">Clear all</string>
     <string name="library_fragments_clear_title">Clear snippets from this conversation?</string>
@@ -131,7 +130,8 @@
     </plurals>
 
     <string name="library_memory_search">Search memories</string>
-    <string name="library_memory_disabled">Active memory is off, so agents won\'t remember anything new. Turn it on in Settings.</string>
+    <string name="library_memory_disabled">Active memory is off</string>
+    <string name="library_memory_enable">Turn on</string>
     <string name="library_memory_manage_section">Memories</string>
     <string name="library_memory_manage">Manage in Library</string>
     <string name="library_memory_manage_desc">View, edit and delete what agents remember</string>

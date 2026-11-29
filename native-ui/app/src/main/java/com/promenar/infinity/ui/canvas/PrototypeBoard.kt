@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,12 +43,9 @@ import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +77,12 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.canvas.CanvasDocument
 import com.promenar.infinity.data.canvas.CanvasMetadata
 import com.promenar.infinity.data.canvas.CanvasScreenSource
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -145,10 +147,13 @@ internal fun PrototypeBoardContent(
                         enter = expandHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) + fadeIn(),
                         exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                     ) {
-                        IconButton(
+                        InfinityIconButton(
                             onClick = { focused = null },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(R.string.prototype_back_to_board),
                             modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.PROTOTYPE_BACK_TO_BOARD),
-                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.prototype_back_to_board)) }
+                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null) }
                     }
                     Column(Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small)) {
                         Text(
@@ -168,15 +173,21 @@ internal fun PrototypeBoardContent(
                         }
                         Text(text = subtitle, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(
+                    InfinityIconButton(
                         onClick = onCopy,
                         enabled = document != null && error == null,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.canvas_copy_source),
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CANVAS_COPY),
-                    ) { Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.canvas_copy_source)) }
-                    IconButton(
+                    ) { Icon(Icons.Rounded.ContentCopy, contentDescription = null) }
+                    InfinityIconButton(
                         onClick = onClose,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.canvas_close),
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.CANVAS_CLOSE),
-                    ) { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.canvas_close)) }
+                    ) { Icon(Icons.Rounded.Close, contentDescription = null) }
                 }
                 AnimatedVisibility(
                     visible = focusIndex == null,
@@ -370,8 +381,14 @@ private fun PrototypeToolbar(
         shadowElevation = 6.dp,
     ) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onZoomOut, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.prototype_zoom_out))
+            InfinityIconButton(
+                onClick = onZoomOut,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.prototype_zoom_out),
+                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = null)
             }
             Text(
                 text = "$zoomPercent%",
@@ -380,21 +397,32 @@ private fun PrototypeToolbar(
                 modifier = Modifier.width(48.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            IconButton(onClick = onZoomIn, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.prototype_zoom_in))
-            }
-            IconButton(onClick = onFit, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                Icon(Icons.Rounded.FitScreen, contentDescription = stringResource(R.string.prototype_fit))
-            }
-            Button(
-                onClick = onPlay,
-                contentPadding = PaddingValues(start = InfinitySpacing.Medium, end = InfinitySpacing.Large),
-                modifier = Modifier.testTag(UiTags.PROTOTYPE_PLAY),
+            InfinityIconButton(
+                onClick = onZoomIn,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.prototype_zoom_in),
+                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(InfinitySpacing.XSmall))
-                Text(stringResource(R.string.prototype_play))
+                Icon(Icons.Rounded.Add, contentDescription = null)
             }
+            InfinityIconButton(
+                onClick = onFit,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.prototype_fit),
+                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+            ) {
+                Icon(Icons.Rounded.FitScreen, contentDescription = null)
+            }
+            InfinityButton(
+                text = stringResource(R.string.prototype_play),
+                onClick = onPlay,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Standard,
+                icon = Icons.Rounded.PlayArrow,
+                modifier = Modifier.testTag(UiTags.PROTOTYPE_PLAY),
+            )
         }
     }
 }
@@ -422,11 +450,14 @@ private fun PrototypeDemo(
             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(InfinitySpacing.XSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
+            InfinityIconButton(
                 onClick = { onNavigate(screens[(index + screens.size - 1) % screens.size].id) },
                 enabled = screens.size > 1,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.prototype_previous_screen),
                 modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-            ) { Icon(Icons.Rounded.ChevronLeft, contentDescription = stringResource(R.string.prototype_previous_screen)) }
+            ) { Icon(Icons.Rounded.ChevronLeft, contentDescription = null) }
             Text(
                 text = "${index + 1} / ${screens.size}",
                 style = InfinityTypography.labelLarge,
@@ -434,11 +465,14 @@ private fun PrototypeDemo(
                 modifier = Modifier.weight(1f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            IconButton(
+            InfinityIconButton(
                 onClick = { onNavigate(screens[(index + 1) % screens.size].id) },
                 enabled = screens.size > 1,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = stringResource(R.string.prototype_next_screen),
                 modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-            ) { Icon(Icons.Rounded.ChevronRight, contentDescription = stringResource(R.string.prototype_next_screen)) }
+            ) { Icon(Icons.Rounded.ChevronRight, contentDescription = null) }
         }
     }
 }

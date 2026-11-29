@@ -22,7 +22,10 @@
     <string name="skill_store_update">Update</string>
     <string name="skill_store_installed">Installed</string>
     <string name="skill_store_uninstall">Uninstall</string>
-    <string name="skill_store_view_skill_md">View SKILL.md</string>
+    <string name="skill_store_view_skill_md">View instructions</string>
+    <string name="skill_store_instructions_title">Skill instructions</string>
+    <string name="skill_store_files_expand">Show all</string>
+    <string name="skill_store_files_collapse">Show fewer</string>
     <string name="skill_store_installing">Installing</string>
     <string name="skill_store_downloading">%1$s of %2$s</string>
 
@@ -56,7 +59,7 @@
         <item quantity="one">%d skill</item>
         <item quantity="other">%d skills</item>
     </plurals>
-    <string name="skill_store_document_unavailable">SKILL.md unavailable</string>
+    <string name="skill_store_document_unavailable">Instructions unavailable</string>
 
     <string name="skill_store_confirm_overwrite_title">Replace %1$s</string>
     <string name="skill_store_confirm_overwrite_message">A skill named %1$s already exists.</string>
@@ -64,7 +67,7 @@
     <string name="skill_store_confirm_modified_title">Update %1$s</string>
     <string name="skill_store_confirm_modified_message">Local changes to %1$s will be replaced.</string>
     <string name="skill_store_confirm_uninstall_title">Uninstall %1$s</string>
-    <string name="skill_store_confirm_uninstall_message">/skills/%1$s</string>
+    <string name="skill_store_confirm_uninstall_message">Removes this skill and its bundled files.</string>
 
     <string name="skill_store_event_installed">%1$s installed</string>
     <string name="skill_store_event_installed_disabled">%1$s installed, disabled</string>

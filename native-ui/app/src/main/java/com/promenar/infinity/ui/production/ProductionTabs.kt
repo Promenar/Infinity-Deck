@@ -101,8 +101,6 @@ import com.promenar.infinity.data.production.ShotMode
 import com.promenar.infinity.data.production.StageStatus
 import com.promenar.infinity.data.production.coverPreviewPath
 import com.promenar.infinity.data.production.effectiveReferenceInputMode
-import com.promenar.infinity.data.production.unsentSuggestions
-import com.promenar.infinity.data.production.verdictOf
 import com.promenar.infinity.domain.mediagen.CharacterReferenceMode
 import com.promenar.infinity.domain.mediagen.MediaChannel
 import com.promenar.infinity.domain.media.MediaResolution
@@ -505,7 +503,6 @@ private fun ScriptInlineReadingCard(
 
     val target = ReviewTarget.script(episode.id)
     val chip = production.reviewChipSpec(target, settled = episode.scriptLocked)
-    val hasSavedVerdict = production.verdictOf(target) != null || episode.scriptLocked || production.unsentSuggestions(target).isNotEmpty()
     val readingBg = if (chrome != null) {
         scheme.onSurface.copy(alpha = if (dark) 0.05f else 0.035f)
     } else {
@@ -659,14 +656,8 @@ private fun ScriptInlineReadingCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val charCountText = stringResource(R.string.production_script_char_count, textBody.length)
-                                val footerText = if (hasScrollableOverflow) {
-                                    listOf(charCountText, stringResource(R.string.production_script_scrollable_hint))
-                                        .joinToString(" $InfinityMetaSeparator ") // wrap-check: allow 剧本字数栏单行省略
-                                } else {
-                                    charCountText
-                                }
                                 Text(
-                                    text = footerText,
+                                    text = charCountText,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -717,9 +708,6 @@ private fun ScriptInlineReadingCard(
                 onRun = onRun,
                 onSubmit = onSubmit,
                 settled = episode.scriptLocked,
-                statusHint = stringResource(
-                    if (hasSavedVerdict) R.string.production_review_footer_staged else R.string.production_review_footer_pending,
-                ),
             )
         }
     }

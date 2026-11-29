@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="branch_plan_header">Work plan · suggests a branch session</string>
+    <string name="branch_plan_header">Branch plan</string>
     <string name="branch_plan_work_mode">Work in</string>
     <string name="branch_plan_context">Context</string>
     <string name="branch_plan_approval">Approval mode</string>
     <string name="branch_work_shared">Main workspace</string>
-    <string name="branch_work_worktree">New worktree</string>
+    <string name="branch_work_worktree">Separate Git worktree</string>
     <string name="branch_context_fresh">Fresh</string>
     <string name="branch_context_inherit">Inherit from main</string>
     <string name="branch_mode_full_access">No approvals</string>
     <string name="branch_mode_workspace">Approve by risk</string>
-    <string name="branch_mode_same_as_parent">%1$s · same as main</string>
+    <string name="branch_mode_same_as_parent">%1$s (same)</string>
     <string name="branch_mode_differs_stricter">Differs from main session: risky commands and deletes need approval</string>
-    <string name="branch_mode_differs_looser">Differs from main session: commands run without approval and can access all app data</string>
+    <string name="branch_mode_differs_looser">Looser than main: commands run without asking.</string>
     <string name="branch_option_toggle">Switch</string>
     <string name="branch_worktree_line">From %1$s · %2$s</string>
     <string name="branch_worktree_reason">Why: %1$s %2$s</string>
-    <string name="branch_worktree_approve_note">Approving runs git worktree add.</string>
+    <string name="branch_worktree_approve_note">Creates a separate branch folder on approval.</string>
     <string name="branch_plan_steps">Steps</string>
     <string name="branch_plan_exclusions">Out of scope</string>
     <string name="branch_plan_communication">Communication</string>

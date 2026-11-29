@@ -93,10 +93,9 @@ class RagTracePresentationTest {
             RagText(R.string.rag_details_rank_from_up, listOf(3, 2)),
         ).inOrder()
         assertThat(ragReferenceParts(reference.copy(rankChange = 0), RagRetrievalTrace.SCORING_HYBRID))
-            .containsAtLeast(
-                RagText(R.string.rag_details_score_fused, listOf(60)),
-                RagText(R.string.rag_details_rank_unchanged),
-            )
+            .contains(RagText(R.string.rag_details_score_fused, listOf(60)))
+        assertThat(ragReferenceParts(reference.copy(rankChange = 0), RagRetrievalTrace.SCORING_HYBRID))
+            .doesNotContain(RagText(R.string.rag_details_rank_unchanged))
     }
 
     @Test

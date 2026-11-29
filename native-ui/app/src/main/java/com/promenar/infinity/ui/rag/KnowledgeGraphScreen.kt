@@ -23,9 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +56,8 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.rag.KgDocumentOption
 import com.promenar.infinity.data.rag.MAX_GRAPH_NODE_LIMIT
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
@@ -212,16 +212,19 @@ fun KnowledgeGraphScreen(
         },
         actions = {
             if (!searchActive) {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.List,
+                    contentDescription = stringResource(R.string.kg_open_accessibility_list),
                     onClick = { showAccessibilityList = true },
                     enabled = nodes.isNotEmpty(),
                     modifier = Modifier.testTag(UiTags.KG_LIST_ENTRY),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.List, contentDescription = stringResource(R.string.kg_open_accessibility_list))
-                }
-                IconButton(onClick = viewModel::refreshCurrentScope, modifier = Modifier.testTag(UiTags.KG_REFRESH)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.workbench_refresh))
-                }
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.workbench_refresh),
+                    onClick = viewModel::refreshCurrentScope,
+                    modifier = Modifier.testTag(UiTags.KG_REFRESH),
+                )
             }
         },
     ) { contentPadding ->
@@ -305,13 +308,12 @@ fun KnowledgeGraphScreen(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = viewModel::retryLoad) {
-                        Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.shared_btn_retry),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.shared_btn_retry),
+                        onClick = viewModel::retryLoad,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
                 }
             }
             Box(
@@ -360,15 +362,16 @@ fun KnowledgeGraphScreen(
                                 },
                                 onBackgroundTap = { viewModel.selectEntity(null) },
                             )
-                            FilledTonalIconButton(
+                            InfinityIconButton(
+                                icon = Icons.Rounded.CenterFocusStrong,
+                                contentDescription = stringResource(R.string.kg_fit_view),
                                 onClick = { resetKey++ },
+                                variant = InfinityIconButtonVariant.Surface,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(InfinitySpacing.Medium)
                                     .testTag(UiTags.KG_FIT_VIEW),
-                            ) {
-                                Icon(Icons.Rounded.CenterFocusStrong, contentDescription = stringResource(R.string.kg_fit_view))
-                            }
+                            )
                         }
                         KgCanvasPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)

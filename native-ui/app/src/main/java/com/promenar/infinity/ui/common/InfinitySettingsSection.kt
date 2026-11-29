@@ -62,8 +62,10 @@ fun InfinitySettingsSection(
     footerModifier: Modifier = Modifier,
     /** 含可点链接的页脚；给出时代替 [footer]。 */
     linkedFooter: AnnotatedString? = null,
-    /** 为 true 时使用去框化 12sp 商业级排印脚注，避免“盒中套盒”描边框。 */
-    typographicFooter: Boolean = false,
+    /** 默认采用去框化 12sp 排印脚注，避免“盒中套盒”描边框；仅需强调卡片时传 false。 */
+    typographicFooter: Boolean = true,
+    /** 分组底部留白；若外层列表已设组间间距可传 0.dp 避免双倍沟壑。 */
+    bottomSpacing: Dp = InfinitySpacing.SectionGap,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val groupHorizontalPadding = headerStartPadding
@@ -107,6 +109,7 @@ fun InfinitySettingsSection(
             footerModifier = footerModifier,
             linkedFooter = linkedFooter,
             typographicFooter = typographicFooter,
+            bottomSpacing = bottomSpacing,
             modifier = Modifier.padding(horizontal = groupHorizontalPadding),
             content = content,
         )
@@ -121,11 +124,13 @@ fun InfinitySettingsGroup(
     footerModifier: Modifier = Modifier,
     /** 含可点链接的页脚；给出时代替 [footer]，不放进可选择文本，避免长按选择抢走点按。 */
     linkedFooter: AnnotatedString? = null,
-    /** 为 true 时使用去框化 12sp 商业级排印脚注。 */
-    typographicFooter: Boolean = false,
+    /** 默认使用去框化 12sp 排印脚注。 */
+    typographicFooter: Boolean = true,
+    /** 分组底部留白。 */
+    bottomSpacing: Dp = InfinitySpacing.SectionGap,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().padding(bottom = InfinitySpacing.SectionGap)) {
+    Column(modifier.fillMaxWidth().padding(bottom = bottomSpacing)) {
         BettboxListGroup(modifier = Modifier.fillMaxWidth(), content = content)
         if (linkedFooter != null) {
             if (typographicFooter) {

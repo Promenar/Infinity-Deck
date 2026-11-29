@@ -11,7 +11,6 @@
     <string name="artifact_kind_document">Document</string>
     <string name="artifact_kind_image">Image</string>
     <string name="artifact_kind_other">File</string>
-    <string name="artifact_prototype_hint">Multiple screens, opens on a board</string>
     <plurals name="artifact_screen_count">
         <item quantity="one">%d screen</item>
         <item quantity="other">%d screens</item>

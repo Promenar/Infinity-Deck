@@ -5,7 +5,7 @@
     <string name="kda_row_follow">Follow folder · %1$s</string>
     <string name="kda_row_collection">Other collection · %1$s</string>
     <string name="kda_title">Collection · %1$s</string>
-    <string name="kda_desc">An extracted graph moves with it; the model is not called again.</string>
+    <string name="kda_desc">Existing graph moves with it</string>
     <string name="kda_mode_follow">Follow folder</string>
     <string name="kda_follow_desc">Currently: %1$s</string>
     <string name="kda_mode_standalone">Own collection</string>

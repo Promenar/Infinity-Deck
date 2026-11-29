@@ -7,4 +7,11 @@
     <string name="chat_step_media_view_name">查看媒体</string>
     <string name="chat_step_media_fetch_name">下载媒体</string>
     <string name="tools_category_media">媒体</string>
+    <string name="media_wf_fps_label">帧率 (FPS)</string>
+    <string name="media_wf_cli_mode_value">键值参数</string>
+    <string name="media_wf_cli_mode_repeat">重复参数</string>
+    <string name="media_wf_cli_mode_bool_flag">开关标志</string>
+    <string name="media_wf_cli_mode_text_file">文本文件</string>
+    <string name="media_wf_cli_mode_json">JSON 参数</string>
+    <string name="media_wf_cli_mode_template">模板替换</string>
 </resources>

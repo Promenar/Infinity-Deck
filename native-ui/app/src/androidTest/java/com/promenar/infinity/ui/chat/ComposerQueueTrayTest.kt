@@ -52,9 +52,9 @@ class ComposerQueueTrayTest {
             ),
         )
 
-        // 只有一个按钮：轻点排队，外圈与提示表明本轮仍在进行。
+        // 只有一个按钮：轻点排队，外圈表明本轮仍在进行；排队操作由输入框占位符传达，不再动态撑高浮岛。
         rule.onNodeWithTag(UiTags.CHAT_QUEUE_RING).assertIsDisplayed()
-        rule.onNodeWithTag(UiTags.CHAT_QUEUE_HINT).assertIsDisplayed()
+        rule.onNodeWithTag(UiTags.CHAT_QUEUE_HINT).assertDoesNotExist()
         rule.onNodeWithTag(UiTags.CHAT_GENERATION_ACTION)
             .assertContentDescriptionEquals(resource(R.string.chat_queue_send_cd))
             .performClick()

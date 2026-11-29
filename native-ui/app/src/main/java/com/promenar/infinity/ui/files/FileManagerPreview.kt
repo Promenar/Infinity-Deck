@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -68,7 +66,6 @@ import coil3.compose.AsyncImage
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.storage.ExternalMountPaths
-import com.promenar.infinity.data.storage.REMOTE_PREVIEW_CACHE_MAX_BYTES
 import com.promenar.infinity.domain.files.FileGraphState
 import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileKnowledge
@@ -81,6 +78,8 @@ import com.promenar.infinity.domain.storage.RemoteTransferRequest
 import com.promenar.infinity.domain.storage.RemoteTransferState
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
@@ -191,9 +190,12 @@ internal fun FileCompactPreviewPage(
             if (inner) {
                 FileManagerLeadingButton(actions.host.leading)
             } else {
-                IconButton(onClick = controller::closePreview, modifier = Modifier.testTag(UiTags.FM_PREVIEW_BACK)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.fm_preview_back))
-                }
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.fm_preview_back),
+                    onClick = controller::closePreview,
+                    modifier = Modifier.testTag(UiTags.FM_PREVIEW_BACK),
+                )
             }
             if (inner || inInspector) {
                 // 内屏右列与会话检视器：统一 16sp 标题，下面是大小与修改时间或所在路径。
@@ -244,12 +246,12 @@ internal fun FileCompactPreviewPage(
 private fun PreviewHeaderActions(item: FileItem, state: FileManagerUiState, actions: FileManagerUiActions) {
     val headerActions = actions.host.actionsFor(listOf(item)).filter { it.headerAction }
     headerActions.forEach { action ->
-        IconButton(
+        InfinityIconButton(
+            icon = action.icon,
+            contentDescription = action.label,
             onClick = { action.onInvoke(listOf(item)) },
             modifier = Modifier.testTag(UiTags.fmHostAction(action.id)),
-        ) {
-            Icon(action.icon, contentDescription = action.label)
-        }
+        )
     }
     PreviewItemMenu(item, state, actions)
 }
@@ -258,9 +260,12 @@ private fun PreviewHeaderActions(item: FileItem, state: FileManagerUiState, acti
 private fun PreviewItemMenu(item: FileItem, state: FileManagerUiState, actions: FileManagerUiActions) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag(UiTags.FM_PREVIEW_MORE)) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.fm_item_actions, item.name))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.fm_item_actions, item.name),
+            onClick = { open = true },
+            modifier = Modifier.testTag(UiTags.FM_PREVIEW_MORE),
+        )
         InfinityDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
@@ -469,14 +474,14 @@ private fun PreviewBody(
                 available = available,
                 title = item.name,
                 trailingActions = {
-                    IconButton(onClick = onOpenWith, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = stringResource(R.string.media_action_open_with),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.media_action_open_with),
+                        onClick = onOpenWith,
+                        size = InfinityIconButtonSize.Compact,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp),
+                    )
                 },
             )
         }
@@ -564,61 +569,67 @@ private fun RemoteLargeFileDetailSection(
 
     val cacheQueuedText = stringResource(R.string.sftp_mount_notice_preview_cache_queued)
     val downloadQueuedText = stringResource(R.string.sftp_mount_notice_download_queued)
-    val cacheClearedText = stringResource(R.string.sftp_mount_notice_cache_cleared)
     val shaCopiedText = stringResource(R.string.sftp_transfers_sha_copied)
     val cachePreviewLabel = stringResource(R.string.sftp_remote_action_cache_preview)
     val transferFailedLabel = stringResource(R.string.sftp_transfers_state_failed)
 
     val scopeKey = state.location?.sessionId ?: ExternalMountPaths.LIBRARY_SCOPE
 
-    // 1. 主详情与按需动作卡
+    // 1. 主详情与按需动作卡（紧凑左图右文头 + 精简状态标签与说明）
     Surface(
         shape = CardShape,
         color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().testTag("remote_large_file_card"),
     ) {
+        val exceedsAutoPreview = details.sizeBytes > REMOTE_AUTO_PREVIEW_THRESHOLD_BYTES
+        val isCachedLocally = details.cachedBytes != null && (cacheStats == null || cacheStats!!.usedBytes > 0L)
         Column(
-            modifier = Modifier.padding(InfinitySpacing.XLarge),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(InfinitySpacing.Large),
             verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(domain.infoContainer),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             ) {
-                Icon(
-                    imageVector = fileKindIcon(fileKindOf(item)),
-                    contentDescription = null,
-                    tint = domain.onInfoContainer,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val exceedsAutoPreview = details.sizeBytes > REMOTE_AUTO_PREVIEW_THRESHOLD_BYTES
-            val isCachedLocally = details.cachedBytes != null && (cacheStats == null || cacheStats!!.usedBytes > 0L)
-            com.promenar.infinity.ui.common.InfinityTagScrollRow(spacing = 8.dp) {
-                ProductionStatusChip(formatFileSize(details.sizeBytes), ProductionTone.NEUTRAL)
-                ProductionStatusChip(
-                    text = stringResource(
-                        when {
-                            isCachedLocally -> R.string.sftp_remote_cached_badge
-                            exceedsAutoPreview -> R.string.sftp_remote_large_badge
-                            else -> R.string.sftp_remote_small_badge
-                        },
-                    ),
-                    tone = if (isCachedLocally) ProductionTone.SUCCESS else ProductionTone.INFO,
-                )
-                ProductionStatusChip(stringResource(R.string.sftp_remote_resumable_badge), ProductionTone.SUCCESS)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(domain.infoContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = fileKindIcon(fileKindOf(item)),
+                        contentDescription = null,
+                        tint = domain.onInfoContainer,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    com.promenar.infinity.ui.common.InfinityTagScrollRow(spacing = 6.dp) {
+                        ProductionStatusChip(formatFileSize(details.sizeBytes), ProductionTone.NEUTRAL)
+                        ProductionStatusChip(
+                            text = stringResource(
+                                when {
+                                    isCachedLocally -> R.string.sftp_remote_cached_badge
+                                    exceedsAutoPreview -> R.string.sftp_remote_large_badge
+                                    else -> R.string.sftp_remote_small_badge
+                                },
+                            ),
+                            tone = if (isCachedLocally) ProductionTone.SUCCESS else ProductionTone.INFO,
+                        )
+                    }
+                }
             }
             Text(
                 text = stringResource(
@@ -630,7 +641,6 @@ private fun RemoteLargeFileDetailSection(
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
             )
             if (matchingTask != null) {
                 val progress = transferProgressFraction(matchingTask.bytesTransferred, matchingTask.bytesTotal)
@@ -806,52 +816,6 @@ private fun RemoteLargeFileDetailSection(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-    }
-
-    // 3. 256 MB LRU 远程预览缓存状态条与一键清理
-    val usedBytes = cacheStats?.usedBytes ?: 0L
-    val maxBytes = (cacheStats?.maxBytes ?: REMOTE_PREVIEW_CACHE_MAX_BYTES).coerceAtLeast(1L)
-    val fraction = (usedBytes.toDouble() / maxBytes.toDouble()).toFloat().coerceIn(0f, 1f)
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().testTag("remote_preview_cache_bar"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-        ) {
-            Icon(Icons.Rounded.CleaningServices, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.sftp_remote_cache_bar_title, formatFileSize(usedBytes), formatFileSize(maxBytes)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {},
-                )
-            }
-            InfinityPillButton(
-                text = stringResource(R.string.sftp_remote_cache_clear),
-                enabled = app != null && usedBytes > 0L,
-                onClick = {
-                    val targetApp = app ?: return@InfinityPillButton
-                    scope.launch {
-                        targetApp.remotePreviewCache.clear()
-                        noticeController?.show(InfinityNoticeSeverity.SUCCESS, cacheClearedText)
-                    }
-                },
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
-            )
         }
     }
 

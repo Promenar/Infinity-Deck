@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Refresh
@@ -23,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -62,8 +59,7 @@ import com.promenar.infinity.data.skills.store.StoreOperation
 import com.promenar.infinity.data.skills.store.StoreSkillItem
 import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityDropdownMenu
-import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySearchBar
@@ -229,12 +225,19 @@ fun SkillStoreListContent(state: SkillStoreUiState, actions: SkillStoreListActio
         title = stringResource(R.string.skill_store_title),
         onBack = actions.onBack,
         actions = {
-            IconButton(onClick = actions.onRefresh, enabled = !state.refreshing, modifier = Modifier.testTag("skill_store_refresh")) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.skill_store_refresh))
-            }
-            IconButton(onClick = actions.onOpenSources, modifier = Modifier.testTag("skill_store_sources")) {
-                Icon(Icons.Rounded.Dns, contentDescription = stringResource(R.string.skill_store_sources))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.skill_store_refresh),
+                onClick = actions.onRefresh,
+                enabled = !state.refreshing,
+                modifier = Modifier.testTag("skill_store_refresh"),
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Dns,
+                contentDescription = stringResource(R.string.skill_store_sources),
+                onClick = actions.onOpenSources,
+                modifier = Modifier.testTag("skill_store_sources"),
+            )
         },
     ) { contentPadding ->
         LazyColumn(
@@ -299,7 +302,7 @@ fun SkillStoreListContent(state: SkillStoreUiState, actions: SkillStoreListActio
     }
 }
 
-/** 一行筛选：左侧分段滑块占满剩余宽度，右侧是带下拉箭头的“分类”标签。 */
+/** 两行筛选：首行满宽分段滑块（全部 / 已安装 / 可更新），次行横向可滚分类芯片，避免 360dp 大字号下挤压截断。 */
 @Composable
 private fun StoreFilterRow(
     state: SkillStoreUiState,
@@ -307,10 +310,9 @@ private fun StoreFilterRow(
     onCategoryChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         InfinitySegmentedControl(
             segments = listOf(
@@ -330,71 +332,28 @@ private fun StoreFilterRow(
             ),
             selected = state.filter,
             onSelect = onFilterChange,
+            fillWidth = true,
             compact = true,
-            modifier = Modifier.weight(1f),
         )
         if (state.categories.isNotEmpty()) {
-            StoreCategoryPicker(state = state, onCategoryChange = onCategoryChange)
-        }
-    }
-}
-
-@Composable
-private fun StoreCategoryPicker(state: SkillStoreUiState, onCategoryChange: (String?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val selected = state.categories.firstOrNull { it.id == state.categoryId }
-    Box {
-        InfinityChip(
-            label = selected?.title ?: stringResource(R.string.skill_store_category),
-            onClick = { open = true },
-            selected = selected != null,
-            trailing = {
-                Icon(
-                    Icons.Rounded.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+            InfinityTagScrollRow {
+                InfinityChip(
+                    label = stringResource(R.string.skill_store_category_all),
+                    onClick = { onCategoryChange(null) },
+                    selected = state.categoryId == null,
+                    modifier = Modifier.testTag("skill_store_category"),
                 )
-            },
-            modifier = Modifier.testTag("skill_store_category"),
-        )
-        InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            CategoryMenuItem(
-                title = stringResource(R.string.skill_store_category_all),
-                count = state.categoryCounts[null],
-                selected = state.categoryId == null,
-                onClick = { open = false; onCategoryChange(null) },
-            )
-            state.categories.forEach { category ->
-                CategoryMenuItem(
-                    title = category.title,
-                    count = state.categoryCounts[category.id],
-                    selected = state.categoryId == category.id,
-                    onClick = { open = false; onCategoryChange(category.id) },
-                    modifier = Modifier.testTag("skill_store_category:${category.id}"),
-                )
+                state.categories.forEach { category ->
+                    InfinityChip(
+                        label = category.title,
+                        onClick = { onCategoryChange(if (state.categoryId == category.id) null else category.id) },
+                        selected = state.categoryId == category.id,
+                        modifier = Modifier.testTag("skill_store_category:${category.id}"),
+                    )
+                }
             }
         }
     }
-}
-
-@Composable
-private fun CategoryMenuItem(title: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    InfinityMenuItem(
-        text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingIcon = if (count != null) {
-            {
-                Text(
-                    count.toString(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else null,
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier,
-    )
 }
 
 /**

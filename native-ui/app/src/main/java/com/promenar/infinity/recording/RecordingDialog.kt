@@ -33,14 +33,16 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteCard
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteRow
-import com.promenar.infinity.ui.common.InfinityNoteTone
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityOptionIconBadge
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityWindowBackScope
@@ -49,6 +51,8 @@ import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.rememberInfinityWideWindow
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 
 @Composable
 internal fun RecordingDialog(
@@ -173,15 +177,15 @@ internal fun RecordingDialog(
                                             )
                                         }
                                     }
-                                    IconButton(onClick = close, enabled = dismissEnabled, modifier = Modifier.size(40.dp)) {
-                                        Icon(
-                                            imageVector = if (back == null) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = stringResource(
-                                                if (back == null) R.string.recording_dialog_close else R.string.common_cd_back,
-                                            ),
-                                            tint = scheme.onSurfaceVariant,
-                                        )
-                                    }
+                                    InfinityIconButton(
+                                        icon = if (back == null) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(
+                                            if (back == null) R.string.recording_dialog_close else R.string.common_cd_back,
+                                        ),
+                                        onClick = close,
+                                        enabled = dismissEnabled,
+                                        tint = scheme.onSurfaceVariant,
+                                    )
                                 }
                             } else {
                                 Row(
@@ -192,13 +196,13 @@ internal fun RecordingDialog(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     if (back != null) {
-                                        IconButton(onClick = back, enabled = dismissEnabled, modifier = Modifier.size(40.dp)) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                contentDescription = stringResource(R.string.common_cd_back),
-                                                tint = scheme.onSurfaceVariant,
-                                            )
-                                        }
+                                        InfinityIconButton(
+                                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.common_cd_back),
+                                            onClick = back,
+                                            enabled = dismissEnabled,
+                                            tint = scheme.onSurfaceVariant,
+                                        )
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
@@ -258,51 +262,62 @@ internal fun RecordingDialogActions(
     enabled: Boolean = true,
     extra: (@Composable () -> Unit)? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val labelStyle = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         extra?.invoke()
-        FilledTonalButton(
+        InfinityButton(
+            text = cancel,
             onClick = dismiss,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Standard,
             enabled = enabled,
-            shape = CircleShape,
-            modifier = Modifier.height(44.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-        ) {
-            Text(cancel, style = labelStyle)
-        }
-        Button(
+            modifier = Modifier.heightIn(min = 44.dp),
+        )
+        InfinityButton(
+            text = confirm,
             onClick = onConfirm,
+            variant = if (destructive) InfinityButtonVariant.Destructive else InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
             enabled = enabled && confirmEnabled,
-            shape = CircleShape,
-            modifier = Modifier.height(44.dp),
-            contentPadding = PaddingValues(horizontal = 22.dp),
-            colors = if (destructive) {
-                ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)
-            } else {
-                ButtonDefaults.buttonColors()
-            },
-        ) {
-            Text(confirm, style = labelStyle)
-        }
+            modifier = Modifier.heightIn(min = 44.dp),
+        )
     }
 }
 
 @Composable
 internal fun RecordingDialogNote(text: String, warning: Boolean = false) {
-    InfinityEmbeddedNoteCard(
-        rows = listOf(
-            InfinityEmbeddedNoteRow(
-                icon = if (warning) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
-                text = text,
-                tone = if (warning) InfinityNoteTone.WARNING else InfinityNoteTone.DEFAULT,
-            ),
-        ),
-    )
+    if (text.isBlank()) return
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    if (warning) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                modifier = Modifier.padding(top = 2.dp).size(14.dp),
+                tint = domain.warning,
+            )
+            Text(
+                text = text.keepCjkTailTogether(),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = domain.warning,
+            )
+        }
+    } else {
+        Text(
+            text = text.keepCjkTailTogether(),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+            color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+    }
 }
 
 @Composable

@@ -18,11 +18,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,10 +33,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteCard
-import com.promenar.infinity.ui.common.InfinityEmbeddedNoteRow
-import com.promenar.infinity.ui.common.InfinityNoteTone
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -48,6 +42,8 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 
 @Composable
@@ -61,7 +57,6 @@ internal fun RecordingAsrControls(
     val spec = RecordingAsrPackage.CURRENT
     val modelTitle = if (speaker) R.string.recording_speaker_model else R.string.recording_asr_title
     val modelMissing = if (speaker) R.string.recording_speaker_model_missing else R.string.recording_asr_missing
-    val downloadBytes = if (speaker) RecordingSpeakerModelManager.DOWNLOAD_BYTES else spec.bytes
     val installedBytes = if (speaker) RecordingSpeakerModelManager.INSTALLED_BYTES else spec.installedBytes
     val installed = state == RecordingAsrModelState.Installed
     val titleRes = if (inTranscript && !installed) modelMissing else modelTitle
@@ -76,7 +71,6 @@ internal fun RecordingAsrControls(
         title = stringResource(titleRes),
         sizeLine = stringResource(
             sizeRes,
-            (downloadBytes + 500_000) / 1_000_000,
             (installedBytes + 500_000) / 1_000_000,
         ),
         description = noteText,
@@ -104,7 +98,7 @@ internal fun RecordingRefineControls(
     RecordingModelPackageCard(
         icon = Icons.Rounded.AutoAwesome,
         title = stringResource(R.string.recording_refine_title),
-        sizeLine = stringResource(R.string.recording_refine_size, sizeMb, sizeMb),
+        sizeLine = stringResource(R.string.recording_refine_size, sizeMb),
         description = stringResource(R.string.recording_refine_description),
         badge = badge,
         state = state,
@@ -123,47 +117,21 @@ internal fun RecordingRefineStrategyControls(
     runtimeDegraded: Boolean,
     onSelectMode: (RecordingRefineMode) -> Unit,
 ) {
-    val badgeText = when (capability) {
-        RecordingRefineCapability.REALTIME_TWO_PASS -> stringResource(R.string.recording_refine_badge_realtime)
-        RecordingRefineCapability.DEFERRED_TWO_PASS -> stringResource(R.string.recording_refine_badge_deferred)
-        RecordingRefineCapability.STREAMING_ONLY -> stringResource(R.string.recording_refine_badge_streaming)
-    }
-    val capabilityIcon = when (capability) {
-        RecordingRefineCapability.REALTIME_TWO_PASS -> Icons.Rounded.Speed
-        RecordingRefineCapability.DEFERRED_TWO_PASS -> Icons.Rounded.Tune
-        RecordingRefineCapability.STREAMING_ONLY -> Icons.Rounded.Info
-    }
-    val hardwareText = when (capability) {
-        RecordingRefineCapability.REALTIME_TWO_PASS -> stringResource(R.string.recording_refine_hw_realtime)
-        RecordingRefineCapability.DEFERRED_TWO_PASS -> stringResource(R.string.recording_refine_hw_deferred)
-        RecordingRefineCapability.STREAMING_ONLY -> stringResource(R.string.recording_refine_hw_streaming)
-    }
     val effectiveStrategy = RecordingHardwareAdvisor.resolveStrategy(
         mode = selectedMode,
         refineModelInstalled = refineInstalled,
         capability = capability,
         runtimeDegraded = runtimeDegraded,
     )
-    val strategyText = when {
+    val isDegradedNotice = runtimeDegraded && selectedMode == RecordingRefineMode.AUTO && refineInstalled
+    val footnoteText = when {
         !refineInstalled -> stringResource(R.string.recording_refine_active_uninstalled)
+        isDegradedNotice -> stringResource(R.string.recording_refine_degraded_notice)
         effectiveStrategy == RecordingRefineStrategy.REALTIME_AND_DEFERRED ->
             stringResource(R.string.recording_refine_active_realtime)
         effectiveStrategy == RecordingRefineStrategy.DEFERRED_ONLY ->
             stringResource(R.string.recording_refine_active_deferred)
         else -> stringResource(R.string.recording_refine_active_off)
-    }
-    val noteRows = buildList {
-        add(InfinityEmbeddedNoteRow(icon = Icons.Rounded.Memory, text = hardwareText, tone = InfinityNoteTone.DEFAULT))
-        add(InfinityEmbeddedNoteRow(icon = capabilityIcon, text = strategyText, tone = InfinityNoteTone.PRIMARY))
-        if (runtimeDegraded && selectedMode == RecordingRefineMode.AUTO && refineInstalled) {
-            add(
-                InfinityEmbeddedNoteRow(
-                    icon = Icons.Rounded.WarningAmber,
-                    text = stringResource(R.string.recording_refine_degraded_notice),
-                    tone = InfinityNoteTone.WARNING,
-                ),
-            )
-        }
     }
     Column(
         Modifier
@@ -171,33 +139,10 @@ internal fun RecordingRefineStrategyControls(
             .padding(InfinitySpacing.RowHorizontal),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            Text(
-                text = stringResource(R.string.recording_refine_strategy_title),
-                style = InfinityTypography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = capabilityIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.recording_refine_strategy_title),
+            style = InfinityTypography.titleSmall,
+        )
         InfinitySegmentedControl(
             segments = listOf(
                 InfinitySegment(RecordingRefineMode.AUTO, stringResource(R.string.recording_refine_mode_auto)),
@@ -209,7 +154,15 @@ internal fun RecordingRefineStrategyControls(
             fillWidth = true,
             compact = true,
         )
-        InfinityEmbeddedNoteCard(rows = noteRows)
+        Text(
+            text = footnoteText.keepCjkTailTogether(),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+            color = if (isDegradedNotice) {
+                MaterialTheme.infinityDomainColors.warning
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            },
+        )
     }
 }
 

@@ -32,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +58,9 @@ import com.promenar.infinity.share.core.ShareLinuxAvailability
 import com.promenar.infinity.share.core.ShareRejectReason
 import com.promenar.infinity.share.core.ShareSessionChoice
 import com.promenar.infinity.share.core.ShareTargetKind
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -111,14 +113,20 @@ fun ShareImportSheet(
             title = { Text(stringResource(R.string.share_import_cancel_title)) },
             text = { Text(stringResource(R.string.share_import_cancel_message)) },
             confirmButton = {
-                TextButton(onClick = { confirmCancel = false; onCancel() }) {
-                    Text(stringResource(R.string.share_import_cancel_confirm), color = MaterialTheme.colorScheme.error)
-                }
+                InfinityButton(
+                    text = stringResource(R.string.share_import_cancel_confirm),
+                    onClick = { confirmCancel = false; onCancel() },
+                    variant = InfinityButtonVariant.Destructive,
+                    size = InfinityButtonSize.Compact,
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmCancel = false }) {
-                    Text(stringResource(R.string.share_import_cancel_back))
-                }
+                InfinityButton(
+                    text = stringResource(R.string.share_import_cancel_back),
+                    onClick = { confirmCancel = false },
+                    variant = InfinityButtonVariant.Subtle,
+                    size = InfinityButtonSize.Compact,
+                )
             },
         )
     }

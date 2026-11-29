@@ -19,12 +19,9 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -48,6 +45,12 @@ import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.domain.export.SessionExportOptions
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -104,8 +107,8 @@ private fun SessionExportFormat.footerRes(): Int? = when (this) {
     SessionExportFormat.MARKDOWN -> null
     SessionExportFormat.TXT -> R.string.session_export_footer_txt
     SessionExportFormat.HTML -> null
-    SessionExportFormat.PDF -> R.string.session_export_footer_pdf
-    SessionExportFormat.PNG -> R.string.session_export_footer_png
+    SessionExportFormat.PDF -> null
+    SessionExportFormat.PNG -> null
 }
 
 /** 导出面板操作回调。 */
@@ -174,7 +177,7 @@ fun SessionExportSheetContent(
         SettingsSectionHeader(title = stringResource(R.string.session_export_section_include))
         IncludeToggle(
             title = stringResource(R.string.session_export_thinking),
-            description = stringResource(R.string.session_export_thinking_desc),
+            description = null,
             icon = Icons.Rounded.Psychology,
             checked = state.options.includeThinking,
             enabled = !busy,
@@ -211,16 +214,22 @@ fun SessionExportSheetContent(
         EstimateBox(state, onCancel = actions.onCancel)
         Spacer(Modifier.height(InfinitySpacing.Large))
         Row(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
-            OutlinedButton(
+            InfinityButton(
+                text = stringResource(R.string.session_export_save),
                 onClick = actions.onSave,
+                variant = InfinityButtonVariant.Outline,
+                size = InfinityButtonSize.Standard,
                 enabled = !busy,
                 modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(SessionExportTags.SAVE),
-            ) { Text(stringResource(R.string.session_export_save), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Button(
+            )
+            InfinityButton(
+                text = stringResource(R.string.session_export_share),
                 onClick = actions.onShare,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Standard,
                 enabled = !busy,
                 modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(SessionExportTags.SHARE),
-            ) { Text(stringResource(R.string.session_export_share), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            )
         }
         state.format.footerRes()?.let { footer ->
             Text(
@@ -236,7 +245,7 @@ fun SessionExportSheetContent(
 @Composable
 private fun IncludeToggle(
     title: String,
-    description: String,
+    description: String?,
     icon: ImageVector,
     checked: Boolean,
     enabled: Boolean,
@@ -294,22 +303,28 @@ private fun EstimateBox(state: SessionExportSheetState, onCancel: () -> Unit) {
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onCancel, modifier = Modifier.testTag(SessionExportTags.CANCEL)) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.session_export_cancel), tint = colors.onSurfaceVariant)
+                InfinityIconButton(
+                    onClick = onCancel,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.session_export_cancel),
+                    modifier = Modifier.testTag(SessionExportTags.CANCEL),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = colors.onSurfaceVariant)
                 }
             }
         } else {
             Text(
                 text = stringResource(R.string.session_export_estimate_title),
-                style = InfinityTypography.labelMedium,
-                fontWeight = FontWeight.Medium,
+                style = InfinityTypography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
                 modifier = Modifier.padding(top = InfinitySpacing.XSmall),
             )
             InfinityMetaLine(
                 segments = estimateSegments(state.format, state.estimate),
-                style = InfinityTypography.bodyMedium,
-                color = colors.onSurface,
+                style = InfinityTypography.bodySmall,
+                color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = InfinitySpacing.XSmall),
             )
         }

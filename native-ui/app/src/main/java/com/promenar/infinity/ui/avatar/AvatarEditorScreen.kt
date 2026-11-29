@@ -40,15 +40,16 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -175,7 +176,7 @@ private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> U
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) {
+        InfinityIconButton(onClick = onClose) {
             Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.avatar_editor_close))
         }
         InfinityHeaderTitle(
@@ -184,8 +185,9 @@ private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> U
             modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp),
         )
         val savingDescription = stringResource(R.string.avatar_editor_saving)
-        Button(
+        InfinityButton(
             onClick = onDone,
+            variant = InfinityButtonVariant.Primary,
             enabled = doneEnabled,
             modifier = if (saving) Modifier.semantics { stateDescription = savingDescription } else Modifier,
         ) {
@@ -356,7 +358,7 @@ private fun ZoomRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        InfinityIconButton(
             onClick = { onChange { geometry, current -> geometry.zoomBy(current, 1f / AvatarCropGeometry.ZOOM_STEP) } },
             enabled = enabled && state.zoom > 1f,
         ) {
@@ -373,7 +375,7 @@ private fun ZoomRow(
                 stateDescription = percent
             },
         )
-        IconButton(
+        InfinityIconButton(
             onClick = { onChange { geometry, current -> geometry.zoomBy(current, AvatarCropGeometry.ZOOM_STEP) } },
             enabled = enabled && state.zoom < AvatarCropGeometry.MAX_ZOOM,
         ) {

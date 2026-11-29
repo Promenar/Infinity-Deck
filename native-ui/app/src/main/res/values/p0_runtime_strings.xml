@@ -11,7 +11,7 @@
     <string name="p0_decrease_setting">Decrease %1$s</string>
     <string name="p0_increase_setting">Increase %1$s</string>
     <string name="p0_auto_confirm_title">Allow unlimited rounds with no approvals?</string>
-    <string name="p0_auto_confirm_body">Commands run back to back as the app without asking. Token limits still apply</string>
+    <string name="p0_auto_confirm_body">Commands will run automatically without asking.</string>
     <string name="p0_loop_title">Repeated tool calls detected</string>
     <string name="p0_loop_body">It may be stuck in a loop</string>
     <string name="p0_continue">Continue</string>

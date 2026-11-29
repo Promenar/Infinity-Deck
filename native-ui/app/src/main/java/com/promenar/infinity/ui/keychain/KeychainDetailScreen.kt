@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,12 +53,15 @@ import com.promenar.infinity.domain.keychain.KeychainItem
 import com.promenar.infinity.domain.keychain.KeychainUsage
 import com.promenar.infinity.ui.chat.SensitiveClipboard
 import com.promenar.infinity.ui.chat.rememberSecretAuthenticator
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
-import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityPropertyRow
 import com.promenar.infinity.ui.common.InfinityPropertySheet
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
@@ -301,18 +304,24 @@ internal fun KeychainDetailContent(state: KeychainDetailState, actions: Keychain
 @Composable
 private fun KeychainDetailActionsMenu(item: KeychainItem, actions: KeychainDetailActions) {
     if (item.editableInKeychain()) {
-        IconButton(onClick = actions.onEdit, modifier = Modifier.testTag("keychain_detail_edit")) {
-            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.keychain_edit))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.Edit,
+            contentDescription = stringResource(R.string.keychain_edit),
+            onClick = actions.onEdit,
+            modifier = Modifier.testTag("keychain_detail_edit"),
+        )
     }
     val link = item.settingsLink()
     val deletable = item.editableInKeychain() || item.category == KeychainCategory.GIT
     if (!deletable && link == null) return
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag("keychain_detail_more")) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.keychain_more))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.keychain_more),
+            onClick = { open = true },
+            modifier = Modifier.testTag("keychain_detail_more"),
+        )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (item.category == KeychainCategory.GIT) {
                 if (item.gitFromGitHubLogin) {
@@ -350,27 +359,27 @@ private fun KeychainDetailActionsMenu(item: KeychainItem, actions: KeychainDetai
 @Composable
 private fun KeychainGitRejectedBanner(item: KeychainItem, actions: KeychainDetailActions) {
     val warning = MaterialTheme.infinityDomainColors
-    Column(
-        Modifier
+    Row(
+        modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = InfinitySpacing.SectionGap)
-            .background(warning.warningContainer, RoundedCornerShape(16))
-            .padding(InfinitySpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+            .background(warning.warningContainer, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Warning, contentDescription = null, tint = warning.warning)
-            Text(
-                stringResource(if (item.gitFromGitHubLogin) R.string.keychain_sub_git_rejected_login else R.string.keychain_sub_git_rejected_token),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        InfinityPillButton(
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = warning.warning)
+        Text(
+            stringResource(if (item.gitFromGitHubLogin) R.string.keychain_sub_git_rejected_login else R.string.keychain_sub_git_rejected_token),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        InfinityButton(
             text = stringResource(if (item.gitFromGitHubLogin) R.string.keychain_relogin else R.string.keychain_replace_token),
             onClick = if (item.gitFromGitHubLogin) actions.onReloginGitHub else actions.onReplaceToken,
-            tone = InfinityPillTone.PRIMARY,
-            compact = true,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Compact,
             modifier = Modifier.testTag("keychain_git_fix"),
         )
     }
@@ -382,13 +391,13 @@ private fun KeychainValueBox(value: KeychainValueState, secondsLeft: Int, action
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
             .padding(InfinitySpacing.Large)
             .testTag("keychain_value_${value.valueRef}"),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
         value.label?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             text = shown ?: KEYCHAIN_MASK,

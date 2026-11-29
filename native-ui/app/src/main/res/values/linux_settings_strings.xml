@@ -37,14 +37,14 @@
 
     <!-- 安装引导 -->
     <string name="linux_install_hero_title">A complete Linux for your agent</string>
-    <string name="linux_install_hero_body">Agent commands run in Alpine inside the app. Install Python, Node, git and more with apk. No Termux or root needed.</string>
+    <string name="linux_install_hero_body">Run commands and install packages in-app, no Termux or root needed.</string>
     <string name="linux_install_contents">What gets installed</string>
     <string name="linux_install_base_title">Alpine Linux %1$s</string>
     <string name="linux_install_base_subtitle">Built in · about 10 MB unpacked · installs offline</string>
     <string name="linux_install_space_title">Free space</string>
     <string name="linux_install_space_ok">%1$s free on this device, enough</string>
     <string name="linux_install_space_low">Only %1$s free; at least %2$s is needed</string>
-    <string name="linux_install_warning">Commands run with this app\'s permissions and can access app data and the network. Workspace mode asks before each command.</string>
+    <string name="linux_install_warning">Commands run with app permissions; risky actions ask for approval.</string>
     <string name="linux_install_action">Install</string>
     <string name="linux_install_alternatives">Other options</string>
 
@@ -55,7 +55,7 @@
     <string name="linux_step_workspace">Create workspace mapping</string>
     <string name="linux_step_diagnostics">Run diagnostics</string>
     <string name="linux_step_unpack_pending">Verify and unpack the built-in system</string>
-    <string name="linux_step_unpack_done">SHA-256 verified · %1$s</string>
+    <string name="linux_step_unpack_done">Verified · %1$s</string>
     <string name="linux_step_network_pending">DNS, CA certificates and proxy</string>
     <string name="linux_step_network_done">DNS %1$s</string>
     <string name="linux_step_network_vpn">via VPN</string>
@@ -93,7 +93,7 @@
     <string name="linux_action_files">Files</string>
     <string name="linux_action_packages">Packages</string>
     <string name="linux_paths_title">Path mapping</string>
-    <string name="linux_paths_subtitle">Workspace → /workspace · Session folder → /home/session · Mounts → /mnt/&lt;alias&gt;</string>
+    <string name="linux_paths_subtitle">Workspace /workspace · Session /home/session · Mounts /mnt/&lt;alias&gt;</string>
     <string name="linux_section_storage">Storage · %1$s total</string>
     <string name="linux_section_storage_loading">Storage</string>
     <string name="linux_storage_base">Base system %1$s</string>
@@ -110,8 +110,7 @@
     <string name="linux_diagnostics_passed">Last passed · %1$s</string>
     <string name="linux_diagnostics_failed">Last failed · %1$s</string>
     <string name="linux_diagnostics_running">Running…</string>
-    <string name="linux_phantom_procs_title">Android child process limit</string>
-    <string name="linux_phantom_procs_subtitle">Android 12+ caps phantom child processes at 32 system-wide. If batch SSH or build scripts receive SIGKILL, enable "Disable child process restrictions" in Developer options</string>
+    <string name="linux_phantom_procs_subtitle">Android 12+ limits child processes; if tasks are killed, enable \"Disable child process restrictions\" in Developer options.</string>
     <string name="linux_reset_title">Reset environment</string>
     <string name="linux_reset_subtitle">Removes packages and /root; workspace files stay</string>
     <string name="linux_reset_confirm_title">Reset the Linux environment?</string>
@@ -124,11 +123,9 @@
     <string name="linux_uninstall_confirm_body">The whole environment, including installed packages and /root, will be deleted. Files in your workspaces are not affected.</string>
     <string name="linux_uninstall_confirm_action">Uninstall</string>
     <string name="linux_operation_failed">Operation failed</string>
-    <string name="linux_open_environment">Go to Linux environment</string>
 
     <!-- 镜像 -->
     <string name="linux_mirrors_title">Mirror</string>
-    <string name="linux_mirrors_subtitle">apk downloads packages from here</string>
     <string name="linux_mirrors_speed_test">Test speed again</string>
     <string name="linux_mirrors_testing">Testing…</string>
     <string name="linux_mirror_tuna">Tsinghua University</string>
@@ -136,7 +133,7 @@
     <string name="linux_mirror_aliyun">Alibaba Cloud</string>
     <string name="linux_mirror_official">Alpine official CDN</string>
     <string name="linux_mirror_custom">Custom</string>
-    <string name="linux_mirror_custom_hint">HTTP or HTTPS URL, tailnet mirrors supported</string>
+    <string name="linux_mirror_custom_hint">HTTP/HTTPS or private network URL</string>
     <string name="linux_mirror_custom_label">Mirror address</string>
     <string name="linux_mirror_custom_save">Use this mirror</string>
     <string name="linux_mirror_custom_invalid">Enter an HTTP or HTTPS address</string>

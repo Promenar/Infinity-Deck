@@ -9,8 +9,8 @@
     <string name="settings_ia_section_knowledge">知识库</string>
     <string name="settings_ia_section_environment">执行环境与连接</string>
     <string name="settings_ia_section_data">数据</string>
-    <string name="settings_ia_default_models_desc">快速、图像、嵌入、重排与等待超时</string>
-    <string name="settings_ia_budget_desc">循环限制、Token 上限与重试</string>
+    <string name="settings_ia_default_models_desc">默认对话、图像与索引模型</string>
+    <string name="settings_ia_budget_desc">步数、用量上限与重试</string>
     <string name="settings_ia_builtin_tools_title">内置工具</string>
     <string name="settings_ia_builtin_tools_desc">含 Web 搜索配置</string>
     <string name="settings_ia_skills_title">技能包</string>
@@ -21,16 +21,16 @@
     </plurals>
     <string name="settings_ia_mcp_empty">未添加服务器</string>
     <string name="settings_ia_kb_settings_title">知识库设置</string>
-    <string name="settings_ia_kb_settings_desc">新会话默认、检索深度、模型与每轮抽取</string>
+    <string name="settings_ia_kb_settings_desc">检索方式、深度与模型</string>
     <string name="settings_ia_kg_title">知识图谱</string>
     <string name="settings_ia_kg_desc">抽取预算与查看图谱</string>
     <string name="settings_ia_ltm_desc">智能体跨会话记住的信息</string>
     <string name="settings_ia_debug_title">调试与高级</string>
-    <string name="settings_ia_debug_desc">向量统计、重新向量化与高级参数</string>
+    <string name="settings_ia_debug_desc">索引统计、重建与高级参数</string>
 
     <!-- 知识库设置 -->
     <string name="settings_ia_new_session_section">新会话默认</string>
-    <string name="settings_ia_new_session_footer">只影响新会话；已有会话在会话设置 › 上下文中调整</string>
+    <string name="settings_ia_new_session_footer">已有会话可在会话设置中单独调整</string>
     <string name="settings_ia_rerank">重排序</string>
     <string name="settings_ia_rerank_no_model">未设置重排模型</string>
     <string name="settings_ia_retrieval_section">检索</string>
@@ -41,7 +41,7 @@
     <string name="settings_ia_depth_custom">自定义</string>
     <string name="settings_ia_depth_values">记忆 %1$d · 文档 %2$d · 召回候选 %3$d · 最终 %4$d</string>
     <string name="settings_ia_hybrid_title">混合搜索</string>
-    <string name="settings_ia_hybrid_desc">融合向量与关键词检索</string>
+    <string name="settings_ia_hybrid_desc">结合语义与关键词查找</string>
     <string name="settings_ia_rewrite_title">查询改写</string>
     <string name="settings_ia_retrieval_footer_custom">已在调试与高级中自定义，选择档位可恢复</string>
     <string name="settings_ia_embedding_model">嵌入模型</string>
@@ -54,30 +54,30 @@
     <string name="settings_ia_models_footer">嵌入与重排模型在默认模型中设置</string>
     <string name="settings_ia_extraction_section">每轮抽取</string>
     <string name="settings_ia_extra_call">每轮额外调用一次模型</string>
-    <string name="settings_ia_extraction_footer">每轮回复后在后台运行；事件与状态需开启对话记忆</string>
+    <string name="settings_ia_extraction_footer">每项每轮回复后额外调用一次模型；事件与状态需开启对话记忆</string>
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
         <item quantity="other">%d 个实体</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">文档抽取预算</string>
-    <string name="settings_ia_kg_budget_footer">按文档计；超过确认阈值先询问，用完预算保留已处理部分</string>
+    <string name="settings_ia_kg_budget_footer">按单篇文档计算，超出阈值前会先确认</string>
     <string name="settings_ia_kg_window_section">抽取窗口</string>
-    <string name="settings_ia_kg_window_footer">窗口越大调用越少，按图谱模型上限自动收窄；每轮补抽对每个窗口多调用一次</string>
+    <string name="settings_ia_kg_window_footer">单次分段越大，模型调用越少；补抽会增加调用次数</string>
     <string name="settings_ia_kg_extraction_model">抽取模型</string>
     <string name="settings_ia_kg_more">抽取超时与提示词</string>
     <string name="settings_ia_kg_more_desc">在调试与高级中调整</string>
 
     <!-- 调试与高级 -->
     <string name="settings_ia_chunk_notice_title">分块设置已修改</string>
-    <string name="settings_ia_chunk_notice_body">只对之后导入的文档生效；重建已有 %1$s 个分块需全部重新向量化，会调用嵌入模型</string>
+    <string name="settings_ia_chunk_notice_body">仅对新导入文档生效；如需应用到已有 %1$s 段索引，请重建索引。</string>
     <string name="settings_ia_index_section">索引数据</string>
     <string name="settings_ia_index_footer">清除后需重新索引，原始文档保留</string>
     <string name="settings_ia_vector_stats">向量统计</string>
     <plurals name="settings_ia_vector_chunks">
         <item quantity="other">%d 个分块</item>
     </plurals>
-    <string name="settings_ia_reindex_all">全部重新向量化</string>
+    <string name="settings_ia_reindex_all">重建全部索引</string>
     <string name="settings_ia_reindex_all_desc">按当前分块设置重建全部索引</string>
     <plurals name="settings_ia_reindex_submitted">
         <item quantity="other">已提交 %d 个文档重新向量化</item>
@@ -110,7 +110,7 @@
     <string name="settings_ia_document_threshold">文档相似度阈值</string>
     <string name="settings_ia_vector_weight">混合权重</string>
     <string name="settings_ia_keyword_weight">关键词权重</string>
-    <string name="settings_ia_keyword_weight_desc">关键词（BM25）命中的加权倍数。</string>
+    <string name="settings_ia_keyword_weight_desc">关键词匹配的权重倍数</string>
     <string name="settings_ia_rewrite_variants">改写变体数</string>
     <string name="settings_ia_rewrite_variants_desc">每条变体多一次嵌入请求</string>
     <string name="settings_ia_extraction_timeout">抽取超时（秒）</string>
@@ -118,7 +118,7 @@
 
     <!-- 内置工具与 Web 搜索 -->
     <string name="settings_ia_knowledge_search_title">知识检索</string>
-    <string name="settings_ia_knowledge_search_desc">knowledge_search · 跟随智能体检索方式</string>
+    <string name="settings_ia_knowledge_search_desc">跟随智能体检索方式</string>
     <string name="settings_ia_domain_section">域名过滤</string>
     <string name="settings_ia_domain_include">只搜索这些域名</string>
     <string name="settings_ia_domain_exclude">排除这些域名</string>
@@ -127,7 +127,7 @@
     <plurals name="settings_ia_domain_count">
         <item quantity="other">%d 个</item>
     </plurals>
-    <string name="settings_ia_domain_footer">两项都设置时先限定再排除</string>
+    <string name="settings_ia_domain_footer">同时设置时，先限定后排除</string>
     <string name="settings_ia_domain_dialog_hint">每行一个域名</string>
 
     <!-- 会话设置面板 -->
@@ -151,7 +151,7 @@
     <string name="settings_ia_scope_footer_link">智能体设置</string>
     <string name="settings_ia_scope_above_cap">超出智能体上限，在智能体设置中调高</string>
     <string name="settings_ia_message_font">消息字号</string>
-    <string name="settings_ia_message_font_desc">只影响本会话的消息正文</string>
+    <string name="settings_ia_message_font_desc">仅本会话生效</string>
     <string name="settings_ia_message_font_footer">全局文字大小：设置 › 外观 › 文字大小</string>
     <string name="settings_ia_param_presence_penalty">话题新鲜度</string>
     <string name="settings_ia_param_frequency_penalty">词频惩罚</string>

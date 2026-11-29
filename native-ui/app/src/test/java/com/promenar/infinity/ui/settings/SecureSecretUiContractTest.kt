@@ -89,8 +89,8 @@ class SecureSecretUiContractTest {
         // 预设与协议都走统一底部面板；输入为无框字段行（InfinityFieldRow 内部仍是 Material 3 文本框）。
         assertThat(form).contains("InfinityBottomSheet(")
         assertThat(form).contains("InfinityFieldRow(")
-        assertThat(form).contains("FilledTonalButton(")
-        assertThat(form).contains("Button(")
+        assertThat(form).contains("InfinityButton(")
+        assertThat(form).contains("InfinityButtonVariant.Primary")
         assertThat(form).contains("liveRegion = LiveRegionMode.Assertive")
         assertThat(form).doesNotContain("InfinityGlassCard")
         assertThat(form).doesNotContain("GlassInputField")

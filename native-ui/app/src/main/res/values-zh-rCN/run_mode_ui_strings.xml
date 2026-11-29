@@ -8,7 +8,7 @@
     <string name="run_mode_chip_unavailable_cd">运行模式：%1$s，环境不可用</string>
     <string name="run_mode_linux_desc">完整命令行，可安装软件包</string>
     <string name="run_mode_builtin_desc">受限工具，不能安装软件包</string>
-    <string name="run_mode_switch_note">切换不移动文件；Linux 中会话文件夹位于 /home/session</string>
+    <string name="run_mode_switch_note">切换模式不会移动现有文件。</string>
     <string name="run_mode_select_title">选择运行模式</string>
     <string name="run_mode_unavailable_title">Linux 环境不可用</string>
     <string name="run_mode_unavailable_body">%1$s，处理后才能执行命令</string>
@@ -26,10 +26,10 @@
     <string name="run_mode_working_reset">正在重置 Linux 环境…</string>
     <string name="run_mode_working_export">正在导出…</string>
     <string name="run_mode_repair_failed_title">无法无损修复</string>
-    <string name="run_mode_repair_failed_body">重置会清空 Linux 系统和 /root；/home/session 保留</string>
+    <string name="run_mode_repair_failed_body">重置会清空 Linux 环境及个人文件，会话文件夹保留。</string>
     <string name="run_mode_rebuild_failed_title">Linux 环境无法重建</string>
     <string name="run_mode_rebuild_failed_body">需要的话先导出 /root 下的项目，再改用内置模式。</string>
-    <string name="run_mode_loss_summary">将删除 Linux 系统（%1$s）、/root（%2$s）和其它主目录（%3$s）。</string>
+    <string name="run_mode_loss_summary">将删除系统（%1$s）、主目录（%2$s）及其它目录（%3$s），会话文件夹保留。</string>
     <plurals name="run_mode_loss_packages">
         <item quantity="other">已安装 %1$d 个软件包</item>
     </plurals>
@@ -37,11 +37,11 @@
         <item quantity="other">%1$d 处无法读取，未计入大小</item>
     </plurals>
     <string name="run_mode_action_reset">重置 Linux 环境</string>
-    <string name="run_mode_action_export">导出 /root 下的项目…</string>
+    <string name="run_mode_action_export">导出 Linux 主目录文件…</string>
     <string name="run_mode_export_private">导出到本会话文件夹</string>
     <string name="run_mode_export_external">选择外部位置…</string>
     <string name="run_mode_reset_confirm_title">重置 Linux 环境？</string>
-    <string name="run_mode_reset_confirm_message">已安装的软件包和 /root 下的项目会被删除，无法恢复。本会话文件夹（/home/session）保留。</string>
+    <string name="run_mode_reset_confirm_message">已安装软件包和 Linux 主目录文件将被永久删除，会话文件夹保留。</string>
     <string name="run_mode_export_done_title">导出完成</string>
     <string name="run_mode_export_partial_title">部分文件没有导出</string>
     <plurals name="run_mode_export_files">
@@ -61,7 +61,7 @@
     <string name="run_mode_switch_failed">运行模式切换失败，请重试</string>
     <string name="run_mode_action_failed">没有完成，请重试</string>
     <string name="run_mode_startup_action">处理</string>
-    <string name="run_mode_folder_real_path_only">Linux 会话只能按设备路径添加文件夹</string>
+    <string name="run_mode_folder_real_path_only">Linux 会话需通过存储路径添加。</string>
     <string name="run_mode_folder_need_all_files">需要允许“所有文件访问”后才能添加设备文件夹</string>
     <string name="run_mode_folder_mode_required">请先选择运行模式再添加文件夹</string>
     <string name="run_mode_folder_saf_hidden">Linux 中不可见</string>

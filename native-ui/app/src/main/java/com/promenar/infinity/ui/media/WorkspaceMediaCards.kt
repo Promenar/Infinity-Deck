@@ -40,10 +40,7 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -86,6 +83,9 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 
@@ -320,17 +320,20 @@ fun WorkspaceVideoCard(
                 modifier = Modifier.matchParentSize(),
             ) {
                 Box(Modifier.fillMaxSize()) {
-                    FilledTonalIconButton(
+                    InfinityIconButton(
                         onClick = { session.play(resumePositionMs) },
-                        modifier = Modifier.size(56.dp).align(Alignment.Center),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
-                            contentColor = MaterialTheme.infinityDomainColors.overlayContent,
-                        ),
+                        size = InfinityIconButtonSize.Large,
+                        contentDescription = stringResource(R.string.media_action_play),
+                        accentOverride = MaterialTheme.infinityDomainColors.overlayContent,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.media_action_play),
+                            contentDescription = null,
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -498,7 +501,7 @@ fun InlineAudioPlayerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilledTonalIconButton(
+                    InfinityIconButton(
                         onClick = {
                             if (playing) {
                                 session.pause()
@@ -506,12 +509,8 @@ fun InlineAudioPlayerCard(
                                 session.play(resumePositionMs)
                             }
                         },
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = if (playing) scheme.primary else scheme.primaryContainer,
-                            contentColor = if (playing) scheme.onPrimary else scheme.onPrimaryContainer,
-                        ),
+                        variant = if (playing) InfinityIconButtonVariant.Primary else InfinityIconButtonVariant.Surface,
+                        contentDescription = stringResource(if (playing) R.string.media_action_pause else R.string.media_action_play),
                     ) {
                         AnimatedContent(
                             targetState = playing,
@@ -520,7 +519,7 @@ fun InlineAudioPlayerCard(
                         ) { isPlaying ->
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(if (isPlaying) R.string.media_action_pause else R.string.media_action_play),
+                                contentDescription = null,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -632,15 +631,27 @@ private fun AudioCardActionButtons(
     runner: MediaActionRunner,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    IconButton(onClick = { runner.save(available) }, modifier = Modifier.size(36.dp)) {
-        Icon(Icons.Rounded.SaveAlt, contentDescription = stringResource(R.string.media_action_save), tint = tint, modifier = Modifier.size(19.dp))
-    }
-    IconButton(onClick = { runner.share(available) }, modifier = Modifier.size(36.dp)) {
-        Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.media_action_share), tint = tint, modifier = Modifier.size(19.dp))
-    }
-    IconButton(onClick = { runner.openWith(available) }, modifier = Modifier.size(36.dp)) {
-        Icon(Icons.Rounded.OpenInNew, contentDescription = stringResource(R.string.media_action_open_with), tint = tint, modifier = Modifier.size(19.dp))
-    }
+    InfinityIconButton(
+        icon = Icons.Rounded.SaveAlt,
+        contentDescription = stringResource(R.string.media_action_save),
+        onClick = { runner.save(available) },
+        size = InfinityIconButtonSize.Compact,
+        tint = tint,
+    )
+    InfinityIconButton(
+        icon = Icons.Rounded.Share,
+        contentDescription = stringResource(R.string.media_action_share),
+        onClick = { runner.share(available) },
+        size = InfinityIconButtonSize.Compact,
+        tint = tint,
+    )
+    InfinityIconButton(
+        icon = Icons.Rounded.OpenInNew,
+        contentDescription = stringResource(R.string.media_action_open_with),
+        onClick = { runner.openWith(available) },
+        size = InfinityIconButtonSize.Compact,
+        tint = tint,
+    )
 }
 
 @Composable
@@ -727,16 +738,25 @@ internal fun MediaActionButtons(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     if (includeOpen) {
-        IconButton(onClick = { runner.openWith(available) }) {
-            Icon(Icons.Rounded.OpenInNew, contentDescription = stringResource(R.string.media_action_open_with), tint = tint)
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.OpenInNew,
+            contentDescription = stringResource(R.string.media_action_open_with),
+            onClick = { runner.openWith(available) },
+            tint = tint,
+        )
     }
-    IconButton(onClick = { runner.save(available) }) {
-        Icon(Icons.Rounded.SaveAlt, contentDescription = stringResource(R.string.media_action_save), tint = tint)
-    }
-    IconButton(onClick = { runner.share(available) }) {
-        Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.media_action_share), tint = tint)
-    }
+    InfinityIconButton(
+        icon = Icons.Rounded.SaveAlt,
+        contentDescription = stringResource(R.string.media_action_save),
+        onClick = { runner.save(available) },
+        tint = tint,
+    )
+    InfinityIconButton(
+        icon = Icons.Rounded.Share,
+        contentDescription = stringResource(R.string.media_action_share),
+        onClick = { runner.share(available) },
+        tint = tint,
+    )
 }
 
 @Composable

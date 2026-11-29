@@ -22,10 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -303,16 +305,17 @@ internal fun ModelTokenLimitSheet(
                 contentPadding = PaddingValues(horizontal = InfinitySpacing.RowHorizontal),
                 modifier = Modifier.padding(top = InfinitySpacing.Small),
             )
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.model_spec_done),
                 onClick = onDismiss,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = InfinitySpacing.RowHorizontal)
                     .padding(top = InfinitySpacing.Large)
                     .heightIn(min = InfinitySpacing.MinimumTouchTarget),
-            ) {
-                Text(stringResource(R.string.model_spec_done))
-            }
+            )
         }
     }
 }

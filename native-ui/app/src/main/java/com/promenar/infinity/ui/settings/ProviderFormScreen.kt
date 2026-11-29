@@ -4,7 +4,6 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,10 +46,8 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -59,10 +55,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.infinityPointerHand
@@ -1603,8 +1601,6 @@ private fun ProviderInterfaceSection(
     }
     InfinitySettingsSection(
         title = stringResource(R.string.provider_form_group_interface),
-        footer = if (tailnet) stringResource(R.string.provider_api_source_footer) else null,
-        typographicFooter = true,
     ) {
         state.apiSource?.let { source ->
             ProviderApiSourceRows(
@@ -1730,19 +1726,14 @@ private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFo
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(R.string.provider_form_get_key_console),
                     onClick = { actions.onOpenConsoleKeyUrl(consoleUrl) },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 26.dp).testTag("provider_form_open_console"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.provider_form_get_key_console),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
-                }
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    modifier = Modifier.testTag("provider_form_open_console"),
+                )
             }
         }
         SecretField(
@@ -1819,18 +1810,17 @@ private fun ProviderFormOpenRouterOAuthBanner(
                         )
                         Text(
                             text = stringResource(R.string.oauth_openrouter_card_subtitle),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                             color = scheme.onSurfaceVariant,
                         )
                     }
-                    FilledTonalButton(
+                    InfinityButton(
+                        text = stringResource(R.string.oauth_openrouter_btn_signin),
                         onClick = onStart,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.height(32.dp).testTag("provider_form_openrouter_oauth_btn"),
-                    ) {
-                        Text(stringResource(R.string.oauth_openrouter_btn_signin), style = MaterialTheme.typography.labelMedium)
-                    }
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        modifier = Modifier.testTag("provider_form_openrouter_oauth_btn"),
+                    )
                 }
             }
 
@@ -1868,22 +1858,20 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     }
                     if (!exchanging) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
+                            InfinityButton(
+                                text = stringResource(R.string.common_cancel),
                                 onClick = onCancel,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.weight(1f).height(34.dp),
-                            ) {
-                                Text(stringResource(R.string.common_cancel), style = MaterialTheme.typography.labelMedium)
-                            }
-                            FilledTonalButton(
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(R.string.oauth_openrouter_btn_reopen),
                                 onClick = onReopen,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.weight(1f).height(34.dp),
-                            ) {
-                                Text(stringResource(R.string.oauth_openrouter_btn_reopen), style = MaterialTheme.typography.labelMedium)
-                            }
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
@@ -1892,75 +1880,96 @@ private fun ProviderFormOpenRouterOAuthBanner(
             is OpenRouterOAuthUiState.Failed -> {
                 val isNetwork = oauthState.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED
                 val tint = if (isNetwork) domain.warning else scheme.error
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tint.copy(alpha = 0.10f))
-                        .border(0.8.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val titleText = stringResource(
+                    when (oauthState.kind) {
+                        OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> R.string.oauth_openrouter_err_network_title
+                        OpenRouterOAuthFailureKind.REJECTED -> R.string.oauth_openrouter_err_rejected
+                        OpenRouterOAuthFailureKind.STATE_MISMATCH -> R.string.oauth_openrouter_err_state
+                        OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> R.string.oauth_openrouter_err_browser
+                    },
+                )
+                if (!isNetwork) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tint.copy(alpha = 0.10f))
+                            .border(0.8.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            imageVector = if (isNetwork) Icons.Rounded.WifiOff else Icons.Rounded.ErrorOutline,
+                            imageVector = Icons.Rounded.ErrorOutline,
                             contentDescription = null,
                             tint = tint,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = stringResource(
-                                when (oauthState.kind) {
-                                    OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED -> R.string.oauth_openrouter_err_network_title
-                                    OpenRouterOAuthFailureKind.REJECTED -> R.string.oauth_openrouter_err_rejected
-                                    OpenRouterOAuthFailureKind.STATE_MISMATCH -> R.string.oauth_openrouter_err_state
-                                    OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE -> R.string.oauth_openrouter_err_browser
-                                },
-                            ),
+                            text = titleText,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        InfinityButton(
+                            text = stringResource(R.string.oauth_openrouter_btn_retry),
+                            onClick = onRetry,
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Refresh,
+                            accentOverride = tint,
+                            modifier = Modifier.testTag("provider_form_openrouter_oauth_retry_btn"),
                         )
                     }
-                    if (isNetwork) {
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tint.copy(alpha = 0.10f))
+                            .border(0.8.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WifiOff,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = titleText,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.oauth_openrouter_err_network_desc_form),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isNetwork) {
-                            OutlinedButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfinityButton(
+                                text = stringResource(R.string.oauth_openrouter_proxy_action),
                                 onClick = onOpenBuiltInProxy,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 36.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.oauth_openrouter_proxy_action),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = onRetry,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 36.dp)
-                                .testTag("provider_form_openrouter_oauth_retry_btn"),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
                                 text = stringResource(R.string.oauth_openrouter_btn_retry),
-                                style = MaterialTheme.typography.labelMedium,
-                                textAlign = TextAlign.Center,
+                                onClick = onRetry,
+                                variant = InfinityButtonVariant.AccentSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Refresh,
+                                accentOverride = tint,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("provider_form_openrouter_oauth_retry_btn"),
                             )
                         }
                     }
@@ -2014,12 +2023,13 @@ private fun ProviderFormActionsSection(
         }
         // 文字单行；窄屏大字号并排放不下时整组竖排，保存在上；去除旧软盘图标，改用⚡测试 + ✓保存。
         InfinityPillRow(modifier = Modifier.fillMaxWidth(), spacing = 10.dp) {
-            FilledTonalButton(
+            InfinityButton(
                 onClick = actions.onTestConnection,
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Large,
                 enabled = !testing && !state.isSaving && state.endpointValid &&
                     !state.protocolUnsupported && !state.legacyMigrationBlocked &&
                     !state.credentialKindMismatch && state.sessionHeaderNameValid,
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .semantics {
@@ -2027,7 +2037,11 @@ private fun ProviderFormActionsSection(
                     },
             ) {
                 if (testing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = LocalContentColor.current,
+                        strokeWidth = 2.dp,
+                    )
                 } else {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
@@ -2040,18 +2054,19 @@ private fun ProviderFormActionsSection(
                     softWrap = false,
                 )
             }
-            Button(
+            InfinityButton(
                 onClick = actions.onSave,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
                 enabled = state.endpointValid && !state.protocolUnsupported &&
                     !state.legacyMigrationBlocked && !state.credentialKindMismatch && state.sessionHeaderNameValid && !state.isSaving &&
                     state.connectionTestState != ProviderConnectionTestState.Testing,
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 if (state.isSaving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = LocalContentColor.current,
                         strokeWidth = 2.dp,
                     )
                 } else {
@@ -2086,19 +2101,20 @@ private fun LocalProviderSection(state: ProviderFormUiState, actions: ProviderFo
     InfinitySettingsSection(
         title = stringResource(R.string.settings_batch1_local_inference),
     ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Button(
-            onClick = actions.onLocalPrimaryAction,
-            enabled = !state.isSaving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.local_models_title))
+            InfinityButton(
+                text = stringResource(R.string.local_models_title),
+                onClick = actions.onLocalPrimaryAction,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
+                enabled = !state.isSaving,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            )
         }
     }
-}
 }
 
 internal fun isHttpProviderEndpoint(value: String): Boolean = runCatching {

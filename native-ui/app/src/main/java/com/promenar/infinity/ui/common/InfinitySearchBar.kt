@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -168,17 +167,13 @@ fun InfinitySearchBar(
             }
 
             if (value.isNotEmpty()) {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Clear,
+                    contentDescription = stringResource(R.string.common_cd_clear),
                     onClick = { onValueChange("") },
-                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).infinityPointerHand(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Clear,
-                        contentDescription = stringResource(R.string.common_cd_clear),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(InfinitySpacing.XLarge),
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                )
             }
         }
     }

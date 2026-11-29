@@ -49,15 +49,12 @@ import androidx.compose.material.icons.rounded.SubdirectoryArrowLeft
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,8 +95,12 @@ import com.promenar.infinity.ui.common.FilePathRoot
 import com.promenar.infinity.ui.common.FilePathRow
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderStatusMessage
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -296,13 +297,13 @@ internal fun LinuxFilesContent(
                 onBack = actions.onBack,
                 actions = {
                     if (state.ready && picker != null) {
-                        IconButton(
+                        InfinityIconButton(
+                            icon = Icons.Rounded.CreateNewFolder,
+                            contentDescription = stringResource(R.string.linux_files_new_folder),
                             onClick = { actions.onCreate(true) },
                             enabled = !state.operating && state.error == null,
                             modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_FILES_NEW),
-                        ) {
-                            Icon(Icons.Rounded.CreateNewFolder, contentDescription = stringResource(R.string.linux_files_new_folder))
-                        }
+                        )
                     } else if (state.ready) {
                         LinuxCreateButton(enabled = !state.selecting && !state.operating && state.error == null, onCreate = actions.onCreate)
                         LinuxMoreMenu(state, actions)
@@ -341,12 +342,14 @@ internal fun LinuxNotReady(runtime: LinuxRuntimeState?, onOpenEnvironment: () ->
     ) {
         // 尚未加载运行时状态时不显示入口，避免一闪而过。
         if (runtime != null) {
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.linux_files_open_environment),
                 onClick = onOpenEnvironment,
+                variant = InfinityButtonVariant.Primary,
                 modifier = Modifier
                     .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                     .testTag(UiTags.LINUX_FILES_OPEN_ENVIRONMENT),
-            ) { Text(stringResource(R.string.linux_files_open_environment)) }
+            )
         }
     }
 }
@@ -411,18 +414,17 @@ private fun LinuxSortButton(sort: LinuxFileSort, onSort: (LinuxFileSort) -> Unit
     val label = sortLabel(sort)
     val description = stringResource(R.string.linux_files_sort_cd, label)
     Box {
-        TextButton(
+        InfinityButton(
+            text = label,
             onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = InfinitySpacing.Medium),
+            variant = InfinityButtonVariant.Subtle,
+            size = InfinityButtonSize.Compact,
+            icon = Icons.AutoMirrored.Rounded.Sort,
             modifier = Modifier
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .semantics { contentDescription = description }
                 .testTag(UiTags.LINUX_FILES_SORT),
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(InfinitySpacing.XSmall))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
+        )
         InfinityDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             LinuxFileSort.entries.forEach { option ->
                 InfinityMenuItem(
@@ -452,13 +454,13 @@ private fun sortLabel(sort: LinuxFileSort): String = stringResource(
 private fun LinuxCreateButton(enabled: Boolean, onCreate: (folder: Boolean) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = stringResource(R.string.linux_files_new),
             onClick = { expanded = true },
             enabled = enabled,
             modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_FILES_NEW),
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.linux_files_new))
-        }
+        )
         InfinityDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             InfinityMenuItem(
                 text = { Text(stringResource(R.string.linux_files_new_file)) },
@@ -486,12 +488,12 @@ private fun LinuxMoreMenu(state: LinuxFilesUiState, actions: LinuxFilesActions) 
     var expanded by remember { mutableStateOf(false) }
     val hiddenState = stringResource(if (state.showHidden) R.string.linux_files_state_on else R.string.linux_files_state_off)
     Box {
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.linux_files_more),
             onClick = { expanded = true },
             modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_FILES_MORE),
-        ) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.linux_files_more))
-        }
+        )
         InfinityDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             InfinityMenuItem(
                 text = { Text(stringResource(R.string.linux_files_show_hidden)) },
@@ -851,20 +853,20 @@ private fun LinuxSelectionBar(state: LinuxFilesUiState, actions: LinuxFilesActio
         onClear = actions.onClearSelection,
         modifier = Modifier.testTag(UiTags.LINUX_FILES_SELECTION_BAR),
         topActions = {
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.SelectAll,
+                contentDescription = stringResource(R.string.linux_files_select_all),
                 onClick = actions.onSelectAll,
                 enabled = state.selection.size < state.visibleEntries.size,
                 modifier = Modifier.testTag(UiTags.LINUX_FILES_SELECT_ALL),
-            ) {
-                Icon(Icons.Rounded.SelectAll, contentDescription = stringResource(R.string.linux_files_select_all))
-            }
-            IconButton(
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Lock,
+                contentDescription = stringResource(R.string.linux_files_chmod),
                 onClick = actions.onChmod,
                 enabled = single != null && single.type != LinuxFileType.SYMLINK && !busy,
                 modifier = Modifier.testTag(UiTags.LINUX_FILES_ACTION_CHMOD),
-            ) {
-                Icon(Icons.Rounded.Lock, contentDescription = stringResource(R.string.linux_files_chmod))
-            }
+            )
         },
         extraActions = {
             DirectorySelectionAction(Icons.Rounded.FolderZip, R.string.linux_files_action_compress, !busy, actions.onCompress, UiTags.LINUX_FILES_ACTION_COMPRESS)

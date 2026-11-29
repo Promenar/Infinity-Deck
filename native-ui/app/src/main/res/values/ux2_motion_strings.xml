@@ -5,7 +5,7 @@
     <string name="motion_glass_infiltration_desc">Bleeds glow across nearby frosted edges</string>
     <string name="motion_glass_infiltration_frosted_only">Requires frosted glass material</string>
     <string name="motion_run_dock_scope">Run dock screen</string>
-    <string name="motion_run_dock_scope_desc">Shows the output-rate waveform; blinks while awaiting approval</string>
+    <string name="motion_run_dock_scope_desc">Shows output waveform and approval blink</string>
     <string name="motion_scope_digits">Show numbers</string>
-    <string name="motion_scope_digits_desc">First-token wait, tokens per second, tool rounds and average rate</string>
+    <string name="motion_scope_digits_desc">Shows latency, speed, and rounds</string>
 </resources>

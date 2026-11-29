@@ -172,7 +172,6 @@ internal fun SessionScopeSection(
                 testTagPrefix = "session_scope_collection",
                 enabled = ragOptions.enableDocs,
             )
-            SessionPermissionNote(stringResource(R.string.perm_docs_footer))
         }
         SessionPermission.ActiveMemory -> InfinityBottomSheet(
             show = true, onDismiss = { editing = null }, title = stringResource(R.string.perm_active_memory), scrollContent = true,

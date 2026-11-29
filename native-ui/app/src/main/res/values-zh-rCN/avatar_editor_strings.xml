@@ -4,7 +4,7 @@
     <string name="avatar_editor_done">完成</string>
     <string name="avatar_editor_close">关闭</string>
     <string name="avatar_editor_saving">正在保存</string>
-    <string name="avatar_editor_hint">拖动移动 · 双指缩放 · 双击切换铺满与放大</string>
+    <string name="avatar_editor_hint">拖动或双指缩放调整取景</string>
     <string name="avatar_editor_viewport">头像取景区，拖动移动，双指缩放</string>
     <string name="avatar_editor_preview_profile">资料页</string>
     <string name="avatar_editor_preview_list">列表</string>

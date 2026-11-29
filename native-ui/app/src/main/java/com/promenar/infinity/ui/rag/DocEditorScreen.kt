@@ -10,7 +10,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import com.promenar.infinity.ui.theme.InfinityMotion
 import android.content.ClipData
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import android.content.ClipboardManager
@@ -55,14 +59,11 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -389,7 +390,7 @@ fun DocEditorScreenContent(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
+                    InfinityIconButton(
                         onClick = actions.onRequestBack,
                         modifier = Modifier
                             .size(InfinitySpacing.MinimumTouchTarget)
@@ -425,23 +426,20 @@ fun DocEditorScreenContent(
                                 )
                             }
                         } else {
-                            IconButton(
+                            InfinityIconButton(
+                                icon = Icons.Rounded.Save,
+                                contentDescription = stringResource(R.string.common_cd_save),
                                 onClick = actions.onSave,
                                 enabled = canSave,
+                                tint = if (canSave) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier
                                     .size(InfinitySpacing.MinimumTouchTarget)
                                     .testTagCompat(UiTags.DOC_EDITOR_SAVE),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Save,
-                                    contentDescription = stringResource(R.string.common_cd_save),
-                                    tint = if (canSave) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
+                            )
                         }
                     }
                 },
@@ -1054,29 +1052,57 @@ private fun PerformanceProtectedPane(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Column(
-                modifier = Modifier.padding(InfinitySpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-            ) {
-                Text(
-                    text = stringResource(R.string.doc_editor_performance_protected_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.doc_editor_performance_protected_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(
-                    onClick = onCopyFullContent,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
-                        .testTagCompat(UiTags.DOC_EDITOR_COPY_PROTECTED_FULL),
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                    Spacer(Modifier.width(InfinitySpacing.Small))
-                    Text(stringResource(R.string.doc_editor_copy_full_content))
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(InfinitySpacing.Medium)) {
+                val stackAction = LocalDensity.current.fontScale >= 1.3f && maxWidth < 360.dp
+                val copyButton: @Composable (Modifier) -> Unit = { actionModifier ->
+                    InfinityButton(
+                        text = stringResource(R.string.doc_editor_copy_full_content),
+                        onClick = onCopyFullContent,
+                        variant = InfinityButtonVariant.Outline,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = actionModifier
+                            .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
+                            .testTagCompat(UiTags.DOC_EDITOR_COPY_PROTECTED_FULL),
+                    )
+                }
+                if (stackAction) {
+                    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
+                        Text(
+                            text = stringResource(R.string.doc_editor_performance_protected_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.doc_editor_performance_protected_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        copyButton(Modifier.align(Alignment.End))
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.doc_editor_performance_protected_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.doc_editor_performance_protected_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        copyButton(Modifier)
+                    }
                 }
             }
         }
@@ -1112,16 +1138,16 @@ private fun LoadErrorState(onRetry: () -> Unit, modifier: Modifier = Modifier) {
         tag = UiTags.DOC_EDITOR_STATE_LOAD_ERROR,
         modifier = modifier,
     ) {
-        Button(
+        InfinityButton(
+            text = stringResource(R.string.doc_editor_retry_load),
             onClick = onRetry,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
+            icon = Icons.Rounded.Refresh,
             modifier = Modifier
                 .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
                 .testTagCompat(UiTags.DOC_EDITOR_RETRY_LOAD),
-        ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null)
-            Spacer(Modifier.width(InfinitySpacing.Small))
-            Text(stringResource(R.string.doc_editor_retry_load))
-        }
+        )
     }
 }
 
@@ -1134,14 +1160,15 @@ private fun NotFoundState(onRetry: () -> Unit, modifier: Modifier = Modifier) {
         tag = UiTags.DOC_EDITOR_STATE_NOT_FOUND,
         modifier = modifier,
     ) {
-        OutlinedButton(
+        InfinityButton(
+            text = stringResource(R.string.doc_editor_retry_load),
             onClick = onRetry,
+            variant = InfinityButtonVariant.Outline,
+            size = InfinityButtonSize.Standard,
             modifier = Modifier
                 .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
                 .testTagCompat(UiTags.DOC_EDITOR_RETRY_LOAD),
-        ) {
-            Text(stringResource(R.string.doc_editor_retry_load))
-        }
+        )
     }
 }
 
@@ -1156,7 +1183,7 @@ private fun MetadataOnlyState(
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         DocumentIdentityReadOnly(editor)
-        if (!editor.warningDismissed) {
+        if (!editor.warningDismissed && editor.readonlyReason == DocEditorReadonlyReason.UnsupportedContent) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -1173,29 +1200,20 @@ private fun MetadataOnlyState(
                     )
                     Spacer(Modifier.width(InfinitySpacing.Small))
                     Text(
-                        text = stringResource(
-                            if (editor.readonlyReason == DocEditorReadonlyReason.UnsupportedContent) {
-                                R.string.doc_editor_unsupported_content_warning
-                            } else {
-                                R.string.doc_editor_large_file_warning
-                            },
-                        ),
+                        text = stringResource(R.string.doc_editor_unsupported_content_warning),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.doc_editor_dismiss),
                         onClick = onDismissWarning,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier
                             .size(InfinitySpacing.MinimumTouchTarget)
                             .testTagCompat(UiTags.DOC_EDITOR_WARNING_DISMISS),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.doc_editor_dismiss),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -1304,6 +1322,7 @@ private fun SaveNotice(
     onSecondary: (() -> Unit)? = null,
     compact: Boolean = false,
 ) {
+    val hasSecondary = secondaryLabel != null && secondaryTag != null && onSecondary != null
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1311,75 +1330,110 @@ private fun SaveNotice(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = InfinitySpacing.Medium,
-                vertical = if (compact) InfinitySpacing.Small else InfinitySpacing.Medium,
-            ),
-            // 紧凑恢复态只压缩标题/说明/操作组之间的间隔；两个恢复按钮仍保留 8dp 间隔。
-            verticalArrangement = Arrangement.spacedBy(
-                if (compact) InfinitySpacing.XSmall else InfinitySpacing.Small,
-            ),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = InfinitySpacing.Medium,
+                    vertical = if (compact) InfinitySpacing.Small else InfinitySpacing.Medium,
+                ),
         ) {
-            Text(
-                text = title,
-                modifier = Modifier.semantics {
-                    liveRegion = LiveRegionMode.Assertive
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val primaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
-                Button(
+            val fontScale = LocalDensity.current.fontScale
+            val availableWidthDp = maxWidth.value
+            val inlineSingleAction = !hasSecondary && fontScale < 1.3f && maxWidth >= 320.dp
+            val primaryButton: @Composable (Modifier, InfinityButtonSize) -> Unit = { buttonModifier, size ->
+                InfinityButton(
+                    text = primaryLabel,
                     onClick = onPrimary,
+                    variant = InfinityButtonVariant.Primary,
+                    size = size,
+                    icon = primaryIcon,
                     modifier = buttonModifier
                         .testTagCompat(primaryTag)
                         .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget),
-                ) {
-                    Icon(primaryIcon, contentDescription = null)
-                    Spacer(Modifier.width(InfinitySpacing.Small))
-                    Text(primaryLabel)
-                }
-            }
-            val secondaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
-                if (secondaryLabel != null && secondaryTag != null && onSecondary != null) {
-                    OutlinedButton(
-                        onClick = onSecondary,
-                        modifier = buttonModifier
-                            .testTagCompat(secondaryTag)
-                            .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
-                        Spacer(Modifier.width(InfinitySpacing.Small))
-                        Text(secondaryLabel)
-                    }
-                }
-            }
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val stackActions = shouldStackDocEditorNoticeActions(
-                    availableWidthDp = maxWidth.value,
-                    fontScale = LocalDensity.current.fontScale,
                 )
-                if (stackActions) {
+            }
+            if (inlineSingleAction) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
                     ) {
-                        primaryButton(Modifier.fillMaxWidth())
-                        secondaryButton(Modifier.fillMaxWidth())
+                        Text(
+                            text = title,
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Assertive
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                    ) {
-                        primaryButton(Modifier)
-                        secondaryButton(Modifier)
+                    primaryButton(Modifier, InfinityButtonSize.Compact)
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    // 紧凑恢复态只压缩标题/说明/操作组之间的间隔；两个恢复按钮仍保留 8dp 间隔。
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (compact) InfinitySpacing.XSmall else InfinitySpacing.Small,
+                    ),
+                ) {
+                    Text(
+                        text = title,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Assertive
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val secondaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
+                        if (secondaryLabel != null && secondaryTag != null && onSecondary != null) {
+                            InfinityButton(
+                                text = secondaryLabel,
+                                onClick = onSecondary,
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Standard,
+                                icon = Icons.Rounded.Refresh,
+                                modifier = buttonModifier
+                                    .testTagCompat(secondaryTag)
+                                    .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget),
+                            )
+                        }
+                    }
+                    val stackActions = shouldStackDocEditorNoticeActions(
+                        availableWidthDp = availableWidthDp,
+                        fontScale = fontScale,
+                    )
+                    if (stackActions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                        ) {
+                            primaryButton(Modifier.fillMaxWidth(), InfinityButtonSize.Standard)
+                            secondaryButton(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                        ) {
+                            primaryButton(Modifier, InfinityButtonSize.Standard)
+                            secondaryButton(Modifier)
+                        }
                     }
                 }
             }
@@ -1412,8 +1466,7 @@ private fun EditorStatusBar(
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         val statistics = stringResource(
-            R.string.doc_editor_statistics,
-            stringResource(R.string.doc_editor_utf8),
+            R.string.doc_editor_word_char_stats,
             editor.wordCount,
             editor.content.length,
         )
@@ -1511,15 +1564,15 @@ private fun PendingIndexNotice(onRetry: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onRetry) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    // 明确这一个“重试”对应的是索引队列，而不是保存/加载重试；
-                    // 该描述也是辅助功能与测试稳定定位的唯一可操作节点。
-                    contentDescription = retryPendingIndexDescription,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                // 明确这一个“重试”对应的是索引队列，而不是保存/加载重试；
+                // 该描述也是辅助功能与测试稳定定位的唯一可操作节点。
+                contentDescription = retryPendingIndexDescription,
+                onClick = onRetry,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+            )
         }
     }
 }

@@ -478,9 +478,7 @@ private fun LibraryGraphConfirmDialog(viewModel: LibraryViewModel) {
         message = stringResource(
             R.string.library_graph_confirm_message,
             model,
-            estimate.chunks,
             estimate.calls,
-            java.text.NumberFormat.getIntegerInstance().format(estimate.maxOutputTokens),
         ),
         confirmText = stringResource(R.string.library_graph_confirm_start),
         onConfirm = viewModel::confirmGraphExtraction,

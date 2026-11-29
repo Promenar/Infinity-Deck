@@ -35,18 +35,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Functions
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,12 +81,16 @@ import com.promenar.infinity.domain.export.SessionExportEstimate
 import com.promenar.infinity.domain.export.SessionExportFormat
 import com.promenar.infinity.ui.common.ContentSegment
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
-import com.promenar.infinity.ui.common.InfinitySectionFooterCard
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -274,7 +274,7 @@ private fun InspectionRichMarkdownChunk(markdown: String) {
                 is ContentSegment.PlantUml -> RecordingDiagramFallbackCard(
                     icon = Icons.Rounded.Schema,
                     badge = "PlantUML",
-                    title = "结构图预览",
+                    title = stringResource(R.string.recording_rich_diagram_preview),
                     source = segment.content,
                 )
             }
@@ -620,29 +620,6 @@ internal fun RecordingRichInlineEditor(
                 shape = RoundedCornerShape(16.dp),
                 modifier = contentBoxModifier,
             )
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.recording_rich_format_hint),
-                        style = InfinityTypography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         } else {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -663,8 +640,8 @@ internal fun RecordingRichInlineEditor(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = stringResource(R.string.recording_rich_format_hint),
-                            style = InfinityTypography.bodyMedium,
+                            text = stringResource(R.string.recording_rich_preview_empty),
+                            style = InfinityTypography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -827,29 +804,6 @@ internal fun RecordingExportSheetContent(
 
         RecordingExportEstimateBox(state = state)
 
-        val footer = recordingExportFooterText(state.format)
-        if (footer != null) {
-            InfinitySectionFooterCard(
-                text = footer.keepCjkTailTogether(),
-                selectable = false,
-            )
-        }
-
-        if (state.exporting) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text(
-                    text = stringResource(R.string.session_export_running, recordingExportFormatLongLabel(state.format)),
-                    style = InfinityTypography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-
         state.error?.let { message ->
             Row(
                 modifier = Modifier
@@ -876,6 +830,7 @@ internal fun RecordingExportSheetContent(
 
         RecordingExportFooterActions(
             exporting = state.exporting,
+            format = state.format,
             enabled = state.hasOrganized || state.hasRaw,
             onSave = onSave,
             onShare = onShare,
@@ -966,6 +921,7 @@ private fun RecordingExportEstimateBox(state: RecordingExportSheetState) {
 @Composable
 private fun RecordingExportFooterActions(
     exporting: Boolean,
+    format: SessionExportFormat,
     enabled: Boolean,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -974,37 +930,45 @@ private fun RecordingExportFooterActions(
     if (exporting) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
-            OutlinedButton(onClick = onCancel) {
-                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.session_export_cancel))
-            }
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+                text = stringResource(R.string.session_export_running, recordingExportFormatLongLabel(format)),
+                style = InfinityTypography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            InfinityButton(
+                text = stringResource(R.string.session_export_cancel),
+                onClick = onCancel,
+                variant = InfinityButtonVariant.Outline,
+                size = InfinityButtonSize.Compact,
+                icon = Icons.Rounded.Close,
+            )
         }
     } else {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
-            OutlinedButton(
+            InfinityButton(
+                text = stringResource(R.string.session_export_save),
                 onClick = onSave,
+                variant = InfinityButtonVariant.Outline,
+                icon = Icons.Rounded.FolderOpen,
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.session_export_save), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Button(
+            )
+            InfinityButton(
+                text = stringResource(R.string.session_export_share),
                 onClick = onShare,
+                variant = InfinityButtonVariant.Primary,
+                icon = Icons.Rounded.Share,
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.session_export_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            )
         }
     }
 }
@@ -1036,15 +1000,6 @@ private fun recordingExportScopeLabel(scope: RecordingExportScope): String = str
         RecordingExportScope.RAW_ONLY -> R.string.recording_export_scope_raw
     },
 )
-
-@Composable
-private fun recordingExportFooterText(format: SessionExportFormat): String? = when (format) {
-    SessionExportFormat.PNG -> stringResource(R.string.recording_export_footer_png, EXPORT_BASE_WIDTH_PX)
-    SessionExportFormat.PDF -> stringResource(R.string.recording_export_footer_pdf)
-    SessionExportFormat.MARKDOWN -> stringResource(R.string.recording_export_footer_md)
-    SessionExportFormat.HTML -> stringResource(R.string.recording_export_footer_html)
-    SessionExportFormat.TXT -> stringResource(R.string.recording_export_footer_txt)
-}
 
 private const val EXPORT_BASE_WIDTH_PX = 1440
 
@@ -1135,12 +1090,18 @@ internal fun ProtoRichSummaryNarrowDarkPreview() {
                         style = InfinityTypography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = {}, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "编辑整理稿", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = {}, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.IosShare, contentDescription = "导出文档", modifier = Modifier.size(18.dp))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Edit,
+                        contentDescription = "编辑整理稿",
+                        onClick = {},
+                        size = InfinityIconButtonSize.Compact,
+                    )
+                    InfinityIconButton(
+                        icon = Icons.Rounded.IosShare,
+                        contentDescription = "导出文档",
+                        onClick = {},
+                        size = InfinityIconButtonSize.Compact,
+                    )
                 }
                 RecordingProvenanceRow(
                     source = ProtoOrganizeSource,

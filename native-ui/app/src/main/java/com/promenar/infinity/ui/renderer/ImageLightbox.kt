@@ -53,9 +53,7 @@ import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -98,6 +96,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -315,17 +314,13 @@ fun ImageLightboxGallery(
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
                 ) {
-                    FilledTonalIconButton(
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.media_action_previous),
                         onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex - 1).coerceAtLeast(0)) } },
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = pillSurface,
-                            contentColor = overlayTint,
-                        ),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = stringResource(R.string.media_action_previous))
-                    }
+                        tint = overlayTint,
+                        modifier = Modifier.clip(CircleShape).background(pillSurface),
+                    )
                 }
                 AnimatedVisibility(
                     visible = showChrome && currentIndex < pages.lastIndex,
@@ -333,17 +328,13 @@ fun ImageLightboxGallery(
                     exit = fadeOut(if (reduceMotion) snap() else tween(InfinityMotion.DurationShort)),
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
                 ) {
-                    FilledTonalIconButton(
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.media_action_next),
                         onClick = { scope.launch { pagerState.animateScrollToPage((currentIndex + 1).coerceAtMost(pages.lastIndex)) } },
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = pillSurface,
-                            contentColor = overlayTint,
-                        ),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = stringResource(R.string.media_action_next))
-                    }
+                        tint = overlayTint,
+                        modifier = Modifier.clip(CircleShape).background(pillSurface),
+                    )
                 }
             }
 
@@ -649,21 +640,13 @@ private fun LightboxTopBar(
                     )
                 }
             }
-            FilledTonalIconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.media_action_close),
                 onClick = onDismiss,
-                modifier = Modifier.size(40.dp),
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = pillSurface,
-                    contentColor = overlayTint,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.media_action_close),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+                tint = overlayTint,
+                modifier = Modifier.clip(CircleShape).background(pillSurface),
+            )
         }
     }
 }
@@ -822,7 +805,7 @@ private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
     val bitmap = loadImageBitmap(context, imageUrl)
     if (bitmap == null) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.media_toast_load_image_failed), Toast.LENGTH_SHORT).show()
         }
         return
     }
@@ -854,11 +837,11 @@ private suspend fun saveImageToGallery(context: Context, imageUrl: String) {
                 resolver.update(uri, contentValues, null, null)
             }
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Saved to Pictures/Infinity Deck", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.media_toast_saved_to_photos), Toast.LENGTH_SHORT).show()
             }
         } else {
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Failed to save", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.media_toast_save_failed), Toast.LENGTH_SHORT).show()
             }
         }
         bitmap.recycle()
@@ -869,7 +852,7 @@ private suspend fun shareImage(context: Context, imageUrl: String) {
     val bitmap = loadImageBitmap(context, imageUrl)
     if (bitmap == null) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.media_toast_load_image_failed), Toast.LENGTH_SHORT).show()
         }
         return
     }
@@ -908,14 +891,14 @@ private suspend fun shareImage(context: Context, imageUrl: String) {
             }
             withContext(Dispatchers.Main) {
                 context.startActivity(
-                    Intent.createChooser(shareIntent, "Share image")
+                    Intent.createChooser(shareIntent, context.getString(R.string.media_share_image_chooser))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
         } else {
             bitmap.recycle()
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Failed to share", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.media_toast_share_failed), Toast.LENGTH_SHORT).show()
             }
             return@withContext
         }

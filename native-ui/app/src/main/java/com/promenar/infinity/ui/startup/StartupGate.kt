@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +29,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 
 object StartupGateTags {
     const val ROOT = "startup-gate"
@@ -93,21 +95,24 @@ fun StartupGate(
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
+                        InfinityButton(
+                            text = stringResource(R.string.startup_retry),
                             onClick = onRetry,
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Large,
+                            icon = Icons.Rounded.Refresh,
                             modifier = Modifier
                                 .testTag(StartupGateTags.RETRY)
                                 .heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null)
-                            Spacer(Modifier.size(8.dp))
-                            Text(stringResource(R.string.startup_retry))
-                        }
+                        )
                         if (onExportDiagnostics != null) {
-                            androidx.compose.material3.OutlinedButton(
+                            InfinityButton(
+                                text = stringResource(R.string.startup_blocked_export),
                                 onClick = onExportDiagnostics,
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Large,
                                 modifier = Modifier.testTag(StartupGateTags.EXPORT).heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.startup_blocked_export)) }
+                            )
                         }
                     }
                 }
@@ -126,10 +131,13 @@ fun StartupGate(
             title = stringResource(R.string.startup_dual_database_title),
             message = state.summary,
             action = {
-                Button(
+                InfinityButton(
+                    text = stringResource(R.string.startup_dual_database_action),
                     onClick = onRecoverBothDatabases,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Large,
                     modifier = Modifier.testTag(StartupGateTags.RECOVER_BOTH).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.startup_dual_database_action)) }
+                )
             },
         )
         is BackupStartupState.DualDatabaseRecoveryBlocked -> StartupStatusSurface(
@@ -145,11 +153,14 @@ fun StartupGate(
             title = stringResource(R.string.startup_dual_database_blocked_title),
             message = state.detail,
             action = {
-                Button(onClick = onRetry, modifier = Modifier.testTag(StartupGateTags.RETRY).heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.startup_retry))
-                }
+                InfinityButton(
+                    text = stringResource(R.string.startup_retry),
+                    onClick = onRetry,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Large,
+                    icon = Icons.Rounded.Refresh,
+                    modifier = Modifier.testTag(StartupGateTags.RETRY).heightIn(min = 48.dp),
+                )
             },
         )
     }

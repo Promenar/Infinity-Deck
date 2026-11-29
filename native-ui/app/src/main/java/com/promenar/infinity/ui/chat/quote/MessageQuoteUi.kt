@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +65,9 @@ import com.promenar.infinity.data.chat.queue.ComposerQuoteDraft
 import com.promenar.infinity.data.chat.queue.ComposerQuotes
 import com.promenar.infinity.data.model.MessageQuote
 import com.promenar.infinity.ui.common.InfinityDisclosureRow
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.forInput
@@ -299,8 +301,14 @@ private fun ComposerQuoteCard(
                 },
             )
         }
-        IconButton(onClick = onRemove, modifier = Modifier.size(48.dp).testTag(UiTags.chatQuoteRemove(quote.id))) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.ux2_quote_remove_cd), modifier = Modifier.size(18.dp),
+        InfinityIconButton(
+            onClick = onRemove,
+            variant = InfinityIconButtonVariant.Ghost,
+            size = InfinityIconButtonSize.Standard,
+            contentDescription = stringResource(R.string.ux2_quote_remove_cd),
+            modifier = Modifier.size(48.dp).testTag(UiTags.chatQuoteRemove(quote.id)),
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

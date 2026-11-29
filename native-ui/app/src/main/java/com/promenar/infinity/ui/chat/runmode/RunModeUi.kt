@@ -430,9 +430,14 @@ fun RunModeCheckpointContent(
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             is RunModeCheckpointStage.RepairFailed -> {
+                val repairBody = when {
+                    !stage.canReset -> stringResource(R.string.run_mode_rebuild_failed_body)
+                    stage.loss != null -> ""
+                    else -> stringResource(R.string.run_mode_repair_failed_body)
+                }
                 Heading(
                     if (stage.canReset) R.string.run_mode_repair_failed_title else R.string.run_mode_rebuild_failed_title,
-                    stringResource(if (stage.canReset) R.string.run_mode_repair_failed_body else R.string.run_mode_rebuild_failed_body),
+                    repairBody,
                 )
                 stage.failure?.let { failure ->
                     Text(stringResource(linuxFailureText(failure.code)), style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.error)

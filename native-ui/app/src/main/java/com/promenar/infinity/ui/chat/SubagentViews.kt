@@ -50,16 +50,11 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.automirrored.rounded.CallMade
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,7 +81,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.data.subagent.SubagentApproval
 import com.promenar.infinity.data.subagent.SubagentApprovalBroker
 import com.promenar.infinity.data.subagent.SubagentBatch
@@ -230,15 +231,14 @@ internal fun SubagentGroupCardContent(
             ) {
                 heldDetach?.let { detachAction ->
                     val detachLabel = stringResource(R.string.subagent_detach_cd)
-                    FilledTonalButton(
+                    InfinityButton(
+                        text = stringResource(R.string.subagent_detach),
                         onClick = detachAction,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.height(32.dp).semantics { contentDescription = detachLabel }.testTag("CHAT_SUBAGENT_DETACH"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.CallMade, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.subagent_detach), style = InfinityTypography.labelLarge)
-                    }
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.AutoMirrored.Rounded.CallMade,
+                        modifier = Modifier.semantics { contentDescription = detachLabel }.testTag("CHAT_SUBAGENT_DETACH"),
+                    )
                 }
             }
         }
@@ -299,8 +299,14 @@ private fun SubagentRunRow(run: SubagentRun, now: Long, modelName: String, onCli
             ) {
                 heldStop?.let { stopAction ->
                     val stopLabel = stringResource(R.string.subagent_stop_cd, name)
-                    IconButton(onClick = stopAction, modifier = Modifier.size(40.dp).testTag("CHAT_SUBAGENT_STOP")) {
-                        Icon(Icons.Rounded.StopCircle, contentDescription = stopLabel, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    InfinityIconButton(
+                        onClick = stopAction,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stopLabel,
+                        modifier = Modifier.size(40.dp).testTag("CHAT_SUBAGENT_STOP"),
+                    ) {
+                        Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -687,11 +693,33 @@ fun SubagentViewerScreen(
             }
         }
     }
+    val activeStop = run?.let { current ->
+        onStop?.takeIf { current.status.isActive && current.id.isNotEmpty() }?.let { stop -> { stop(current) } }
+    }
+    val heldViewerStop = rememberLastNonNull(activeStop, key = "subagent-viewer-stop-${run?.id.orEmpty()}")
     InfinityPageLayout(
         title = run?.let { subagentName(it.preset, it.index) } ?: stringResource(R.string.subagent_group_single),
         onBack = onBack,
         scrollable = false,
         imePadding = false,
+        actions = {
+            AnimatedVisibility(
+                visible = activeStop != null && heldViewerStop != null,
+                enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
+                exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
+            ) {
+                heldViewerStop?.let { stopAction ->
+                    InfinityButton(
+                        text = stringResource(R.string.subagent_viewer_stop),
+                        onClick = stopAction,
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.StopCircle,
+                        modifier = Modifier.padding(end = 8.dp).testTag("SUBAGENT_VIEWER_FOOTER"),
+                    )
+                }
+            }
+        },
     ) {
         if (run == null) {
             if (loading) return@InfinityPageLayout
@@ -700,15 +728,6 @@ fun SubagentViewerScreen(
         }
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             SubagentViewerContent(run, modelName(run.modelId), now = clock)
-        }
-        val activeStop = onStop?.takeIf { run.status.isActive && run.id.isNotEmpty() }?.let { stop -> { stop(run) } }
-        val heldViewerStop = rememberLastNonNull(activeStop, key = "subagent-viewer-stop-${run.id}")
-        AnimatedVisibility(
-            visible = activeStop != null && heldViewerStop != null,
-            enter = InfinityMotion.expandIn,
-            exit = InfinityMotion.shrinkOut,
-        ) {
-            heldViewerStop?.let { SubagentViewerFooter(onStop = it) }
         }
     }
 }
@@ -858,20 +877,18 @@ private fun SubagentToolStep(step: SubagentTimelineItem.Tool, running: Boolean) 
     }
 }
 
-/** 查看页底部：子代理运行中时只给一个停止按钮。 */
+/** 查看页停止动作条（供预览与兼容引用使用）。 */
 @Composable
 internal fun SubagentViewerFooter(onStop: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium).testTag("SUBAGENT_VIEWER_FOOTER"), horizontalArrangement = Arrangement.End) {
-        OutlinedButton(
+        InfinityButton(
+            text = stringResource(R.string.subagent_viewer_stop),
             onClick = onStop,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-            modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget),
-        ) {
-            Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.subagent_viewer_stop))
-        }
+            variant = InfinityButtonVariant.DestructiveSurface,
+            size = InfinityButtonSize.Standard,
+            icon = Icons.Rounded.StopCircle,
+            modifier = Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget),
+        )
     }
 }
 

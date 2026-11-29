@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.files
 
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.IndexingIndicator
 import androidx.compose.animation.AnimatedVisibility
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -519,17 +519,14 @@ private fun RowMenuButton(item: FileItem, enabled: Boolean, menu: @Composable Co
         label = "fm_row_menu_alpha",
     )
     Box {
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.fm_item_actions, item.name),
             onClick = { open = true },
             enabled = enabled,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.alpha(alpha).testTag(UiTags.fmRowMenu(item.ref.path)),
-        ) {
-            Icon(
-                Icons.Rounded.MoreVert,
-                contentDescription = stringResource(R.string.fm_item_actions, item.name),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        )
         InfinityDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },

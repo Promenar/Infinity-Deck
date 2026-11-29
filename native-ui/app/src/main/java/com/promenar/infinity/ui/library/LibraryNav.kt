@@ -13,6 +13,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.infinityContextClickable
 import com.promenar.infinity.ui.common.infinityPointerHand
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +57,6 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -634,7 +634,10 @@ internal fun LibraryAskField(
 /** 展开 / 还原按钮，外观与对话页会话顶栏的展开按钮一致：未展开“←|”，展开后“|→”。 */
 @Composable
 internal fun LibraryExpandButton(expanded: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(LibraryTags.EXPAND)) {
+    InfinityIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(LibraryTags.EXPAND),
+    ) {
         Icon(
             imageVector = Icons.Rounded.Start,
             contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),

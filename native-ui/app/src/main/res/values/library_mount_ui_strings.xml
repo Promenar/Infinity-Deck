@@ -6,7 +6,7 @@
     <string name="library_mounts_empty_hint">Kept when chats are deleted; any chat can use them.</string>
     <string name="library_mounts_attach_section">From Library</string>
     <string name="library_mounts_attach_hint">Uses existing access</string>
-    <string name="library_mounts_attach_desc">Use in this chat at /mnt/%1$s/</string>
+    <string name="library_mounts_attach_desc">Attach to this chat</string>
     <plurals name="library_mounts_remove_references">
         <item quantity="one">%1$d chat uses this folder. Its reference stays and keeps working there.</item>
         <item quantity="other">%1$d chats use this folder. Their references stay and keep working there.</item>

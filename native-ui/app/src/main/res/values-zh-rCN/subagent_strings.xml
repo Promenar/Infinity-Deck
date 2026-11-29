@@ -11,7 +11,7 @@
     <string name="subagent_preset_explorer">探索者 %1$d</string>
     <string name="subagent_default_name">子代理 %1$d</string>
     <string name="subagent_group_single">子代理</string>
-    <plurals name="subagent_group_parallel"><item quantity="other">%1$d 个子代理并行</item></plurals>
+    <plurals name="subagent_group_parallel"><item quantity="other">%1$d 个子代理</item></plurals>
     <string name="subagent_status_starting">正在启动</string>
     <string name="subagent_status_thinking">思考中 · 第 %1$d/%2$d 步</string>
     <string name="subagent_status_tool">正在调用 %1$s · 第 %2$d/%3$d 步</string>
@@ -21,7 +21,7 @@
     <string name="subagent_status_cancelled">已停止</string>
     <string name="subagent_status_interrupted">已中断</string>
     <string name="subagent_open_cd">查看子代理过程</string>
-    <string name="subagent_viewer_task_section">主智能体交给它的任务</string>
+    <string name="subagent_viewer_task_section">任务</string>
     <string name="subagent_viewer_profile">工具档位</string>
     <string name="subagent_profile_read_only">只读</string>
     <string name="subagent_profile_inherit">沿用会话工具</string>
@@ -30,7 +30,7 @@
     <string name="subagent_viewer_usage">用量</string>
     <string name="subagent_viewer_timeline">过程</string>
     <string name="subagent_viewer_timeline_empty">尚无步骤</string>
-    <string name="subagent_viewer_result">交回主智能体的结果</string>
+    <string name="subagent_viewer_result">返回结果</string>
     <string name="subagent_viewer_no_result">尚无结果</string>
     <string name="subagent_viewer_missing">该子代理记录已不存在。</string>
     <string name="chat_step_subagent_name">子代理</string>
@@ -55,7 +55,7 @@
     <string name="subagent_status_tool_open">正在调用 %1$s · 第 %2$d 步</string>
     <string name="subagent_status_wrapping_up_step">收尾中 · 第 %1$d 步</string>
     <string name="subagent_status_stopped">已停止 · %1$s</string>
-    <string name="subagent_wait_remaining">主会话等待中 · 剩 %1$s</string>
+    <string name="subagent_wait_remaining">等待 · 剩 %1$s</string>
     <string name="subagent_running_background">后台运行</string>
     <string name="subagent_detach">转入后台</string>
     <string name="subagent_detach_cd">转入后台，主会话继续</string>

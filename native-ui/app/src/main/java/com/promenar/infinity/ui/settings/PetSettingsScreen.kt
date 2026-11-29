@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.Manifest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -52,7 +51,6 @@ import com.promenar.infinity.ui.common.ModelSelectionUiModel
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.pet.petMicrophoneGranted
-import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,9 +132,8 @@ fun PetSettingsScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
         ) {
-            InfinitySettingsGroup(footer = stringResource(R.string.pet_settings_enabled_footer)) {
+            InfinitySettingsGroup {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_enabled),
                     checked = enabled,
@@ -191,10 +188,10 @@ fun PetSettingsScreen(onBack: () -> Unit) {
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.pet_settings_play_section),
-                footer = stringResource(R.string.pet_settings_play_footer),
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_fling),
+                    description = stringResource(R.string.pet_settings_fling_desc),
                     checked = flingEnabled,
                     onCheckedChange = preferences::setFlingGestureEnabled,
                 )
@@ -229,6 +226,7 @@ fun PetSettingsScreen(onBack: () -> Unit) {
                 InfinityGroupDivider()
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_blow),
+                    description = stringResource(R.string.pet_settings_blow_desc),
                     // 权限不随备份迁移：恢复到新设备后没有权限时显示为关闭。
                     checked = blowEnabled && petMicrophoneGranted(context),
                     onCheckedChange = { wanted ->
@@ -240,7 +238,7 @@ fun PetSettingsScreen(onBack: () -> Unit) {
                     },
                 )
             }
-            InfinitySettingsGroup(footer = stringResource(R.string.pet_settings_video_footer)) {
+            InfinitySettingsGroup {
                 SettingsToggle(
                     title = stringResource(R.string.pet_settings_video_enabled),
                     checked = videoEnabled,
@@ -308,7 +306,7 @@ private fun PetPackagesSection(
 ) {
     InfinitySettingsSection(
         title = stringResource(R.string.pet_settings_packages_section),
-        footer = stringResource(R.string.pet_settings_packages_footer),
+        footer = if (pets.isEmpty()) stringResource(R.string.pet_settings_packages_footer) else null,
     ) {
         pets.forEach { pet ->
             var menu by remember(pet.id) { mutableStateOf(false) }

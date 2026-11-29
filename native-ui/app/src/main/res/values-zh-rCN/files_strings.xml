@@ -78,9 +78,9 @@
     <string name="fm_source_project_workspace">项目工作区</string>
     <string name="fm_source_retained_workspace">保留工作区</string>
     <string name="fm_source_external_folder">外部文件夹</string>
-    <string name="fm_source_external_folder_readonly">外部文件夹 · 只读</string>
-    <string name="fm_source_sftp_remote">远程 SFTP · 可归档</string>
-    <string name="fm_source_sftp_remote_readonly">远程 SFTP · 只读</string>
+    <string name="fm_source_external_folder_readonly">外部 · 只读</string>
+    <string name="fm_source_sftp_remote">SFTP · 可归档</string>
+    <string name="fm_source_sftp_remote_readonly">SFTP · 只读</string>
     <string name="fm_source_shared_storage">共享存储</string>
     <string name="fm_source_linux_home">Linux 主目录</string>
     <string name="fm_source_storage">知识文档</string>
@@ -126,7 +126,6 @@
     <!-- 预览 -->
     <string name="fm_preview_back">返回列表</string>
     <string name="fm_preview_truncated">仅显示开头部分</string>
-    <string name="fm_preview_audio">音频</string>
     <string name="fm_preview_video">视频</string>
     <string name="fm_preview_pdf">PDF 文档</string>
     <plurals name="fm_pdf_pages">
@@ -164,10 +163,10 @@
     <string name="fm_info_origin_builtin_sessions">会话私有工作区汇总</string>
     <string name="fm_info_origin_retained_session">保留的会话文件夹（不进备份，卸载删除）</string>
     <string name="fm_info_origin_app_project">应用内工作区（不进备份，卸载删除）</string>
-    <string name="fm_info_origin_branch_worktree">Git 分支 worktree 工作区</string>
+    <string name="fm_info_origin_branch_worktree">Git 分支工作区</string>
     <string name="fm_info_origin_shared_storage">手机共享存储工作区</string>
     <string name="fm_info_origin_external_mount">外部授权挂载文件夹</string>
-    <string name="fm_info_origin_sftp_remote">远程 SFTP 挂载（复用 SSH 主机，不进本地容器）</string>
+    <string name="fm_info_origin_sftp_remote">远程目录（SFTP）</string>
     <string name="fm_info_origin_linux_home">Alpine Linux 环境主目录</string>
     <string name="fm_copy_path">复制路径</string>
     <string name="fm_path_copied">已复制</string>
@@ -247,7 +246,7 @@
     <string name="fm_error_conflict">项目已在别处改动，请刷新后重试</string>
     <string name="fm_error_io">读写出错</string>
     <string name="fm_edit_indexed_title">编辑已索引文档</string>
-    <string name="fm_edit_indexed_message">「%1$s」已纳入资料索引。保存修改后将自动排队重建向量索引；若已抽取知识图谱，需在文档详情页重新抽取以保持一致。</string>
+    <string name="fm_edit_indexed_message">保存「%1$s」后会自动更新索引；如需更新知识图谱，可在文档详情中重新抽取。</string>
     <string name="fm_edit_indexed_confirm">继续编辑</string>
 
 </resources>

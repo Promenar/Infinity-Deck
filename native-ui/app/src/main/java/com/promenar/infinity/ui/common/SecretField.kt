@@ -14,8 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
@@ -200,7 +198,11 @@ fun SecretField(
     val trailingActions: @Composable () -> Unit = {
         if (value.isNotEmpty() || hasStoredSecret) {
             Row {
-                IconButton(
+                InfinityIconButton(
+                    icon = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = stringResource(
+                        if (visible) R.string.secret_field_hide else R.string.secret_field_show,
+                    ),
                     onClick = {
                         if (visible) {
                             hide()
@@ -239,27 +241,17 @@ fun SecretField(
                         }
                     },
                     modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = stringResource(
-                            if (visible) R.string.secret_field_hide else R.string.secret_field_show,
-                        ),
-                    )
-                }
-                IconButton(
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Clear,
+                    contentDescription = stringResource(R.string.secret_field_clear),
                     onClick = {
                         hide()
                         onValueChange("")
                         onClear()
                     },
                     modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Clear,
-                        contentDescription = stringResource(R.string.secret_field_clear),
-                    )
-                }
+                )
             }
         }
     }

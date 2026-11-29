@@ -16,7 +16,7 @@
     <!-- 新会话默认模式 -->
     <string name="linux_run_mode_default_title">Default mode for new sessions</string>
     <string name="linux_run_mode_linux_title">Linux</string>
-    <string name="linux_run_mode_linux_subtitle">Alpine with apk packages</string>
+    <string name="linux_run_mode_linux_subtitle">Full shell; install packages</string>
     <string name="linux_run_mode_builtin_title">Built-in</string>
     <string name="linux_run_mode_builtin_subtitle">Uses only the limited built-in tools</string>
     <string name="linux_run_mode_default_note">Applies to new sessions only</string>

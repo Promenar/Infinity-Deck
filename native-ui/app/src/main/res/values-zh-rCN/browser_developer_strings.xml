@@ -7,4 +7,7 @@
     <string name="browser_cd_close_tab">关闭标签</string>
     <string name="browser_tab_untitled">新标签页</string>
     <string name="browser_capacity_title">打开的页面过多</string>
+    <string name="devmode_adb_copy_cmd_title">复制 ADB 采集命令</string>
+    <string name="devmode_adb_copy_cmd_desc">复制用于 USB 调试的 dumpsys 日志命令</string>
+    <string name="devmode_adb_copy_cmd_copied">已复制 ADB 采集命令</string>
 </resources>

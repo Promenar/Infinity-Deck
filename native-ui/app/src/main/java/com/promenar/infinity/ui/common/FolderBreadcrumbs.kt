@@ -22,9 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,23 +80,14 @@ fun InfinityNavigationHeader(
                 fadeOut(tween(InfinityMotion.DurationFadeOut)),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = backContentDescription,
                     // 退出动画期间 onBack 已为空，此时点击不做任何事。
                     onClick = { onBack?.invoke() },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .then(if (backButtonTag != null) Modifier.testTag(backButtonTag) else Modifier),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = backContentDescription,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    variant = InfinityIconButtonVariant.Surface,
+                    modifier = if (backButtonTag != null) Modifier.testTag(backButtonTag) else Modifier,
+                )
                 Spacer(Modifier.width(InfinitySpacing.Medium))
             }
         }

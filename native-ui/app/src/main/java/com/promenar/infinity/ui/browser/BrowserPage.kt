@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,14 +60,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +94,11 @@ import com.promenar.infinity.data.browser.BrowserAvailability
 import com.promenar.infinity.data.browser.BrowserHandoffReason
 import com.promenar.infinity.data.browser.BrowserMode
 import com.promenar.infinity.data.browser.BrowserUiState
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.InfinityPanePresentation
@@ -229,7 +229,11 @@ private fun BrowserUrlBar(
     ) {
         // 离开浏览器用关闭图标，和网页内的“后退”箭头区分开。
         if (showClose) {
-            IconButton(onClick = onBack!!) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_cd_close)) }
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.browser_cd_close),
+                onClick = onBack!!,
+            )
         }
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -281,19 +285,35 @@ private fun BrowserUrlBar(
             }
         }
         when {
-            editing -> TextButton(onClick = { editing = false }) { Text(stringResource(R.string.browser_address_cancel)) }
+            editing -> InfinityButton(
+                text = stringResource(R.string.browser_address_cancel),
+                onClick = { editing = false },
+                variant = InfinityButtonVariant.Subtle,
+                size = InfinityButtonSize.Compact,
+                modifier = Modifier.padding(start = 6.dp),
+            )
             // 打开过网页后后退、前进、刷新常驻，不可用的按钮置灰；还没打开网页时都不显示。
             showNav -> {
-                val navColors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant)
-                IconButton(onClick = onPageBack, enabled = state.canGoBack, colors = navColors) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.browser_cd_back))
-                }
-                IconButton(onClick = onPageForward, enabled = state.canGoForward, colors = navColors) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.browser_cd_forward))
-                }
-                IconButton(onClick = onReload, colors = navColors) {
-                    Icon(Icons.Rounded.Refresh, stringResource(R.string.browser_cd_reload))
-                }
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.browser_cd_back),
+                    onClick = onPageBack,
+                    enabled = state.canGoBack,
+                    tint = scheme.onSurfaceVariant,
+                )
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = stringResource(R.string.browser_cd_forward),
+                    onClick = onPageForward,
+                    enabled = state.canGoForward,
+                    tint = scheme.onSurfaceVariant,
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.browser_cd_reload),
+                    onClick = onReload,
+                    tint = scheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -351,36 +371,40 @@ private fun BrowserStatusBar(state: BrowserUiState, onTakeOver: () -> Unit, onHa
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(BrowserTags.STATUS),
     ) {
-        if (handoff) {
-            // 交接说明较长，按钮单独一行靠右，标题与说明不被挤压。
-            Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)) {
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = content, modifier = Modifier.padding(top = 2.dp).size(16.dp))
-                    StatusText(title, detail, content, Modifier.weight(1f))
-                }
-                Button(
-                    onClick = onHandBack,
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.tertiary, contentColor = scheme.onTertiary),
-                    modifier = Modifier.align(Alignment.End).testTag(BrowserTags.HAND_BACK),
-                ) { Text(stringResource(R.string.browser_handoff_done)) }
-            }
-        } else {
-            Row(
-                modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (handoff) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            } else {
                 Box(Modifier.size(8.dp).background(if (state.mode == BrowserMode.AGENT) scheme.primary else scheme.outline, CircleShape))
-                StatusText(title, detail, content, Modifier.weight(1f))
-                if (state.mode == BrowserMode.AGENT) {
-                    OutlinedButton(onClick = onTakeOver, modifier = Modifier.testTag(BrowserTags.TAKE_OVER)) {
-                        Text(stringResource(R.string.browser_take_over))
-                    }
-                } else {
-                    Button(onClick = onHandBack, modifier = Modifier.testTag(BrowserTags.HAND_BACK)) {
-                        Text(stringResource(R.string.browser_hand_back))
-                    }
-                }
+            }
+            StatusText(title, detail, content, Modifier.weight(1f))
+            when {
+                handoff -> InfinityButton(
+                    text = stringResource(R.string.browser_handoff_done),
+                    onClick = onHandBack,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    accentOverride = scheme.tertiary,
+                    modifier = Modifier.testTag(BrowserTags.HAND_BACK),
+                )
+                state.mode == BrowserMode.AGENT -> InfinityButton(
+                    text = stringResource(R.string.browser_take_over),
+                    onClick = onTakeOver,
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
+                    modifier = Modifier.testTag(BrowserTags.TAKE_OVER),
+                )
+                else -> InfinityButton(
+                    text = stringResource(R.string.browser_hand_back),
+                    onClick = onHandBack,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    modifier = Modifier.testTag(BrowserTags.HAND_BACK),
+                )
             }
         }
     }
@@ -389,9 +413,15 @@ private fun BrowserStatusBar(state: BrowserUiState, onTakeOver: () -> Unit, onHa
 @Composable
 private fun StatusText(title: String, detail: String?, color: Color, modifier: Modifier) {
     Column(modifier) {
-        Text(title, style = InfinityTypography.labelLarge, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (!detail.isNullOrBlank()) {
-            Text(detail, style = InfinityTypography.bodySmall, color = color.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -400,7 +430,11 @@ private fun StatusText(title: String, detail: String?, color: Color, modifier: M
 internal fun browserActionText(action: BrowserAgentAction): String = when (action.kind) {
     BrowserActionKind.OPEN -> stringResource(R.string.browser_action_open, action.label)
     BrowserActionKind.SNAPSHOT -> stringResource(R.string.browser_action_snapshot)
-    BrowserActionKind.CLICK -> stringResource(R.string.browser_action_click, action.ref.orEmpty(), action.label)
+    BrowserActionKind.CLICK -> if (action.label.isNotBlank()) {
+        stringResource(R.string.browser_action_click, action.label)
+    } else {
+        stringResource(R.string.browser_action_click_fallback)
+    }
     BrowserActionKind.TYPE -> stringResource(R.string.browser_action_type, action.label)
 }
 
@@ -437,7 +471,7 @@ private fun BrowserNotice(title: String, detail: String, action: Pair<String, ()
         Text(detail, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         action?.let { (label, onClick) ->
             Spacer(Modifier.height(InfinitySpacing.Medium))
-            Button(onClick = onClick) { Text(label) }
+            InfinityButton(text = label, onClick = onClick, variant = InfinityButtonVariant.Primary)
         }
     }
 }
@@ -487,16 +521,26 @@ private fun BrowserTabStrip(state: BrowserUiState, actions: BrowserTabActions) {
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (current && state.tabs.size > 1) {
-                            IconButton(onClick = { actions.onClose(tab.id) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, stringResource(R.string.browser_cd_close_tab), tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            }
+                            InfinityIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.browser_cd_close_tab),
+                                onClick = { actions.onClose(tab.id) },
+                                size = InfinityIconButtonSize.Compact,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp),
+                            )
                         }
                     }
                 }
                 item {
-                    IconButton(onClick = actions.onNew, modifier = Modifier.size(32.dp).testTag(BrowserTags.NEW_TAB)) {
-                        Icon(Icons.Rounded.Add, stringResource(R.string.browser_cd_new_tab), tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.browser_cd_new_tab),
+                        onClick = actions.onNew,
+                        size = InfinityIconButtonSize.Compact,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp).testTag(BrowserTags.NEW_TAB),
+                    )
                 }
             }
             BrowserDisplayModeToggle(state.displayMode, actions.onDisplayMode)

@@ -23,7 +23,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 
 /** 一组列表行的等高登记表；[forced] 为真时整组固定按双行排版。 */
 @Stable
-class RowHeightGroup internal constructor(private val forced: Boolean) {
+class RowHeightGroup internal constructor(internal val forced: Boolean) {
     private var twoLineRows by mutableIntStateOf(0)
     private var multiLineSubtitleRows by mutableIntStateOf(0)
 
@@ -82,9 +82,11 @@ fun uniformRowMinHeight(
         }
     }
     return Modifier.layout { measurable, constraints ->
+        // 仅自身为多行副标题时采用 76dp，自身带副标题或惰性列表显式 forced 时采用 64dp；
+        // 纯单行设置项保持紧凑 48–52dp，不再被相邻多行项传染拉高造成大面积无效留白。
         val minDp = when {
-            countMultiLine || group?.hasMultiLineSubtitle == true -> multiLineHeight
-            hasSubtitle || group?.twoLine == true -> twoLine
+            countMultiLine -> multiLineHeight
+            hasSubtitle || (group?.twoLine == true && group.forced) -> twoLine
             else -> singleLine
         }
         val min = minDp.roundToPx()

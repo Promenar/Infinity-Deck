@@ -4,15 +4,15 @@
     <string name="network_access_title">网络访问</string>
 
     <string name="network_section_controls">可调整的范围</string>
-    <string name="network_section_controls_footer">tailnet 经内置 Tailscale，范围由 ACL 决定</string>
+    <string name="network_section_controls_footer">私有内网访问由 Tailscale 权限控制。</string>
     <string name="network_section_matrix">各工具联网路径</string>
 
 
-    <string name="network_tailnet_title">tailnet</string>
-    <string name="network_tailnet_missing">未内置 Tailscale</string>
-    <string name="network_tailnet_disabled">内置 Tailscale 未启用</string>
-    <string name="network_tailnet_offline">内置 Tailscale 未连接</string>
-    <string name="network_tailnet_running">内置 Tailscale 已连接</string>
+    <string name="network_tailnet_title">Tailscale</string>
+    <string name="network_tailnet_missing">未包含</string>
+    <string name="network_tailnet_disabled">未启用</string>
+    <string name="network_tailnet_offline">未连接</string>
+    <string name="network_tailnet_running">已连接</string>
 
     <string name="network_target_public">公网</string>
     <string name="network_target_lan">局域网</string>
@@ -28,22 +28,24 @@
     <string name="network_cell_tailnet_missing">未包含</string>
     <string name="network_cell_denied">拦截</string>
 
-    <string name="network_tool_web_fetch">网页读取 web_fetch</string>
+    <string name="network_tool_web_fetch">网页读取</string>
     <string name="network_tool_web_fetch_hint">读取网页正文</string>
-    <string name="network_tool_media_fetch">媒体下载 media_fetch</string>
+    <string name="network_tool_media_fetch">媒体下载</string>
     <string name="network_tool_media_fetch_hint">保存图片、音频、视频到工作区</string>
-    <string name="network_tool_script">脚本联网 exec_js · python_sandbox</string>
-    <string name="network_tool_script_hint">每次调用还需声明 allow_network</string>
+    <string name="network_tool_script">脚本联网</string>
+    <string name="network_tool_script_hint">仅在脚本声明联网时生效</string>
     <string name="network_tool_mcp">MCP 服务器</string>
     <string name="network_tool_mcp_hint">仅连接已添加的服务器</string>
-    <string name="network_tool_builtin">内置命令 shell_exec · python_exec · git</string>
-    <string name="network_tool_builtin_hint">系统网络 · tailnet 经内置 Tailscale</string>
+    <string name="network_tool_builtin">内置命令</string>
+    <string name="network_tool_builtin_hint">跟随系统网络</string>
     <string name="network_tool_termux">Termux</string>
-    <string name="network_tool_termux_hint">Termux 自身网络，不经内置 Tailscale</string>
+    <string name="network_tool_termux_hint">使用 Termux 自身网络</string>
     <string name="network_tool_ssh">SSH</string>
-    <string name="network_tool_ssh_hint">仅已保存主机 · tailnet 经内置 Tailscale</string>
-    <string name="network_tool_linux">Linux 命令 shell_exec</string>
-    <string name="network_tool_linux_hint">系统网络 · tailnet 经内置 Tailscale</string>
+    <string name="network_tool_ssh_hint">仅连接已保存主机</string>
+    <string name="network_tool_linux">Linux 命令</string>
+    <string name="network_tool_linux_hint">跟随系统网络</string>
     <string name="network_access_entry_routes">直连与内置 Tailscale 路径</string>
     <string name="common_cleartext_url_hint">未加密：同一网络中的他人可能看到内容</string>
+    <string name="proxy_scope_summary_footnote">开启后内置浏览器与联网工具自动生效；模型提供商可在编辑页单独开启。</string>
+    <string name="proxy_status_empty_hint">点击下方导入节点</string>
 </resources>

@@ -32,7 +32,6 @@ import com.promenar.infinity.data.local.inference.RecordingModelPackage
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinitySectionFooterCard
 import androidx.compose.ui.draw.alpha
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -149,17 +148,20 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 510.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 20.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 17.dp, bottom = 14.dp)) {
-                    Surface(shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.primary)
+                    if (firstRun) {
+                        Surface(shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
+                        Spacer(Modifier.height(13.dp))
+                        Text(stringResource(R.string.recording_setup_title), style = InfinityTypography.headlineSmall)
                     }
-                    Spacer(Modifier.height(13.dp))
-                    Text(stringResource(R.string.recording_setup_title), style = InfinityTypography.headlineSmall)
-                    InfinitySectionFooterCard(
+                    Text(
                         text = stringResource(R.string.recording_setup_intro),
-                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-                        maxLines = 3,
+                        style = InfinityTypography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = if (firstRun) 6.dp else 0.dp, bottom = 14.dp),
                     )
                     Surface(shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column {
@@ -225,16 +227,12 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                             }
                         }
                     }
-                    InfinitySectionFooterCard(
-                        text = stringResource(if (supportsLocal) R.string.recording_setup_privacy else R.string.recording_setup_play),
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        maxLines = 3,
-                    )
                     val lastStatus = rememberLastNonNull(status)
                     AnimatedVisibility(
                         visible = status != null,
                         enter = InfinityMotion.expandIn,
                         exit = InfinityMotion.shrinkOut,
+                        modifier = Modifier.padding(top = 12.dp),
                     ) {
                         lastStatus?.let { shownStatus ->
                             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {

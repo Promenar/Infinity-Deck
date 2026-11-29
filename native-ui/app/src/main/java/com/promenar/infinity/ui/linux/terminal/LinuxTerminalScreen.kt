@@ -29,14 +29,11 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +66,10 @@ import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxTerminalLocation
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
 import com.promenar.infinity.ui.common.ConfirmDialog
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPageLayout
@@ -177,18 +178,22 @@ fun LinuxTerminalContent(
             .onPreviewKeyEvent { event -> selected is TerminalTab.Shell && onHardwareKey(event.nativeKeyEvent) },
         actions = {
             if (state.ready) {
-                IconButton(onClick = onNewTerminal, enabled = !state.opening, modifier = Modifier.testTag(UiTags.LINUX_TERMINAL_NEW)) {
-                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.linux_terminal_new))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.linux_terminal_new),
+                    onClick = onNewTerminal,
+                    enabled = !state.opening,
+                    modifier = Modifier.testTag(UiTags.LINUX_TERMINAL_NEW),
+                )
                 if (selected != null) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.linux_terminal_close),
                         onClick = {
                             if (selected is TerminalTab.Shell && selected.info.running) confirmClose = selected else onClose(selected.key)
                         },
                         modifier = Modifier.testTag(UiTags.LINUX_TERMINAL_CLOSE),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.linux_terminal_close))
-                    }
+                    )
                 }
             }
         },
@@ -227,19 +232,20 @@ fun LinuxTerminalContent(
                 null -> false
             }
             if (showBottom) {
-                SmallFloatingActionButton(
+                InfinityFloatingActionButton(
+                    icon = Icons.Rounded.KeyboardDoubleArrowDown,
+                    contentDescription = stringResource(R.string.linux_terminal_bottom),
                     onClick = {
                         if (selected is TerminalTab.AgentJob) jobFollow = true else onScrollToBottom()
                     },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    primary = false,
+                    compact = true,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(InfinitySpacing.Medium)
                         .size(InfinitySpacing.MinimumTouchTarget)
                         .testTag(UiTags.LINUX_TERMINAL_BOTTOM),
-                ) {
-                    Icon(Icons.Rounded.KeyboardDoubleArrowDown, contentDescription = stringResource(R.string.linux_terminal_bottom))
-                }
+                )
             }
         }
         when (selected) {
@@ -386,12 +392,12 @@ private fun ColumnScope.EnvironmentNotReady(runtime: LinuxRuntimeState?, onOpenE
             )
         }
         if (canOpenEnvironment) {
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.linux_terminal_open_environment),
                 onClick = onOpenEnvironment,
+                variant = InfinityButtonVariant.Primary,
                 modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_TERMINAL_OPEN_ENVIRONMENT),
-            ) {
-                Text(stringResource(R.string.linux_terminal_open_environment))
-            }
+            )
         }
     }
 }
@@ -413,13 +419,12 @@ private fun ExitedBanner(tab: TerminalTab.Shell, onClose: (String) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { onClose(tab.key) }) {
-                Icon(
-                    Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.linux_terminal_close_confirm),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.linux_terminal_close_confirm),
+                onClick = { onClose(tab.key) },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

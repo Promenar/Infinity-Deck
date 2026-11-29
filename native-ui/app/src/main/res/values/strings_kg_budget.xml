@@ -1,8 +1,8 @@
 <resources>
     <string name="kg_status_partial">Partially extracted</string>
-    <string name="kg_extraction_progress">Processed %1$s / %2$s chunks</string>
-    <string name="kg_extraction_partial">Budget reached · %1$s / %2$s chunks processed. Raise the budget to continue</string>
-    <string name="kg_extraction_confirmation_needed">Needs confirmation · %1$s / %2$s chunks processed. Confirm from the document menu</string>
+    <string name="kg_extraction_progress">Processed %1$s / %2$s sections</string>
+    <string name="kg_extraction_partial">Budget reached (%1$s/%2$s). Raise limit to continue</string>
+    <string name="kg_extraction_confirmation_needed">Confirm in document menu (%1$s/%2$s)</string>
     <string name="token_usage_categories">Usage categories</string>
     <string name="token_usage_kg">Knowledge graph extraction</string>
     <string name="token_usage_chat">Chat</string>

@@ -79,13 +79,12 @@ fun InfinitySnackbar(
         shape = RoundedCornerShape(12.dp),
         action = {
             if (data.actionLabel != null) {
-                TextButton(onClick = onAction) {
-                    Text(
-                        text = data.actionLabel,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = InfinityTypography.labelMedium
-                    )
-                }
+                InfinityButton(
+                    text = data.actionLabel,
+                    onClick = onAction,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                )
             }
         }
     ) {

@@ -48,7 +48,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,6 +87,8 @@ import com.promenar.infinity.ui.theme.InfinityPureDarkTheme
 import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 
 /** 宽于此值（折叠屏内屏、平板）时左栏常驻字标与竖排步骤，右栏是内容。 */
@@ -247,13 +248,14 @@ private fun OnboardingHeader(
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 androidx.compose.animation.AnimatedVisibility(visible = back != null, enter = fadeIn(), exit = fadeOut()) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.onboarding_back),
                         onClick = { back?.invoke() },
                         enabled = !state.busy,
+                        variant = InfinityIconButtonVariant.Ghost,
                         modifier = Modifier.testTag(OnboardingTags.BACK),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.onboarding_back))
-                    }
+                    )
                 }
             }
             Spacer(Modifier.weight(1f))

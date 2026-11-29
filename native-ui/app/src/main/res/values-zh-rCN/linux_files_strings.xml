@@ -2,8 +2,8 @@
 <resources>
     <!-- Linux 文件浏览 -->
     <string name="linux_files_title">Linux 文件</string>
-    <string name="linux_files_subtitle_home">主目录 · 不进备份，重置时清空</string>
-    <string name="linux_files_subtitle_root">根目录 · 重置时恢复为内置系统</string>
+    <string name="linux_files_subtitle_home">主目录 · 重置时清空</string>
+    <string name="linux_files_subtitle_root">系统根目录</string>
     <string name="linux_files_up">上一级</string>
     <string name="linux_files_switch_to_root">切换到整个根目录</string>
     <string name="linux_files_switch_to_home">切换到 Linux 主目录</string>
@@ -13,9 +13,6 @@
     <string name="linux_files_sort_name">名称</string>
     <string name="linux_files_sort_modified">修改时间</string>
     <string name="linux_files_sort_size">大小</string>
-    <string name="linux_files_sorted_by_name">按名称</string>
-    <string name="linux_files_sorted_by_modified">按修改时间</string>
-    <string name="linux_files_sorted_by_size">按大小</string>
     <string name="linux_files_show_hidden">显示隐藏文件</string>
     <string name="linux_files_state_on">已开启</string>
     <string name="linux_files_state_off">已关闭</string>
@@ -28,7 +25,6 @@
     </plurals>
     <string name="linux_files_more">更多操作</string>
     <string name="linux_files_select_all">全选</string>
-    <string name="linux_files_clear_selection">取消选择</string>
     <string name="linux_files_chmod">修改权限</string>
     <string name="linux_files_action_compress">压缩</string>
     <string name="linux_files_action_terminal">在终端打开</string>

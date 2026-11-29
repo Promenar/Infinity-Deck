@@ -29,9 +29,7 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -72,7 +70,10 @@ import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderEntriesList
 import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -344,9 +345,12 @@ fun KnowledgeWorkspaceListContent(
                     leadingContent = { WorkspaceKindIcon(workspace.kind) },
                     trailingContent = {
                         Box {
-                            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("knowledge_workspace_menu_${workspace.id}")) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.workspace_kb_more, workspace.displayName))
-                            }
+                            InfinityIconButton(
+                                icon = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.workspace_kb_more, workspace.displayName),
+                                onClick = { menu = true },
+                                modifier = Modifier.testTag("knowledge_workspace_menu_${workspace.id}"),
+                            )
                             InfinityDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 InfinityMenuItem(
                                     text = { Text(stringResource(R.string.workspace_kb_rename)) },
@@ -534,12 +538,14 @@ internal fun KnowledgeWorkspaceFileContent(
             )
         },
     )
-    Button(
+    InfinityButton(
+        text = stringResource(R.string.workspace_kb_import),
         onClick = onImport,
+        variant = InfinityButtonVariant.Primary,
         enabled = canImport && !busy,
-        modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium)
+        modifier = Modifier.padding(top = InfinitySpacing.Medium).fillMaxWidth()
             .heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("knowledge_workspace_import"),
-    ) { Text(stringResource(R.string.workspace_kb_import)) }
+    )
     Text(
         stringResource(R.string.workspace_kb_import_info),
         style = MaterialTheme.typography.bodySmall.forReading(),

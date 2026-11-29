@@ -73,10 +73,7 @@ import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.ui.common.*
-import com.promenar.infinity.data.agent.AgentRetrievalMode
-import com.promenar.infinity.data.agent.KnowledgeFileAccess
 import com.promenar.infinity.domain.usecase.AgentCreationType
-import com.promenar.infinity.domain.usecase.template
 import com.promenar.infinity.ui.settings.SettingsViewModel
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -447,33 +444,13 @@ private fun AgentTypeSelector(
     type: AgentCreationType,
     onSelect: (AgentCreationType) -> Unit,
 ) {
-    val template = type.template()
-    val on = stringResource(R.string.ux2_agent_param_on)
-    val off = stringResource(R.string.ux2_agent_param_off)
-    val rows = listOf(
-        stringResource(R.string.ux2_agent_param_tools) to if (template.toolsEnabledByDefault) on else off,
-        stringResource(R.string.agent_edit_retrieval_mode) to stringResource(
-            when (template.retrievalMode) {
-                AgentRetrievalMode.AUTO -> R.string.agent_edit_retrieval_auto
-                AgentRetrievalMode.TOOL -> R.string.agent_edit_retrieval_tool
-                AgentRetrievalMode.BOTH -> R.string.agent_edit_retrieval_both
-            },
-        ),
-        stringResource(R.string.agent_edit_file_access) to stringResource(
-            when (template.knowledgeFileAccess) {
-                KnowledgeFileAccess.OFF -> R.string.agent_edit_file_access_off
-                KnowledgeFileAccess.ON_REQUEST -> R.string.agent_edit_file_access_on_request
-                KnowledgeFileAccess.ALWAYS -> R.string.agent_edit_file_access_always
-            },
-        ),
-    )
     Column(
         modifier = Modifier.testTag(UiTags.HUB_ADD_DIALOG_TYPE),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = stringResource(R.string.ux2_agent_dialog_type),
-            style = InfinityTypography.labelMedium,
+            style = InfinityTypography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         InfinitySegmentedControl(
@@ -493,35 +470,6 @@ private fun AgentTypeSelector(
             style = InfinityTypography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            rows.forEach { (label, value) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = InfinityTypography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = value,
-                        style = InfinityTypography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1490,23 +1438,13 @@ private fun EmptyAgentState(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(24.dp))
-            FilledTonalButton(
+            InfinityButton(
+                text = stringResource(R.string.hub_btn_add_agent),
                 onClick = onCreateAgent,
+                variant = InfinityButtonVariant.AccentSurface,
+                icon = Icons.Rounded.Add,
                 modifier = Modifier.testTag(UiTags.HUB_EMPTY_ADD_AGENT),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    contentColor = MaterialTheme.colorScheme.primary
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.hub_btn_add_agent))
-            }
+            )
         }
     }
 }

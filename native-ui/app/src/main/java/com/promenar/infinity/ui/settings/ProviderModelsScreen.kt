@@ -50,12 +50,10 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Update
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -104,10 +102,15 @@ import com.promenar.infinity.data.model.toLegacyType
 import com.promenar.infinity.data.tailnet.TailnetEndpoints
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityModalSheet
@@ -123,7 +126,6 @@ import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinitySwitch
-import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
@@ -626,12 +628,6 @@ private fun ProviderModelsListPage(
                                 )
                             }
                         }
-                        item("models-footnote") {
-                            InfinityTypographicFootnote(
-                                text = stringResource(R.string.provider_models_footnote),
-                                modifier = Modifier.animateItem().padding(top = 6.dp),
-                            )
-                        }
                     }
                 }
             }
@@ -817,14 +813,14 @@ internal fun AddCustomModelForm(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = stringResource(R.string.provider_models_add_catalog_matched, match.displayName),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = summaryParts.joinToString(" · "), // wrap-check: allow 规格库匹配摘要，短词组允许自然折行
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -850,7 +846,8 @@ internal fun AddCustomModelForm(
             }
         }
         item("submit") {
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.provider_models_add_submit_label),
                 onClick = {
                     if (modelId.isNotBlank()) {
                         if (onSubmit(modelId, modelName)) {
@@ -860,19 +857,13 @@ internal fun AddCustomModelForm(
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
                 modifier = Modifier
                     .fillMaxWidth()
                     .sizeIn(minHeight = 48.dp)
                     .testTag(UiTags.PROVIDER_MODELS_ADD_SUBMIT_BUTTON),
-            ) {
-                Text(
-                    text = stringResource(R.string.provider_models_add_submit_label),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            )
         }
     }
 }
@@ -888,19 +879,21 @@ internal fun ProviderModelsTopActions(
     onUpdateSpecLibrary: () -> Unit = {},
 ) {
     var overflowExpanded by remember { mutableStateOf(false) }
-    IconButton(
+    InfinityIconButton(
+        icon = Icons.Rounded.Add,
+        contentDescription = stringResource(R.string.provider_models_add),
         onClick = onAdd,
+        variant = InfinityIconButtonVariant.Ghost,
         modifier = Modifier.size(48.dp).testTag(UiTags.PROVIDER_MODELS_ACTION_ADD),
-    ) {
-        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.provider_models_add))
-    }
+    )
     Box {
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.chat_cd_options),
             onClick = { overflowExpanded = true },
+            variant = InfinityIconButtonVariant.Ghost,
             modifier = Modifier.size(48.dp).testTag(UiTags.PROVIDER_MODELS_ACTION_OVERFLOW),
-        ) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.chat_cd_options))
-        }
+        )
         InfinityDropdownMenu(
             expanded = overflowExpanded,
             onDismissRequest = { overflowExpanded = false },
@@ -1004,7 +997,7 @@ internal fun ProviderModelsSyncBar(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = headlineText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1014,7 +1007,7 @@ internal fun ProviderModelsSyncBar(
                 text = lastSyncAtMillis?.let {
                     stringResource(R.string.provider_models_last_sync, relativeTimeLabel(it, now))
                 } ?: stringResource(R.string.provider_models_never_synced),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1022,14 +1015,13 @@ internal fun ProviderModelsSyncBar(
             )
         }
         Spacer(Modifier.width(12.dp))
-        FilledTonalButton(
+        InfinityButton(
             onClick = onRefresh,
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Standard,
             enabled = !isFetching,
-            shape = CircleShape,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
             modifier = Modifier
                 .sizeIn(minWidth = 48.dp, minHeight = 44.dp)
-                .height(44.dp)
                 .testTag(UiTags.PROVIDER_MODELS_ACTION_SYNC),
         ) {
             AnimatedContent(
@@ -1039,7 +1031,11 @@ internal fun ProviderModelsSyncBar(
                 label = "provider_models_sync_icon",
             ) { fetching ->
                 if (fetching) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
                 } else {
                     Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
@@ -1047,7 +1043,7 @@ internal fun ProviderModelsSyncBar(
             Spacer(Modifier.width(5.dp))
             Text(
                 stringResource(if (isFetching) R.string.provider_models_syncing else R.string.provider_models_sync_action),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1,
                 softWrap = false,
             )
@@ -1183,16 +1179,17 @@ internal fun ModelSpecLibraryFailureNotice(
             modifier = Modifier.size(18.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(reason, style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+            Text(reason, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium), color = scheme.onSurface)
             Text(keptText, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        IconButton(onClick = onRetry, modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_SPEC_RETRY)) {
-            Icon(
-                Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.model_spec_retry),
-                tint = scheme.onSurfaceVariant,
-            )
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.Refresh,
+            contentDescription = stringResource(R.string.model_spec_retry),
+            onClick = onRetry,
+            variant = InfinityIconButtonVariant.Ghost,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.testTag(UiTags.PROVIDER_MODELS_SPEC_RETRY),
+        )
     }
 }
 

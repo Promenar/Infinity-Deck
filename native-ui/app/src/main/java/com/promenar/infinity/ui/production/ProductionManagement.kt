@@ -89,7 +89,6 @@ internal fun ProductionManagementTab(
     val now = rememberProductionNow(progress.any { it is ProgressItem.Run })
     val stats = remember(production) { production.shotStats() }
     LazyColumn(contentPadding = ProductionPagePadding, verticalArrangement = Arrangement.spacedBy(ProductionSectionGap)) {
-        if (production.experimental) item("experiment") { ProductionTrialStrip() }
         if (stats.total > 0) item("top-progress") {
             OverviewTopProgressCard(
                 production = production,
@@ -636,16 +635,15 @@ private fun WorkflowStageRow(
             } else {
                 val done = production.shotLocations().count { it.shot.previewPath != null }
                 val skipped = stage.status == StageStatus.SKIPPED
-                val subtitle = if (useAnimaticOptionalHint(skipped, stats.total, done)) {
-                    stringResource(R.string.p2_optional_stage_animatic_hint)
-                } else {
-                    stringResource(R.string.p2_stage_animatic_optional, done, stats.total)
+                val subtitle = when {
+                    skipped -> stage.status.label()
+                    useAnimaticOptionalHint(skipped, stats.total, done) -> stringResource(R.string.p2_optional_stage_animatic_hint)
+                    else -> stringResource(R.string.p2_stage_animatic_optional, done, stats.total)
                 }
                 ProductionRow(
                     title = stage.stage.label(),
                     icon = stage.stage.icon(),
                     subtitle = subtitle,
-                    subtitleMaxLines = 2,
                     chevron = false,
                     enabled = !busy,
                     trailing = {
@@ -756,6 +754,7 @@ private fun WorkflowStageRow(
             val postStats = production.postProcessStats()
             val skipped = stage.status == StageStatus.SKIPPED && !production.hasDerivedTakes()
             val subtitle = when {
+                skipped -> stage.status.label()
                 usePostProcessOptionalHint(skipped, postStats.derived) -> stringResource(R.string.p2_optional_stage_post_hint)
                 postStats.review > 0 -> stringResource(R.string.p2_stage_post_process_optional_review, postStats.derived, stats.total, postStats.review)
                 else -> stringResource(R.string.p2_stage_post_process_optional, postStats.derived, stats.total)
@@ -764,7 +763,6 @@ private fun WorkflowStageRow(
                 title = stage.stage.label(),
                 icon = stage.stage.icon(),
                 subtitle = subtitle,
-                subtitleMaxLines = 2,
                 chevron = false,
                 enabled = !busy,
                 trailing = {
@@ -992,18 +990,15 @@ internal fun ProductionTaskRow(task: MediaTask, services: ProductionPanelService
                 enter = expandHorizontally() + fadeIn(),
                 exit = shrinkHorizontally() + fadeOut(),
             ) {
-                OutlinedIconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.production_task_cancel),
                     onClick = { onCancel(task.id) },
+                    variant = InfinityIconButtonVariant.Outline,
+                    size = InfinityIconButtonSize.Compact,
                     enabled = !busy && services.queue != null,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(36.dp).testTag(ProductionUiTags.TASK_CANCEL),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.production_task_cancel),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                    modifier = Modifier.testTag(ProductionUiTags.TASK_CANCEL),
+                )
             }
         }
         AnimatedVisibility(

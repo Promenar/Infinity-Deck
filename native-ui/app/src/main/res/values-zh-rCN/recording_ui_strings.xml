@@ -17,4 +17,5 @@
     <string name="recording_ui_delete_confirm">删除</string>
     <string name="recording_ui_delete_detail">音频、逐字稿和整理稿将从本机删除。</string>
     <string name="recording_ui_delete_detail_document">音频、逐字稿和整理稿将从本机删除，资料文档保留。</string>
+    <string name="recording_rich_diagram_preview">结构图预览</string>
 </resources>

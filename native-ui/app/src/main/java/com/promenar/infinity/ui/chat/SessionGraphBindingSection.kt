@@ -10,14 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.rag.SessionGraphQueueStatus
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
@@ -116,10 +115,13 @@ internal fun SessionGraphBindingSection(
                 singleLineTitle = true,
                 modifier = Modifier.testTag("session_graph_binding_current"),
                 trailingContent = {
-                    FilledTonalButton(
+                    InfinityButton(
+                        text = stringResource(R.string.ks_graph_rebind),
                         onClick = { picking = true },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
                         modifier = Modifier.testTag("session_graph_rebind"),
-                    ) { Text(stringResource(R.string.ks_graph_rebind), maxLines = 1) }
+                    )
                 },
             )
         }
@@ -141,11 +143,10 @@ internal fun SessionGraphBindingSection(
                 modifier = Modifier.testTag("session_graph_retract"),
             )
         }
-        if (graphQueue != null && !binding.readOnly) {
+        if (graphQueue != null && !binding.readOnly && (graphQueue.pending > 0 || graphQueue.failed > 0)) {
             InfinitySettingsRowLayout(
                 title = stringResource(R.string.session_graph_queue_title),
-                subtitle = stringResource(R.string.session_graph_queue_summary, graphQueue.pending, graphQueue.failed,
-                    graphQueue.todayTurns, graphQueue.todayCalls),
+                subtitle = stringResource(R.string.session_graph_queue_summary, graphQueue.pending, graphQueue.failed),
                 modifier = Modifier.testTag("session_graph_queue"),
                 subtitleMaxLines = 2,
             )
@@ -274,15 +275,21 @@ internal fun GraphRebindSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_btn_cancel), maxLines = 1) }
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(R.string.common_btn_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.ks_graph_rebind_confirm),
                     onClick = { onConfirm(pending) },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
                     enabled = pending.id != current.id && pending.lock == null,
+                    icon = Icons.Rounded.Hub,
                     modifier = Modifier.testTag("graph_rebind_confirm"),
-                ) {
-                    Icon(Icons.Rounded.Hub, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.ks_graph_rebind_confirm), maxLines = 1, modifier = Modifier.padding(start = 8.dp))
-                }
+                )
             }
         }
     }

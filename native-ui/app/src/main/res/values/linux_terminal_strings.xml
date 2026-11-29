@@ -6,7 +6,7 @@
     <string name="linux_terminal_workspace_untitled">Untitled chat</string>
     <string name="linux_terminal_tab">Terminal %1$d</string>
     <string name="linux_terminal_tab_exited">Terminal %1$d · exited</string>
-    <string name="linux_terminal_job_tab">Agent job #%1$d · read-only</string>
+    <string name="linux_terminal_job_tab">Job #%1$d</string>
     <string name="linux_terminal_new">New terminal</string>
     <string name="linux_terminal_close">Close current tab</string>
     <string name="linux_terminal_close_title">Close Terminal %1$d?</string>
@@ -53,7 +53,7 @@
     <string name="linux_output_runtime_termux">Termux</string>
     <string name="linux_output_runtime_ssh">SSH</string>
     <string name="linux_output_runtime_python">Built-in Python</string>
-    <string name="linux_output_sizes">stdout %1$s · stderr %2$s</string>
+    <string name="linux_output_sizes">Out %1$s · Err %2$s</string>
     <string name="linux_output_size_log">Log %1$s</string>
     <string name="linux_output_size_log_name">Log</string>
     <string name="linux_output_segment_merged">Combined</string>
@@ -65,7 +65,7 @@
     <string name="linux_output_search_previous">Previous match</string>
     <string name="linux_output_search_next">Next match</string>
     <string name="linux_output_truncated_tail">%1$s: last %2$s of %3$s characters kept</string>
-    <string name="linux_output_truncated_summary">Failure summary: %1$s keeps the last %2$s of %3$s characters</string>
+    <string name="linux_output_truncated_summary">%1$s: last %2$s of %3$s chars</string>
     <string name="linux_output_truncated_log">Showing the last %1$s characters of the log</string>
     <string name="linux_output_truncated_log_path">Showing the last %1$s characters · Full log: %2$s</string>
     <string name="linux_output_footer_complete">— Full output · %1$s bytes —</string>

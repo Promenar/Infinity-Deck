@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -156,16 +155,17 @@ internal fun BackgroundActivitySettingsContent(
     val untitled = stringResource(R.string.settings_background_untitled_session)
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag(BACKGROUND_SETTINGS_TAG),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
     ) {
         InfinitySettingsSection(stringResource(R.string.settings_background_conditions)) {
-            // 渠道能力不可更改，只读展示；Play 版用行尾限制标签说明差异。
+            // 渠道能力不可更改，只读展示；Play 版用行尾限制标签说明差异，不再在副标题重复展开。
             InfinitySettingsRowLayout(
                 icon = Icons.Rounded.WorkHistory,
                 title = stringResource(R.string.settings_background_keep_alive),
-                subtitle = stringResource(
-                    if (conditions.keepAliveAvailable) R.string.settings_background_keep_alive_on else R.string.settings_background_keep_alive_foreground,
-                ),
+                subtitle = if (conditions.keepAliveAvailable) {
+                    stringResource(R.string.settings_background_keep_alive_on)
+                } else {
+                    null
+                },
                 subtitleMaxLines = 2,
                 trailingContent = if (conditions.keepAliveAvailable) null else {
                     {
@@ -193,8 +193,7 @@ internal fun BackgroundActivitySettingsContent(
                 InfinitySettingsRowLayout(
                     icon = Icons.Rounded.Alarm,
                     title = stringResource(R.string.settings_background_exact),
-                    subtitle = stringResource(R.string.settings_background_exact_system),
-                    subtitleMaxLines = 2,
+                    subtitle = null,
                     trailingContent = {
                         ChannelLimitChip(
                             label = stringResource(R.string.agent_schedules_limit_label),

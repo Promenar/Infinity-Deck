@@ -47,7 +47,6 @@ import com.promenar.infinity.ui.theme.forInput
 import androidx.compose.ui.graphics.Color
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -65,7 +64,6 @@ internal fun ComfyHubScreenContent(
     onRetry: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
     val hosts = state.snapshot.hosts
 
     InfinitySettingsPageLayout(
@@ -73,17 +71,21 @@ internal fun ComfyHubScreenContent(
         onBack = onBack,
         actions = {
             if (hosts.isNotEmpty()) {
-                IconButton(onClick = onCheckAll, enabled = !state.busy, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.media_settings_check_all_hosts))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.media_settings_check_all_hosts),
+                    onClick = onCheckAll,
+                    enabled = !state.busy,
+                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                )
             }
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.media_settings_add_host),
                 onClick = onAddHost,
                 enabled = !state.busy,
                 modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag("comfy_hub_add_host"),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.media_settings_add_host))
-            }
+            )
         },
     ) { contentPadding ->
         Column(
@@ -92,64 +94,23 @@ internal fun ComfyHubScreenContent(
                 .verticalScroll(rememberScrollState())
                 .animateContentSize(InfinityMotion.contentSizeSpec())
                 .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
         ) {
             MediaOperationState(state, onRetry)
 
-            val pyReady = state.snapshot.pythonAvailable
-            val containerColor = if (pyReady) domain.infoContainer.copy(alpha = 0.55f) else domain.warningContainer.copy(alpha = 0.65f)
-            val contentColor = if (pyReady) domain.onInfoContainer else domain.onWarningContainer
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal),
-                shape = RoundedCornerShape(18.dp),
-                color = containerColor,
-                border = BorderStroke(0.8.dp, contentColor.copy(alpha = 0.22f)),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(contentColor.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Terminal, null, tint = contentColor, modifier = Modifier.size(20.dp))
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                            Text(
-                                text = stringResource(if (pyReady) R.string.media_settings_python_ready else R.string.media_settings_python_unavailable),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = contentColor,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        if (pyReady) {
-                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                                InfinityMetaLine(
-                                    segments = listOf(
-                                        stringResource(R.string.media_settings_python_meta_no_linux),
-                                        stringResource(R.string.media_settings_python_meta_submit_only),
-                                        stringResource(R.string.media_settings_python_meta_proxy_auth),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentColor.copy(alpha = 0.88f),
-                                )
-                            }
-                        }
-                    }
-                }
+            if (!state.snapshot.pythonAvailable) {
+                InfinityStatusStrip(
+                    kind = InfinityStatusKind.Warning,
+                    message = stringResource(R.string.media_settings_python_unavailable),
+                    modifier = Modifier.padding(
+                        start = InfinitySpacing.ScreenHorizontal,
+                        end = InfinitySpacing.ScreenHorizontal,
+                        bottom = 10.dp,
+                    ),
+                )
             }
 
             InfinitySettingsSection(
                 title = stringResource(R.string.media_settings_hosts),
-                footer = stringResource(R.string.media_settings_hosts_footer),
             ) {
                 if (hosts.isEmpty()) {
                     MediaNotice(stringResource(R.string.media_settings_hosts_empty))
@@ -518,12 +479,19 @@ internal fun ComfyHostScreenContent(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                IconButton(onClick = { onPreflightWorkflow(wf.workflowId) }, modifier = Modifier.size(32.dp)) {
-                                                    Icon(Icons.Rounded.Refresh, stringResource(R.string.media_settings_recheck), Modifier.size(16.dp))
-                                                }
-                                                IconButton(onClick = { deletingWorkflow = wf }, modifier = Modifier.size(32.dp)) {
-                                                    Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.media_settings_delete), Modifier.size(16.dp), tint = scheme.error)
-                                                }
+                                                InfinityIconButton(
+                                                    icon = Icons.Rounded.Refresh,
+                                                    contentDescription = stringResource(R.string.media_settings_recheck),
+                                                    onClick = { onPreflightWorkflow(wf.workflowId) },
+                                                    size = InfinityIconButtonSize.Compact,
+                                                )
+                                                InfinityIconButton(
+                                                    icon = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = stringResource(R.string.media_settings_delete),
+                                                    onClick = { deletingWorkflow = wf },
+                                                    size = InfinityIconButtonSize.Compact,
+                                                    tint = scheme.error,
+                                                )
                                             }
                                         }
                                     }
@@ -539,25 +507,6 @@ internal fun ComfyHostScreenContent(
                         modifier = Modifier.fillMaxWidth().padding(InfinitySpacing.ScreenHorizontal),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = scheme.surfaceContainerLow,
-                            border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(Icons.Rounded.Security, null, tint = scheme.primary, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = stringResource(R.string.media_settings_submitter_notice).keepCjkTailTogether(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
                         InfinityPillRow(Modifier.fillMaxWidth(), stackedSpacing = 8.dp) {
                             InfinityPillButton(
                                 text = stringResource(R.string.media_settings_import_submitter),
@@ -582,21 +531,30 @@ internal fun ComfyHostScreenContent(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        if (hostSubmitters.isNotEmpty()) {
-                            InfinityPillButton(
-                                text = stringResource(R.string.media_settings_dry_run_all),
-                                onClick = onDryRunAllSubmitters,
-                                enabled = !state.busy && state.snapshot.pythonAvailable,
-                                tone = InfinityPillTone.NEUTRAL,
-                                icon = Icons.Rounded.PlayArrow,
-                                compact = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
 
                         if (hostSubmitters.isEmpty()) {
                             MediaNotice(stringResource(R.string.media_settings_no_submitters))
                         } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = InfinitySpacing.RowHorizontal),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SettingsSectionHeader(
+                                    title = stringResource(R.string.media_settings_tab_submitters),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityPillButton(
+                                    text = stringResource(R.string.media_settings_dry_run_all),
+                                    onClick = onDryRunAllSubmitters,
+                                    enabled = !state.busy && state.snapshot.pythonAvailable,
+                                    tone = InfinityPillTone.NEUTRAL,
+                                    icon = Icons.Rounded.PlayArrow,
+                                    compact = true,
+                                )
+                            }
                             BettboxListGroup {
                                 hostSubmitters.forEachIndexed { index, sub ->
                                     val usedBy = hostWorkflows.count { it.workflow.submitterScriptId == sub.scriptId }
@@ -856,7 +814,11 @@ private fun ComfySubmitterEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, stringResource(R.string.media_settings_cancel)) }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.media_settings_cancel),
+                        onClick = onDismiss,
+                    )
                     InfinityScrollingLine(Modifier.weight(1f)) {
                         Text(
                             stringResource(if (draft.isNew) R.string.media_settings_paste_submitter else R.string.media_settings_replace_script),

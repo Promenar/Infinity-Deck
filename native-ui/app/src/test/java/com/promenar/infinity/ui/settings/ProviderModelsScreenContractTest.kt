@@ -15,7 +15,7 @@ class ProviderModelsScreenContractTest {
             "@Composable\ninternal fun ProviderModelsSyncBar(",
         )
 
-        assertThat(topActions).contains("IconButton(")
+        assertThat(topActions).contains("InfinityIconButton(")
         assertThat(topActions).doesNotContain("UiTags.PROVIDER_MODELS_ACTION_SYNC")
         assertThat(topActions).contains("InfinityDropdownMenu(")
         assertThat(topActions).contains("UiTags.PROVIDER_MODELS_ACTION_EDIT_PROVIDER")
@@ -27,7 +27,7 @@ class ProviderModelsScreenContractTest {
             "internal fun ProviderModelsSyncBar(",
             "@Composable\ninternal fun ProviderModelsModelRow(",
         )
-        assertThat(syncBar).contains("FilledTonalButton(")
+        assertThat(syncBar).contains("InfinityButton(")
         assertThat(syncBar).contains("UiTags.PROVIDER_MODELS_ACTION_SYNC")
         assertThat(syncBar).contains("enabled = !isFetching")
         assertThat(syncBar).contains("UiTags.PROVIDER_MODELS_LAST_SYNC")

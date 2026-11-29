@@ -25,9 +25,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +48,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -181,9 +181,12 @@ internal fun SshTerminalContent(
         modifier = Modifier.testTag(SshTerminalTags.SCREEN),
         actions = {
             if (connected) {
-                IconButton(onClick = onDisconnect, modifier = Modifier.testTag(SshTerminalTags.DISCONNECT)) {
-                    Icon(Icons.Rounded.LinkOff, contentDescription = stringResource(R.string.ssh_terminal_disconnect))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.LinkOff,
+                    contentDescription = stringResource(R.string.ssh_terminal_disconnect),
+                    onClick = onDisconnect,
+                    modifier = Modifier.testTag(SshTerminalTags.DISCONNECT),
+                )
             }
         },
     ) {
@@ -215,17 +218,18 @@ internal fun SshTerminalContent(
             }
             val showBottom = if (readOnly != null) !readOnlyFollow else state.buffer != null && !atBottom
             if (showBottom) {
-                SmallFloatingActionButton(
+                InfinityFloatingActionButton(
+                    icon = Icons.Rounded.KeyboardDoubleArrowDown,
+                    contentDescription = stringResource(R.string.ssh_terminal_bottom),
                     onClick = { if (readOnly != null) readOnlyFollow = true else onScrollToBottom() },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    primary = false,
+                    compact = true,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(InfinitySpacing.Medium)
                         .size(InfinitySpacing.MinimumTouchTarget)
                         .testTag(SshTerminalTags.BOTTOM),
-                ) {
-                    Icon(Icons.Rounded.KeyboardDoubleArrowDown, contentDescription = stringResource(R.string.ssh_terminal_bottom))
-                }
+                )
             }
         }
         if (readOnly != null) {
@@ -311,9 +315,14 @@ private fun ClosedBanner(error: String?, connecting: Boolean, onReconnect: () ->
                 modifier = Modifier.weight(1f),
             )
             // 横幅底色随错误状态切换，图标沿用横幅的内容色。
-            IconButton(onClick = onReconnect, enabled = !connecting, modifier = Modifier.testTag(SshTerminalTags.RECONNECT)) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.ssh_terminal_reconnect))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.ssh_terminal_reconnect),
+                onClick = onReconnect,
+                enabled = !connecting,
+                tint = if (error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(SshTerminalTags.RECONNECT),
+            )
         }
     }
 }
@@ -357,9 +366,13 @@ private fun ReadOnlyStatusLine(tab: SshReadOnlyTab, onStop: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         if (tab.kind == SshReadOnlyTab.Kind.EXEC) {
-            IconButton(onClick = onStop, modifier = Modifier.testTag(SshTerminalTags.STOP)) {
-                Icon(Icons.Rounded.Stop, contentDescription = stringResource(R.string.ssh_term_stop), tint = MaterialTheme.colorScheme.error)
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Stop,
+                contentDescription = stringResource(R.string.ssh_term_stop),
+                onClick = onStop,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(SshTerminalTags.STOP),
+            )
         }
     }
 }

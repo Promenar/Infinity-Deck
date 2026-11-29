@@ -75,13 +75,13 @@ class ProviderModelReleaseBlockersTest {
         assertThat(cloudSection).doesNotContain("Surface(")
         assertThat(cloudSection).contains("frameless = true")
         assertThat(localSection).doesNotContain("Surface(")
-        // 底栏：测试结果状态条在上，“测试连接”为色调按钮、“保存”为唯一实心按钮。
+        // 底栏：测试结果状态条在上，“测试连接”为次级胶囊、“保存”为唯一主操作胶囊。
         assertThat(actionsSection).contains("InfinityStatusStrip(")
         assertThat(actionsSection).contains("Row(")
-        assertThat(actionsSection).contains("FilledTonalButton(")
+        assertThat(actionsSection).contains("InfinityButton(")
+        assertThat(actionsSection).contains("InfinityButtonVariant.Primary")
         assertThat(actionsSection).doesNotContain("TextButton(")
         assertThat(actionsSection).doesNotContain("OutlinedButton(")
-        assertThat(actionsSection).contains("Button(")
     }
 
     @Test

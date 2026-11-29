@@ -17,12 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +53,12 @@ import com.promenar.infinity.domain.jobs.BackgroundJobController
 import com.promenar.infinity.domain.jobs.BackgroundJobState
 import com.promenar.infinity.ui.chat.copyToClipboard
 import androidx.compose.ui.graphics.Color
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -177,16 +180,21 @@ fun BackgroundJobLogDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small, Alignment.End),
                 ) {
-                    OutlinedButton(
+                    InfinityButton(
+                        text = stringResource(R.string.shared_btn_copy),
                         onClick = { copyToClipboard(context, logText) },
+                        variant = InfinityButtonVariant.Outline,
+                        size = InfinityButtonSize.Standard,
                         enabled = logText.isNotEmpty(),
                         modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(TAG_JOB_LOG_COPY),
-                    ) { Text(stringResource(R.string.shared_btn_copy), style = InfinityTypography.labelMedium) }
-                    Button(
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.common_dismiss),
                         onClick = onDismiss,
-                        shape = InfinityShapes.medium,
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Standard,
                         modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(TAG_JOB_LOG_CLOSE),
-                    ) { Text(stringResource(R.string.common_dismiss), style = InfinityTypography.labelMedium) }
+                    )
                 }
             }
         }
@@ -353,11 +361,14 @@ private fun JobLogStatusRow(
         )
         // 行尾动作用图标按钮，文案作为读屏说明。
         if (actionLabel != null && actionIcon != null && onAction != null) {
-            IconButton(
+            InfinityIconButton(
                 onClick = onAction,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = actionLabel,
                 modifier = if (actionTag != null) Modifier.testTag(actionTag) else Modifier,
             ) {
-                Icon(actionIcon, contentDescription = actionLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(actionIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -14,8 +14,8 @@
     <string name="kg_scope_meta_document">%1$d 实体</string>
     <string name="kg_scope_meta_session">%1$d 轮 · %2$d 实体</string>
     <string name="kg_select_session">选择会话</string>
-    <string name="kg_session_required">选择会话</string>
-    <string name="kg_session_options_empty">还没有会话图谱，在 设置 › 检索设置 中开启“从对话抽取知识图谱”</string>
+    <string name="kg_session_required">尚未选择会话</string>
+    <string name="kg_session_options_empty">暂无会话图谱，可在知识库设置中开启对话抽取</string>
     <string name="kg_session_options_load_failed">会话列表加载失败</string>
     <string name="kg_session_untitled">未命名会话</string>
     <string name="kg_session_option_meta">%1$d 轮 · %2$d 实体</string>

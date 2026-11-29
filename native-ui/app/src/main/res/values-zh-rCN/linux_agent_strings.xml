@@ -8,7 +8,7 @@
     <string name="linux_reach_broken">环境需要修复</string>
     <string name="linux_reach_unavailable">此设备不可用</string>
     <string name="chat_approval_kind_linux_command">Linux 命令</string>
-    <string name="chat_approval_kind_linux_command_detail">以应用权限运行，可访问应用数据与网络；工作区外删除不可恢复</string>
+    <string name="chat_approval_kind_linux_command_detail">可访问应用数据与网络，区外删除不可恢复。</string>
     <string name="chat_tool_full_output">完整输出</string>
     <string name="workspace_kind_linux_home">Linux 环境</string>
     <string name="workspace_picker_linux_home">主目录</string>

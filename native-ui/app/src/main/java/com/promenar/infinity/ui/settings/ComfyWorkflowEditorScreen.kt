@@ -34,7 +34,6 @@ import com.promenar.infinity.ui.theme.forInput
 import androidx.compose.ui.graphics.Color
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlinx.serialization.json.*
 
 @Composable
@@ -259,29 +258,6 @@ internal fun ComfyWorkflowEditorScreenContent(
                                 fillWidth = true,
                                 modifier = Modifier.testTag("comfy_workflow_ref_mode_control"),
                             )
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = null,
-                                        tint = scheme.primary,
-                                        modifier = Modifier.padding(top = 1.dp).size(16.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.media_settings_wf_ref_mode_hint),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
                         }
                         InfinityGroupDivider()
                         InfinityFieldRow(
@@ -341,7 +317,7 @@ internal fun ComfyWorkflowEditorScreenContent(
                 if (category == ComfyMediaCategory.VIDEO || category == ComfyMediaCategory.POST_PROCESS) {
                     InfinityGroupDivider()
                     InfinityFieldRow(
-                        label = "FPS",
+                        label = stringResource(R.string.media_wf_fps_label),
                         value = fpsText,
                         onValueChange = { fpsText = it },
                     )
@@ -569,7 +545,11 @@ private fun ComfyWorkflowFieldEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, stringResource(R.string.media_settings_cancel)) }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.media_settings_cancel),
+                        onClick = onDismiss,
+                    )
                     InfinityScrollingLine(Modifier.weight(1f)) {
                         Text(
                             stringResource(if (isNew) R.string.media_settings_add_field else R.string.media_settings_edit_field),
@@ -691,7 +671,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                     Text(stringResource(R.string.media_settings_field_cli_mode), style = MaterialTheme.typography.labelMedium)
                     InfinityTagScrollRow(spacing = 8.dp) {
                         CliArgMode.entries.forEach { mode ->
-                            InfinityChip(label = mode.name, selected = cliMode == mode, onClick = { cliMode = mode })
+                            InfinityChip(label = cliArgModeLabel(mode), selected = cliMode == mode, onClick = { cliMode = mode })
                         }
                     }
                     OutlinedTextField(
@@ -785,3 +765,15 @@ private fun fieldSemanticRoleLabel(role: FieldSemanticRole): String = when (role
     FieldSemanticRole.AUDIO_REF -> "AUDIO_REF"
     FieldSemanticRole.INPUT_VIDEO -> "INPUT_VIDEO"
 }
+
+@Composable
+private fun cliArgModeLabel(mode: CliArgMode): String = stringResource(
+    when (mode) {
+        CliArgMode.VALUE -> R.string.media_wf_cli_mode_value
+        CliArgMode.REPEAT -> R.string.media_wf_cli_mode_repeat
+        CliArgMode.BOOL_FLAG -> R.string.media_wf_cli_mode_bool_flag
+        CliArgMode.TEXT_FILE -> R.string.media_wf_cli_mode_text_file
+        CliArgMode.JSON -> R.string.media_wf_cli_mode_json
+        CliArgMode.TEMPLATE -> R.string.media_wf_cli_mode_template
+    },
+)

@@ -4,7 +4,7 @@
     <string name="avatar_editor_done">Done</string>
     <string name="avatar_editor_close">Close</string>
     <string name="avatar_editor_saving">Saving</string>
-    <string name="avatar_editor_hint">Drag to move · pinch to zoom · double-tap to toggle zoom</string>
+    <string name="avatar_editor_hint">Drag or pinch to frame</string>
     <string name="avatar_editor_viewport">Avatar framing area. Drag to move, pinch to zoom.</string>
     <string name="avatar_editor_preview_profile">Profile</string>
     <string name="avatar_editor_preview_list">List</string>

@@ -7,9 +7,9 @@
 
     <!-- 总览、变更请求、空态扫描与检视器角标 -->
     <string name="p2_change_handled_count">已处理 %1$d 条</string>
-    <string name="p2_optional_stage_animatic_hint">可选环节 · 开启后可在剪辑页生成预演</string>
-    <string name="p2_optional_stage_post_hint">可选环节 · 关闭跳过后展示后处理页签</string>
-    <string name="production_empty_rescan_none">已扫描工作区，未发现可关联的新制作项目</string>
+    <string name="p2_optional_stage_animatic_hint">可选 · 暂未预演</string>
+    <string name="p2_optional_stage_post_hint">可选 · 暂未处理</string>
+    <string name="production_empty_rescan_none">未发现新项目</string>
     <string name="chat_inspector_badge_send">发 %1$d</string>
     <string name="chat_inspector_badge_review_desc">待审批 %1$d 项</string>
     <string name="chat_inspector_badge_send_desc">待发送 %1$d 项</string>
@@ -25,7 +25,7 @@
     <string name="p2_optional_reference_slot">可选参考位</string>
     <string name="p2_single_concept_tag">概念主图</string>
     <string name="p2_single_reference_title">单图参考</string>
-    <string name="p2_single_reference_subtitle">直接作为当前资产的主参考图传入视频模型</string>
+    <string name="p2_single_reference_subtitle">暂无主参考图</string>
     <string name="p2_single_reference_using">使用单图参考</string>
     <string name="p2_sound_bound_character">绑定：%1$s</string>
 </resources>

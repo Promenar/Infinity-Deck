@@ -3,11 +3,8 @@
     <string name="ux2_agent_dialog_type">Type</string>
     <string name="ux2_agent_type_chat">Chat</string>
     <string name="ux2_agent_type_agent">Agent</string>
-    <string name="ux2_agent_type_chat_desc">Tools off by default; searches every turn</string>
-    <string name="ux2_agent_type_agent_desc">Tools on by default; searches when needed</string>
-    <string name="ux2_agent_param_tools">Tools in new sessions</string>
-    <string name="ux2_agent_param_on">On</string>
-    <string name="ux2_agent_param_off">Off</string>
+    <string name="ux2_agent_type_chat_desc">Chat-focused; searches automatically, tools off</string>
+    <string name="ux2_agent_type_agent_desc">Uses tools and searches as needed</string>
     <string name="ux2_agent_dialog_prompt_optional">System prompt (optional)</string>
-    <string name="ux2_agent_tools_default">Tools on in new sessions</string>
+    <string name="ux2_agent_tools_default">Enable tools</string>
 </resources>

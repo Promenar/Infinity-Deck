@@ -2,10 +2,10 @@
 <resources>
     <string name="skills_runtime_section_user">User skills</string>
     <string name="skills_runtime_section_project">Project skills</string>
-    <string name="skills_runtime_user_footer">Shared by all chats at /skills; the agent can create or edit them</string>
-    <string name="skills_runtime_project_footer">From this workspace\'s .agents/skills; usable once trusted</string>
+    <string name="skills_runtime_user_footer">Shared across chats; agents can manage them</string>
+    <string name="skills_runtime_project_footer">From this workspace; available after trusting</string>
     <string name="skills_runtime_user_empty">No skills yet</string>
-    <string name="skills_runtime_project_empty">No skills in .agents/skills</string>
+    <string name="skills_runtime_project_empty">No workspace skills yet</string>
     <string name="skills_runtime_status_enabled">Enabled</string>
     <string name="skills_runtime_status_disabled">Off</string>
     <string name="skills_runtime_status_pending">Needs your trust</string>
@@ -16,26 +16,27 @@
     <string name="skills_runtime_toggle_cd">Enable %1$s</string>
     <string name="skills_runtime_trust">Trust</string>
     <string name="skills_runtime_trust_title">Trust %1$s?</string>
-    <string name="skills_runtime_trust_message">Once trusted, the instructions in %1$s are given to the model. You\'ll be asked again if they change.</string>
+    <string name="skills_runtime_trust_message">Enables this skill; you\'ll be asked again if it changes.</string>
     <string name="skills_runtime_acknowledge">Confirm changes</string>
     <string name="skills_runtime_detail_path">Path</string>
     <string name="skills_runtime_detail_status">Status</string>
     <string name="skills_runtime_detail_files">Bundled files</string>
-    <string name="skills_runtime_document_unavailable">Couldn\'t read SKILL.md</string>
+    <string name="skills_runtime_instructions_header">Instructions</string>
+    <string name="skills_runtime_document_unavailable">Couldn\'t read instructions</string>
     <string name="skills_runtime_delete_title">Delete %1$s?</string>
     <string name="skills_runtime_error">Skill action failed: %1$s</string>
     <string name="sheet_tool_section_usage">Tool use</string>
     <string name="sheet_tool_tools_enabled">Use tools</string>
     <string name="skills_runtime_edit">Edit</string>
     <string name="skills_restore_notice_title">Skills restored</string>
-    <string name="skills_restore_notice_git">Git history wasn\'t restored for these skills. Clone again to sync</string>
+    <string name="skills_restore_notice_git">Sync history wasn\'t restored for these skills. Re-download to update.</string>
     <string name="skills_restore_notice_remote">Remote: %1$s</string>
     <string name="skills_restore_notice_branch">Branch %1$s</string>
     <string name="skills_restore_notice_commit">Commit %1$s</string>
     <string name="skills_restore_notice_no_remote">No remote recorded</string>
     <plurals name="skills_restore_notice_links">
-        <item quantity="one">%d symbolic link skipped</item>
-        <item quantity="other">%d symbolic links skipped</item>
+        <item quantity="one">%d link skipped</item>
+        <item quantity="other">%d links skipped</item>
     </plurals>
     <string name="skills_restore_notice_dismiss">Got it</string>
     <!-- Settings skill packs grouped by source; the group name and count are laid out as InfinityMetaLine segments. -->

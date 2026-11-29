@@ -411,7 +411,7 @@ internal fun recordingOrganizeCardModel(
             icon = Icons.AutoMirrored.Rounded.Notes,
             titleSegments = listOf(stringResource(R.string.recording_organize_raw_title)),
             engine = null,
-            note = stringResource(R.string.recording_organize_raw_note),
+            note = null,
             primaryAction = RecordingOrganizeCardAction(stringResource(R.string.recording_organize_enable_organize), onSettings),
         )
 
@@ -465,6 +465,7 @@ internal fun RecordingOrganizeStatusCard(
     } else {
         scheme.onSurfaceVariant
     }
+    val inlinePrimaryAction = model.footerStatus == null && model.secondaryAction == null && model.primaryAction != null
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = container,
@@ -494,6 +495,20 @@ internal fun RecordingOrganizeStatusCard(
                         )
                     }
                 }
+                if (inlinePrimaryAction) {
+                    model.primaryAction?.let { primary ->
+                        InfinityPillButton(
+                            text = primary.label,
+                            onClick = primary.onClick,
+                            compact = true,
+                            tone = if (model.tone == RecordingOrganizeTone.Running) {
+                                InfinityPillTone.NEUTRAL
+                            } else {
+                                InfinityPillTone.PRIMARY
+                            },
+                        )
+                    }
+                }
             }
             model.progress?.let { value ->
                 LinearProgressIndicator(
@@ -508,7 +523,7 @@ internal fun RecordingOrganizeStatusCard(
             model.note?.let {
                 Text(it.keepCjkTailTogether(), style = InfinityTypography.bodySmall.forReading(), color = bodyColor)
             }
-            if (model.footerStatus != null || model.primaryAction != null || model.secondaryAction != null) {
+            if (!inlinePrimaryAction && (model.footerStatus != null || model.primaryAction != null || model.secondaryAction != null)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

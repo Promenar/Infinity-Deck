@@ -13,7 +13,6 @@ import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.selected
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.SideEffect
 import com.promenar.infinity.ui.common.publishAmbientLightBounds
 import androidx.compose.runtime.Immutable
@@ -137,13 +136,11 @@ import com.promenar.infinity.data.generation.ContextCompactionFailureReason
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -258,7 +255,13 @@ import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityPopover
 import com.promenar.infinity.ui.common.InfinityPopoverSide
 import com.promenar.infinity.ui.common.InfinityPopoverAlign
-import androidx.compose.material3.FilledTonalButton
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import androidx.compose.foundation.BorderStroke
@@ -2051,26 +2054,19 @@ fun ChatScreenContent(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = composerInsets.fabBottom)
             ) {
-                FloatingActionButton(
+                InfinityFloatingActionButton(
+                    icon = Icons.Rounded.ArrowDownward,
+                    contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
                     onClick = {
                         autoFollowEnabled = true
                         scope.launch {
                             scrollToStreamingTail()
                         }
                     },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("chat_scroll_bottom")
-                ) {
-                    Icon(
-                        Icons.Rounded.ArrowDownward,
-                        stringResource(R.string.chat_cd_scroll_bottom),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    primary = false,
+                    compact = true,
+                    modifier = Modifier.testTag("chat_scroll_bottom"),
+                )
             }
 
             }
@@ -2575,11 +2571,6 @@ internal fun ContextUsagePanel(
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    stringResource(R.string.chat_context_usage_title),
-                    style = InfinityTypography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Text(
                     text = stringResource(
                         R.string.chat_context_usage_total,
                         ChatViewModel.formatTokenCount(state.used),
@@ -2622,19 +2613,18 @@ internal fun ContextUsagePanel(
                 color = scheme.onSurfaceVariant,
             )
         }
-        FilledTonalButton(
+        InfinityButton(
+            text = stringResource(R.string.chat_context_btn_compress),
             onClick = onManualSummary,
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Standard,
             enabled = compressionUnavailableReason == null,
-            shape = CircleShape,
+            icon = Icons.Rounded.Compress,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .testTag("context_usage_compact_now"),
-        ) {
-            Icon(Icons.Rounded.Compress, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(InfinitySpacing.Small))
-            Text(stringResource(R.string.chat_context_btn_compress))
-        }
+        )
         if (compressionUnavailableReason != null) {
             Text(
                 text = compressionUnavailableReason,
@@ -2852,13 +2842,16 @@ internal fun ContextCompactionFeedback(
                 ContextCompactionTimelineDivider(
                     delta = state.result.orEmpty(),
                     trailing = {
-                        IconButton(
+                        InfinityIconButton(
                             onClick = onDismiss,
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(R.string.common_dismiss),
                             modifier = Modifier.size(32.dp).testTag("context_compaction_dismiss"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.common_dismiss),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                                 modifier = Modifier.size(14.dp),
                             )
@@ -2870,13 +2863,16 @@ internal fun ContextCompactionFeedback(
             2 -> {
                 CompactionTimelineDividerFrame(
                     trailing = {
-                        IconButton(
+                        InfinityIconButton(
                             onClick = onDismiss,
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(R.string.common_dismiss),
                             modifier = Modifier.size(32.dp).testTag("context_compaction_dismiss"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.common_dismiss),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                                 modifier = Modifier.size(14.dp),
                             )
@@ -2943,13 +2939,16 @@ internal fun ContextCompactionFeedback(
                             modifier = Modifier.testTag("context_compaction_retry"),
                         )
                     }
-                    IconButton(
+                    InfinityIconButton(
                         onClick = onDismiss,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(R.string.common_dismiss),
                         modifier = Modifier.size(32.dp).testTag("context_compaction_dismiss"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.common_dismiss),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                             modifier = Modifier.size(14.dp),
                         )
@@ -3172,13 +3171,16 @@ internal fun ChatTopBar(
             }
             panelHub?.let { PanelHubButton(it) }
             Box(Modifier.infinityPopoverAnchor(menuAnchor)) {
-                IconButton(
+                InfinityIconButton(
                     onClick = { showMenu = true },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.chat_cd_options),
                     modifier = Modifier.testTag(UiTags.CHAT_OPTIONS),
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,
-                        stringResource(R.string.chat_cd_options),
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -3494,10 +3496,13 @@ internal fun ChatComposerAttachments(
                     )
                     Text(document.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(
+                InfinityIconButton(
                     onClick = { onRemoveDocument(document.id) },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = removeDescription,
                     modifier = Modifier.size(48.dp).align(Alignment.TopEnd).testTag(UiTags.chatDocumentRemove(document.id)),
-                ) { Icon(Icons.Rounded.Close, removeDescription, modifier = Modifier.size(16.dp)) }
+                ) { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp)) }
             }
         }
         if (isImporting) {
@@ -3543,17 +3548,23 @@ private fun DraftBudgetNoticeBar(
         DraftBudgetNoticeKind.COMPACTABLE -> stringResource(R.string.chat_draft_budget_compactable, estimated, budget)
         DraftBudgetNoticeKind.UNKNOWN_WINDOW -> stringResource(R.string.chat_draft_budget_unknown_window)
     }
+    val containerColor = androidx.compose.ui.graphics.lerp(
+        domainColors.warningContainer,
+        domainColors.warning,
+        flash.value * 0.35f,
+    )
+    val singleActionInline = onSaveDocument == null && LocalDensity.current.fontScale < 1.3f
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .background(containerColor, RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth()
-                .background(
-                    androidx.compose.ui.graphics.lerp(domainColors.warningContainer, domainColors.warning, flash.value * 0.35f),
-                    RoundedCornerShape(12.dp),
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3569,6 +3580,16 @@ private fun DraftBudgetNoticeBar(
                 color = domainColors.onWarningContainer,
                 modifier = Modifier.weight(1f),
             )
+            if (singleActionInline) {
+                InfinityButton(
+                    text = stringResource(R.string.chat_draft_budget_switch_model),
+                    onClick = onSwitchModel,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                    accentOverride = domainColors.warning,
+                    modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
+                )
+            }
         }
         saveFailure?.let { failure ->
             Text(
@@ -3578,40 +3599,61 @@ private fun DraftBudgetNoticeBar(
                 modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE_ERROR),
             )
         }
-        // 两个按钮放得下时横排，否则整组竖排等宽，按钮文字保持单行。
-        InfinityButtonGroup {
-            if (onSaveDocument != null) {
-                Button(
-                    onClick = {
-                        if (saving) return@Button
-                        saving = true
-                        saveFailure = null
-                        scope.launch {
-                            try {
-                                for (id in notice.flaggedDocumentIds) {
-                                    val result = onSaveDocument(id)
-                                    if (result is com.promenar.infinity.data.document.DocumentWorkspaceSaveResult.Failure) {
-                                        saveFailure = result.reason
-                                        break
+        if (!singleActionInline) {
+            // 两个按钮或大字号下放得下时横排，否则整组竖排等宽，按钮文字保持单行。
+            InfinityButtonGroup {
+                if (onSaveDocument != null) {
+                    InfinityButton(
+                        onClick = click@{
+                            if (saving) return@click
+                            saving = true
+                            saveFailure = null
+                            scope.launch {
+                                try {
+                                    for (id in notice.flaggedDocumentIds) {
+                                        val result = onSaveDocument(id)
+                                        if (result is com.promenar.infinity.data.document.DocumentWorkspaceSaveResult.Failure) {
+                                            saveFailure = result.reason
+                                            break
+                                        }
                                     }
+                                } finally {
+                                    saving = false
                                 }
-                            } finally {
-                                saving = false
                             }
+                        },
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Compact,
+                        accentOverride = domainColors.warning,
+                        enabled = !saving,
+                        modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE),
+                    ) {
+                        if (saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current,
+                            )
+                            Spacer(Modifier.width(6.dp))
                         }
-                    },
-                    enabled = !saving,
-                    modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE),
-                ) {
-                    if (saving) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.chat_draft_budget_save),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(stringResource(R.string.chat_draft_budget_save), maxLines = 1)
                 }
-            }
-            FilledTonalButton(onClick = onSwitchModel, modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL)) {
-                Text(stringResource(R.string.chat_draft_budget_switch_model), maxLines = 1)
+                InfinityButton(
+                    text = stringResource(R.string.chat_draft_budget_switch_model),
+                    onClick = onSwitchModel,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                    accentOverride = domainColors.warning,
+                    modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SWITCH_MODEL),
+                )
             }
         }
     }
@@ -3965,19 +4007,6 @@ fun ChatInputBar(
         }
         }
         }
-    }
-    AnimatedVisibility(
-        visible = queueing,
-        enter = expandVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
-            fadeIn(tween(InfinityMotion.DurationMedium)),
-        exit = shrinkVertically(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
-    ) {
-        Text(
-            text = stringResource(R.string.chat_queue_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, end = 12.dp).testTag(UiTags.CHAT_QUEUE_HINT),
-        )
     }
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +22,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +46,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.keychain.KeychainCategory
 import com.promenar.infinity.domain.keychain.KeychainItem
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
@@ -308,12 +307,12 @@ private fun KeychainFab(lockedTo: KeychainCategory?, actions: KeychainListAction
     val gitOnly = lockedTo == KeychainCategory.GIT
     val sshOnly = lockedTo == KeychainCategory.SSH_KEY
     Box(modifier) {
-        ExtendedFloatingActionButton(
+        InfinityFloatingActionButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = null,
+            text = stringResource(if (gitOnly) R.string.keychain_add_git else R.string.keychain_new),
             onClick = { if (gitOnly) actions.onAddGit() else open = true },
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text(stringResource(if (gitOnly) R.string.keychain_add_git else R.string.keychain_new), maxLines = 1) },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            primary = true,
             modifier = Modifier.testTag("keychain_fab"),
         )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {

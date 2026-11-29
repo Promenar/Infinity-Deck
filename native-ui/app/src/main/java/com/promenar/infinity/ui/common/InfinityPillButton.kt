@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -238,31 +239,22 @@ private fun InfinityPillSurface(
     minHeight: Dp = PillHeight,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val fill = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.12f)
-        tone == InfinityPillTone.PRIMARY -> colors.primary
-        tone == InfinityPillTone.DESTRUCTIVE -> colors.error
-        else -> colors.surfaceContainerHighest
+    val variant = when (tone) {
+        InfinityPillTone.PRIMARY -> InfinityButtonVariant.Primary
+        InfinityPillTone.NEUTRAL -> InfinityButtonVariant.Surface
+        InfinityPillTone.DANGER -> InfinityButtonVariant.DestructiveSurface
+        InfinityPillTone.DESTRUCTIVE -> InfinityButtonVariant.Destructive
     }
-    val contentColor = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        tone == InfinityPillTone.PRIMARY -> colors.onPrimary
-        tone == InfinityPillTone.DESTRUCTIVE -> colors.onError
-        tone == InfinityPillTone.DANGER -> colors.error
-        else -> colors.onSurface
-    }
-    // 按压反馈取 LocalContentColor：主色、危险色胶囊上用其前景色，而不是外层的 onSurface。
-    CompositionLocalProvider(LocalContentColor provides contentColor) {
-        Box(
-            modifier = modifier
-                .heightIn(min = minHeight)
-                .clip(shape)
-                .background(fill)
-                .infinityPointerHand(enabled)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = horizontalPadding, vertical = if (minHeight < PillHeight) 4.dp else 6.dp),
-            contentAlignment = Alignment.Center,
-        ) { content(contentColor) }
+    InfinityButtonSurface(
+        onClick = onClick,
+        variant = variant,
+        modifier = modifier,
+        enabled = enabled,
+        shape = shape,
+        glintCornerRadius = if (minHeight < PillHeight) minHeight / 2 else PillRadius,
+        minHeight = minHeight,
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = if (minHeight < PillHeight) 4.dp else 6.dp),
+    ) { contentColor ->
+        content(contentColor)
     }
 }

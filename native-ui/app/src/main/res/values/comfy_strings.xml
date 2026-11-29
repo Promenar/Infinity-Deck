@@ -16,14 +16,13 @@
     <string name="comfy_running">Generating</string>
     <string name="comfy_node_progress">Current node progress</string>
     <string name="comfy_preflight_missing_count">Missing items: %1$d</string>
-    <string name="comfy_override_approval_where">ComfyUI fixed parameter override</string>
-    <string name="comfy_override_approval_tag">Fixed override</string>
-    <string name="comfy_override_approval_title">One-shot fixed parameter override</string>
-    <string name="comfy_override_approval_banner">Temporarily overrides %1$d fixed workflow field(s) for this run only without changing the saved baseline.</string>
+    <string name="comfy_override_approval_where">ComfyUI</string>
+    <string name="comfy_override_approval_tag">Override</string>
+    <string name="comfy_override_approval_title">Temporary parameter override</string>
     <string name="comfy_override_approval_target_workflow">Target workflow</string>
     <string name="comfy_override_approval_chain_source">Chain continuation source</string>
-    <string name="comfy_override_approval_approve_btn">Approve this run only</string>
-    <string name="comfy_management_approval_where">ComfyUI layer</string>
+    <string name="comfy_override_approval_approve_btn">Approve once</string>
+    <string name="comfy_management_approval_where">ComfyUI</string>
     <string name="comfy_management_approval_tag">Workflow mgmt</string>
     <string name="comfy_management_approval_approve_btn">Approve change</string>
 </resources>

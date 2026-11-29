@@ -13,14 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,11 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +59,9 @@ import com.promenar.infinity.data.production.queuedReviews
 import com.promenar.infinity.data.production.unsentReviews
 import com.promenar.infinity.data.production.unsentSuggestions
 import com.promenar.infinity.data.production.verdictOf
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -359,11 +357,6 @@ internal fun ProductionInlineReviewSlot(
         exit = exit,
         modifier = modifier.fillMaxWidth(),
     ) {
-        val verdict = production.verdictOf(target)
-        val hasUnsentVerdict = verdict != null && verdict.round == null && verdict.queuedRound == null
-        val hasUnsentSuggestion = production.unsentSuggestions(target).isNotEmpty()
-        val hasAnyUnsent = hasUnsentVerdict || hasUnsentSuggestion
-
         var selectedKind by remember(target) { mutableStateOf(production.initialReviewKind(target, settled)) }
         var noteText by remember(target) { mutableStateOf(production.initialReviewNote(target, selectedKind)) }
         var noteEdited by remember(target) { mutableStateOf(false) }
@@ -462,50 +455,30 @@ internal fun ProductionInlineReviewSlot(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hasAnyUnsent) {
-                        val activeRetractKind = retractTargetKind
-                        val canRetractNow = !saving && !busy && activeRetractKind != null
-                        val slotLabel = retractLabel ?: stringResource(R.string.production_review_has_unsent_suggestion)
+                    if (retractTargetKind != null && retractLabel != null) {
                         Box(
                             modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            OutlinedButton(
+                            InfinityButton(
+                                text = retractLabel,
                                 onClick = {
-                                    val kindToRetract = activeRetractKind ?: return@OutlinedButton
                                     saving = true
                                     scope.launch {
                                         try {
-                                            error = onSubmit(ProductionUserAction.RetractReview(target, kindToRetract))
+                                            error = onSubmit(ProductionUserAction.RetractReview(target, retractTargetKind))
                                             if (error == null) onDismiss()
                                         } finally {
                                             saving = false
                                         }
                                     }
                                 },
-                                enabled = canRetractNow,
-                                shape = CircleShape,
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (canRetractNow) scheme.error.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.5f),
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 34.dp).testTag(ProductionUiTags.REVIEW_RETRACT),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.Undo,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    slotLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                variant = InfinityButtonVariant.DestructiveSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                enabled = !saving && !busy,
+                                modifier = Modifier.testTag(ProductionUiTags.REVIEW_RETRACT),
+                            )
                         }
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -729,9 +702,7 @@ internal fun ProductionUnifiedReviewDialog(
     onSubmit: suspend (ProductionUserAction) -> String?,
 ) {
     val verdict = production.verdictOf(target)
-    val unsentSuggestions = production.unsentSuggestions(target)
-    val hasUnsentVerdict = verdict != null && verdict.round == null && verdict.queuedRound == null
-    val hasUnsentSuggestion = unsentSuggestions.isNotEmpty()
+    val hasUnsentSuggestion = production.unsentSuggestions(target).isNotEmpty()
     val hasSavedReview = verdict != null || settled || hasUnsentSuggestion
 
     val initialKind = production.initialReviewKind(target, settled)
@@ -840,38 +811,26 @@ internal fun ProductionUnifiedReviewDialog(
                     textStyle = LocalTextStyle.current.forInput(),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag(ProductionUiTags.REASON_FIELD),
                 )
-                val hasAnyUnsent = hasUnsentVerdict || hasUnsentSuggestion
-                if (hasAnyUnsent) {
-                    val activeRetractKind = retractTargetKind
-                    val canRetractNow = !saving && activeRetractKind != null
-                    val slotLabel = retractLabel ?: stringResource(R.string.production_review_has_unsent_suggestion)
-                    OutlinedButton(
+                if (retractTargetKind != null && retractLabel != null) {
+                    InfinityButton(
+                        text = retractLabel,
                         onClick = {
-                            val kindToRetract = activeRetractKind ?: return@OutlinedButton
                             saving = true
                             scope.launch {
                                 try {
-                                    error = onSubmit(ProductionUserAction.RetractReview(target, kindToRetract))
+                                    error = onSubmit(ProductionUserAction.RetractReview(target, retractTargetKind))
                                     if (error == null) onDismiss()
                                 } finally {
                                     saving = false
                                 }
                             }
                         },
-                        enabled = canRetractNow,
-                        shape = CircleShape,
-                        border = BorderStroke(
-                            1.dp,
-                            if (canRetractNow) scheme.error.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.5f),
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Standard,
+                        icon = Icons.AutoMirrored.Rounded.Undo,
+                        enabled = !saving,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag(ProductionUiTags.REVIEW_RETRACT),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(slotLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    )
                 }
                 AnimatedVisibility(
                     visible = error != null,

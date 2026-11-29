@@ -19,13 +19,12 @@
 
     <!-- 包含开关 -->
     <string name="session_export_thinking">Thinking</string>
-    <string name="session_export_thinking_desc">The model\'s reasoning</string>
     <string name="session_export_tools">Tool calls</string>
     <string name="session_export_tools_desc">Tool names and result summaries; no command output</string>
     <string name="session_export_attachments">Attachments</string>
-    <string name="session_export_attachments_desc_text">Text attachments inline; images and other files go into a .zip with the same name</string>
-    <string name="session_export_attachments_desc_snapshot">Images are drawn into the pages; other files are listed by name</string>
-    <string name="session_export_attachments_desc_html">Images embedded in the page; other files go into a .zip with the same name</string>
+    <string name="session_export_attachments_desc_text">Text inline; other files in .zip</string>
+    <string name="session_export_attachments_desc_snapshot">Includes images; other files listed by name</string>
+    <string name="session_export_attachments_desc_html">Embeds images; other files in .zip</string>
 
     <!-- 预计输出 -->
     <string name="session_export_estimate_title">Estimated output</string>
@@ -51,8 +50,6 @@
 
     <!-- 各格式说明 -->
     <string name="session_export_footer_txt">No formatting or images</string>
-    <string name="session_export_footer_pdf">A4 portrait pages</string>
-    <string name="session_export_footer_png">Long chats split into multiple images</string>
 
     <!-- 操作与结果 -->
     <string name="session_export_save">Save to…</string>

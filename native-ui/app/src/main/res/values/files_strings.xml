@@ -83,9 +83,9 @@
     <string name="fm_source_project_workspace">Project workspace</string>
     <string name="fm_source_retained_workspace">Retained workspace</string>
     <string name="fm_source_external_folder">External folder</string>
-    <string name="fm_source_external_folder_readonly">External folder · Read-only</string>
-    <string name="fm_source_sftp_remote">Remote SFTP · Archivable</string>
-    <string name="fm_source_sftp_remote_readonly">Remote SFTP · Read-only</string>
+    <string name="fm_source_external_folder_readonly">External · Read-only</string>
+    <string name="fm_source_sftp_remote">SFTP · Archivable</string>
+    <string name="fm_source_sftp_remote_readonly">SFTP · Read-only</string>
     <string name="fm_source_shared_storage">Shared storage</string>
     <string name="fm_source_linux_home">Linux home</string>
     <string name="fm_source_storage">Knowledge docs</string>
@@ -132,7 +132,6 @@
     <!-- 预览 -->
     <string name="fm_preview_back">Back to list</string>
     <string name="fm_preview_truncated">Showing the beginning only</string>
-    <string name="fm_preview_audio">Audio</string>
     <string name="fm_preview_video">Video</string>
     <string name="fm_preview_pdf">PDF document</string>
     <plurals name="fm_pdf_pages">
@@ -173,10 +172,10 @@
     <string name="fm_info_origin_builtin_sessions">Conversation private workspaces</string>
     <string name="fm_info_origin_retained_session">Retained session folder (not backed up, removed on uninstall)</string>
     <string name="fm_info_origin_app_project">App-internal workspace (not backed up, removed on uninstall)</string>
-    <string name="fm_info_origin_branch_worktree">Git branch worktree workspace</string>
+    <string name="fm_info_origin_branch_worktree">Git branch workspace</string>
     <string name="fm_info_origin_shared_storage">Device shared storage workspace</string>
     <string name="fm_info_origin_external_mount">Mounted external folder</string>
-    <string name="fm_info_origin_sftp_remote">Remote SFTP mount (non-local POSIX)</string>
+    <string name="fm_info_origin_sftp_remote">Remote folder (SFTP)</string>
     <string name="fm_info_origin_linux_home">Alpine Linux home directory</string>
     <string name="fm_copy_path">Copy path</string>
     <string name="fm_path_copied">Copied</string>
@@ -264,7 +263,7 @@
     <string name="fm_error_conflict">the item changed elsewhere; refresh and try again</string>
     <string name="fm_error_io">a read or write error occurred</string>
     <string name="fm_edit_indexed_title">Edit indexed document</string>
-    <string name="fm_edit_indexed_message">“%1$s” is indexed in your library. Saving changes will automatically queue vector re-indexing. If a knowledge graph has been extracted, re-extract it from the document details page to stay in sync.</string>
+    <string name="fm_edit_indexed_message">Saving “%1$s” updates the index automatically. Re-extract the graph in details if needed.</string>
     <string name="fm_edit_indexed_confirm">Continue editing</string>
 
 </resources>

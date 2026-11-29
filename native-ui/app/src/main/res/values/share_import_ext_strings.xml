@@ -25,7 +25,7 @@
     <string name="share_import_ext_note_current">Files are saved in this chat\'s folder. Supported formats are indexed; others are kept as-is for the agent to handle.</string>
     <string name="share_import_ext_note_other">Files go to the chat folder of “%1$s”. Its agent sees them the next time you open that chat.</string>
     <string name="share_import_ext_note_other_unselected">Choose which chat to import into. The app never picks one for you.</string>
-    <string name="share_import_ext_note_linux">Written to %1$s in Linux. Agents can process the files with commands, for example sqlite3 for .sqlite or pandoc for .epub. The Linux environment is not included in backups.</string>
+    <string name="share_import_ext_note_linux">Saved to %1$s in Linux so agents can process them with commands. Not included in backups.</string>
     <string name="share_import_ext_note_kb">Saved to “%1$s”. Supported formats are indexed; others are only saved, and the agent can copy them into Linux when needed.</string>
     <string name="share_import_ext_session_picker_title">Choose a chat</string>
     <string name="share_import_ext_session_picker_empty">There are no other chats</string>

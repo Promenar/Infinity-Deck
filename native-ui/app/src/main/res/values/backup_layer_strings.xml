@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_layer_core">Core</string>
-    <string name="backup_layer_core_desc">Settings, providers, agents with prompt history, memories, avatars and skills</string>
+    <string name="backup_layer_core_desc">Settings, providers, agents, memory, skills</string>
     <string name="backup_layer_knowledge_desc">Knowledge base documents and tags</string>
     <string name="backup_layer_sessions_desc">Sessions, messages, artifacts and task records</string>
     <string name="backup_layer_files">Workspace files</string>
-    <string name="backup_layer_files_desc">Session workspace files, not folder workspaces</string>
+    <string name="backup_layer_files_desc">Session workspace files (excludes external folders)</string>
     <string name="backup_layer_keys_desc">API keys and other secrets; requires encryption</string>
     <string name="backup_layer_always">Always included</string>
     <string name="backup_layer_size">About %1$s</string>
@@ -14,8 +14,7 @@
     <string name="backup_layer_separator">,\u0020</string>
     <string name="backup_layer_summary">%1$s · about %2$s</string>
     <string name="backup_encrypt_required">Required when keys are included</string>
-    <string name="backup_layers_footer">Restore replaces only what\'s in the backup; the rest stays on this device</string>
-    <string name="backup_layers_footer_estimate">About %1$s · Restore replaces only what\'s in the backup; the rest stays on this device</string>
+    <string name="backup_layers_footer">Restore replaces only included items.</string>
     <string name="backup_export_result_title">Backup complete</string>
     <plurals name="backup_export_result_skipped">
         <item quantity="one">%d item was not backed up</item>

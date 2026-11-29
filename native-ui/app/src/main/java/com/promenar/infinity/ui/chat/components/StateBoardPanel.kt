@@ -39,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.data.state.*
 import com.promenar.infinity.ui.chat.progress
@@ -177,8 +180,14 @@ fun StateBoardDetails(
             actions = {
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).testTag(UiTags.CHAT_STATE_MENU)) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.state_board_more))
+                    InfinityIconButton(
+                        onClick = { menu = true },
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.state_board_more),
+                        modifier = Modifier.size(48.dp).testTag(UiTags.CHAT_STATE_MENU),
+                    ) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = null)
                     }
                     InfinityDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         InfinityMenuItem(
@@ -383,8 +392,15 @@ private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, on
                             OutlinedTextField(value, { new -> items = items.toMutableList().also { it[index] = new.take(StateBoardEngine.MAX_ITEM_TEXT) } },
                                 modifier = Modifier.weight(1f), label = { Text(stringResource(R.string.state_item, index + 1)) }, enabled = !saving,
                                 textStyle = LocalTextStyle.current.forInput())
-                            IconButton(enabled = !saving, onClick = { items = items.filterIndexed { i, _ -> i != index } }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.state_remove_item, index + 1))
+                            InfinityIconButton(
+                                onClick = { items = items.filterIndexed { i, _ -> i != index } },
+                                enabled = !saving,
+                                variant = InfinityIconButtonVariant.Ghost,
+                                size = InfinityIconButtonSize.Standard,
+                                contentDescription = stringResource(R.string.state_remove_item, index + 1),
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = null)
                             }
                         }
                     }

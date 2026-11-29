@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.delay
 
@@ -134,62 +134,51 @@ fun CodeBlockWithHeader(
                     .clearAndSetSemantics { },
             )
             if (!isEditing && isRenderableHtml) {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Fullscreen,
+                    contentDescription = fullScreenDescription,
                     onClick = { showFullScreen = true },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(CodeBlockActionTouchTarget),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = fullScreenDescription,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(CodeBlockActionIconSize),
-                    )
-                }
-                IconButton(
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Download,
+                    contentDescription = exportPngDescription,
                     onClick = { webView?.let { exportHtmlArtifactPng(it, context) } },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(CodeBlockActionTouchTarget),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = exportPngDescription,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(CodeBlockActionIconSize),
-                    )
-                }
+                )
             }
             if (onCodeChange != null) {
-                IconButton(
+                InfinityIconButton(
+                    icon = if (isEditing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                    contentDescription = if (isEditing) saveDescription else editDescription,
                     onClick = {
                         if (isEditing) {
                             onCodeChange(editedCode)
                         }
                         isEditing = !isEditing
                     },
+                    tint = if (isEditing) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.size(CodeBlockActionTouchTarget),
-                ) {
-                    Icon(
-                        imageVector = if (isEditing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                        contentDescription = if (isEditing) saveDescription else editDescription,
-                        tint = if (isEditing) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(CodeBlockActionIconSize),
-                    )
-                }
+                )
             }
-            IconButton(
+            InfinityIconButton(
                 onClick = {
                     clipboardManager.setText(AnnotatedString(code))
                     copied = true
                 },
+                contentDescription = if (copied) copiedDescription else copyDescription,
                 modifier = Modifier.size(CodeBlockActionTouchTarget),
             ) {
                 AnimatedContent(targetState = copied, label = "code-block-copy-state") { isCopied ->
                     Icon(
                         imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        contentDescription = if (isCopied) copiedDescription else copyDescription,
+                        contentDescription = null,
                         tint = if (isCopied) {
                             MaterialTheme.colorScheme.tertiary
                         } else {

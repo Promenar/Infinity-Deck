@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +35,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.library.AskHit
 import com.promenar.infinity.domain.library.ChunkLocator
 import com.promenar.infinity.domain.library.DocumentBody
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -89,12 +88,18 @@ internal fun DocumentLocateBar(hitCount: Int, focus: Int, cited: Boolean, onMove
             }
             Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (hitCount > 1) {
-                IconButton(onClick = { onMove(-1) }) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.library_doc_locate_prev), tint = scheme.primary)
-                }
-                IconButton(onClick = { onMove(1) }) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.library_doc_locate_next), tint = scheme.primary)
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.library_doc_locate_prev),
+                    onClick = { onMove(-1) },
+                    tint = scheme.primary,
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.library_doc_locate_next),
+                    onClick = { onMove(1) },
+                    tint = scheme.primary,
+                )
             }
         }
     }

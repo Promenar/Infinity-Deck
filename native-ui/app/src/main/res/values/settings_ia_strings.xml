@@ -9,8 +9,8 @@
     <string name="settings_ia_section_knowledge">Knowledge base</string>
     <string name="settings_ia_section_environment">Environments &amp; connections</string>
     <string name="settings_ia_section_data">Data</string>
-    <string name="settings_ia_default_models_desc">Fast, image, embedding, rerank and timeouts</string>
-    <string name="settings_ia_budget_desc">Loop limit, token cap and retries</string>
+    <string name="settings_ia_default_models_desc">Fast, image, and indexing models</string>
+    <string name="settings_ia_budget_desc">Step limits, caps, and retries</string>
     <string name="settings_ia_builtin_tools_title">Built-in tools</string>
     <string name="settings_ia_builtin_tools_desc">Includes Web search settings</string>
     <string name="settings_ia_skills_title">Skill packs</string>
@@ -22,16 +22,16 @@
     </plurals>
     <string name="settings_ia_mcp_empty">No servers added</string>
     <string name="settings_ia_kb_settings_title">Knowledge base settings</string>
-    <string name="settings_ia_kb_settings_desc">New-session defaults, retrieval depth, models and per-turn extraction</string>
+    <string name="settings_ia_kb_settings_desc">Search depth, models, and defaults</string>
     <string name="settings_ia_kg_title">Knowledge graph</string>
     <string name="settings_ia_kg_desc">Extraction budget and graph view</string>
     <string name="settings_ia_ltm_desc">What Agents remember across sessions</string>
     <string name="settings_ia_debug_title">Debug &amp; advanced</string>
-    <string name="settings_ia_debug_desc">Vector stats, re-vectorizing and advanced parameters</string>
+    <string name="settings_ia_debug_desc">Index stats, rebuild, and tuning</string>
 
     <!-- 知识库设置 -->
     <string name="settings_ia_new_session_section">New session defaults</string>
-    <string name="settings_ia_new_session_footer">Only affects new sessions. For existing ones, use Session settings › Context</string>
+    <string name="settings_ia_new_session_footer">Existing sessions can be changed in Session settings</string>
     <string name="settings_ia_rerank">Reranking</string>
     <string name="settings_ia_rerank_no_model">No rerank model set</string>
     <string name="settings_ia_retrieval_section">Retrieval</string>
@@ -42,7 +42,7 @@
     <string name="settings_ia_depth_custom">Custom</string>
     <string name="settings_ia_depth_values">Memory %1$d · Documents %2$d · Candidates %3$d · Final %4$d</string>
     <string name="settings_ia_hybrid_title">Hybrid search</string>
-    <string name="settings_ia_hybrid_desc">Combines vector and keyword search</string>
+    <string name="settings_ia_hybrid_desc">Combines meaning and keyword search</string>
     <string name="settings_ia_rewrite_title">Query rewriting</string>
     <string name="settings_ia_retrieval_footer_custom">Customized in Debug &amp; advanced. Pick a level to reset</string>
     <string name="settings_ia_embedding_model">Embedding model</string>
@@ -55,7 +55,7 @@
     <string name="settings_ia_models_footer">Embedding and rerank models are set in Default models</string>
     <string name="settings_ia_extraction_section">Per-turn extraction</string>
     <string name="settings_ia_extra_call">One extra model call per turn</string>
-    <string name="settings_ia_extraction_footer">Runs after each reply. Events and state require conversation memory</string>
+    <string name="settings_ia_extraction_footer">Each adds one background model call per turn. Events &amp; state need chat memory.</string>
 
     <!-- 知识图谱 -->
     <plurals name="settings_ia_kg_entities">
@@ -63,16 +63,16 @@
         <item quantity="other">%d entities</item>
     </plurals>
     <string name="settings_ia_kg_budget_section">Document extraction budget</string>
-    <string name="settings_ia_kg_budget_footer">Per document. Asks first above the confirmation threshold; work done is kept when the budget runs out</string>
+    <string name="settings_ia_kg_budget_footer">Per document; asks before exceeding the threshold</string>
     <string name="settings_ia_kg_window_section">Extraction windows</string>
-    <string name="settings_ia_kg_window_footer">Larger windows mean fewer calls and shrink to fit the graph model. Each follow-up pass adds one call per window</string>
+    <string name="settings_ia_kg_window_footer">Larger segments use fewer calls; extra passes add calls</string>
     <string name="settings_ia_kg_extraction_model">Extraction model</string>
     <string name="settings_ia_kg_more">Extraction timeout and prompt</string>
     <string name="settings_ia_kg_more_desc">Adjust in Debug &amp; advanced</string>
 
     <!-- 调试与高级 -->
     <string name="settings_ia_chunk_notice_title">Chunk settings changed</string>
-    <string name="settings_ia_chunk_notice_body">Applies to new imports only. Rebuilding the existing %1$s chunks re-vectorizes everything and calls the embedding model</string>
+    <string name="settings_ia_chunk_notice_body">Applies to new imports only. Rebuild the index to update %1$s existing passages.</string>
     <string name="settings_ia_index_section">Index data</string>
     <string name="settings_ia_index_footer">Re-index after clearing. Source documents are kept</string>
     <string name="settings_ia_vector_stats">Vector stats</string>
@@ -80,7 +80,7 @@
         <item quantity="one">%d chunk</item>
         <item quantity="other">%d chunks</item>
     </plurals>
-    <string name="settings_ia_reindex_all">Re-vectorize all</string>
+    <string name="settings_ia_reindex_all">Rebuild all indexes</string>
     <string name="settings_ia_reindex_all_desc">Rebuilds the whole index with the current chunk settings</string>
     <plurals name="settings_ia_reindex_submitted">
         <item quantity="one">Re-vectorizing %d document</item>
@@ -114,7 +114,7 @@
     <string name="settings_ia_document_threshold">Document similarity threshold</string>
     <string name="settings_ia_vector_weight">Vector weight</string>
     <string name="settings_ia_keyword_weight">Keyword weight</string>
-    <string name="settings_ia_keyword_weight_desc">Multiplier for keyword (BM25) matches.</string>
+    <string name="settings_ia_keyword_weight_desc">Weight multiplier for keyword matches</string>
     <string name="settings_ia_rewrite_variants">Rewrite variants</string>
     <string name="settings_ia_rewrite_variants_desc">Each variant adds an embedding request</string>
     <string name="settings_ia_extraction_timeout">Extraction timeout (sec)</string>
@@ -122,7 +122,7 @@
 
     <!-- 内置工具与 Web 搜索 -->
     <string name="settings_ia_knowledge_search_title">Knowledge search</string>
-    <string name="settings_ia_knowledge_search_desc">knowledge_search · Follows the Agent\'s retrieval mode</string>
+    <string name="settings_ia_knowledge_search_desc">Follows the Agent\'s retrieval mode</string>
     <string name="settings_ia_domain_section">Domain filter</string>
     <string name="settings_ia_domain_include">Only search these domains</string>
     <string name="settings_ia_domain_exclude">Exclude these domains</string>
@@ -132,7 +132,7 @@
         <item quantity="one">%d domain</item>
         <item quantity="other">%d domains</item>
     </plurals>
-    <string name="settings_ia_domain_footer">With both set, limits apply before exclusions</string>
+    <string name="settings_ia_domain_footer">Include applies before exclude</string>
     <string name="settings_ia_domain_dialog_hint">One domain per line</string>
 
     <!-- 会话设置面板 -->
@@ -158,7 +158,7 @@
     <string name="settings_ia_scope_footer_link">Agent settings</string>
     <string name="settings_ia_scope_above_cap">Above the Agent\'s limit. Raise it in Agent settings</string>
     <string name="settings_ia_message_font">Message text size</string>
-    <string name="settings_ia_message_font_desc">Only affects message text in this session</string>
+    <string name="settings_ia_message_font_desc">This chat only</string>
     <string name="settings_ia_message_font_footer">App-wide text size: Settings › Appearance › Text size</string>
     <string name="settings_ia_param_presence_penalty">Presence penalty</string>
     <string name="settings_ia_param_frequency_penalty">Frequency penalty</string>

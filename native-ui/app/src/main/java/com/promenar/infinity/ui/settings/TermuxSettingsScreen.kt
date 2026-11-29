@@ -93,6 +93,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
@@ -330,14 +331,11 @@ internal fun TermuxSettingsContent(
         item {
             InfinitySettingsSection(
                 title = stringResource(R.string.termux_integration_section),
-                footer = listOfNotNull(
-                    stringResource(R.string.settings_batch1_termux_intro_footer),
-                    when (state.availability?.errorCode) {
-                        "TERMUX_NOT_INSTALLED", "TERMUX_VERSION_UNSUPPORTED", "TERMUX_PERMISSION_DENIED",
-                        "TERMUX_EXTERNAL_APPS_DISABLED", "TERMUX_INTEGRATION_DISABLED" -> null
-                        else -> termuxGuidance(state.availability?.errorCode, state.availability?.guidance)
-                    },
-                ).joinToString("\n"),
+                footer = when (state.availability?.errorCode) {
+                    "TERMUX_NOT_INSTALLED", "TERMUX_VERSION_UNSUPPORTED", "TERMUX_PERMISSION_DENIED",
+                    "TERMUX_EXTERNAL_APPS_DISABLED", "TERMUX_INTEGRATION_DISABLED" -> null
+                    else -> termuxGuidance(state.availability?.errorCode, state.availability?.guidance)
+                },
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.termux_integration_title),
@@ -472,7 +470,7 @@ internal fun TermuxSettingsContent(
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.settings_batch1_termux_key_section),
-                footer = stringResource(if (state.keyHosts.isEmpty()) R.string.termux_key_missing else R.string.termux_key_copy_description),
+                footer = if (state.keyHosts.isEmpty()) null else stringResource(R.string.termux_key_copy_description),
             ) {
                 // 没有可复用的 SSH 主机时保留这三项并灰显，第一行写明原因。
                 val keyReason = UnavailableReasons.termuxKeyActions(state.keyHosts.isNotEmpty())
@@ -514,30 +512,18 @@ internal fun TermuxSettingsContent(
             }
         }
         item {
-            // 挂载只属于会话：这里只说明入口，不在设置页创建挂载。
-            InfinitySettingsSection(title = stringResource(R.string.termux_step_files)) {
-                TermuxSectionBody {
-                    Text(
-                        stringResource(R.string.termux_files_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        item {
             InfinitySettingsSection(
                 title = stringResource(R.string.termux_background_section),
-                footer = listOf(
-                    stringResource(R.string.termux_background_description),
-                    stringResource(R.string.termux_wake_lock_description),
-                    stringResource(R.string.termux_background_hint),
-                ).joinToString("\n"),
+                footer = stringResource(R.string.termux_background_description),
             ) {
                 TermuxSectionBody {
                     InfinityCommandBlock(command = stringResource(R.string.termux_command_wake_lock), enabled = !state.busy, onCopy = actions.onCopyCommand)
                 }
             }
+        }
+        item {
+            // 挂载只属于会话：以轻量脚注说明入口，不渲染空卡片。
+            InfinityTypographicFootnote(text = stringResource(R.string.termux_files_description))
         }
     }
 }

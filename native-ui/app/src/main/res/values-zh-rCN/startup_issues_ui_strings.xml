@@ -8,7 +8,7 @@
     <string name="startup_issues_retry">重试</string>
     <string name="startup_issues_abandon">放弃这次操作</string>
     <string name="startup_issues_abandon_title">放弃未完成的操作？</string>
-    <string name="startup_issues_abandon_message">文件保持现状，只收尾这条记录并重新检查工作区；仍不一致时继续暂停写入</string>
+    <string name="startup_issues_abandon_message">不会改动现有文件，仅清除该未完成记录并重新校验。</string>
     <string name="startup_issues_diagnose">让智能体诊断</string>
     <string name="startup_issues_diagnose_unavailable">需要先创建智能体</string>
     <string name="startup_issues_records">诊断记录</string>

@@ -7,4 +7,11 @@
     <string name="chat_step_media_view_name">View media</string>
     <string name="chat_step_media_fetch_name">Download media</string>
     <string name="tools_category_media">Media</string>
+    <string name="media_wf_fps_label">FPS</string>
+    <string name="media_wf_cli_mode_value">Key-value</string>
+    <string name="media_wf_cli_mode_repeat">Repeated</string>
+    <string name="media_wf_cli_mode_bool_flag">Flag</string>
+    <string name="media_wf_cli_mode_text_file">Text file</string>
+    <string name="media_wf_cli_mode_json">JSON</string>
+    <string name="media_wf_cli_mode_template">Template</string>
 </resources>

@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,12 +53,9 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Commit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -466,11 +464,11 @@ private fun GitHeaderBranchMeta(status: GitStatus, nowMillis: Long?) {
 @Composable
 private fun RefreshButton(refreshing: Boolean, onClick: () -> Unit) {
     val label = stringResource(if (refreshing) R.string.git_panel_status_refreshing else R.string.git_panel_refresh)
-    IconButton(
+    InfinityIconButton(
         onClick = onClick,
+        contentDescription = label,
         modifier = Modifier
             .size(InfinitySpacing.MinimumTouchTarget)
-            .semantics { contentDescription = label }
             .testTag(GitPanelTags.REFRESH),
     ) {
         Crossfade(targetState = refreshing, animationSpec = tween(InfinityMotion.DurationShort), label = "git_panel_refresh") { busy ->

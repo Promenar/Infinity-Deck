@@ -142,7 +142,7 @@ internal fun ArtifactsContent(
                 contentPadding = PaddingValues(top = 14.dp, bottom = InfinitySpacing.XLarge),
             ) {
                 if (view.prototypes.isNotEmpty()) {
-                    item(key = "prototype-header") { SectionHeader(stringResource(R.string.artifact_section_prototype), stringResource(R.string.artifact_prototype_hint)) }
+                    item(key = "prototype-header") { SectionHeader(stringResource(R.string.artifact_section_prototype), view.prototypes.size.toString()) }
                     view.prototypes.chunked(2).forEachIndexed { row, pair ->
                         item(key = "prototype-row-$row-${pair.first().id}") {
                             Row(

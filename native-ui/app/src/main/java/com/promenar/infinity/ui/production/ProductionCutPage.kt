@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +61,8 @@ import com.promenar.infinity.data.production.previsExportDimensions
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -378,11 +379,13 @@ internal fun ProductionCutTab(
                 LaunchedEffect(version.id, segments.maxValue) { if (version.id == versions.last().id) segments.scrollTo(segments.maxValue) }
                 InfinitySegmentedControl(versions.map { InfinitySegment(it.id, it.title) }, selected = version.id, onSelect = select, modifier = Modifier.weight(1f), scrollState = segments)
                 if (controller != null && episode != null) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.p2_new_cut),
                         onClick = { launchAction { select(controller.createVersion(sessionId, episode.id).id) } },
                         enabled = !working && saved.size < MAX_CUTS,
                         modifier = Modifier.size(48.dp).testTag(ProductionCutTags.NEW),
-                    ) { Icon(Icons.Rounded.Add, stringResource(R.string.p2_new_cut)) }
+                    )
                 }
             }
         }
@@ -506,12 +509,12 @@ internal fun ProductionCutTab(
                             title = stringResource(R.string.p3_previs_animatic_file),
                             value = path.removePrefix(production.rootPath + "/"),
                             trailing = {
-                                IconButton(
+                                InfinityIconButton(
+                                    icon = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.p3_cut_share),
                                     onClick = { sharePrevisRequest++ },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Share, stringResource(R.string.p3_cut_share), modifier = Modifier.size(18.dp))
-                                }
+                                    size = InfinityIconButtonSize.Compact,
+                                )
                             },
                             onClick = { sharePrevisRequest++ },
                         )

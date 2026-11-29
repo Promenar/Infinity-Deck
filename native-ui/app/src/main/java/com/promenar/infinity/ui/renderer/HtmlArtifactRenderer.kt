@@ -28,11 +28,8 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +42,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.ui.common.InfinityIconButton
 
 private val HTML_ARTIFACT_LANGUAGES = setOf("html", "htm", "svg", "xml")
 
@@ -140,24 +138,18 @@ fun HtmlArtifactsPopup(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = {
-                        webView?.let { exportHtmlArtifactPng(it, context, exportBackground) }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Export PNG",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Download,
+                        contentDescription = "Export PNG",
+                        onClick = { webView?.let { exportHtmlArtifactPng(it, context, exportBackground) } },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 Box(

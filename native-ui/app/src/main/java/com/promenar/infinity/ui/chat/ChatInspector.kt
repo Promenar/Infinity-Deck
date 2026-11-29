@@ -62,7 +62,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.Badge
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -107,6 +106,9 @@ import com.promenar.infinity.ui.common.BackdropSource
 import com.promenar.infinity.ui.common.FrostedChromeBackdropLayer
 import com.promenar.infinity.ui.common.FrostedChromeRole
 import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPaneTags
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
@@ -222,18 +224,30 @@ internal fun ChatInspectorCard(
                         ) {
                             heldLock?.let { TouchLockButton(onLock = it) }
                         }
-                        IconButton(onClick = { haptics.toggle(!widened); onToggleWiden() }, modifier = Modifier.testTag(ChatInspectorTags.WIDEN)) {
+                        InfinityIconButton(
+                            onClick = { haptics.toggle(!widened); onToggleWiden() },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(if (widened) R.string.chat_inspector_restore_width else R.string.chat_inspector_widen),
+                            modifier = Modifier.testTag(ChatInspectorTags.WIDEN),
+                        ) {
                             Icon(
                                 if (widened) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                                contentDescription = stringResource(if (widened) R.string.chat_inspector_restore_width else R.string.chat_inspector_widen),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        IconButton(onClick = { haptics.toggle(false); onCollapse() }, modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE)) {
+                        InfinityIconButton(
+                            onClick = { haptics.toggle(false); onCollapse() },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(R.string.chat_inspector_collapse),
+                            modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE),
+                        ) {
                             Icon(
                                 Icons.Rounded.KeyboardDoubleArrowRight,
-                                contentDescription = stringResource(R.string.chat_inspector_collapse),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -512,10 +526,16 @@ internal fun ChatInspectorStrip(
                 ) {
                     heldStripLock?.let { TouchLockButton(onLock = it) }
                 }
-                IconButton(onClick = { haptics.toggle(true); onExpand() }, modifier = Modifier.testTag(ChatInspectorTags.EXPAND)) {
+                InfinityIconButton(
+                    onClick = { haptics.toggle(true); onExpand() },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Standard,
+                    contentDescription = stringResource(R.string.chat_inspector_expand),
+                    modifier = Modifier.testTag(ChatInspectorTags.EXPAND),
+                ) {
                     Icon(
                         Icons.Rounded.KeyboardDoubleArrowLeft,
-                        contentDescription = stringResource(R.string.chat_inspector_expand),
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -576,7 +596,7 @@ internal fun ChatInspectorRunTab(
         ) {
             StartupNotice(
                 title = pluralStringResource(R.plurals.chat_inspector_pending_approvals, heldApprovals, heldApprovals),
-                detail = stringResource(R.string.chat_inspector_approval_detail),
+                detail = null,
                 actionLabel = stringResource(R.string.chat_inspector_approval_action),
                 icon = Icons.Rounded.VerifiedUser,
                 onClick = onJumpToApproval,
@@ -765,13 +785,16 @@ internal fun ChatPortraitObsidianDrawer(
                                         .height(20.dp)
                                         .background(chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.55f)),
                                 )
-                                IconButton(
+                                InfinityIconButton(
                                     onClick = { haptics.toggle(false); onClose() },
+                                    variant = InfinityIconButtonVariant.Ghost,
+                                    size = InfinityIconButtonSize.Standard,
+                                    contentDescription = stringResource(R.string.chat_inspector_collapse),
                                     modifier = Modifier.testTag(ChatInspectorTags.COLLAPSE),
                                 ) {
                                     Icon(
                                         Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.chat_inspector_collapse),
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

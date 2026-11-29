@@ -50,7 +50,6 @@
     <string name="keychain_prop_key_type">类型</string>
     <string name="keychain_prop_fingerprint">指纹</string>
     <string name="keychain_prop_passphrase">私钥口令</string>
-    <string name="keychain_prop_public_key">公钥</string>
     <string name="keychain_git_via_github">GitHub 浏览器登录</string>
     <string name="keychain_git_via_token">手动添加令牌</string>
     <string name="keychain_status_ok">可用</string>
@@ -64,8 +63,8 @@
     <string name="keychain_origin_local_generated">本机生成</string>
     <string name="keychain_origin_file_import">导入文件</string>
     <string name="keychain_origin_clipboard_import">导入剪贴板</string>
-    <string name="keychain_origin_agent_generated">Agent 生成</string>
-    <string name="keychain_origin_agent_saved">Agent 保存</string>
+    <string name="keychain_origin_agent_generated">智能体生成</string>
+    <string name="keychain_origin_agent_saved">智能体保存</string>
     <string name="keychain_origin_secret_output">保密输出卡</string>
     <string name="keychain_origin_manual">手动添加</string>
     <string name="keychain_origin_migration">从 SSH 主机迁入</string>
@@ -78,7 +77,7 @@
     <string name="keychain_usage_export">导出</string>
     <string name="keychain_usage_sign">签名</string>
     <string name="keychain_usage_deploy">部署</string>
-    <string name="keychain_usage_agent_update">Agent 更新</string>
+    <string name="keychain_usage_agent_update">智能体更新</string>
     <string name="keychain_relogin">重新登录</string>
     <string name="keychain_replace_token">更换令牌</string>
     <string name="keychain_relogin_github">重新登录 GitHub</string>
@@ -111,10 +110,8 @@
     <string name="keychain_show_value">显示</string>
     <string name="keychain_hide_value">隐藏</string>
     <string name="keychain_generate">生成密码</string>
-    <string name="keychain_close">关闭</string>
     <string name="keychain_invalid_url">网址无效</string>
     <string name="keychain_save_failed">保存失败</string>
-    <string name="keychain_saved">已保存到钥匙串</string>
     <string name="keychain_settings_entry_count_zero">没有条目</string>
     <plurals name="keychain_settings_entry_count">
         <item quantity="other">%d 项</item>

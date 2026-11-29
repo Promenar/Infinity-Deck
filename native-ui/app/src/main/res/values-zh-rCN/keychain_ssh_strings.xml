@@ -59,11 +59,11 @@
     <string name="keychain_ssh_deploy_partial">部分主机失败</string>
     <string name="keychain_ssh_stage_waiting">等待中</string>
     <string name="keychain_ssh_stage_connecting">正在连接…</string>
-    <string name="keychain_ssh_stage_writing">正在写入 authorized_keys…</string>
+    <string name="keychain_ssh_stage_writing">正在写入公钥…</string>
     <string name="keychain_ssh_stage_verifying">正在验证密钥登录…</string>
     <string name="keychain_ssh_stage_completed">已部署 · 密钥登录正常</string>
     <string name="keychain_ssh_deploy_switched">已改用密钥登录</string>
-    <string name="keychain_ssh_deploy_switched_dropped">已改用密钥登录，已删除这些主机保存的登录密码</string>
+    <string name="keychain_ssh_deploy_switched_dropped">已改用密钥登录，并移除原密码</string>
     <string name="keychain_ssh_deploy_finish">完成</string>
     <string name="keychain_ssh_deploy_no_hosts">还没有 SSH 主机</string>
     <string name="keychain_ssh_pick_title">选择密钥</string>

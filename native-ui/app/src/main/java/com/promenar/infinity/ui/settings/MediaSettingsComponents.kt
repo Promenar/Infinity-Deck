@@ -26,6 +26,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.mediagen.cloud.BillingUnit
 import com.promenar.infinity.data.mediagen.comfy.ComfyAuthKind
 import com.promenar.infinity.domain.mediagen.*
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -139,7 +140,7 @@ internal fun ReferenceOrderList(order: List<String>, enabled: Boolean, onMoveUp:
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${index + 1}", Modifier.widthIn(min = 28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(referenceSlotLabel(name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            IconButton(onClick = { onMoveUp(name) }, enabled = enabled && index > 0, modifier = Modifier.size(48.dp)) {
+            InfinityIconButton(onClick = { onMoveUp(name) }, enabled = enabled && index > 0, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.ArrowUpward, contentDescription = stringResource(R.string.media_settings_move_up, referenceSlotLabel(name)))
             }
         }

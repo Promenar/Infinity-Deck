@@ -7,9 +7,9 @@
 
     <!-- Overview, change requests, empty scan & inspector badges -->
     <string name="p2_change_handled_count">%1$d handled</string>
-    <string name="p2_optional_stage_animatic_hint">Optional · Enable to preview animatic in Cut</string>
-    <string name="p2_optional_stage_post_hint">Optional · Unskip to show Post-process tab</string>
-    <string name="production_empty_rescan_none">Scanned workspace; no attachable production projects found</string>
+    <string name="p2_optional_stage_animatic_hint">Optional · Not started</string>
+    <string name="p2_optional_stage_post_hint">Optional · Not started</string>
+    <string name="production_empty_rescan_none">No new projects found</string>
     <string name="chat_inspector_badge_send">Send %1$d</string>
     <string name="chat_inspector_badge_review_desc">%1$d pending review</string>
     <string name="chat_inspector_badge_send_desc">%1$d ready to send</string>
@@ -25,7 +25,7 @@
     <string name="p2_optional_reference_slot">Optional slot</string>
     <string name="p2_single_concept_tag">Key visual</string>
     <string name="p2_single_reference_title">Single reference</string>
-    <string name="p2_single_reference_subtitle">Passed directly as the primary reference image</string>
+    <string name="p2_single_reference_subtitle">No reference image yet</string>
     <string name="p2_single_reference_using">Using single reference</string>
     <string name="p2_sound_bound_character">Bound: %1$s</string>
 </resources>

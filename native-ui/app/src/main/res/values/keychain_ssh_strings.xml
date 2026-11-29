@@ -60,11 +60,11 @@
     <string name="keychain_ssh_deploy_partial">Some hosts failed</string>
     <string name="keychain_ssh_stage_waiting">Waiting</string>
     <string name="keychain_ssh_stage_connecting">Connecting…</string>
-    <string name="keychain_ssh_stage_writing">Writing authorized_keys…</string>
+    <string name="keychain_ssh_stage_writing">Installing public key…</string>
     <string name="keychain_ssh_stage_verifying">Verifying key login…</string>
     <string name="keychain_ssh_stage_completed">Deployed · key login works</string>
     <string name="keychain_ssh_deploy_switched">Now signing in with the key</string>
-    <string name="keychain_ssh_deploy_switched_dropped">Now signing in with the key; saved passwords deleted</string>
+    <string name="keychain_ssh_deploy_switched_dropped">Switched to key login; saved passwords removed</string>
     <string name="keychain_ssh_deploy_finish">Done</string>
     <string name="keychain_ssh_deploy_no_hosts">No SSH hosts yet</string>
     <string name="keychain_ssh_pick_title">Choose key</string>

@@ -44,14 +44,11 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +81,12 @@ import com.promenar.infinity.ui.chat.ChatViewModel
 import com.promenar.infinity.ui.chat.TaskPanelStep
 import com.promenar.infinity.ui.chat.TaskPanelStepStatus
 import com.promenar.infinity.ui.chat.TaskPanelUiState
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.inspectorTopGap
@@ -376,8 +379,14 @@ private fun RunDetailHeader(
 private fun RunDetailMenu(onHidePlan: (() -> Unit)?, onClearPlan: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).testTag(UiTags.CHAT_RUN_SHEET_MENU)) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.run_detail_more))
+        InfinityIconButton(
+            onClick = { menu = true },
+            variant = InfinityIconButtonVariant.Ghost,
+            size = InfinityIconButtonSize.Standard,
+            contentDescription = stringResource(R.string.run_detail_more),
+            modifier = Modifier.size(48.dp).testTag(UiTags.CHAT_RUN_SHEET_MENU),
+        ) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = null)
         }
         InfinityDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             onHidePlan?.let { hide ->
@@ -564,17 +573,21 @@ private fun ColumnScope.RunPlanFooter(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = InfinitySpacing.ScreenHorizontal, end = InfinitySpacing.ScreenHorizontal, top = 12.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                InfinityButton(
                     onClick = onComplete,
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Standard,
                     enabled = !isGenerating,
+                    contentPadding = RunPlanFooterButtonPadding,
                     modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag(UiTags.CHAT_TASK_COMPLETE),
-                    contentPadding = RunPlanFooterButtonPadding,
                 ) { Text(stringResource(R.string.chat_task_mark_completed), textAlign = TextAlign.Center) }
-                Button(
+                InfinityButton(
                     onClick = onContinue,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
                     enabled = !isGenerating,
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag(UiTags.CHAT_TASK_CONTINUE),
                     contentPadding = RunPlanFooterButtonPadding,
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag(UiTags.CHAT_TASK_CONTINUE),
                 ) { Text(stringResource(R.string.chat_task_continue), textAlign = TextAlign.Center) }
             }
         }

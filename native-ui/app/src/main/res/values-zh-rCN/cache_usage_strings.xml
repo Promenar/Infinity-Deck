@@ -16,6 +16,6 @@
     <string name="token_cache_none_reported">提供商未报告缓存数据</string>
     <string name="token_cache_hit_short">缓存命中 %1$s</string>
     <string name="token_cost_no_cache_discount">未计缓存折扣</string>
-    <string name="token_cost_partial_cache_discount">部分模型未计缓存折扣</string>
+    <string name="token_cost_partial_cache_discount">部分未计缓存折扣</string>
     <string name="token_trend_cache_read">其中缓存读取</string>
 </resources>

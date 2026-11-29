@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +63,30 @@ fun InfinityValuePickerContent(
     var draft by rememberSaveable(value) { mutableStateOf(value) }
     val invalid = customExpanded && attempted && spec.parseCustom(customInput).isFailure
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        if (spec.kind == NumericSettingKind.Discrete) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.numeric_restore_default),
+                    onClick = { draft = spec.defaultValue; onValueChange(draft) },
+                    variant = InfinityButtonVariant.Subtle,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.RestartAlt,
+                )
+            }
+        }
         if (description != null) {
             Text(description.keepCjkTailTogether(), style = MaterialTheme.typography.bodySmall.forReading(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp))
@@ -97,18 +121,32 @@ fun InfinityValuePickerContent(
                     isError = invalid, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = if (spec.decimalPlaces == 0) KeyboardType.Number else KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("numeric_custom_input"))
-                Text(stringResource(R.string.numeric_range, spec.format(spec.min), spec.format(spec.max)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp).testTag(if (invalid) "numeric_custom_error" else "numeric_custom_range"))
-                Button(onClick = {
-                    attempted = true
-                    spec.parseCustom(customInput).onSuccess { onValueChange(it); onDismiss() }
-                }, modifier = Modifier.align(Alignment.End).testTag("numeric_done")) { Text(stringResource(R.string.numeric_done)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.numeric_range, spec.format(spec.min), spec.format(spec.max)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).testTag(if (invalid) "numeric_custom_error" else "numeric_custom_range"),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.numeric_done),
+                        onClick = {
+                            attempted = true
+                            spec.parseCustom(customInput).onSuccess { onValueChange(it); onDismiss() }
+                        },
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Compact,
+                        modifier = Modifier.testTag("numeric_done"),
+                    )
+                }
             }
         } else {
             Text(spec.format(draft), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp))
             val intervals = if (spec.step > 0) ((spec.max - spec.min) / spec.step).roundToInt() else 0
             InfinitySlider(value = draft.toFloat(), onValueChange = { draft = spec.clamp(it.toDouble()) },
                 valueRange = spec.min.toFloat()..spec.max.toFloat(), steps = (intervals - 1).coerceAtLeast(0),
@@ -125,11 +163,6 @@ fun InfinityValuePickerContent(
                 selected = spec.selectedPreset(draft)?.value,
                 onSelect = { draft = it; onValueChange(draft) },
                 modifier = Modifier.padding(top = 8.dp),
-            )
-            InfinityPillButton(
-                text = stringResource(R.string.numeric_restore_default),
-                onClick = { draft = spec.defaultValue; onValueChange(draft) },
-                modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
             )
         }
     }

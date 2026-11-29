@@ -42,10 +42,8 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,7 +68,13 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.canvas.CanvasDocument
 import com.promenar.infinity.data.canvas.CanvasMetadata
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -387,27 +391,33 @@ fun CanvasFullscreenContent(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    IconButton(
+                    InfinityIconButton(
                         onClick = onCopy,
                         enabled = document != null && error == null,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.canvas_copy_source),
                         modifier = Modifier
                             .size(InfinitySpacing.MinimumTouchTarget)
                             .testTag(UiTags.CANVAS_COPY),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = stringResource(R.string.canvas_copy_source),
+                            contentDescription = null,
                         )
                     }
-                    IconButton(
+                    InfinityIconButton(
                         onClick = onClose,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.canvas_close),
                         modifier = Modifier
                             .size(InfinitySpacing.MinimumTouchTarget)
                             .testTag(UiTags.CANVAS_CLOSE),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.canvas_close),
+                            contentDescription = null,
                         )
                     }
                 }
@@ -470,8 +480,10 @@ internal fun CanvasVersionSelector(
         else -> stringResource(R.string.canvas_loading)
     }
     Box(modifier = modifier) {
-        OutlinedButton(
+        InfinityButton(
             onClick = { expanded = true },
+            variant = InfinityButtonVariant.Outline,
+            size = InfinityButtonSize.Standard,
             enabled = metadata != null,
             modifier = Modifier
                 .fillMaxWidth()
@@ -483,6 +495,8 @@ internal fun CanvasVersionSelector(
                 modifier = Modifier.weight(1f),
                 style = InfinityTypography.labelLarge,
                 textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,

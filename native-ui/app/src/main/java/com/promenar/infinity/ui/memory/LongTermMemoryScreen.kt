@@ -196,7 +196,6 @@ internal fun LongTermMemoryContent(
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag(UiTags.LTM_LIST),
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
     ) {
         if (showToggle) item(key = "toggle") {
             InfinitySettingsSection(title = stringResource(R.string.ltm_section_switch), footer = stringResource(R.string.ltm_switch_footer)) {
@@ -402,7 +401,6 @@ private fun LongTermMemorySwitchPage(
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag(UiTags.LTM_LIST),
             contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
         ) {
             item(key = "toggle") {
                 InfinitySettingsSection(title = stringResource(R.string.ltm_section_switch), footer = stringResource(R.string.ltm_switch_footer)) {

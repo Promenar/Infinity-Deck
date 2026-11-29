@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -29,11 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -106,9 +105,12 @@ fun LinuxPackagesScreen(onBack: () -> Unit) {
             fieldTag = UiTags.LINUX_PACKAGES_SEARCH,
         ),
         actions = {
-            IconButton(onClick = viewModel::refreshIndex, enabled = state.operation == null) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.linux_packages_refresh))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.linux_packages_refresh),
+                onClick = viewModel::refreshIndex,
+                enabled = state.operation == null,
+            )
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -314,15 +316,27 @@ private fun LinuxPackageRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            !pkg.installed -> FilledTonalButton(onClick = { actions.onInstall(pkg.name) }, enabled = enabled) {
-                Text(stringResource(R.string.linux_packages_install))
-            }
-            pkg.availableVersion != null -> FilledTonalButton(onClick = { actions.onUpgrade(pkg.name) }, enabled = enabled) {
-                Text(stringResource(R.string.linux_packages_update))
-            }
-            pkg.explicit -> OutlinedButton(onClick = { onRequestRemove(pkg.name) }, enabled = enabled) {
-                Text(stringResource(R.string.linux_packages_remove))
-            }
+            !pkg.installed -> InfinityButton(
+                text = stringResource(R.string.linux_packages_install),
+                onClick = { actions.onInstall(pkg.name) },
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                enabled = enabled,
+            )
+            pkg.availableVersion != null -> InfinityButton(
+                text = stringResource(R.string.linux_packages_update),
+                onClick = { actions.onUpgrade(pkg.name) },
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                enabled = enabled,
+            )
+            pkg.explicit -> InfinityButton(
+                text = stringResource(R.string.linux_packages_remove),
+                onClick = { onRequestRemove(pkg.name) },
+                variant = InfinityButtonVariant.Outline,
+                size = InfinityButtonSize.Compact,
+                enabled = enabled,
+            )
         } }
     }
 }
@@ -346,7 +360,7 @@ private fun linuxPackageRowMinHeight(subtitle: Boolean, action: Boolean): Dp {
     return with(LocalDensity.current) {
         var text = typography.bodyLarge.lineHeight.toDp() + typography.bodySmall.lineHeight.toDp()
         if (subtitle) text += typography.bodySmall.lineHeight.toDp()
-        val trailing = if (action) maxOf(ButtonDefaults.MinHeight, touch) else 0.dp
+        val trailing = if (action) maxOf(InfinityButtonSize.Standard.minHeight, touch) else 0.dp
         maxOf(64.dp, maxOf(text, trailing) + 20.dp)
     }
 }

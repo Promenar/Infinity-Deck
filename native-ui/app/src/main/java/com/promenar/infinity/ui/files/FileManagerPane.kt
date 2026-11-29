@@ -47,8 +47,6 @@ import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +82,8 @@ import com.promenar.infinity.domain.files.FileItem
 import com.promenar.infinity.domain.files.FileOpException
 import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -704,16 +704,14 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
 @Composable
 private fun FileManagerFab(actions: FileManagerUiActions, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
     Box(modifier) {
-        FloatingActionButton(
+        InfinityFloatingActionButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = stringResource(R.string.fm_fab),
             onClick = { open = true },
-            containerColor = scheme.primaryContainer,
-            contentColor = scheme.onPrimaryContainer,
+            primary = true,
             modifier = Modifier.size(56.dp).testTag(UiTags.FM_FAB),
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.fm_fab))
-        }
+        )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             FileCreateMenuItems(actions) { open = false }
         }
@@ -725,9 +723,12 @@ private fun FileManagerFab(actions: FileManagerUiActions, modifier: Modifier) {
 internal fun FileCreateButton(actions: FileManagerUiActions) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag(UiTags.FM_NEW)) {
-            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.fm_fab))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = stringResource(R.string.fm_fab),
+            onClick = { open = true },
+            modifier = Modifier.testTag(UiTags.FM_NEW),
+        )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             FileCreateMenuItems(actions) { open = false }
         }

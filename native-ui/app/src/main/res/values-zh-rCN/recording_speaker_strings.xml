@@ -48,7 +48,7 @@
     <string name="recording_voice_record_again">重录</string>
     <string name="recording_voice_reading">今天下午三点在三楼会议室碰一下录音模块的进度。热词库先做导入和读法，说话人分析放在录音结束以后自动跑，结果写进整理稿。</string>
     <string name="recording_voice_sample_failed">声纹保存失败，请使用清晰的语音样本重试。</string>
-    <string name="recording_speaker_recognition_settings">识别</string>
+    <string name="recording_speaker_recognition_settings">热词与说话人</string>
     <string name="recording_voice_begin">开始</string>
-    <string name="recording_speaker_model_size">CAM++ 中文 · 下载 %1$d MB · 安装后 %2$d MB</string>
+    <string name="recording_speaker_model_size">中文 · 约 %1$d MB</string>
 </resources>

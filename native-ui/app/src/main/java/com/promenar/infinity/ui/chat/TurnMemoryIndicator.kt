@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.chat
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -319,29 +318,13 @@ internal fun TurnMemorySheetContent(
                 color = if (state.status == TurnMemoryState.Status.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
             when (state.status) {
-                TurnMemoryState.Status.WRITING -> Hint(stringResource(R.string.turn_memory_writing_hint))
+                TurnMemoryState.Status.WRITING -> Unit
                 TurnMemoryState.Status.REMOVED -> Hint(stringResource(R.string.turn_memory_removed_hint))
                 TurnMemoryState.Status.FAILED -> Hint(stringResource(R.string.turn_memory_failed_hint))
                 TurnMemoryState.Status.STORED -> if (state.chunkCount > 0) {
                     Hint(pluralStringResource(R.plurals.turn_memory_chunk_count, state.chunkCount, state.chunkCount))
                 }
             }
-        }
-
-        SectionTitle(stringResource(R.string.turn_memory_visibility_title))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            VisibilityRow(stringResource(R.string.turn_memory_visibility_label_session), stringResource(R.string.turn_memory_visibility_session))
-            VisibilityRow(stringResource(R.string.turn_memory_visibility_label_agent), stringResource(R.string.turn_memory_visibility_agent))
-            VisibilityRow(
-                stringResource(R.string.turn_memory_visibility_label_others),
-                stringResource(R.string.turn_memory_visibility_shared),
-            )
         }
 
         val chunks = details?.chunks.orEmpty()
@@ -435,28 +418,17 @@ internal fun memoryChunkParts(chunk: String): List<MemoryChunkPart> {
 private val MEMORY_ROLE_MARKERS = linkedMapOf("User:" to MemoryChunkRole.USER, "Assistant:" to MemoryChunkRole.ASSISTANT)
 
 @Composable
-private fun VisibilityRow(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.width(VisibilityLabelWidth).padding(top = 1.dp),
-        )
-        Text(value, style = MaterialTheme.typography.bodySmall.forReading(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-    }
-}
-
-private val VisibilityLabelWidth = 96.dp
-
-@Composable
 private fun SectionTitle(text: String) {
     Text(text = text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
 private fun SubsectionTitle(text: String) {
-    Text(text = text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

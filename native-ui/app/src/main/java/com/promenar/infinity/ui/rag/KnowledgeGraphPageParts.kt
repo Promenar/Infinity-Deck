@@ -48,9 +48,9 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -407,9 +407,11 @@ internal fun KnowledgeGraphEntityPanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.kg_entity_close))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.kg_entity_close),
+                    onClick = onClose,
+                )
             }
             KgPanelSectionLabel(R.string.kg_entity_sources)
             val sources = detail.sources
@@ -568,13 +570,12 @@ private fun KgEntitySourceRows(sources: KgEntitySources, onOpenSession: (String)
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { onOpenSession(sessionId) }) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = stringResource(R.string.kg_entity_open_conversation),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = stringResource(R.string.kg_entity_open_conversation),
+                onClick = { onOpenSession(sessionId) },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

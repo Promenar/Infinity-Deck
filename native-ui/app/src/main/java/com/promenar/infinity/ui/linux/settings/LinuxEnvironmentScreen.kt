@@ -26,10 +26,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +65,9 @@ import com.promenar.infinity.domain.linux.LinuxStepDetail
 import com.promenar.infinity.domain.linux.LinuxStepStatus
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDisclosureRow
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -218,7 +218,7 @@ private fun LinuxPageWithFooter(
     Column(modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             content = content,
         )
         Column(
@@ -241,7 +241,10 @@ private fun LinuxUnavailableContent(reason: LinuxUnavailableReason, actions: Lin
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
     ) {
         LinuxHeroCard(title = stringResource(title), body = stringResource(body))
-        InfinitySettingsSection(title = stringResource(R.string.settings_local_remote)) {
+        InfinitySettingsSection(
+            title = stringResource(R.string.settings_local_remote),
+            bottomSpacing = 0.dp,
+        ) {
             InfinitySettingsItem(title = stringResource(R.string.linux_open_termux), onClick = actions.onOpenTermux, showChevron = true)
             InfinitySettingsItem(title = stringResource(R.string.linux_open_ssh), onClick = actions.onOpenSsh, showChevron = true)
         }
@@ -251,19 +254,28 @@ private fun LinuxUnavailableContent(reason: LinuxUnavailableReason, actions: Lin
 @Composable
 private fun LinuxHeroCard(title: String, body: String) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
+        Row(
+            modifier = Modifier.padding(InfinitySpacing.Large),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+        ) {
             Box(
-                Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)),
+                Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -280,28 +292,21 @@ private fun LinuxInstallGuideContent(
     LinuxPageWithFooter(
         modifier = modifier,
         footer = {
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.linux_install_action),
                 onClick = actions.onInstall,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
                 enabled = enoughSpace,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(UiTags.LINUX_INSTALL_BUTTON),
-            ) { Text(stringResource(R.string.linux_install_action), style = MaterialTheme.typography.titleSmall) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.linux_install_alternatives),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            InfinityPillRow(Modifier.fillMaxWidth(), reverseWhenStacked = false) {
-                InfinityPillButton(text = stringResource(R.string.linux_open_termux), onClick = actions.onOpenTermux)
-                InfinityPillButton(text = stringResource(R.string.linux_open_ssh), onClick = actions.onOpenSsh)
-            }
+            )
         },
     ) {
         LinuxStatusLine(stringResource(R.string.linux_status_not_installed))
         LinuxHeroCard(stringResource(R.string.linux_install_hero_title), stringResource(R.string.linux_install_hero_body))
         InfinitySettingsSection(
             title = stringResource(R.string.linux_install_contents),
+            bottomSpacing = InfinitySpacing.Medium,
         ) {
             InfinitySettingsRowLayout(
                 icon = Icons.Rounded.Inventory2,
@@ -322,7 +327,7 @@ private fun LinuxInstallGuideContent(
                 )
             }
         }
-        InfinitySettingsGroup {
+        InfinitySettingsGroup(bottomSpacing = InfinitySpacing.Medium) {
             InfinitySettingsRowLayout(
                 icon = Icons.Rounded.SdStorage,
                 title = stringResource(R.string.linux_install_space_title),
@@ -339,6 +344,22 @@ private fun LinuxInstallGuideContent(
             )
         }
         LinuxCallout(stringResource(R.string.linux_install_warning))
+        // 低频备选方案置于可滚动内容底部，固定底栏仅保留主安装按钮。
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.XSmall),
+            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                stringResource(R.string.linux_install_alternatives),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            InfinityPillRow(Modifier.fillMaxWidth(), reverseWhenStacked = false) {
+                InfinityPillButton(text = stringResource(R.string.linux_open_termux), onClick = actions.onOpenTermux)
+                InfinityPillButton(text = stringResource(R.string.linux_open_ssh), onClick = actions.onOpenSsh)
+            }
+        }
         // 新会话默认模式不在安装流程中选择：首次安装沿用 installDefaultMode，之后在管理页“会话”分组修改（H5）。
     }
 }
@@ -381,14 +402,18 @@ private fun LinuxInstallingContent(
         footer = {
             if (running) {
                 Row(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
-                    FilledTonalButton(onClick = actions.onLeave, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.linux_install_background))
-                    }
-                    FilledTonalButton(
+                    InfinityButton(
+                        text = stringResource(R.string.linux_install_background),
+                        onClick = actions.onLeave,
+                        variant = InfinityButtonVariant.Surface,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.linux_install_cancel),
                         onClick = actions.onCancelInstall,
-                        colors = ButtonDefaults.filledTonalButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        variant = InfinityButtonVariant.DestructiveSurface,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(UiTags.LINUX_INSTALL_CANCEL),
-                    ) { Text(stringResource(R.string.linux_install_cancel)) }
+                    )
                 }
                 Text(
                     stringResource(R.string.linux_install_cancel_note),
@@ -396,10 +421,13 @@ private fun LinuxInstallingContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Button(
+                InfinityButton(
+                    text = stringResource(R.string.linux_install_resume),
                     onClick = actions.onInstall,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Large,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(UiTags.LINUX_INSTALL_BUTTON),
-                ) { Text(stringResource(R.string.linux_install_resume), style = MaterialTheme.typography.titleSmall) }
+                )
             }
         },
     ) {
@@ -443,7 +471,7 @@ private fun LinuxInstallingContent(
             Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
                 Text(
                     stringResource(R.string.linux_live_output),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = InfinitySpacing.Large),
                 )

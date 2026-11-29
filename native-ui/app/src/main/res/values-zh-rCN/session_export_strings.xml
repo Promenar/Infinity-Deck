@@ -18,13 +18,12 @@
 
     <!-- 包含开关 -->
     <string name="session_export_thinking">思考过程</string>
-    <string name="session_export_thinking_desc">模型的推理内容</string>
     <string name="session_export_tools">工具调用</string>
     <string name="session_export_tools_desc">工具名与结果摘要，不含命令输出</string>
     <string name="session_export_attachments">附件</string>
-    <string name="session_export_attachments_desc_text">文本附件内联；图片和其它文件打包为同名 .zip</string>
-    <string name="session_export_attachments_desc_snapshot">图片直接画进页面，其它文件只列文件名</string>
-    <string name="session_export_attachments_desc_html">图片内嵌在网页里；其它文件打包为同名 .zip</string>
+    <string name="session_export_attachments_desc_text">文本内联，其它附件另打 .zip</string>
+    <string name="session_export_attachments_desc_snapshot">包含图片，其它附件仅列名称</string>
+    <string name="session_export_attachments_desc_html">图片内嵌，其它附件另打 .zip</string>
 
     <!-- 预计输出 -->
     <string name="session_export_estimate_title">预计输出</string>
@@ -47,8 +46,6 @@
 
     <!-- 各格式说明 -->
     <string name="session_export_footer_txt">不保留格式和图片</string>
-    <string name="session_export_footer_pdf">A4 竖版分页</string>
-    <string name="session_export_footer_png">长对话切为多张图片</string>
 
     <!-- 操作与结果 -->
     <string name="session_export_save">保存到…</string>

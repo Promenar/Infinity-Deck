@@ -40,7 +40,6 @@
     <string name="provider_list_proxy_tag">Proxy</string>
     <string name="provider_list_missing_key_tag">No key</string>
     <string name="provider_list_add_short">Add</string>
-    <string name="provider_list_footnote">Tap a provider to manage models; configured keys stay quiet and only missing keys or disabled providers are highlighted.</string>
     <string name="provider_list_models_summary">%1$d providers · %2$d enabled models</string>
     <string name="provider_list_unsupported_hint">Open to migrate or delete</string>
     <string name="provider_list_empty_title">No providers yet</string>
@@ -49,10 +48,9 @@
     <string name="provider_form_group_provider">Provider</string>
     <string name="provider_form_group_interface">Interface &amp; Channel</string>
     <string name="provider_form_group_credentials">Credentials</string>
-    <string name="provider_form_credentials_footer">Keys are encrypted locally with Android Keystore and never uploaded.</string>
+    <string name="provider_form_credentials_footer">Keys are encrypted on this device only.</string>
     <string name="provider_form_group_advanced">Advanced</string>
-    <string name="provider_form_session_header_description">Attach session ID for upstream prompt caching</string>
-    <string name="provider_form_session_header_footer">Sent only with chat requests to hit upstream prompt caching.</string>
+    <string name="provider_form_session_header_description">Send session ID to improve cache hits</string>
     <string name="provider_form_connection_ok">Connection OK</string>
     <string name="provider_form_delete">Delete provider</string>
     <string name="provider_preset_search_placeholder">Search presets or vendors…</string>
@@ -65,7 +63,6 @@
     <string name="provider_models_filter_enabled">Enabled %1$d</string>
     <string name="provider_models_filter_type_count">%1$s %2$d</string>
     <string name="provider_models_filter_empty">No models in this filter</string>
-    <string name="provider_models_footnote">Tap any model to edit specs, capabilities, or run a connection test; filter quickly by type or enabled state.</string>
     <string name="provider_models_add_auto_name">Auto-use %1$s</string>
     <string name="provider_models_add_catalog_matched">Matched spec library · %1$s</string>
     <string name="provider_models_add_catalog_ctx">%1$s ctx</string>
@@ -73,8 +70,8 @@
     <string name="provider_models_add_catalog_cutoff">Cutoff %1$s</string>
     <string name="provider_models_add_catalog_release">Released %1$s</string>
     <string name="provider_models_add_submit_label">Add model</string>
-    <string name="provider_models_last_sync">Synced from provider %s</string>
-    <string name="provider_models_never_synced">Not synced from provider</string>
+    <string name="provider_models_last_sync">Synced %s</string>
+    <string name="provider_models_never_synced">Never synced</string>
     <string name="provider_models_syncing">Syncing…</string>
     <string name="provider_models_sync_action">Sync</string>
     <string name="provider_models_retry">Retry</string>
@@ -95,7 +92,7 @@
     <string name="model_editor_media_preset">Protocol preset</string>
     <string name="model_editor_media_preset_none">Unbound (type label only)</string>
     <string name="model_editor_media_preset_sheet_title">Choose cloud media protocol</string>
-    <string name="model_editor_media_preset_footer">Bind a cloud media preset when a custom endpoint ID (such as Ark ep-...) cannot be inferred automatically. Media and realtime models are excluded from chat pickers.</string>
+    <string name="model_editor_media_preset_footer">Bind a protocol when a custom endpoint can\'t be detected automatically.</string>
     <string name="model_editor_media_settings_item">Media settings</string>
     <string name="model_editor_media_settings_video_subtitle">Reference input, specs, and billing</string>
     <string name="model_editor_media_settings_audio_subtitle">Audio specs and billing</string>
@@ -132,7 +129,6 @@
     <string name="model_editor_test_running">Testing…</string>
     <string name="model_editor_test_action">Test</string>
     <string name="model_editor_delete">Delete model</string>
-    <string name="model_editor_autosave_hint">Changes are saved automatically</string>
     <string name="model_editor_list_separator">", "</string>
     <string name="model_spec_edit_action">Edit %s</string>
     <string name="model_spec_source_catalog">Spec library</string>
@@ -145,8 +141,8 @@
     <string name="model_spec_input_label">Input limit</string>
     <string name="model_spec_cutoff_label">Knowledge cutoff</string>
     <string name="model_spec_release_label">Released</string>
-    <string name="model_editor_specs_footer_merged">Tap context or output limit to override the spec library; input limit merges automatically when equal to context.</string>
-    <string name="model_editor_capabilities_tap_hint">%1$d selected · Tap to edit</string>
+    <string name="model_editor_specs_footer_merged">Tap values to override defaults.</string>
+    <string name="model_editor_capabilities_tap_hint">%1$d selected</string>
     <string name="model_editor_copy_id">Copy model ID</string>
     <string name="model_editor_id_copied">Copied %1$s</string>
 </resources>

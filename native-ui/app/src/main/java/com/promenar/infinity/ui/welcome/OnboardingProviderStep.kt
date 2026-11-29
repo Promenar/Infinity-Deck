@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,14 +58,12 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -97,7 +94,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,6 +107,9 @@ import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeFailure
 import com.promenar.infinity.onboarding.OnboardingStep
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySearchBar
@@ -291,7 +290,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                         modifier = Modifier.testTag(OnboardingTags.PROVIDER_CONNECT),
                     ) {
                         if (connecting) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                             Spacer(Modifier.width(InfinitySpacing.Small))
                         } else {
                             Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -336,7 +335,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
             if (showOAuthMode) {
                 OnboardingOpenRouterOAuthCard(
                     oauthState = openRouterOAuth.uiState,
-                    showChinaProxyHint = isCnLocale || !state.builtInProxyRunning,
+                    showChinaProxyHint = isCnLocale,
                     builtInProxyRunning = state.builtInProxyRunning,
                     connecting = connecting,
                     onStartOAuth = openRouterOAuth::start,
@@ -380,24 +379,15 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
             RiseIn(5) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!isCustom) {
-                        OutlinedButton(
+                        InfinityButton(
+                            text = stringResource(R.string.onboarding_v2_advanced_toggle),
                             onClick = { advancedExpanded = !advancedExpanded },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp).testTag("onboarding_advanced_toggle"),
-                        ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(R.string.onboarding_v2_advanced_toggle),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Icon(
-                                imageVector = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                            variant = InfinityButtonVariant.Outline,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Tune,
+                            trailingIcon = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            modifier = Modifier.testTag("onboarding_advanced_toggle"),
+                        )
                     }
 
                     AnimatedVisibility(visible = isCustom || advancedExpanded) {
@@ -551,17 +541,18 @@ private fun OnboardingOpenRouterOAuthCard(
         ) {
             when (oauthState) {
                 OpenRouterOAuthUiState.Idle -> {
-                    Button(
+                    InfinityButton(
                         onClick = onStartOAuth,
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Large,
                         enabled = !connecting,
-                        shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 46.dp)
                             .testTag("onboarding_openrouter_oauth_btn"),
                     ) {
                         if (connecting) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                             Spacer(Modifier.width(8.dp))
                         } else {
                             Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -573,22 +564,20 @@ private fun OnboardingOpenRouterOAuthCard(
                                 else R.string.oauth_openrouter_btn_primary,
                             ),
                             style = OnboardingType.button(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    OutlinedButton(
+                    InfinityButton(
+                        text = stringResource(R.string.oauth_openrouter_btn_manual),
                         onClick = onSwitchToManual,
+                        variant = InfinityButtonVariant.Outline,
+                        size = InfinityButtonSize.Standard,
                         enabled = !connecting,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                    ) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.oauth_openrouter_btn_manual),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+                        icon = Icons.Rounded.Key,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 is OpenRouterOAuthUiState.WaitingBrowser, OpenRouterOAuthUiState.Exchanging -> {
@@ -622,20 +611,20 @@ private fun OnboardingOpenRouterOAuthCard(
                         )
                         if (!exchanging) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
+                                InfinityButton(
+                                    text = stringResource(R.string.common_cancel),
                                     onClick = onCancelOAuth,
-                                    shape = CircleShape,
-                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                                ) {
-                                    Text(stringResource(R.string.common_cancel))
-                                }
-                                FilledTonalButton(
+                                    variant = InfinityButtonVariant.Outline,
+                                    size = InfinityButtonSize.Standard,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.oauth_openrouter_btn_reopen),
                                     onClick = onReopenOAuth,
-                                    shape = CircleShape,
-                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                                ) {
-                                    Text(stringResource(R.string.oauth_openrouter_btn_reopen))
-                                }
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Standard,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
@@ -685,107 +674,83 @@ private fun OnboardingOpenRouterOAuthCard(
                                 }
                             }
                         }
-                        Button(
+                        InfinityButton(
+                            text = stringResource(R.string.oauth_openrouter_btn_retry),
                             onClick = onRetryOAuth,
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Large,
                             enabled = !connecting,
-                            shape = CircleShape,
+                            icon = Icons.Rounded.Refresh,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 46.dp)
                                 .testTag("onboarding_openrouter_oauth_retry_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.oauth_openrouter_btn_retry),
-                                style = OnboardingType.button(),
-                            )
-                        }
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
+                            InfinityButton(
+                                text = stringResource(R.string.onboarding_v2_switch_preset),
                                 onClick = onSwitchPreset,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.onboarding_v2_switch_preset),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                            OutlinedButton(
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Standard,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(R.string.oauth_openrouter_btn_manual_short),
                                 onClick = onSwitchToManual,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.oauth_openrouter_btn_manual_short),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                                variant = InfinityButtonVariant.Outline,
+                                size = InfinityButtonSize.Standard,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
             }
 
             if (showChinaProxyHint || (oauthState as? OpenRouterOAuthUiState.Failed)?.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED) {
+                val proxyAccent = if (builtInProxyRunning) domain.success else domain.warning
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = (if (builtInProxyRunning) domain.success else domain.warning).copy(alpha = 0.10f),
-                    border = BorderStroke(
-                        0.8.dp,
-                        (if (builtInProxyRunning) domain.success else domain.warning).copy(alpha = 0.30f),
-                    ),
+                    color = proxyAccent.copy(alpha = 0.10f),
+                    border = BorderStroke(0.8.dp, proxyAccent.copy(alpha = 0.30f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = if (builtInProxyRunning) domain.success else domain.warning,
-                                modifier = Modifier.padding(top = 2.dp).size(18.dp),
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(
-                                        if (builtInProxyRunning) R.string.oauth_openrouter_proxy_running
-                                        else R.string.oauth_openrouter_proxy_title,
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = scheme.onSurface,
-                                )
-                                Text(
-                                    text = stringResource(R.string.oauth_openrouter_proxy_desc),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenBuiltInProxy,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.align(Alignment.End).heightIn(min = 32.dp),
-                        ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = proxyAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.oauth_openrouter_proxy_action),
-                                style = MaterialTheme.typography.labelMedium,
+                                text = stringResource(
+                                    if (builtInProxyRunning) R.string.oauth_openrouter_proxy_running
+                                    else R.string.oauth_openrouter_proxy_title,
+                                ),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.oauth_openrouter_proxy_desc),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        InfinityButton(
+                            text = stringResource(R.string.oauth_openrouter_proxy_action),
+                            onClick = onOpenBuiltInProxy,
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                            accentOverride = proxyAccent,
+                        )
                     }
                 }
             }
@@ -827,58 +792,47 @@ private fun OnboardingApiKeyBeginnerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (onSwitchBackToOAuth != null) {
-                OutlinedButton(
+                InfinityButton(
+                    text = stringResource(R.string.oauth_openrouter_btn_back_oauth),
                     onClick = onSwitchBackToOAuth,
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
                     enabled = !connecting,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().height(38.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.oauth_openrouter_btn_back_oauth), style = MaterialTheme.typography.labelMedium)
-                }
+                    icon = Icons.AutoMirrored.Rounded.Login,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 HorizontalDivider(color = onboardingLineColor)
             }
 
-            if (consoleUrl != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StepNumberBadge("1")
-                    Text(
-                        text = stringResource(R.string.onboarding_v2_step1_console, selected.displayName()),
-                        style = OnboardingType.body().copy(fontWeight = FontWeight.Medium),
-                        color = scheme.onSurface,
-                    )
-                }
-                FilledTonalButton(
-                    onClick = { onOpenConsole(consoleUrl) },
-                    enabled = !connecting,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp).testTag("onboarding_open_console"),
-                ) {
-                    Text(stringResource(R.string.onboarding_v2_open_console), style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-                Text(
-                    text = stringResource(R.string.onboarding_v2_step1_hint),
-                    style = OnboardingType.caption(),
-                    color = scheme.onSurfaceVariant,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
                 )
-
-                HorizontalDivider(color = onboardingLineColor)
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StepNumberBadge("2")
-                    Text(
-                        text = stringResource(R.string.onboarding_v2_step2_paste),
-                        style = OnboardingType.body().copy(fontWeight = FontWeight.Medium),
-                        color = scheme.onSurface,
+                val keyLabel = stringResource(if (vertex) R.string.provider_form_label_sa else R.string.provider_form_label_api_key)
+                Text(
+                    text = "${selected.displayName()} $keyLabel", // wrap-check: allow 提供商名与密钥标题
+                    style = OnboardingType.body().copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (consoleUrl != null) {
+                    InfinityButton(
+                        text = stringResource(R.string.onboarding_v2_open_console),
+                        onClick = { onOpenConsole(consoleUrl) },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        enabled = !connecting,
+                        trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        modifier = Modifier.testTag("onboarding_open_console"),
                     )
                 }
             }
@@ -909,14 +863,12 @@ private fun OnboardingApiKeyBeginnerCard(
                                 color = scheme.onSurfaceVariant,
                             )
                         }
-                        FilledTonalButton(
+                        InfinityButton(
+                            text = stringResource(R.string.onboarding_v2_clipboard_fill),
                             onClick = { onFillClipboard(clipboardCandidate) },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                        ) {
-                            Text(stringResource(R.string.onboarding_v2_clipboard_fill), style = MaterialTheme.typography.labelMedium)
-                        }
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                        )
                     }
                 }
             }
@@ -931,24 +883,6 @@ private fun OnboardingApiKeyBeginnerCard(
                 placeholder = stringResource(if (vertex) R.string.provider_form_paste_json else R.string.provider_form_placeholder_api_key),
                 label = stringResource(if (vertex) R.string.provider_form_label_sa else R.string.provider_form_label_api_key),
                 compact = true,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StepNumberBadge(text: String) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = scheme.primary.copy(alpha = 0.18f),
-        modifier = Modifier.size(22.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = scheme.primary,
             )
         }
     }

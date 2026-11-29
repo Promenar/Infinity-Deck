@@ -32,8 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -876,22 +874,41 @@ private fun ReadingCodeBlock(
         ) {
             Text(languageName, Modifier.weight(1f), style = InfinityTypography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!editing && isRenderableHtml) {
-                IconButton(onClick = { fullScreen = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Fullscreen, fullScreenDescription, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { webView?.let { exportHtmlArtifactPng(it, context) } }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Download, exportDescription, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Fullscreen,
+                    contentDescription = fullScreenDescription,
+                    onClick = { fullScreen = true },
+                    size = InfinityIconButtonSize.Compact,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(48.dp),
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Download,
+                    contentDescription = exportDescription,
+                    onClick = { webView?.let { exportHtmlArtifactPng(it, context) } },
+                    size = InfinityIconButtonSize.Compact,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(48.dp),
+                )
             }
-            if (onCodeChange != null) IconButton(
-                onClick = { if (editing) onCodeChange(editedCode); editing = !editing },
+            if (onCodeChange != null) {
+                InfinityIconButton(
+                    icon = if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                    contentDescription = editDescription,
+                    onClick = { if (editing) onCodeChange(editedCode); editing = !editing },
+                    size = InfinityIconButtonSize.Compact,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+            InfinityIconButton(
+                icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                contentDescription = copyDescription,
+                onClick = { clipboard.setText(AnnotatedString(code)); copied = true; haptics.perform(InfinityHapticEvent.CONFIRM) },
+                size = InfinityIconButtonSize.Compact,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(48.dp),
-            ) {
-                Icon(if (editing) Icons.Rounded.Check else Icons.Rounded.Edit, editDescription, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = { clipboard.setText(AnnotatedString(code)); copied = true; haptics.perform(InfinityHapticEvent.CONFIRM) }, modifier = Modifier.size(48.dp)) {
-                Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, copyDescription, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            )
         }
         }
         if (editing) {

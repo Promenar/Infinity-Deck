@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxFileEntry
 import com.promenar.infinity.domain.linux.LinuxFileErrorCode
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -102,9 +102,12 @@ internal fun LinuxNoticeBar(
                     .padding(vertical = InfinitySpacing.Medium)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.shared_btn_close))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.shared_btn_close),
+                onClick = onDismiss,
+                tint = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }

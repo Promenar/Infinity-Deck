@@ -29,18 +29,13 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +75,10 @@ import com.promenar.infinity.domain.linux.LinuxFileEntry
 import com.promenar.infinity.domain.linux.LinuxFileType
 import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
@@ -152,12 +151,15 @@ fun LinuxFileScreen(
             onCancel = viewModel::dismissConflict,
             confirmButtonModifier = Modifier.testTag(UiTags.LINUX_FILE_CONFLICT_RELOAD),
         ) {
-            TextButton(
+            InfinityButton(
+                text = stringResource(R.string.linux_file_conflict_overwrite),
                 onClick = viewModel::overwriteAfterConflict,
+                variant = InfinityButtonVariant.DestructiveSurface,
+                size = InfinityButtonSize.Compact,
                 modifier = Modifier
                     .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                     .testTag(UiTags.LINUX_FILE_CONFLICT_OVERWRITE),
-            ) { Text(stringResource(R.string.linux_file_conflict_overwrite), color = MaterialTheme.colorScheme.error) }
+            )
         }
     }
     val entry = state.entry
@@ -232,16 +234,20 @@ internal fun LinuxFileContent(state: LinuxFileUiState, actions: LinuxFileActions
                         modifier = Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.Medium),
                     ) {
                         if (state.canRun) {
-                            FilledTonalButton(
+                            InfinityButton(
+                                text = stringResource(R.string.linux_file_run),
                                 onClick = actions.onRun,
+                                variant = InfinityButtonVariant.Surface,
                                 modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_FILE_RUN),
-                            ) { Text(stringResource(R.string.linux_file_run), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
                         }
-                        Button(
+                        InfinityButton(
+                            text = stringResource(R.string.linux_file_edit),
                             onClick = actions.onEdit,
+                            variant = InfinityButtonVariant.Primary,
                             enabled = state.canEdit,
                             modifier = Modifier.weight(1f).heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag(UiTags.LINUX_FILE_EDIT),
-                        ) { Text(stringResource(R.string.linux_file_edit), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
                     }
                 }
             }
@@ -303,9 +309,12 @@ private fun LinuxFilePathLine(path: String) {
 private fun LinuxFileMoreMenu(state: LinuxFileUiState, actions: LinuxFileActions) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.testTag(UiTags.LINUX_FILE_MORE)) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.linux_files_more))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.linux_files_more),
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(UiTags.LINUX_FILE_MORE),
+        )
         InfinityDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             InfinityMenuItem(text = { Text(stringResource(R.string.linux_file_reload)) }, onClick = { expanded = false; actions.onReload() })
             InfinityMenuItem(
@@ -525,9 +534,12 @@ private fun LinuxHexPager(page: Int, pageCount: Int, busy: Boolean, onPage: (Int
         horizontalArrangement = Arrangement.Center,
         modifier = Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small),
     ) {
-        IconButton(onClick = { onPage(page - 1) }, enabled = !busy && page > 0) {
-            Icon(Icons.Rounded.ChevronLeft, contentDescription = stringResource(R.string.linux_file_hex_previous))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.ChevronLeft,
+            contentDescription = stringResource(R.string.linux_file_hex_previous),
+            onClick = { onPage(page - 1) },
+            enabled = !busy && page > 0,
+        )
         Text(
             stringResource(R.string.linux_file_hex_page, page + 1, pageCount),
             style = MaterialTheme.typography.bodyMedium,
@@ -537,9 +549,12 @@ private fun LinuxHexPager(page: Int, pageCount: Int, busy: Boolean, onPage: (Int
                 .padding(horizontal = InfinitySpacing.Medium)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
-        IconButton(onClick = { onPage(page + 1) }, enabled = !busy && page < pageCount - 1) {
-            Icon(Icons.Rounded.ChevronRight, contentDescription = stringResource(R.string.linux_file_hex_next))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.ChevronRight,
+            contentDescription = stringResource(R.string.linux_file_hex_next),
+            onClick = { onPage(page + 1) },
+            enabled = !busy && page < pageCount - 1,
+        )
     }
 }
 

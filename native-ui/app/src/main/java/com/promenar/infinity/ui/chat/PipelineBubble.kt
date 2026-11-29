@@ -41,8 +41,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -1641,8 +1643,14 @@ internal fun AssistantActionRow(
                     }.fillMaxWidth().wrapContentHeight(unbounded = true).height(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onCopy() }, modifier = Modifier.size(48.dp).testTag("CHAT_ASSISTANT_COPY")) {
-                        Icon(Icons.Rounded.ContentCopy, stringResource(R.string.chat_action_copy), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    InfinityIconButton(
+                        onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onCopy() },
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Standard,
+                        contentDescription = stringResource(R.string.chat_action_copy),
+                        modifier = Modifier.size(48.dp).testTag("CHAT_ASSISTANT_COPY"),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     if (onReadAloud != null) {
                         val readAloudDesc = stringResource(
@@ -1652,12 +1660,14 @@ internal fun AssistantActionRow(
                                 ReadAloudPhase.PLAYING -> R.string.chat_action_stop_read_aloud
                             },
                         )
-                        IconButton(
+                        InfinityIconButton(
                             onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onReadAloud() },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = readAloudDesc,
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("CHAT_ASSISTANT_READ_ALOUD")
-                                .semantics { contentDescription = readAloudDesc },
+                                .testTag("CHAT_ASSISTANT_READ_ALOUD"),
                         ) {
                             AnimatedContent(
                                 targetState = readAloudPhase,
@@ -1688,17 +1698,26 @@ internal fun AssistantActionRow(
                         }
                     }
                     if (onRegenerate != null) {
-                        IconButton(onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onRegenerate() }, modifier = Modifier.size(48.dp).testTag("CHAT_ASSISTANT_REGENERATE")) {
-                            Icon(Icons.Rounded.Refresh, stringResource(R.string.chat_action_regenerate), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        InfinityIconButton(
+                            onClick = { haptics.perform(InfinityHapticEvent.CONFIRM); onRegenerate() },
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(R.string.chat_action_regenerate),
+                            modifier = Modifier.size(48.dp).testTag("CHAT_ASSISTANT_REGENERATE"),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         }
                     }
                     Box {
-                        IconButton(
+                        InfinityIconButton(
                             onClick = { showMore = true },
                             enabled = onBranch != null || onDelete != null || onCopyAllProcess != null,
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(R.string.chat_step_more_actions),
                             modifier = Modifier.size(48.dp).testTag("CHAT_ASSISTANT_MORE"),
                         ) {
-                            Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.chat_step_more_actions), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         }
                         InfinityDropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
                             if (onCopyAllProcess != null) {
@@ -2438,7 +2457,7 @@ internal fun RuntimeChangesNotice(changes: List<String>, modifier: Modifier = Mo
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 stringResource(R.string.chat_runtime_changes_title),
-                style = InfinityTypography.labelMedium,
+                style = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.error,
             )
             shown.forEach { change ->
@@ -3089,13 +3108,16 @@ private fun EditableUserDocumentChip(
                     overflow = TextOverflow.MiddleEllipsis,
                 )
             }
-            IconButton(
+            InfinityIconButton(
                 onClick = onRemove,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                contentDescription = stringResource(R.string.chat_cd_remove_document),
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.chat_cd_remove_document),
+                    contentDescription = null,
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -3150,13 +3172,16 @@ private fun EditableUserQuoteCard(
                     )
                 }
             }
-            IconButton(
+            InfinityIconButton(
                 onClick = onRemove,
+                variant = InfinityIconButtonVariant.Ghost,
+                size = InfinityIconButtonSize.Compact,
+                contentDescription = stringResource(R.string.ux2_quote_remove_cd),
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.ux2_quote_remove_cd),
+                    contentDescription = null,
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )

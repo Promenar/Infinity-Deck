@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -21,10 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxOptionalPackage
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -87,13 +89,14 @@ internal fun LinuxOptionalPackagesSection(
         val missing = installed != null && installed.size < LinuxOptionalPackage.entries.size
         if (missing) {
             val busy = state.installingOptional || isOptionalPackageOperation(state.packageOperation)
-            FilledTonalButton(
+            InfinityButton(
                 onClick = onInstall,
+                variant = InfinityButtonVariant.Surface,
                 enabled = state.canInstallOptional,
                 modifier = Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium).heightIn(min = 48.dp),
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.linux_packages_install))
+                else Text(stringResource(R.string.linux_packages_install), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -23,8 +23,6 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 internal fun ProviderSessionHeaderFields(enabled: Boolean, name: String, onEnabled: (Boolean) -> Unit, onName: (String) -> Unit) {
     InfinitySettingsSection(
         title = stringResource(R.string.provider_form_group_advanced),
-        footer = stringResource(R.string.provider_form_session_header_footer),
-        typographicFooter = true,
     ) {
         SettingsToggle(
             title = stringResource(R.string.session_header_title),
@@ -50,8 +48,6 @@ internal fun ProviderSessionHeaderFields(enabled: Boolean, name: String, onEnabl
 internal fun ModelSessionHeaderSetting(mode: SessionHeaderMode, onMode: (SessionHeaderMode) -> Unit, modifier: Modifier = Modifier) {
     InfinitySettingsSection(
         title = stringResource(R.string.session_header_title),
-        footer = stringResource(R.string.session_header_model_help),
-        typographicFooter = true,
         modifier = modifier,
     ) {
         InfinitySegmentedControl(

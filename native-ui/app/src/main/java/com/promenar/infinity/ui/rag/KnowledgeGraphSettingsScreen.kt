@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.rag.RagConfiguration
+import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -90,7 +91,7 @@ internal fun KnowledgeGraphSettingsContent(
                 .testTag("kg_settings_content"),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            InfinitySettingsSection(title = stringResource(R.string.settings_ia_kg_title)) {
+            InfinitySettingsGroup {
                 InfinityValueRow(
                     title = stringResource(R.string.rag_advanced_view_graph),
                     value = pluralStringResource(R.plurals.settings_ia_kg_entities, state.entityCount, state.entityCount),
@@ -126,7 +127,6 @@ internal fun KnowledgeGraphSettingsContent(
                 InfinitySettingsItem(
                     icon = Icons.Rounded.Tune,
                     title = stringResource(R.string.settings_ia_kg_more),
-                    subtitle = stringResource(R.string.settings_ia_kg_more_desc),
                     onClick = actions.onNavigateToDebug,
                     showChevron = true,
                     modifier = Modifier.testTag("kg_settings_debug_row"),

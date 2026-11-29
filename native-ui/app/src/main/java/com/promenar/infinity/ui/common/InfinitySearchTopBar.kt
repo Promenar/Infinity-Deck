@@ -16,8 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -118,12 +116,12 @@ fun InfinitySearchTopBar(
         actions = {
             if (!searching) {
                 if (search != null) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = placeholder,
                         onClick = { search.onActiveChange(true) },
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = placeholder)
-                    }
+                    )
                 }
                 actions()
             }
@@ -187,9 +185,12 @@ fun InfinityToolbarSearch(
                         .then(search.fieldTag?.let { Modifier.testTag(it) } ?: Modifier),
                     fieldModifier = Modifier.focusRequester(focusRequester),
                 )
-                IconButton(onClick = exitSearch, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).infinityPointerHand()) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_btn_cancel))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.common_btn_cancel),
+                    onClick = exitSearch,
+                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                )
             } else {
                 Text(
                     text = title.orEmpty(),
@@ -199,14 +200,13 @@ fun InfinityToolbarSearch(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = placeholder,
                     onClick = { search.onActiveChange(true) },
                     modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)
-                        .infinityPointerHand()
                         .then(openButtonTag?.let { Modifier.testTag(it) } ?: Modifier),
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = placeholder)
-                }
+                )
                 actions()
             }
         }

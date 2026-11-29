@@ -135,7 +135,7 @@ internal fun ColumnScope.EnvironmentConnectionRows(
     EnvironmentRow(
         icon = Icons.Rounded.WorkHistory,
         title = stringResource(R.string.settings_background_title),
-        subtitle = stringResource(R.string.settings_background_entry_subtitle),
+        subtitle = null,
         route = NavDestinations.BACKGROUND_ACTIVITY,
         selectedRoute = selectedRoute,
         onOpen = onOpen,
@@ -147,7 +147,7 @@ internal fun ColumnScope.EnvironmentConnectionRows(
 private fun EnvironmentRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     route: String,
     selectedRoute: String?,
     onOpen: (String) -> Unit,

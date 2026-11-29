@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -60,7 +59,11 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupLayer
 import com.promenar.infinity.data.remote.webdav.RemoteBackup
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.settings.BackupErrorCode
 import com.promenar.infinity.ui.settings.BackupOperation
@@ -229,7 +232,13 @@ private fun SourcesPage(state: OnboardingRestoreSheetState, actions: OnboardingR
     } else if (state.operation.isFailure) {
         backupOperationText(state.operation)?.let { StatusText(it, error = true) }
     }
-    SheetGhostButton(stringResource(R.string.common_btn_cancel), actions.onDismiss)
+    InfinityButton(
+        text = stringResource(R.string.common_btn_cancel),
+        onClick = actions.onDismiss,
+        variant = InfinityButtonVariant.Surface,
+        size = InfinityButtonSize.Standard,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -274,14 +283,25 @@ private fun WebDavPage(
         compact = true,
         modifier = Modifier.fillMaxWidth().testTag(OnboardingRestoreTags.WEBDAV_PASSWORD),
     )
-    OnboardingPrimaryButton(
-        onClick = {
-            actions.onListRemote(url.trim(), user.trim(), password)
-            password = ""
-        },
-        enabled = ready && !busy && state.canExecute,
-        modifier = Modifier.testTag(OnboardingRestoreTags.WEBDAV_LIST),
-    ) { Text(stringResource(R.string.onboarding_restore_webdav_list), style = OnboardingType.button(), maxLines = 1) }
+    InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
+        InfinityButton(
+            text = stringResource(R.string.onboarding_restore_back),
+            onClick = actions.onBackToSources,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Standard,
+        )
+        InfinityButton(
+            text = stringResource(R.string.onboarding_restore_webdav_list),
+            onClick = {
+                actions.onListRemote(url.trim(), user.trim(), password)
+                password = ""
+            },
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
+            enabled = ready && !busy && state.canExecute,
+            modifier = Modifier.testTag(OnboardingRestoreTags.WEBDAV_LIST),
+        )
+    }
     backupOperationText(state.operation)?.let { StatusText(it, error = state.operation.isFailure) }
     if (state.remoteListed) {
         Text(stringResource(R.string.onboarding_restore_webdav_backups), style = OnboardingType.eyebrow(), color = onboardingFaintText)
@@ -303,7 +323,6 @@ private fun WebDavPage(
             )
         }
     }
-    SheetGhostButton(stringResource(R.string.onboarding_restore_back), actions.onBackToSources)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -372,15 +391,25 @@ private fun ConfirmPage(
     if (state.operation.isFailure) {
         backupOperationText(state.operation)?.let { StatusText(it, error = true) }
     }
-    OnboardingPrimaryButton(
-        onClick = {
-            actions.onRestore(password)
-            password = ""
-        },
-        enabled = state.canExecute && (peek.encrypted != true || password.isNotEmpty()),
-        modifier = Modifier.testTag(OnboardingRestoreTags.CONFIRM),
-    ) { Text(stringResource(R.string.onboarding_restore_confirm), style = OnboardingType.button(), maxLines = 1) }
-    SheetGhostButton(stringResource(R.string.onboarding_restore_change), actions.onBackToSources)
+    InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
+        InfinityButton(
+            text = stringResource(R.string.onboarding_restore_change),
+            onClick = actions.onBackToSources,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Standard,
+        )
+        InfinityButton(
+            text = stringResource(R.string.onboarding_restore_confirm),
+            onClick = {
+                actions.onRestore(password)
+                password = ""
+            },
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
+            enabled = state.canExecute && (peek.encrypted != true || password.isNotEmpty()),
+            modifier = Modifier.testTag(OnboardingRestoreTags.CONFIRM),
+        )
+    }
 }
 
 @Composable
@@ -394,12 +423,28 @@ private fun ProgressPage(operation: BackupOperation, actions: OnboardingRestoreS
     SheetLead(stringResource(R.string.onboarding_restore_progress_note))
     when {
         operation is BackupOperation.Blocked && operation.code == BackupErrorCode.RESTART_FAILED -> {
-            OnboardingPrimaryButton(onClick = actions.onRetryRestart) {
-                Text(stringResource(R.string.onboarding_restore_retry_restart), style = OnboardingType.button(), maxLines = 1)
+            InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
+                InfinityButton(
+                    text = stringResource(R.string.onboarding_restore_cancel_restore),
+                    onClick = actions.onCancelRestore,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.onboarding_restore_retry_restart),
+                    onClick = actions.onRetryRestart,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
+                )
             }
-            SheetGhostButton(stringResource(R.string.onboarding_restore_cancel_restore), actions.onCancelRestore)
         }
-        operation.isCancellable -> SheetGhostButton(stringResource(R.string.common_btn_cancel), actions.onCancelOperation)
+        operation.isCancellable -> InfinityButton(
+            text = stringResource(R.string.common_btn_cancel),
+            onClick = actions.onCancelOperation,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Standard,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -426,16 +471,6 @@ private fun LayerChip(text: String, included: Boolean) {
     ) {
         Text(text, style = OnboardingType.caption(), maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
     }
-}
-
-/** 面板底部的文字按钮：整宽、单行、主色文字。 */
-@Composable
-private fun SheetGhostButton(text: String, onClick: () -> Unit) {
-    androidx.compose.material3.TextButton(
-        onClick = onClick,
-        shape = CircleShape,
-        modifier = Modifier.fillMaxWidth().height(OnboardingDimens.ButtonHeight),
-    ) { Text(text, style = OnboardingType.button(), maxLines = 1) }
 }
 
 /** 面板与入口共用的选项行：图标块、主副文字，可选右侧箭头。 */

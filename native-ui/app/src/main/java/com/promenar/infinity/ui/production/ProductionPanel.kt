@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,7 +46,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,10 +84,12 @@ import com.promenar.infinity.data.production.ProductionUserAction
 import com.promenar.infinity.data.production.productionCostStats
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
@@ -379,93 +378,155 @@ fun ProductionPanelEmpty(
         }
         item("hero") {
             BettboxListGroup {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.size(44.dp),
+                if (candidates.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Movie,
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp),
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.primaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Movie,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.p2_empty_panel_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.p2_empty_panel_hint_with_candidates),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        if (onRequestCreate != null) {
+                            InfinityPillButton(
+                                text = stringResource(R.string.p2_empty_ask_agent_create),
+                                onClick = onRequestCreate,
+                                tone = InfinityPillTone.PRIMARY,
+                                icon = Icons.Rounded.AutoAwesome,
+                                enabled = !busy,
+                                compact = true,
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.p2_empty_panel_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (candidates.isNotEmpty()) R.string.p2_empty_panel_hint_with_candidates
-                            else R.string.p2_empty_panel_hint_no_candidates,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (onRequestCreate != null) {
-                        Spacer(Modifier.height(2.dp))
-                        InfinityPillButton(
-                            text = stringResource(R.string.p2_empty_ask_agent_create),
-                            onClick = onRequestCreate,
-                            tone = InfinityPillTone.PRIMARY,
-                            icon = Icons.Rounded.AutoAwesome,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (candidates.isEmpty() && onRescan != null) {
-                        InfinityPillButton(
-                            text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_scan_workspace),
-                            onClick = onRescan,
-                            tone = InfinityPillTone.NEUTRAL,
-                            icon = Icons.Rounded.Refresh,
-                            enabled = !scanning && !busy,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = showRescanNoneHint && candidates.isEmpty() && !scanning,
-                        enter = InfinityMotion.expandIn,
-                        exit = InfinityMotion.shrinkOut,
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val domain = MaterialTheme.infinityDomainColors
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = domain.infoContainer.copy(alpha = 0.35f),
-                            border = BorderStroke(0.5.dp, domain.info.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            shape = CircleShape,
+                            color = scheme.primaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.size(44.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Info,
+                                    imageVector = Icons.Rounded.Movie,
                                     contentDescription = null,
-                                    tint = domain.info,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                Text(
-                                    text = stringResource(R.string.production_empty_rescan_none),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface,
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.p2_empty_panel_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.p2_empty_panel_hint_no_candidates),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (onRequestCreate != null && onRescan != null) {
+                            InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                                InfinityPillButton(
+                                    text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_scan_workspace),
+                                    onClick = onRescan,
+                                    tone = InfinityPillTone.NEUTRAL,
+                                    icon = Icons.Rounded.Refresh,
+                                    enabled = !scanning && !busy,
                                 )
+                                InfinityPillButton(
+                                    text = stringResource(R.string.p2_empty_ask_agent_create),
+                                    onClick = onRequestCreate,
+                                    tone = InfinityPillTone.PRIMARY,
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    enabled = !busy,
+                                )
+                            }
+                        } else if (onRequestCreate != null) {
+                            InfinityPillButton(
+                                text = stringResource(R.string.p2_empty_ask_agent_create),
+                                onClick = onRequestCreate,
+                                tone = InfinityPillTone.PRIMARY,
+                                icon = Icons.Rounded.AutoAwesome,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            )
+                        } else if (onRescan != null) {
+                            InfinityPillButton(
+                                text = stringResource(if (scanning) R.string.p2_empty_scanning else R.string.p2_empty_scan_workspace),
+                                onClick = onRescan,
+                                tone = InfinityPillTone.NEUTRAL,
+                                icon = Icons.Rounded.Refresh,
+                                enabled = !scanning && !busy,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = showRescanNoneHint && !scanning,
+                            enter = InfinityMotion.expandIn,
+                            exit = InfinityMotion.shrinkOut,
+                        ) {
+                            val domain = MaterialTheme.infinityDomainColors
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = domain.infoContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(0.5.dp, domain.info.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = domain.info,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.production_empty_rescan_none),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurface,
+                                    )
+                                }
                             }
                         }
                     }
@@ -965,9 +1026,12 @@ private fun ProductionHeader(
         modifier = Modifier.testTag(ProductionUiTags.HEADER),
     ) {
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.testTag(ProductionUiTags.MENU)) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.p2_more))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.p2_more),
+                onClick = { menu = true },
+                modifier = Modifier.testTag(ProductionUiTags.MENU),
+            )
             InfinityDropdownMenu(
                 expanded = menu,
                 onDismissRequest = { menu = false },
@@ -1106,28 +1170,46 @@ private fun ManifestBanner(manifest: ManifestSync, onResolve: suspend (ManifestR
         exit = InfinityMotion.shrinkOut,
     ) {
         val data = held ?: return@AnimatedVisibility
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall).testTag(ProductionUiTags.MANIFEST_BANNER),
-            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            InfinityStatusStrip(kind = data.kind, message = data.message, busy = resolving)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                if (data.canAdopt) {
+        if (!data.canAdopt) {
+            InfinityStatusStrip(
+                kind = data.kind,
+                message = data.message,
+                busy = resolving,
+                modifier = Modifier
+                    .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall)
+                    .testTag(ProductionUiTags.MANIFEST_BANNER),
+                action = {
+                    InfinityPillButton(
+                        text = stringResource(R.string.production_panel_manifest_overwrite),
+                        onClick = { confirming = ManifestResolution.OVERWRITE_FILE },
+                        enabled = !resolving,
+                        compact = true,
+                        modifier = Modifier.testTag(ProductionUiTags.MANIFEST_OVERWRITE),
+                    )
+                },
+            )
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall).testTag(ProductionUiTags.MANIFEST_BANNER),
+                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            ) {
+                InfinityStatusStrip(kind = data.kind, message = data.message, busy = resolving)
+                InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
                     InfinityPillButton(
                         text = stringResource(R.string.production_panel_manifest_adopt),
                         onClick = { confirming = ManifestResolution.ADOPT_FILE },
                         enabled = !resolving,
                         compact = true,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(ProductionUiTags.MANIFEST_ADOPT),
+                        modifier = Modifier.testTag(ProductionUiTags.MANIFEST_ADOPT),
+                    )
+                    InfinityPillButton(
+                        text = stringResource(R.string.production_panel_manifest_overwrite),
+                        onClick = { confirming = ManifestResolution.OVERWRITE_FILE },
+                        enabled = !resolving,
+                        compact = true,
+                        modifier = Modifier.testTag(ProductionUiTags.MANIFEST_OVERWRITE),
                     )
                 }
-                InfinityPillButton(
-                    text = stringResource(R.string.production_panel_manifest_overwrite),
-                    onClick = { confirming = ManifestResolution.OVERWRITE_FILE },
-                    enabled = !resolving,
-                    compact = true,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(ProductionUiTags.MANIFEST_OVERWRITE),
-                )
             }
         }
     }

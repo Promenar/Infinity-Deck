@@ -8,7 +8,7 @@
     <string name="startup_issues_retry">Retry</string>
     <string name="startup_issues_abandon">Discard this operation</string>
     <string name="startup_issues_abandon_title">Discard the unfinished operation?</string>
-    <string name="startup_issues_abandon_message">Files stay as they are. Only this record is closed and the workspace rechecked; writing stays paused if it\'s still inconsistent</string>
+    <string name="startup_issues_abandon_message">Existing files stay intact. Clears this record and rechecks the workspace.</string>
     <string name="startup_issues_diagnose">Let an agent diagnose</string>
     <string name="startup_issues_diagnose_unavailable">Create an agent first</string>
     <string name="startup_issues_records">Diagnostic records</string>

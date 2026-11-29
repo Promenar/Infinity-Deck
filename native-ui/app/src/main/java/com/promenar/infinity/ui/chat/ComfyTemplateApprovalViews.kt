@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,13 +20,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.chat.diff.FieldChange
-import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.forReading
 
 /**
@@ -35,26 +32,19 @@ import com.promenar.infinity.ui.theme.forReading
  * 以及模板与主机、节点类型的增删、模型文件与能力声明的变化（旧值 → 新值）。
  */
 @Composable
-internal fun ComfyTemplateApprovalBody(preview: ApprovalDiffPreview.ComfyTemplate, toolName: String, pending: Boolean) {
+internal fun ComfyTemplateApprovalBody(
+    preview: ApprovalDiffPreview.ComfyTemplate,
+    @Suppress("UNUSED_PARAMETER") toolName: String,
+    pending: Boolean,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("CHAT_APPROVAL_COMFY_TEMPLATE")) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val title = stringResource(if (preview.isNew) R.string.comfy_template_approval_new else R.string.comfy_template_approval_edit)
-            Text(
-                text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            SelectionContainer {
-                Text(
-                    text = toolName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        val title = stringResource(if (preview.isNew) R.string.comfy_template_approval_new else R.string.comfy_template_approval_edit)
+        Text(
+            text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         if (preview.reason.isNotBlank()) AgentConfigReason(preview.reason)
         val rows = comfyTemplateRows(preview)
         Surface(

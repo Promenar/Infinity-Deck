@@ -20,7 +20,6 @@
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>
     </plurals>
-    <string name="chat_inspector_approval_detail">The approval card is above the message box</string>
     <string name="chat_inspector_approval_action">Go to approval</string>
     <string name="chat_inspector_run_empty_title">Nothing is running</string>
 </resources>

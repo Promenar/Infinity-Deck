@@ -14,9 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WorkHistory
@@ -267,13 +264,6 @@ internal fun remoteMountApprovalPreview(
 internal fun RemoteMountApprovalBlock(preview: RemoteMountApprovalPreview) {
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
-    val icon = when (preview.action) {
-        RemoteMountApprovalAction.ARCHIVE -> Icons.Rounded.CloudUpload
-        RemoteMountApprovalAction.DOWNLOAD -> Icons.Rounded.CloudDownload
-        RemoteMountApprovalAction.MKDIR -> Icons.Rounded.CreateNewFolder
-        RemoteMountApprovalAction.RENAME -> Icons.Rounded.DriveFileRenameOutline
-        RemoteMountApprovalAction.DELETE -> Icons.Rounded.DeleteOutline
-    }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("chat_approval_remote_mount"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -331,7 +321,6 @@ internal fun RemoteMountApprovalBlock(preview: RemoteMountApprovalPreview) {
             if (preview.action == RemoteMountApprovalAction.ARCHIVE) {
                 ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_no_overwrite), ProductionTone.SUCCESS)
                 ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_server_sha), ProductionTone.INFO)
-                ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_queue), ProductionTone.NEUTRAL)
             } else if (preview.action == RemoteMountApprovalAction.DOWNLOAD) {
                 ProductionStatusChip(
                     text = stringResource(
@@ -339,21 +328,12 @@ internal fun RemoteMountApprovalBlock(preview: RemoteMountApprovalPreview) {
                     ),
                     tone = if (preview.overwrite) ProductionTone.WARNING else ProductionTone.SUCCESS,
                 )
-                ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_queue), ProductionTone.NEUTRAL)
             } else {
                 ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_oneshot), ProductionTone.INFO)
                 if (preview.expectedSha256 != null) {
                     ProductionStatusChip(stringResource(R.string.remote_mount_approval_chip_server_sha), ProductionTone.SUCCESS)
                 }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(15.dp))
-            Text(
-                text = stringResource(R.string.mount_sftp_security_footer),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
         }
     }
 }

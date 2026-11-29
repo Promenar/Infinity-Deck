@@ -37,12 +37,14 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.foundation.layout.ColumnScope
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillMenuButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -393,13 +395,7 @@ internal fun SecretOutputCardContent(
             }
             if (revealedText == null) {
                 if (card.purpose.isNotBlank()) {
-                    Text(
-                        stringResource(R.string.secret_input_agent_note),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                    Text(card.purpose, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                    Text(card.purpose, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
                 }
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SecretInfoRow(
@@ -479,19 +475,18 @@ internal fun SecretOutputCardContent(
                     )
                 }
             }
-            if (revealedText != null) {
-                Text(
-                    stringResource(R.string.secret_output_revealed_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
             if (copied) {
                 Text(
                     stringResource(R.string.secret_output_copied),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.infinityDomainColors.success,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            } else if (revealedText != null) {
+                Text(
+                    stringResource(R.string.secret_output_revealed_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -702,9 +697,10 @@ internal fun SecretSaveAsContent(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
-        Button(
-            onClick = {
-                val target = destination ?: return@Button
+        InfinityButton(
+            text = stringResource(R.string.secret_save_as_confirm),
+            onClick = click@{
+                val target = destination ?: return@click
                 val label = when (kind) {
                     SecretSaveAsKind.GIT -> "$gitLabel · ${gitHost.trim()}" // wrap-check: allow 单个去向短语，作为回执标签整体显示
                     SecretSaveAsKind.SSH -> targets.sshHosts.firstOrNull { it.id == sshHostId }?.label.orEmpty()
@@ -712,13 +708,15 @@ internal fun SecretSaveAsContent(
                 }
                 onConfirm(target, gitUsername.takeIf { kind == SecretSaveAsKind.GIT }, label)
             },
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
             enabled = ready && !saving,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 16.dp)
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .testTag(UiTags.CHAT_SECRET_SAVE_AS_CONFIRM),
-        ) { Text(stringResource(R.string.secret_save_as_confirm)) }
+        )
     }
 }
 

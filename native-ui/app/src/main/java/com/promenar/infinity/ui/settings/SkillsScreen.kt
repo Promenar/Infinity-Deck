@@ -6,6 +6,9 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import com.promenar.infinity.ui.common.excludeFromAutofill
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import androidx.compose.foundation.background
@@ -62,16 +65,12 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -344,7 +343,8 @@ fun SkillsScreen(
                         )
                     }
                 }
-                Button(
+                InfinityButton(
+                    text = stringResource(if (mcpSaving) R.string.mcp_config_saving else R.string.skills_mcp_add_btn),
                     onClick = {
                         mcpSaving = true
                         viewModel.addMcpServer(mcpName, mcpUrl, "http", mcpBearer) { saved ->
@@ -355,11 +355,11 @@ fun SkillsScreen(
                             }
                         }
                     },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Large,
                     enabled = canSave,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(if (mcpSaving) R.string.mcp_config_saving else R.string.skills_mcp_add_btn))
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

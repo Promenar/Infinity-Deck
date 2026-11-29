@@ -10,12 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +34,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.keychain.KeychainItem
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFieldRow
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySnackbar
@@ -172,9 +172,14 @@ internal fun KeychainEditorContent(state: KeychainEditorState, actions: Keychain
         onBack = actions.onBack,
         modifier = modifier,
         actions = {
-            TextButton(onClick = actions.onSave, enabled = state.canSave, modifier = Modifier.testTag("keychain_editor_save")) {
-                Text(stringResource(R.string.keychain_save), maxLines = 1)
-            }
+            InfinityButton(
+                text = stringResource(R.string.keychain_save),
+                onClick = actions.onSave,
+                variant = InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Compact,
+                enabled = state.canSave,
+                modifier = Modifier.testTag("keychain_editor_save"),
+            )
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().testTag("keychain_editor"), contentPadding = padding) {
@@ -214,17 +219,19 @@ internal fun KeychainEditorContent(state: KeychainEditorState, actions: Keychain
                             fieldModifier = Modifier.testTag("keychain_field_value").excludeFromAutofill(),
                             trailing = {
                                 Row {
-                                    IconButton(onClick = actions.onToggleValueVisible) {
-                                        Icon(
-                                            if (state.valueVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = stringResource(
-                                                if (state.valueVisible) R.string.keychain_hide_value else R.string.keychain_show_value,
-                                            ),
-                                        )
-                                    }
-                                    IconButton(onClick = actions.onGenerate, modifier = Modifier.testTag("keychain_generate")) {
-                                        Icon(Icons.Rounded.Casino, contentDescription = stringResource(R.string.keychain_generate))
-                                    }
+                                    InfinityIconButton(
+                                        icon = if (state.valueVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = stringResource(
+                                            if (state.valueVisible) R.string.keychain_hide_value else R.string.keychain_show_value,
+                                        ),
+                                        onClick = actions.onToggleValueVisible,
+                                    )
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.Casino,
+                                        contentDescription = stringResource(R.string.keychain_generate),
+                                        onClick = actions.onGenerate,
+                                        modifier = Modifier.testTag("keychain_generate"),
+                                    )
                                 }
                             },
                         )

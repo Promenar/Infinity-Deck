@@ -71,14 +71,11 @@ import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -292,11 +289,12 @@ internal fun RecordingPageContent(
             }
         },
         actions = {
-            IconButton(onClick = if (current == null) ({ clearSelection(); onMode() }) else onRecordMenu,
-                enabled = !deleting) {
-                Icon(if (current == null) Icons.Rounded.Settings else Icons.Rounded.MoreHoriz,
-                    stringResource(if (current == null) R.string.recording_settings else R.string.recording_actions))
-            }
+            InfinityIconButton(
+                icon = if (current == null) Icons.Rounded.Settings else Icons.Rounded.MoreHoriz,
+                contentDescription = stringResource(if (current == null) R.string.recording_settings else R.string.recording_actions),
+                onClick = if (current == null) ({ clearSelection(); onMode() }) else onRecordMenu,
+                enabled = !deleting,
+            )
         },
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -691,10 +689,13 @@ private fun WorkspaceRecorder(view: RecordingView, onPlay: () -> Unit, onSeek: (
                         valueRange = 0f..duration, thumbSize = 12.dp,
                         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0f }.semantics { contentDescription = seekLabel })
                 }
-                FilledTonalIconButton(onClick = onPlay, enabled = current.audioBytes > 0 && !current.captureRollbackPending) {
-                    Icon(if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        stringResource(if (view.playing) R.string.recording_pause else R.string.recording_play))
-                }
+                InfinityIconButton(
+                    icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(if (view.playing) R.string.recording_pause else R.string.recording_play),
+                    onClick = onPlay,
+                    variant = InfinityIconButtonVariant.Surface,
+                    enabled = current.audioBytes > 0 && !current.captureRollbackPending,
+                )
             }
         }
     }
@@ -835,13 +836,13 @@ private fun TranscriptPaneHeader(
         exit = InfinityMotion.shrinkOut,
     ) {
         RecordingPaneHeader(if (titled) stringResource(R.string.recording_raw) else null) {
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.MoreHoriz,
+                contentDescription = stringResource(R.string.recording_transcript_actions),
                 onClick = onRecognize,
                 enabled = !view.active,
-                modifier = Modifier.size(40.dp).alpha(moreAlpha),
-            ) {
-                Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.recording_transcript_actions), Modifier.size(18.dp))
-            }
+                modifier = Modifier.alpha(moreAlpha),
+            )
         }
     }
     if (titled) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -914,21 +915,21 @@ private fun OrganizedPaneHeader(
                     icon = Icons.Rounded.Language,
                     compact = true,
                 )
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = stringResource(R.string.recording_edit_summary),
                     onClick = onEdit,
                     enabled = canEdit,
                     modifier = Modifier.alpha(editAlpha),
-                ) {
-                    Icon(Icons.Rounded.Edit, stringResource(R.string.recording_edit_summary))
-                }
+                )
                 if (onExport != null) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.IosShare,
+                        contentDescription = stringResource(R.string.recording_export_action),
                         onClick = onExport,
                         enabled = canExport,
                         modifier = Modifier.alpha(exportAlpha),
-                    ) {
-                        Icon(Icons.Rounded.IosShare, stringResource(R.string.recording_export_action))
-                    }
+                    )
                 }
             }
         }
@@ -1382,10 +1383,13 @@ private fun RecordingHistoryHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    IconButton(onClick = onExitSelection, enabled = selecting && enabled) {
-                        Icon(Icons.Rounded.Close, stringResource(R.string.recording_selection_exit),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.recording_selection_exit),
+                        onClick = onExitSelection,
+                        enabled = selecting && enabled,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                         val count = if (selecting) selected.size else shownCount
                         val outside = if (selecting) hidden else shownHidden
@@ -1711,9 +1715,12 @@ internal fun RecordingEditorContent(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { add() }),
                 trailingIcon = {
-                    IconButton(onClick = add, enabled = canAdd) {
-                        Icon(Icons.Rounded.Add, stringResource(R.string.recording_hotword_add))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.recording_hotword_add),
+                        onClick = add,
+                        enabled = canAdd,
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
             )

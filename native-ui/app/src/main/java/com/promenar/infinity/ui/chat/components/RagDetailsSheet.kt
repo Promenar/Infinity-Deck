@@ -1,6 +1,12 @@
 // UNIT TEST EXEMPTION STATEMENT: 本文件仅涉及 Jetpack Compose 纯布局、UI 交互展现与跳转逻辑，不包含任何数据转换、判定、图算法或状态流转核心业务逻辑，故依全局开发规范 §4.2 予以单元测试豁免。
 package com.promenar.infinity.ui.chat.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
@@ -40,6 +46,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Source
@@ -54,16 +61,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -240,14 +248,15 @@ fun RagDetailsSheetContent(
                 Snackbar(
                     modifier = Modifier.testTag(UiTags.RAG_DETAILS_LINK_ERROR),
                     action = {
-                        TextButton(
+                        InfinityButton(
+                            text = data.visuals.actionLabel.orEmpty(),
                             onClick = data::performAction,
+                            variant = InfinityButtonVariant.Subtle,
+                            size = InfinityButtonSize.Compact,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag(UiTags.RAG_DETAILS_LINK_RETRY),
-                        ) {
-                            Text(data.visuals.actionLabel.orEmpty())
-                        }
+                        )
                     },
                     dismissAction = null,
                 ) {
@@ -362,39 +371,95 @@ private fun RetrievedReferencesList(
 }
 
 @Composable
-internal fun RetrievalTraceSummary(trace: RagRetrievalTrace) {
+internal fun RetrievalTraceSummary(trace: RagRetrievalTrace, initiallyExpanded: Boolean = false) {
     val summary = ragTraceSummary(trace)
+    val expandable = summary.rows.isNotEmpty()
+    var expanded by remember(trace) { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(InfinityMotion.DurationShort),
+        label = "rag_trace_chevron",
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
             .testTag(UiTags.RAG_DETAILS_TRACE),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.rag_trace_title),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = summary.headline.resolve(),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            summary.hint?.let {
-                Text(
-                    text = it.resolve(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (expandable) {
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { expanded = !expanded }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = summary.headline.resolve(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!expandable) {
+                        summary.hint?.let {
+                            Text(
+                                text = it.resolve(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (expandable) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.chat_inline_collapse else R.string.chat_inline_expand_all,
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(chevronRotation),
+                    )
+                }
             }
-            if (summary.rows.isNotEmpty()) {
-                RetrievalTraceRows(summary.rows, modifier = Modifier.padding(top = 8.dp))
+            if (expandable) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        summary.hint?.let {
+                            Text(
+                                text = it.resolve(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RetrievalTraceRows(summary.rows)
+                    }
+                }
             }
         }
     }

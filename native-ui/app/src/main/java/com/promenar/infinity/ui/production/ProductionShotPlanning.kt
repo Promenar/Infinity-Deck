@@ -372,7 +372,12 @@ internal fun ProductionShotDetail(
                                 stringResource(R.string.p2_shot_section),
                                 trailing = stringResource(if (location.scene.storyboardLocked) R.string.p2_content_locked else R.string.p2_content_editable),
                                 action = {
-                                    IconButton(onClick = { dialog = PlanningDialog.CONTENT }, enabled = !working, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Edit, stringResource(R.string.p2_edit_content), Modifier.size(20.dp)) }
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.Edit,
+                                        contentDescription = stringResource(R.string.p2_edit_content),
+                                        onClick = { dialog = PlanningDialog.CONTENT },
+                                        enabled = !working,
+                                    )
                                 },
                             )
                             BettboxListGroup { ShotFieldGrid(shot, production) }
@@ -554,42 +559,38 @@ internal fun ProductionShotDetail(
                             val overflowText = preview?.overflow?.takeIf { it.isNotEmpty() }?.let { overflow ->
                                 stringResource(R.string.p2_overflow, overflow.joinToString("、") { it.title })
                             }
-                            val heldOverflow = rememberLastNonNull(overflowText, key = "plan-overflow")
-                            AnimatedVisibility(
-                                visible = overflowText != null && heldOverflow != null,
-                                enter = InfinityMotion.expandIn,
-                                exit = InfinityMotion.shrinkOut,
-                            ) {
-                                heldOverflow?.let { InfinityStatusStrip(InfinityStatusKind.Warning, it) }
-                            }
                             val warnings = preview?.warnings.orEmpty()
+                            val blockedReasons = remainingBlockedReasons(preview, location.scene.storyboardLocked, noChannel, shot.channelId)
+                            val actionableWarnings = warnings.mapNotNull { warning ->
+                                val targetCharacter = shot.appearances.mapNotNull { app -> production.findAsset(app.characterAssetId) }
+                                    .firstOrNull { char -> char.status != AssetStatus.LOCKED && char.name in warning }
+                                targetCharacter?.let { warning to it.id }
+                            }
+                            val actionableTexts = actionableWarnings.mapTo(mutableSetOf()) { it.first }
+                            val plainWarnings = buildList {
+                                overflowText?.let(::add)
+                                warnings.filterNotTo(this) { it in actionableTexts }
+                                addAll(blockedReasons)
+                            }.distinct()
+                            val heldPlainWarnings = rememberLastNonNull(plainWarnings.takeIf { it.isNotEmpty() }, key = "plan-warnings")
                             AnimatedVisibility(
-                                visible = warnings.isNotEmpty(),
+                                visible = actionableWarnings.isNotEmpty(),
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    warnings.forEach { warning ->
-                                        val targetCharacter = shot.appearances.mapNotNull { app -> production.findAsset(app.characterAssetId) }
-                                            .firstOrNull { char -> char.status != AssetStatus.LOCKED && char.name in warning }
-                                        if (targetCharacter != null) {
-                                            ReviewWarningBanner(warning) { onOpenCharacter(targetCharacter.id) }
-                                        } else {
-                                            InfinityStatusStrip(InfinityStatusKind.Warning, warning)
-                                        }
+                                    actionableWarnings.forEach { (warning, charId) ->
+                                        ReviewWarningBanner(warning) { onOpenCharacter(charId) }
                                     }
                                 }
                             }
-                            val blockedReasons = remainingBlockedReasons(preview, location.scene.storyboardLocked, noChannel, shot.channelId)
                             AnimatedVisibility(
-                                visible = blockedReasons.isNotEmpty(),
+                                visible = plainWarnings.isNotEmpty() && heldPlainWarnings != null,
                                 enter = InfinityMotion.expandIn,
                                 exit = InfinityMotion.shrinkOut,
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    blockedReasons.forEach { reason ->
-                                        InfinityStatusStrip(InfinityStatusKind.Warning, reason)
-                                    }
+                                heldPlainWarnings?.let { items ->
+                                    ConsolidatedWarningStrip(items)
                                 }
                             }
                         }
@@ -616,8 +617,18 @@ internal fun ProductionShotDetail(
                                 sectionTitle,
                                 titleSegments = listOf(sectionTitle, preview?.promptFormat?.label() ?: stringResource(R.string.p2_format_generic)),
                                 action = {
-                                    IconButton(onClick = { dialog = PlanningDialog.RECOMPILE }, enabled = !working && services.planner != null, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Refresh, stringResource(R.string.p2_recompile), Modifier.size(20.dp)) }
-                                    IconButton(onClick = { dialog = PlanningDialog.PROMPT }, enabled = !working, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Edit, stringResource(R.string.production_panel_edit), Modifier.size(20.dp)) }
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.p2_recompile),
+                                        onClick = { dialog = PlanningDialog.RECOMPILE },
+                                        enabled = !working && services.planner != null,
+                                    )
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.Edit,
+                                        contentDescription = stringResource(R.string.production_panel_edit),
+                                        onClick = { dialog = PlanningDialog.PROMPT },
+                                        enabled = !working,
+                                    )
                                 },
                             )
                             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -892,27 +903,119 @@ private fun ChannelMismatchGuideCard(
         .flatMap { it.capabilities.modes.asSequence() }
         .mapNotNull { it.toShotMode() }
         .firstOrNull { it != shot.mode }
+    val openModels = services.onOpenMediaModels
+    val actionCount = (if (openModels != null) 1 else 0) + (if (alternativeMode != null) 1 else 0)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = domain.infoContainer.copy(alpha = 0.6f),
         border = BorderStroke(0.5.dp, domain.onInfoContainer.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 6.dp),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp).padding(top = 1.dp), tint = domain.onInfoContainer)
-                Text(message, style = MaterialTheme.typography.bodySmall, color = domain.onInfoContainer)
+        if (actionCount <= 1) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = domain.onInfoContainer)
+                Text(message, style = MaterialTheme.typography.bodySmall, color = domain.onInfoContainer, modifier = Modifier.weight(1f))
+                when {
+                    openModels != null -> InfinityPillButton(
+                        stringResource(R.string.p2_media_models),
+                        onClick = openModels,
+                        tone = InfinityPillTone.PRIMARY,
+                        enabled = enabled,
+                        compact = true,
+                    )
+                    alternativeMode != null -> InfinityPillButton(
+                        stringResource(R.string.p2_switch_mode_to, alternativeMode.label()),
+                        onClick = { onSwitchMode(alternativeMode) },
+                        tone = InfinityPillTone.NEUTRAL,
+                        enabled = enabled,
+                        compact = true,
+                    )
+                }
             }
-            if (services.onOpenMediaModels != null || alternativeMode != null) {
+        } else {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp).padding(top = 1.dp), tint = domain.onInfoContainer)
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = domain.onInfoContainer)
+                }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    services.onOpenMediaModels?.let { openModels ->
-                        InfinityPillButton(stringResource(R.string.p2_media_models), onClick = openModels, tone = InfinityPillTone.PRIMARY, enabled = enabled, compact = true)
+                    openModels?.let {
+                        InfinityPillButton(stringResource(R.string.p2_media_models), onClick = it, tone = InfinityPillTone.PRIMARY, enabled = enabled, compact = true)
                     }
                     alternativeMode?.let { mode ->
                         InfinityPillButton(stringResource(R.string.p2_switch_mode_to, mode.label()), onClick = { onSwitchMode(mode) }, tone = InfinityPillTone.NEUTRAL, enabled = enabled, compact = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConsolidatedWarningStrip(warnings: List<String>) {
+    if (warnings.isEmpty()) return
+    if (warnings.size == 1) {
+        InfinityStatusStrip(InfinityStatusKind.Warning, warnings.single())
+        return
+    }
+    var expanded by remember(warnings) { mutableStateOf(false) }
+    val domain = MaterialTheme.infinityDomainColors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = domain.warning.copy(alpha = 0.14f),
+        contentColor = domain.warning,
+        border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(InfinityMotion.contentSizeSpec())
+            .clickable(role = Role.Button) { expanded = !expanded },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = if (expanded) warnings.first() else "${warnings.first()} (+${warnings.size - 1})",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (expanded) {
+                warnings.drop(1).forEach { extra ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 26.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(4.dp)
+                                .background(domain.onWarningContainer.copy(alpha = 0.7f), CircleShape),
+                        )
+                        Text(
+                            text = extra,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -1055,28 +1158,18 @@ internal fun ShotSpecsInlineEditor(
                             onValueChange = { heightText = it.filter(Char::isDigit).take(4); validationError = null },
                             modifier = Modifier.weight(1f),
                         )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = scheme.surfaceContainerHighest.copy(alpha = 0.7f),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    val oldW = widthText
-                                    widthText = heightText
-                                    heightText = oldW
-                                    validationError = null
-                                },
-                                enabled = enabled,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = stringResource(R.string.p2_specs_swap),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                        InfinityIconButton(
+                            icon = Icons.Rounded.SwapHoriz,
+                            contentDescription = stringResource(R.string.p2_specs_swap),
+                            onClick = {
+                                val oldW = widthText
+                                widthText = heightText
+                                heightText = oldW
+                                validationError = null
+                            },
+                            variant = InfinityIconButtonVariant.Surface,
+                            enabled = enabled,
+                        )
                     }
                     validationError?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)

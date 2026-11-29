@@ -23,13 +23,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderColors
@@ -47,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +72,7 @@ import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
 import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -295,14 +295,14 @@ internal fun MediaPlaybackControls(
                         PositionAndDurationText(player = player)
                         if (showMute) MuteButton(player = player)
                         if (onFullscreen != null) {
-                            IconButton(onClick = onFullscreen) {
-                                Icon(
-                                    imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                    contentDescription = stringResource(
-                                        if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
-                                    ),
-                                )
-                            }
+                            InfinityIconButton(
+                                icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = stringResource(
+                                    if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
+                                ),
+                                onClick = onFullscreen,
+                                tint = LocalContentColor.current,
+                            )
                         }
                     }
                 } else {
@@ -327,14 +327,14 @@ internal fun MediaPlaybackControls(
                             )
                             if (showMute) MuteButton(player = player)
                             if (onFullscreen != null) {
-                                IconButton(onClick = onFullscreen) {
-                                    Icon(
-                                        imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                        contentDescription = stringResource(
-                                            if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
-                                        ),
-                                    )
-                                }
+                                InfinityIconButton(
+                                    icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                    contentDescription = stringResource(
+                                        if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
+                                    ),
+                                    onClick = onFullscreen,
+                                    tint = LocalContentColor.current,
+                                )
                             }
                         }
                     }
@@ -367,14 +367,14 @@ internal fun MediaPlaybackControls(
             )
             if (showMute) MuteButton(player = player)
             if (onFullscreen != null) {
-                IconButton(onClick = onFullscreen) {
-                    Icon(
-                        imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = stringResource(
-                            if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
-                        ),
-                    )
-                }
+                InfinityIconButton(
+                    icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = stringResource(
+                        if (fullscreen) R.string.media_action_exit_fullscreen else R.string.media_action_fullscreen,
+                    ),
+                    onClick = onFullscreen,
+                    tint = LocalContentColor.current,
+                )
             }
         }
     }
@@ -450,12 +450,13 @@ fun FullscreenVideoDialog(
                         .statusBarsPadding()
                         .padding(8.dp),
                 ) {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.media_action_close),
                         onClick = onDismiss,
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f), contentColor = overlay),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.media_action_close))
-                    }
+                        tint = overlay,
+                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)),
+                    )
                 }
                 AnimatedVisibility(
                     visible = (controlsVisible || error != null) && player != null,

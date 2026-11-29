@@ -76,7 +76,7 @@ internal fun backupLayerSummary(state: BackupUiState): String {
     return selectedEstimateBytes(state)?.let { stringResource(R.string.backup_layer_summary, names, formatBackupBytes(it)) } ?: names
 }
 
-/** 层的副标题：内容说明一行，下一行是预计大小，核心层再起一行注“始终包含”；行组件只收纯文本，故按行分段而非“·”拼接。 */
+/** 层的副标题：内容说明一行，下一行合并预计大小与“始终包含”元信息，避免单行膨胀。 */
 @Composable
 private fun layerDescription(state: BackupUiState, layer: BackupLayer, description: String): String {
     val size = when {
@@ -86,7 +86,8 @@ private fun layerDescription(state: BackupUiState, layer: BackupLayer, descripti
         else -> state.layerEstimates[layer]?.let { stringResource(R.string.backup_layer_size, formatBackupBytes(it.sizeBytes)) }
     }
     val always = if (layer == BackupLayer.CORE) stringResource(R.string.backup_layer_always) else null
-    return listOfNotNull(description, size, always).joinToString("\n")
+    val meta = listOfNotNull(size, always).takeIf { it.isNotEmpty() }?.joinToString(" · ") // wrap-check: allow 备份层大小与始终包含短元信息
+    return listOfNotNull(description, meta).joinToString("\n")
 }
 
 /** “备份内容”卡片展开后的分层开关。核心层常开不可关；密钥开启时加密锁定为开。 */
@@ -138,7 +139,7 @@ internal fun ColumnScope.BackupLayerToggles(
     )
     SettingsToggle(
         title = stringResource(R.string.backup_encrypt_package),
-        description = stringResource(if (state.keysChecked) R.string.backup_encrypt_required else R.string.settings_batch1_backup_encrypt_summary),
+        description = if (state.keysChecked) stringResource(R.string.backup_encrypt_required) else null,
         checked = state.encryptBackup || state.keysChecked,
         onCheckedChange = onEncryptBackupChange,
         enabled = !state.keysChecked,
@@ -146,11 +147,10 @@ internal fun ColumnScope.BackupLayerToggles(
     )
 }
 
-/** 分区页脚：有估算时先写预计大小，再说明恢复只替换包内的层。 */
+/** 分区页脚：简短说明恢复范围（总大小已在收起行副标题展示）。 */
 @Composable
 internal fun backupLayersFooter(state: BackupUiState): String =
-    selectedEstimateBytes(state)?.let { stringResource(R.string.backup_layers_footer_estimate, formatBackupBytes(it)) }
-        ?: stringResource(R.string.backup_layers_footer)
+    stringResource(R.string.backup_layers_footer)
 
 @Composable
 private fun skipReasonText(reason: String): String = when (reason) {

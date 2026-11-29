@@ -192,57 +192,59 @@ private fun PostProcessShotItemCard(
             )
             ProductionStatusChip(chip.text, chip.tone)
         }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = scheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+        if (sourceSegments.isNotEmpty() || derivedSegments != null || row.derivedTake != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                if (sourceSegments.isNotEmpty()) {
-                    InfinityMetaLine(
-                        segments = sourceSegments,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                if (derivedSegments != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        InfinityMetaLine(
-                            segments = derivedSegments,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurface,
+                        if (sourceSegments.isNotEmpty()) {
+                            InfinityMetaLine(
+                                segments = sourceSegments,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        if (derivedSegments != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                InfinityMetaLine(
+                                    segments = derivedSegments,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                    if (row.derivedTake != null) {
+                        InfinityPillButton(
+                            text = stringResource(if (row.status == PostProcessShotStatus.REVIEW) R.string.p2_post_compare_review else R.string.p2_post_view_result),
+                            onClick = onOpenShot,
+                            tone = if (row.status == PostProcessShotStatus.REVIEW) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
+                            icon = Icons.Rounded.RateReview,
+                            compact = true,
                         )
                     }
-                } else {
-                    Text(
-                        text = stringResource(R.string.p2_post_no_derived),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    )
                 }
-            }
-        }
-        if (row.derivedTake != null) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                InfinityPillButton(
-                    text = stringResource(if (row.status == PostProcessShotStatus.REVIEW) R.string.p2_post_compare_review else R.string.p2_post_view_result),
-                    onClick = onOpenShot,
-                    tone = if (row.status == PostProcessShotStatus.REVIEW) InfinityPillTone.PRIMARY else InfinityPillTone.NEUTRAL,
-                    icon = Icons.Rounded.RateReview,
-                    compact = true,
-                )
             }
         }
     }

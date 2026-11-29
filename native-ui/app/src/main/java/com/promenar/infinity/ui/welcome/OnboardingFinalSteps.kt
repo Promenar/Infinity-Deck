@@ -29,13 +29,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +64,8 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -93,7 +93,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                     modifier = Modifier.testTag(OnboardingTags.MODEL_USE),
                 ) {
                     if (checking) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                         Box(Modifier.size(InfinitySpacing.Small))
                     }
                     Text(stringResource(R.string.onboarding_model_use), style = OnboardingType.button())
@@ -267,7 +267,7 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
                 modifier = Modifier.testTag(OnboardingTags.AGENT_CREATE),
             ) {
                 if (state.busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                     Box(Modifier.size(InfinitySpacing.Small))
                 }
                 Text(
@@ -409,13 +409,13 @@ private fun LinuxReadyRow(linux: OnboardingLinuxStatus, onRetry: () -> Unit) {
             CheckRow(stringResource(R.string.onboarding_ready_linux_skipped), CheckState.OFF)
         } else {
             CheckRow(stringResource(R.string.onboarding_ready_linux_stopped), CheckState.WARNING) {
-                IconButton(onClick = onRetry) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.onboarding_ready_linux_retry),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.onboarding_ready_linux_retry),
+                    onClick = onRetry,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         else -> CheckRow(stringResource(R.string.onboarding_ready_linux_skipped), CheckState.OFF)

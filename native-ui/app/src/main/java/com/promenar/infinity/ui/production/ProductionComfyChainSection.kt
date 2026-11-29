@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
@@ -168,22 +167,6 @@ internal fun ProductionComfyChainSection(
                             guideTag = guideTag,
                             fps = wf.fps,
                             onReplay = { replayPath = node.outputMediaPath },
-                        )
-                    }
-                    HorizontalDivider(
-                        color = scheme.outlineVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = stringResource(R.string.p2_chain_readonly_hint).keepCjkTailTogether(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
                         )
                     }
                 }

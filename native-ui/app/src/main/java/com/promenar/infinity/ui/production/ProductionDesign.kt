@@ -204,7 +204,7 @@ internal data class ProductionChipSpec(val text: String, val tone: ProductionTon
 @Composable
 internal fun ProductionMutedRow(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().heightIn(min = InfinitySpacing.RowSingleLineHeight).padding(horizontal = InfinitySpacing.RowHorizontal), contentAlignment = Alignment.CenterStart) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

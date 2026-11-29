@@ -11,7 +11,7 @@
     <string name="subagent_preset_explorer">Explorer %1$d</string>
     <string name="subagent_default_name">Subagent %1$d</string>
     <string name="subagent_group_single">Subagent</string>
-    <plurals name="subagent_group_parallel"><item quantity="one">%1$d subagent</item><item quantity="other">%1$d subagents in parallel</item></plurals>
+    <plurals name="subagent_group_parallel"><item quantity="one">%1$d subagent</item><item quantity="other">%1$d subagents</item></plurals>
     <string name="subagent_status_starting">Starting</string>
     <string name="subagent_status_thinking">Thinking · step %1$d/%2$d</string>
     <string name="subagent_status_tool">Using %1$s · step %2$d/%3$d</string>
@@ -21,7 +21,7 @@
     <string name="subagent_status_cancelled">Stopped</string>
     <string name="subagent_status_interrupted">Interrupted</string>
     <string name="subagent_open_cd">View subagent process</string>
-    <string name="subagent_viewer_task_section">Task from the main agent</string>
+    <string name="subagent_viewer_task_section">Task</string>
     <string name="subagent_viewer_profile">Tool profile</string>
     <string name="subagent_profile_read_only">Read only</string>
     <string name="subagent_profile_inherit">Session tools</string>
@@ -30,7 +30,7 @@
     <string name="subagent_viewer_usage">Usage</string>
     <string name="subagent_viewer_timeline">Process</string>
     <string name="subagent_viewer_timeline_empty">No steps yet</string>
-    <string name="subagent_viewer_result">Result returned to the main agent</string>
+    <string name="subagent_viewer_result">Result</string>
     <string name="subagent_viewer_no_result">No result yet</string>
     <string name="subagent_viewer_missing">This subagent record is no longer available.</string>
     <string name="chat_step_subagent_name">Subagent</string>
@@ -55,7 +55,7 @@
     <string name="subagent_status_tool_open">Calling %1$s · step %2$d</string>
     <string name="subagent_status_wrapping_up_step">Wrapping up · step %1$d</string>
     <string name="subagent_status_stopped">Stopped · %1$s</string>
-    <string name="subagent_wait_remaining">Main session waiting · %1$s left</string>
+    <string name="subagent_wait_remaining">Waiting · %1$s</string>
     <string name="subagent_running_background">Running in background</string>
     <string name="subagent_detach">Background</string>
     <string name="subagent_detach_cd">Move to background and let the main session continue</string>

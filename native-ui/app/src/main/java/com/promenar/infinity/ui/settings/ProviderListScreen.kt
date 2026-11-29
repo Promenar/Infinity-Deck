@@ -8,16 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +31,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,13 +73,17 @@ import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.tailnet.TailnetEndpoints
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.brandAccentColor
@@ -190,29 +189,17 @@ internal fun ProviderListScreenContent(
         modifier = Modifier.testTag(UiTags.SETTINGS_PROVIDER_LIST),
         actions = {
             val addProviderDesc = stringResource(R.string.settings_add_provider)
-            FilledTonalButton(
+            InfinityButton(
+                text = stringResource(R.string.provider_list_add_short),
                 onClick = actions.onAddProvider,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                icon = Icons.Rounded.Add,
                 modifier = Modifier
                     .padding(end = 8.dp)
-                    .height(34.dp)
                     .semantics { contentDescription = addProviderDesc }
                     .testTag(UiTags.SETTINGS_ADD_PROVIDER),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.provider_list_add_short),
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            )
         }
     ) { contentPadding ->
         val compactHeightEmptyState = LocalConfiguration.current.screenHeightDp < 480
@@ -281,14 +268,6 @@ internal fun ProviderListScreenContent(
                         }
                     }
                 }
-                item("provider-footnote") {
-                    InfinityTypographicFootnote(
-                        text = stringResource(R.string.provider_list_footnote),
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
             }
         }
     }
@@ -317,22 +296,24 @@ private fun UnsupportedProviderCard(
         leading = { Box(Modifier.alpha(0.55f)) { ProviderAvatar(providerName, baseUrl = null) } },
         trailing = {
             if (onDelete == null) {
-                IconButton(onClick = onEdit, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.common_cd_edit))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = stringResource(R.string.common_cd_edit),
+                    onClick = onEdit,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+                )
             } else Box {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "$providerName: $deleteDescription",
                     onClick = { menuExpanded = true },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .testTag(UiTags.settingsProviderActions(provider.id))
                         .size(InfinitySpacing.MinimumTouchTarget),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "$providerName: $deleteDescription",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                )
                 InfinityDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
@@ -384,16 +365,16 @@ private fun UnsupportedProviderCard(
 private fun ProviderEmptyState(compactHeight: Boolean, onAdd: () -> Unit) {
     val title = stringResource(R.string.provider_list_empty_title)
     val addButton: @Composable () -> Unit = {
-        FilledTonalButton(
+        InfinityButton(
+            text = stringResource(R.string.settings_add_provider),
             onClick = onAdd,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Standard,
+            icon = Icons.Rounded.Add,
             modifier = Modifier
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                 .testTag(UiTags.PROVIDER_LIST_EMPTY_ADD),
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.settings_add_provider))
-        }
+        )
     }
     if (compactHeight) {
         Row(
@@ -532,19 +513,16 @@ private fun ProviderCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Box {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = actionsDescription,
                         onClick = { menuExpanded = true },
+                        variant = InfinityIconButtonVariant.Ghost,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                         modifier = Modifier
                             .testTag(UiTags.settingsProviderActions(provider.id))
                             .size(InfinitySpacing.MinimumTouchTarget),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = actionsDescription,
-                            tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    )
                     InfinityDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },

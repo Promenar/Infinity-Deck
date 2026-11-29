@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +32,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -52,7 +53,7 @@ internal fun BuiltinToolsSections(
 ) {
     val grouped = tools.groupedByToolCategory().toMap()
     val categories = BuiltinToolCategory.entries.filter { it in grouped || it == BuiltinToolCategory.FILES }
-    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large)) {
+    Column {
         categories.forEach { category ->
             InfinitySettingsSection(title = stringResource(category.titleRes)) {
                 grouped[category].orEmpty().forEach { tool ->
@@ -97,9 +98,12 @@ private fun BuiltinToolRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onConfig != null) {
-                    IconButton(onClick = onConfig) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.common_cd_config), modifier = Modifier.size(20.dp))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.common_cd_config),
+                        onClick = onConfig,
+                        variant = InfinityIconButtonVariant.Ghost,
+                    )
                 }
                 InfinitySwitch(checked = enabled, onCheckedChange = { enabled = it; onToggle() })
             }
@@ -168,12 +172,20 @@ private fun McpServerRow(
             onClick = onToggleExpand,
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onSync, enabled = server.isSupported && server.isEnabled) {
-                        Icon(Icons.Rounded.Sync, contentDescription = stringResource(R.string.common_cd_sync), modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.common_cd_delete), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Sync,
+                        contentDescription = stringResource(R.string.common_cd_sync),
+                        onClick = onSync,
+                        enabled = server.isSupported && server.isEnabled,
+                        variant = InfinityIconButtonVariant.Ghost,
+                    )
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Delete,
+                        contentDescription = stringResource(R.string.common_cd_delete),
+                        onClick = onDelete,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                     InfinitySwitch(
                         checked = server.isEnabled,
                         onCheckedChange = onToggleEnabled,

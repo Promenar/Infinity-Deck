@@ -16,8 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +45,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.skills.store.SkillStoreSource
 import com.promenar.infinity.data.skills.store.SourceStatus
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPropertyRow
 import com.promenar.infinity.ui.common.InfinityPropertySheet
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -211,9 +210,12 @@ private fun SourceRow(source: SkillStoreSource, onRemove: () -> Unit) {
                     maxLines = 1,
                     softWrap = false,
                 )
-                else -> IconButton(onClick = onRemove, modifier = Modifier.testTag("skill_store_source_remove:${source.host}")) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.skill_store_source_remove))
-                }
+                else -> InfinityIconButton(
+                    icon = Icons.Rounded.DeleteOutline,
+                    contentDescription = stringResource(R.string.skill_store_source_remove),
+                    onClick = onRemove,
+                    modifier = Modifier.testTag("skill_store_source_remove:${source.host}"),
+                )
             }
         },
     )

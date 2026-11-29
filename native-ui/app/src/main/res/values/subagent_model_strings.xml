@@ -7,12 +7,11 @@
     <string name="subagent_model_section">Subagents</string>
     <string name="subagent_model_section_footer">Applies to subagents started from now on</string>
     <string name="subagent_model_follow">Follow session model</string>
-    <string name="subagent_model_follow_desc">Subagents use the same model as the session</string>
     <string name="subagent_model_fixed">Specific model</string>
-    <string name="subagent_model_fixed_desc">Good for handing searches to a cheaper model</string>
+    <string name="subagent_model_fixed_desc">Choose a model</string>
     <string name="subagent_model_picker_title">Subagent model</string>
-    <string name="subagent_model_allow_per_task">Let the agent pick a model per task</string>
-    <string name="subagent_model_allow_per_task_desc">Only the models checked below</string>
+    <string name="subagent_model_allow_per_task">Pick model per task</string>
+    <string name="subagent_model_allow_per_task_desc">Limited to models below</string>
     <string name="subagent_model_selectable_empty">No models yet</string>
     <string name="subagent_model_add">Add</string>
     <string name="subagent_model_add_cd">Add a model the agent can pick</string>

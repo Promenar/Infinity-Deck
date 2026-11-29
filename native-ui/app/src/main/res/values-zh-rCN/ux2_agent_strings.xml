@@ -3,11 +3,8 @@
     <string name="ux2_agent_dialog_type">类型</string>
     <string name="ux2_agent_type_chat">对话型</string>
     <string name="ux2_agent_type_agent">智能体型</string>
-    <string name="ux2_agent_type_chat_desc">默认关闭工具，每轮自动检索</string>
-    <string name="ux2_agent_type_agent_desc">默认开启工具，按需检索</string>
-    <string name="ux2_agent_param_tools">新会话工具</string>
-    <string name="ux2_agent_param_on">开启</string>
-    <string name="ux2_agent_param_off">关闭</string>
+    <string name="ux2_agent_type_chat_desc">专注聊天，自动查资料，不开工具</string>
+    <string name="ux2_agent_type_agent_desc">支持调用工具与按需查资料</string>
     <string name="ux2_agent_dialog_prompt_optional">系统提示词（可选）</string>
-    <string name="ux2_agent_tools_default">新会话默认开启工具</string>
+    <string name="ux2_agent_tools_default">启用工具</string>
 </resources>

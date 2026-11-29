@@ -270,7 +270,7 @@ private fun ReachPathChip(path: String) {
 }
 
 /**
- * 面板的通用一行：主标题说含义，副行说范围；[note] 是标题下的小号等宽工具 ID，[path] 是右侧的等宽路径。
+ * 面板的通用一行：主标题说含义，副行说范围；[path] 是右侧的等宽路径。
  * [onClick] 非 null 时整行可点并带箭头。
  */
 @Composable
@@ -281,7 +281,6 @@ private fun ReachRow(
     /** 多段元数据副标题：非空时以 [InfinityMetaLine] 排版并取代 [subtitle]。 */
     subtitleSegments: List<String>? = null,
     icon: ImageVector? = null,
-    note: String? = null,
     path: String? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
@@ -309,14 +308,6 @@ private fun ReachRow(
             } else if (subtitle != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (note != null) {
-                Spacer(Modifier.height(InfinitySpacing.XSmall))
-                Text(
-                    note,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
         if (path != null) {
@@ -414,13 +405,6 @@ private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions:
                 ReachBackendKind.TERMUX -> Icons.Rounded.PhoneAndroid to R.string.agent_reach_runner_termux
                 ReachBackendKind.SSH -> Icons.Rounded.Dns to R.string.agent_reach_runner_ssh
             }
-            val note = when (backend.kind) {
-                ReachBackendKind.LINUX -> "shell_exec"
-                ReachBackendKind.BUILTIN -> if (backend.status == ReachBackendStatus.SHELL_ONLY) "shell_exec" else "shell_exec · python_exec"
-                ReachBackendKind.SANDBOX -> if (backend.status == ReachBackendStatus.JS_ONLY) "exec_js" else "exec_js · python_sandbox"
-                ReachBackendKind.TERMUX -> "termux_exec"
-                ReachBackendKind.SSH -> "ssh_exec · sftp"
-            }
             val scope = when (backend.kind) {
                 ReachBackendKind.LINUX -> stringResource(R.string.agent_reach_runner_linux_scope)
                 ReachBackendKind.BUILTIN -> stringResource(R.string.agent_reach_backend_builtin_scope)
@@ -446,7 +430,6 @@ private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions:
                 subtitle = subtitle,
                 subtitleSegments = subtitleSegments,
                 icon = icon,
-                note = note,
                 enabled = backend.status != ReachBackendStatus.DISABLED && !backend.status.isUnavailable(),
                 onClick = openLinux,
                 modifier = Modifier.testTag("agent_reach_backend_${backend.kind.name.lowercase()}"),

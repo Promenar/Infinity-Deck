@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -60,6 +59,7 @@ import com.promenar.infinity.ui.chat.rememberSecretAuthenticator
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -124,9 +124,12 @@ internal fun KeychainSshKeyContent(state: KeychainSshKeyState, actions: Keychain
 private fun SshKeyMenu(actions: KeychainSshKeyActions) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.testTag("keychain_detail_more")) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.keychain_more))
-        }
+        InfinityIconButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(R.string.keychain_more),
+            onClick = { open = true },
+            modifier = Modifier.testTag("keychain_detail_more"),
+        )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             InfinityMenuItem(
                 text = { Text(stringResource(R.string.keychain_ssh_export)) },
@@ -163,7 +166,7 @@ private fun SshPublicKeyCard(item: KeychainItem, actions: KeychainSshKeyActions)
         Column(Modifier.fillMaxWidth().padding(InfinitySpacing.Large), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
             Text(
                 stringResource(R.string.keychain_ssh_public_key),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SelectionContainer {

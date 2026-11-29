@@ -23,8 +23,10 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,16 +80,19 @@ internal fun TouchLockButton(
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val haptics = LocalInfinityHaptics.current
-    IconButton(
+    InfinityIconButton(
         onClick = {
             haptics.toggle(true)
             onLock()
         },
+        variant = InfinityIconButtonVariant.Ghost,
+        size = InfinityIconButtonSize.Standard,
+        contentDescription = stringResource(R.string.touch_lock_button_cd),
         modifier = modifier.testTag(UiTags.CHAT_TOUCH_LOCK_BUTTON),
     ) {
         Icon(
             Icons.Outlined.Lock,
-            contentDescription = stringResource(R.string.touch_lock_button_cd),
+            contentDescription = null,
             tint = tint,
             modifier = Modifier.size(iconSize),
         )

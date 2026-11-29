@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -251,10 +253,16 @@ internal fun ToolLiveOutputPanel(
                             modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                         )
                     } else {
-                        IconButton(onClick = onStop, modifier = Modifier.testTag("CHAT_TOOL_LIVE_STOP")) {
+                        InfinityIconButton(
+                            onClick = onStop,
+                            variant = InfinityIconButtonVariant.Ghost,
+                            size = InfinityIconButtonSize.Standard,
+                            contentDescription = stringResource(R.string.chat_tool_live_stop),
+                            modifier = Modifier.testTag("CHAT_TOOL_LIVE_STOP"),
+                        ) {
                             Icon(
                                 Icons.Rounded.Stop,
-                                contentDescription = stringResource(R.string.chat_tool_live_stop),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error,
                             )
                         }

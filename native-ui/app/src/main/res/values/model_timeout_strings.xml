@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_model_timeout_section">Response timeout</string>
-    <string name="settings_model_timeout_footer">Counts time without new data; streaming replies aren\'t cut off</string>
+    <string name="settings_model_timeout_footer">Counts idle time only; active replies won\'t be cut off.</string>
     <string name="settings_model_timeout_llm">Chat models</string>
     <string name="settings_model_timeout_unit">s</string>
-    <string name="settings_model_timeout_desc">Range: 5–1800 seconds</string>
 </resources>

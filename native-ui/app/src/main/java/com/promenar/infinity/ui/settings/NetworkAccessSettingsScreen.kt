@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -84,7 +83,6 @@ internal fun NetworkAccessSettingsContent(
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = InfinitySpacing.Large),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.SectionGap),
     ) {
         InfinitySettingsSection(
             title = stringResource(R.string.network_section_controls),

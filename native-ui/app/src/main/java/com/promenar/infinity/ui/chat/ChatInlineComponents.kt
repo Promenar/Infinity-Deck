@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.chat
 
 
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.*
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
@@ -48,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Shape
+import com.promenar.infinity.ui.common.InfinityButtonSurface
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -848,7 +849,7 @@ internal fun ApprovalTag(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 卡片标题：待批准时写成“需要批准：动作”；下一行是可复制的原始工具 ID。 */
+/** 卡片标题：待批准时写成“需要批准：动作”；仅 MCP 泛化标题保留原始工具 ID。 */
 @Composable
 internal fun ApprovalCallTitle(
     name: String,
@@ -875,14 +876,16 @@ internal fun ApprovalCallTitle(
                 trailingBadge()
             }
         }
-        SelectionContainer {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (titleOverride == null && name.startsWith("mcp__")) {
+            SelectionContainer {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -923,7 +926,7 @@ internal fun approvalKindLabel(toolName: String, executionTarget: String?): Int 
 /** 待本地化的类别说明：资源 ID 与格式参数。 */
 internal data class ApprovalKindDetailText(val resId: Int, val args: List<Any> = emptyList())
 
-/** 类别说明文案；传输写成“上传到 / 从 主机 下载”，取不到主机时不显示。 */
+/** 类别说明文案；命令写清范围，传输写成“上传到 / 从 主机 下载”，普通工具不显示冗余说明。 */
 internal fun approvalKindDetail(toolName: String, executionTarget: String?): ApprovalKindDetailText? {
     sftpTransferDirection(toolName)?.let { direction ->
         val host = sftpTransferHost(executionTarget) ?: return null
@@ -931,13 +934,14 @@ internal fun approvalKindDetail(toolName: String, executionTarget: String?): App
         else R.string.chat_approval_kind_download_detail
         return ApprovalKindDetailText(resId, listOf(host))
     }
-    return ApprovalKindDetailText(when (CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget))) {
+    val resId = when (CommandToolClassification.backendFor(toolName, ToolExecutionTargets.runsInLinux(executionTarget))) {
         CommandToolBackend.BUILTIN_SHELL, CommandToolBackend.BUILTIN_PYTHON -> R.string.chat_approval_kind_builtin_command_detail
         CommandToolBackend.LINUX -> R.string.chat_approval_kind_linux_command_detail
         CommandToolBackend.TERMUX -> R.string.chat_approval_kind_termux_command_detail
         CommandToolBackend.SSH -> R.string.chat_approval_kind_ssh_command_detail
-        null -> R.string.chat_approval_kind_tool_detail
-    })
+        null -> return null
+    }
+    return ApprovalKindDetailText(resId)
 }
 
 /** 类别说明：命令写清以什么身份运行、能触及哪些范围；内置工具说明由 Infinity Deck 按固定规则执行；传输写明方向与主机。 */
@@ -1734,26 +1738,16 @@ private fun ApprovalPillSurface(
     horizontalPadding: Dp = 12.dp,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val fill = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.12f)
-        primary -> colors.primary
-        else -> colors.surfaceContainerHighest
-    }
-    val contentColor = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        primary -> colors.onPrimary
-        else -> colors.onSurface
-    }
-    Box(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(shape)
-            .background(fill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    InfinityButtonSurface(
+        onClick = onClick,
+        variant = if (primary) InfinityButtonVariant.Primary else InfinityButtonVariant.Surface,
+        modifier = modifier,
+        enabled = enabled,
+        shape = shape,
+        glintCornerRadius = 22.dp,
+        minHeight = 44.dp,
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
+    ) { contentColor ->
         content(contentColor)
     }
 }

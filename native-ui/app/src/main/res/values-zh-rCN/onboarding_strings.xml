@@ -11,7 +11,7 @@
     <string name="onboarding_linux_space">可用 %1$s · 需要约 %2$s</string>
     <string name="onboarding_linux_install">安装并继续</string>
     <string name="onboarding_linux_skip">暂时跳过</string>
-    <string name="onboarding_linux_background_note">后台安装，可继续设置；也可稍后在 设置 › Linux 环境 安装</string>
+    <string name="onboarding_linux_background_note">后台安装，稍后也可在设置中安装</string>
     <string name="onboarding_linux_capsule_running">Linux %1$d%%</string>
     <string name="onboarding_linux_capsule_preparing">Linux 安装中</string>
     <string name="onboarding_linux_capsule_stopped">Linux 安装中断</string>
@@ -56,14 +56,14 @@
     <string name="local_inference_release_unavailable">此版本不支持本地模型，请改用云端提供商。</string>
 
     <string name="onboarding_model_title">选择模型</string>
-    <string name="onboarding_model_desc">选中“待验证”的模型会先发送一条测试请求</string>
+    <string name="onboarding_model_desc">之后可随时在设置中切换</string>
     <string name="onboarding_model_loading">正在获取模型列表…</string>
     <string name="onboarding_model_tag_chat">对话</string>
     <string name="onboarding_model_tag_reasoning">推理</string>
     <string name="onboarding_model_tag_unknown">待验证</string>
     <string name="onboarding_model_tag_checking">验证中</string>
     <string name="onboarding_model_tag_failed">未通过</string>
-    <string name="onboarding_model_hidden">已隐藏 %1$d 个非对话模型（嵌入、生图等）</string>
+    <string name="onboarding_model_hidden">已隐藏 %1$d 个非对话模型</string>
     <string name="onboarding_model_use">使用此模型</string>
     <string name="onboarding_model_empty">没有可用的对话模型，请刷新或重新连接</string>
     <string name="onboarding_model_refresh">刷新列表</string>
@@ -81,8 +81,8 @@
     <string name="onboarding_agent_summary_env">运行环境</string>
     <string name="onboarding_agent_env_linux">Linux</string>
     <string name="onboarding_agent_env_builtin">内置环境</string>
-    <string name="onboarding_agent_env_installing">内置环境 · Linux 安装后切换</string>
-    <string name="onboarding_agent_env_stopped">内置环境（Linux 安装中断）</string>
+    <string name="onboarding_agent_env_installing">内置（Linux 安装中）</string>
+    <string name="onboarding_agent_env_stopped">内置（Linux 已中断）</string>
     <string name="onboarding_agent_action">创建智能体</string>
     <string name="onboarding_agent_creating">正在创建…</string>
 

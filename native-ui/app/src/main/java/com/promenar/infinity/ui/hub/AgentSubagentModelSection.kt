@@ -2,22 +2,15 @@ package com.promenar.infinity.ui.hub
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -38,6 +31,11 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.agent.AgentSubagentModelPolicy
 import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.SupportState
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.ModelPicker
@@ -72,7 +70,6 @@ internal fun AgentSubagentModelSection(
         val fixed = policy.defaultModelId
         InfinitySettingsItem(
             title = stringResource(R.string.subagent_model_follow),
-            subtitle = stringResource(R.string.subagent_model_follow_desc),
             role = Role.RadioButton,
             selected = fixed == null,
             leadingContent = { RadioButton(selected = fixed == null, onClick = null) },
@@ -172,20 +169,26 @@ private fun SelectableModels(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { onRemove(id) }, modifier = Modifier.testTag("agent_subagent_model_remove_$id")) {
-                    Icon(Icons.Rounded.Close, contentDescription = removeLabel, modifier = Modifier.size(18.dp))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = removeLabel,
+                    onClick = { onRemove(id) },
+                    size = InfinityIconButtonSize.Compact,
+                    modifier = Modifier.testTag("agent_subagent_model_remove_$id"),
+                )
             }
         }
         val addLabel = stringResource(R.string.subagent_model_add_cd)
-        TextButton(
+        InfinityButton(
+            text = stringResource(R.string.subagent_model_add),
             onClick = onAdd,
-            contentPadding = PaddingValues(horizontal = 0.dp),
-            modifier = Modifier.semantics { contentDescription = addLabel }.testTag("agent_subagent_model_add"),
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.subagent_model_add))
-        }
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Compact,
+            icon = Icons.Rounded.Add,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { contentDescription = addLabel }
+                .testTag("agent_subagent_model_add"),
+        )
     }
 }

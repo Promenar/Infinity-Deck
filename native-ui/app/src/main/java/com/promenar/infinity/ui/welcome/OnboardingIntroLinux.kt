@@ -281,26 +281,6 @@ internal fun OnboardingLinuxStep(status: OnboardingLinuxStatus, actions: Onboard
                 }
             }
         }
-        RiseIn(5) { OnboardingNotice(stringResource(R.string.linux_install_warning)) }
-    }
-}
-
-/** 引导页的提示条：卡片样式，左侧警示图标用警示色。 */
-@Composable
-private fun OnboardingNotice(text: String) {
-    OnboardingCard {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.infinityDomainColors.warning,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(text, style = OnboardingType.caption(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 

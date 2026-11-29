@@ -33,4 +33,5 @@
     <string name="settings_retrieval_icon_bolt">Bolt</string>
     <string name="settings_retrieval_icon_target">Target</string>
     <string name="settings_retrieval_default_prompt_footer">Default prompt: %1$s</string>
+    <string name="settings_retrieval_depth_summary">Up to %1$d memories, %2$d docs</string>
 </resources>

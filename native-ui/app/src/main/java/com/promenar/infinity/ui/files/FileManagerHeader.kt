@@ -56,7 +56,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.LocalContentColor
@@ -98,6 +97,7 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileTypeFilter
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -162,12 +162,18 @@ internal fun FileManagerLeadingButton(leading: FileManagerLeading) {
     when (leading) {
         is FileManagerLeading.Expand -> HubExpandButton(expanded = false, onClick = leading.onExpand)
         is FileManagerLeading.Restore -> HubExpandButton(expanded = true, onClick = leading.onRestore)
-        is FileManagerLeading.Close -> IconButton(onClick = leading.onClose, modifier = Modifier.testTag(UiTags.FM_LEADING)) {
-            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.fm_close))
-        }
-        is FileManagerLeading.Leave -> IconButton(onClick = leading.onLeave, modifier = Modifier.testTag(UiTags.FM_LEADING)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.fm_back))
-        }
+        is FileManagerLeading.Close -> InfinityIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.fm_close),
+            onClick = leading.onClose,
+            modifier = Modifier.testTag(UiTags.FM_LEADING),
+        )
+        is FileManagerLeading.Leave -> InfinityIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.fm_back),
+            onClick = leading.onLeave,
+            modifier = Modifier.testTag(UiTags.FM_LEADING),
+        )
         FileManagerLeading.None -> Spacer(Modifier.width(InfinitySpacing.Small))
     }
 }
@@ -220,14 +226,20 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             // 仅在外屏无额外宿主页头按钮且标签可点（如知识图谱短计数）时放横向短胶囊；其余收进标题下信息行，防止窄屏挤压重叠。
             host.folderBadge?.takeUnless { badgeInMeta }?.let { HostBadge(it) }
             host.headerActions?.invoke(this)
-            IconButton(onClick = actions.controller::startSearch, modifier = Modifier.testTag(UiTags.FM_SEARCH)) {
-                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.fm_search))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Search,
+                contentDescription = stringResource(R.string.fm_search),
+                onClick = actions.controller::startSearch,
+                modifier = Modifier.testTag(UiTags.FM_SEARCH),
+            )
             var open by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { open = true }, modifier = Modifier.testTag(UiTags.FM_MORE)) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.fm_more))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.fm_more),
+                    onClick = { open = true },
+                    modifier = Modifier.testTag(UiTags.FM_MORE),
+                )
                 InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     FolderMoreMenu(state, actions) { open = false }
                 }
@@ -276,15 +288,23 @@ private fun FileSettingsBrowseBar(state: FileManagerUiState, actions: FileManage
             }
         },
         actions = {
-            IconButton(onClick = controller::startSearch, modifier = Modifier.testTag(UiTags.FM_SEARCH)) {
-                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.fm_search))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Search,
+                contentDescription = stringResource(R.string.fm_search),
+                onClick = controller::startSearch,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.testTag(UiTags.FM_SEARCH),
+            )
             if (state.location != null && state.writable()) FileCreateButton(actions)
             var open by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { open = true }, modifier = Modifier.testTag(UiTags.FM_MORE)) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.fm_more))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.fm_more),
+                    onClick = { open = true },
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(UiTags.FM_MORE),
+                )
                 InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     FolderMoreMenu(state, actions) { open = false }
                 }
@@ -877,9 +897,13 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides scheme.onPrimaryContainer) {
-            IconButton(onClick = controller::clearSelection, modifier = Modifier.testTag(UiTags.FM_SELECTION_CLOSE)) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.fm_selection_close))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.fm_selection_close),
+                onClick = controller::clearSelection,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.testTag(UiTags.FM_SELECTION_CLOSE),
+            )
             Text(
                 text = pluralStringResource(R.plurals.fm_selected_count, state.selection.size, state.selection.size),
                 style = MaterialTheme.typography.titleMedium,
@@ -887,40 +911,48 @@ private fun FileSelectionBar(state: FileManagerUiState, actions: FileManagerUiAc
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = InfinitySpacing.XSmall),
             )
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.ContentCopy,
+                contentDescription = stringResource(R.string.fm_copy_to),
                 onClick = { controller.openTargetPicker(FileTransferMode.COPY) },
+                tint = scheme.onPrimaryContainer,
                 modifier = Modifier.testTag(UiTags.FM_SELECTION_COPY),
-            ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.fm_copy_to))
-            }
+            )
             if (state.writable()) {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+                    contentDescription = stringResource(R.string.fm_move_to),
                     onClick = { controller.openTargetPicker(FileTransferMode.MOVE) },
+                    tint = scheme.onPrimaryContainer,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_MOVE),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = stringResource(R.string.fm_move_to))
-                }
+                )
             }
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.Share,
+                contentDescription = stringResource(R.string.fm_share),
                 onClick = { actions.share(selected.filterNot { it.isDirectory }) },
                 enabled = selected.any { !it.isDirectory },
+                tint = scheme.onPrimaryContainer,
                 modifier = Modifier.testTag(UiTags.FM_SELECTION_SHARE),
-            ) {
-                Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.fm_share))
-            }
+            )
             if (state.deletable()) {
-                IconButton(
+                InfinityIconButton(
+                    icon = Icons.Rounded.DeleteOutline,
+                    contentDescription = stringResource(R.string.fm_delete),
                     onClick = { actions.openDialog(FileManagerDialog.Delete(selected, fromSelection = true)) },
+                    tint = scheme.onPrimaryContainer,
                     modifier = Modifier.testTag(UiTags.FM_SELECTION_DELETE),
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.fm_delete))
-                }
+                )
             }
             var open by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { open = true }, modifier = Modifier.testTag(UiTags.FM_SELECTION_MORE)) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.fm_more))
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.fm_more),
+                    onClick = { open = true },
+                    tint = scheme.onPrimaryContainer,
+                    modifier = Modifier.testTag(UiTags.FM_SELECTION_MORE),
+                )
                 InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     SelectionMoreMenu(state, selected, actions) { open = false }
                 }
@@ -987,9 +1019,12 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
                 .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = controller::closeSearch, modifier = Modifier.testTag(UiTags.FM_SEARCH_CLOSE)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.fm_search_close))
-            }
+            InfinityIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.fm_search_close),
+                onClick = controller::closeSearch,
+                modifier = Modifier.testTag(UiTags.FM_SEARCH_CLOSE),
+            )
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1047,12 +1082,14 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
                             enter = fadeIn(tween(InfinityMotion.DurationShort)),
                             exit = fadeOut(tween(InfinityMotion.DurationShort)),
                         ) {
-                            IconButton(onClick = {
-                                text = ""
-                                controller.updateSearch { it.copy(text = "") }
-                            }) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.fm_search_clear))
-                            }
+                            InfinityIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.fm_search_clear),
+                                onClick = {
+                                    text = ""
+                                    controller.updateSearch { it.copy(text = "") }
+                                },
+                            )
                         }
                     }
                 }

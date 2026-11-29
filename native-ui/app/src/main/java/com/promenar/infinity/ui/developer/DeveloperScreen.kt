@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.developer
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
@@ -18,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Science
@@ -61,7 +63,6 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
-import com.promenar.infinity.ui.common.InfinitySectionFooterCard
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -227,7 +228,6 @@ fun DeveloperScreen(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
             ) {
                 InfinitySettingsSection(title = stringResource(R.string.devmode_section_tools)) {
                     InfinitySettingsItem(
@@ -288,13 +288,25 @@ fun DeveloperScreen(
                         descriptionMaxLines = 3,
                         modifier = Modifier.testTag("developer_adb_bridge_toggle"),
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    val copyAdbLabel = stringResource(R.string.devmode_adb_copy_cmd_title)
+                    val copiedAdbToast = stringResource(R.string.devmode_adb_copy_cmd_copied)
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.ContentCopy,
+                        title = copyAdbLabel,
+                        subtitle = stringResource(R.string.devmode_adb_copy_cmd_desc),
+                        onClick = {
+                            val cmds = listOf(
+                                "adb shell dumpsys activity provider $packageName/.startup.diagnostics.DiagnosticDumpProvider --recent --since 0",
+                                "adb shell dumpsys activity provider $packageName/.startup.diagnostics.DiagnosticDumpProvider --trace latest",
+                            ).joinToString("\n")
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText(copyAdbLabel, cmds))
+                            android.widget.Toast.makeText(context, copiedAdbToast, android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.testTag("developer_adb_copy_cmd"),
+                    )
                 }
-
-                InfinitySectionFooterCard(
-                    text = stringResource(R.string.devmode_adb_footer, packageName),
-                    icon = Icons.Rounded.Code,
-                    selectable = true,
-                )
 
                 InfinitySettingsSection(title = stringResource(R.string.devmode_section_mode)) {
                     SettingsToggle(

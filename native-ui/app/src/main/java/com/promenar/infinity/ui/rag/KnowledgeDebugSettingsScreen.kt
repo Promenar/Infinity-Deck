@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -51,9 +52,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.rag.RagConfiguration
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityNumericSetting
-import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySettingsExpandableRow
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -167,7 +170,6 @@ internal fun KnowledgeDebugSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(R.string.settings_ia_index_section),
-                footer = stringResource(R.string.settings_ia_index_footer),
             ) {
                 InfinityValueRow(
                     title = stringResource(R.string.settings_ia_vector_stats),
@@ -195,9 +197,7 @@ internal fun KnowledgeDebugSettingsContent(
             InfinitySettingsGroup(footer = stringResource(R.string.settings_ia_advanced_footer)) {
                 InfinitySettingsExpandableRow(
                     title = stringResource(R.string.settings_ia_advanced_params),
-                    subtitle = stringResource(
-                        if (expanded) R.string.settings_ia_advanced_expanded_desc else R.string.settings_ia_advanced_collapsed_desc,
-                    ),
+                    subtitle = if (expanded) null else stringResource(R.string.settings_ia_advanced_collapsed_desc),
                     icon = Icons.Rounded.Tune,
                     expanded = expanded,
                     onExpandedChange = { expanded = it },
@@ -256,23 +256,71 @@ internal fun KnowledgeDebugSettingsContent(
 @Composable
 private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
     val colors = MaterialTheme.infinityDomainColors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = InfinitySpacing.SectionGap)
-            .background(colors.warningContainer, RoundedCornerShape(16.dp))
-            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
-            .testTag("kb_debug_chunk_notice"),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
+    val configuration = LocalConfiguration.current
+    val stackAction = configuration.fontScale >= 1.3f && configuration.screenWidthDp < 400
+    val reindexAction: @Composable (Modifier) -> Unit = { actionModifier ->
+        InfinityButton(
+            text = stringResource(R.string.settings_ia_reindex_all),
+            onClick = onReindex,
+            variant = InfinityButtonVariant.AccentSurface,
+            size = InfinityButtonSize.Compact,
+            accentOverride = colors.warning,
+            modifier = actionModifier.testTag("kb_debug_chunk_notice_reindex"),
+        )
+    }
+    if (stackAction) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = InfinitySpacing.SectionGap)
+                .background(colors.warningContainer, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("kb_debug_chunk_notice"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.onWarningContainer,
+                    modifier = Modifier.padding(top = 2.dp).size(20.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_ia_chunk_notice_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onWarningContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_ia_chunk_notice_body, "%,d".format(vectorCount)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onWarningContainer,
+                    )
+                }
+            }
+            reindexAction(Modifier.align(Alignment.End))
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = InfinitySpacing.SectionGap)
+                .background(colors.warningContainer, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("kb_debug_chunk_notice"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Icon(
                 Icons.Rounded.WarningAmber,
                 contentDescription = null,
                 tint = colors.onWarningContainer,
-                modifier = Modifier.padding(top = 2.dp).size(20.dp),
+                modifier = Modifier.size(20.dp),
             )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(R.string.settings_ia_chunk_notice_title),
                     style = MaterialTheme.typography.titleSmall,
@@ -282,16 +330,10 @@ private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
                     text = stringResource(R.string.settings_ia_chunk_notice_body, "%,d".format(vectorCount)),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onWarningContainer,
-                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
+            reindexAction(Modifier)
         }
-        InfinityPillButton(
-            text = stringResource(R.string.settings_ia_reindex_all),
-            onClick = onReindex,
-            icon = Icons.Rounded.Refresh,
-            modifier = Modifier.align(Alignment.End).padding(top = 8.dp).testTag("kb_debug_chunk_notice_reindex"),
-        )
     }
 }
 
@@ -317,7 +359,6 @@ private fun ColumnScope.AdvancedParameterRows(
         value = config.chunkOverlap,
         spec = RetrievalSettingSpecs.globalChunkOverlap,
         onValueChange = { value -> onConfigChanged { copy(chunkOverlap = value.toInt()) } },
-        description = stringResource(R.string.settings_ia_chunk_desc),
     )
     InfinityNumericSetting(
         title = stringResource(R.string.settings_ia_memory_chunk_size),

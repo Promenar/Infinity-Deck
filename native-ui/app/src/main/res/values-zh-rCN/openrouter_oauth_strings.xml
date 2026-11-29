@@ -21,26 +21,26 @@
     <string name="provider_badge_payg">按量直连</string>
 
     <!-- OpenRouter OAuth PKCE 与设置复用 -->
-    <string name="oauth_openrouter_card_title">一键授权登录 OpenRouter</string>
-    <string name="oauth_openrouter_card_subtitle">浏览器一键授权，自动写入个人 API 密钥</string>
+    <string name="oauth_openrouter_card_title">OpenRouter 登录</string>
+    <string name="oauth_openrouter_card_subtitle">浏览器授权并自动填入密钥</string>
     <string name="oauth_openrouter_btn_signin">登录</string>
     <string name="oauth_openrouter_btn_retry">重试</string>
-    <string name="oauth_openrouter_btn_primary">使用 OpenRouter 一键登录</string>
-    <string name="oauth_openrouter_btn_manual">改用手动粘贴 API 密钥</string>
+    <string name="oauth_openrouter_btn_primary">登录 OpenRouter</string>
+    <string name="oauth_openrouter_btn_manual">改用 API Key</string>
     <string name="oauth_openrouter_btn_manual_short">手动粘贴密钥</string>
-    <string name="oauth_openrouter_btn_back_oauth">切回 OpenRouter 一键登录</string>
+    <string name="oauth_openrouter_btn_back_oauth">改用一键登录</string>
     <string name="oauth_openrouter_waiting_title">等待 OpenRouter 授权返回…</string>
-    <string name="oauth_openrouter_waiting_desc">已在浏览器中打开授权确认页，同意后将自动返回并加密保存密钥。</string>
+    <string name="oauth_openrouter_waiting_desc">在浏览器确认授权后将自动返回。</string>
     <string name="oauth_openrouter_exchanging_title">正在完成授权并写入密钥…</string>
     <string name="oauth_openrouter_btn_reopen">重新打开</string>
-    <string name="oauth_openrouter_privacy_note">直连 OpenRouter 官方授权页，不触碰账号密码，不经第三方中转。</string>
-    <string name="oauth_openrouter_proxy_title">海外提供商 · 中国大陆建议配合代理</string>
-    <string name="oauth_openrouter_proxy_desc">授权换取密钥与调用海外模型自动走内置代理或系统代理</string>
+    <string name="oauth_openrouter_privacy_note">跳转官方页授权，密钥仅存本机</string>
+    <string name="oauth_openrouter_proxy_title">中国大陆建议开启代理</string>
+    <string name="oauth_openrouter_proxy_desc">自动走内置代理或系统代理</string>
     <string name="oauth_openrouter_proxy_action">内置代理</string>
     <string name="oauth_openrouter_proxy_running">内置代理已开启</string>
     <string name="oauth_openrouter_err_network_title">无法连接 openrouter.ai</string>
-    <string name="oauth_openrouter_err_network_desc">授权后未能连上 OpenRouter 接口，请检查网络或开启内置代理后点击重试，也可切换提供商。</string>
-    <string name="oauth_openrouter_err_network_desc_form">授权后未能连上 OpenRouter 接口，请检查网络或开启内置代理后点击重试。</string>
+    <string name="oauth_openrouter_err_network_desc">无法连上 OpenRouter，请检查网络或开启内置代理。</string>
+    <string name="oauth_openrouter_err_network_desc_form">无法连上 OpenRouter，请检查网络或开启内置代理。</string>
     <string name="oauth_openrouter_err_rejected">授权码已过期或被拒绝，请重试。</string>
     <string name="oauth_openrouter_err_state">授权安全校验未通过，请重试。</string>
     <string name="oauth_openrouter_err_browser">未找到可用浏览器打开授权页面。</string>
@@ -48,20 +48,17 @@
 
     <!-- 新手引导 v2 领 Key 与剪贴板助手 -->
     <string name="provider_form_get_key_console">去官网获取</string>
-    <string name="provider_form_manual_key_hint">或手动粘贴 API 密钥</string>
-    <string name="provider_form_console_helper_label">还没有官方控制台密钥？</string>
+    <string name="provider_form_manual_key_hint">或手动输入密钥</string>
+    <string name="provider_form_console_helper_label">需要密钥？</string>
     <string name="onboarding_v2_title">选择 AI 提供商</string>
-    <string name="onboarding_v2_desc">下拉选择任意中国或海外提供商预设，免填接口地址即可开始对话。</string>
-    <string name="onboarding_v2_step1_console">去 %1$s 官网领取 API 密钥</string>
-    <string name="onboarding_v2_open_console">打开控制台领取密钥</string>
-    <string name="onboarding_v2_step1_hint">登录控制台 → 新建 API 密钥 → 复制后返回本应用</string>
-    <string name="onboarding_v2_step2_paste">粘贴密钥（接口地址已自动配置）</string>
+    <string name="onboarding_v2_desc">选一个服务并连接即可开始</string>
+    <string name="onboarding_v2_open_console">获取密钥</string>
     <string name="onboarding_v2_clipboard_title">检测到剪贴板密钥</string>
     <string name="onboarding_v2_clipboard_fill">一键填入</string>
     <string name="onboarding_v2_advanced_toggle">高级地址与名称</string>
     <string name="onboarding_v2_switch_preset">切换提供商</string>
     <string name="onboarding_v2_region_tag_china">中国提供商</string>
     <string name="onboarding_v2_region_tag_global">海外提供商</string>
-    <string name="onboarding_v2_region_tag_oauth">OAuth 一键登录</string>
+    <string name="onboarding_v2_region_tag_oauth">一键授权</string>
     <string name="onboarding_v2_region_tag_custom">自定义接口</string>
 </resources>

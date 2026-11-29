@@ -12,11 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +34,10 @@ import com.promenar.infinity.data.skills.store.StoreOperation
 import com.promenar.infinity.data.skills.store.StoreSkillItem
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonGroup
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityPropertyRow
 import com.promenar.infinity.ui.common.InfinityPropertySheet
@@ -92,7 +92,7 @@ fun SkillStoreDetailScreen(
     if (confirmUninstall) {
         InfinityConfirmDialog(
             title = stringResource(R.string.skill_store_confirm_uninstall_title, item.entry.title),
-            message = stringResource(R.string.skill_store_confirm_uninstall_message, item.entry.name),
+            message = stringResource(R.string.skill_store_confirm_uninstall_message),
             confirmText = stringResource(R.string.skill_store_uninstall),
             onConfirm = {
                 confirmUninstall = false
@@ -109,9 +109,15 @@ fun SkillStoreDetailScreen(
  * 详情：简介、标签、Play 版受限提示、属性表、操作按钮组与文件清单。
  * 文件清单逐行列出（可达上千项），整页用懒列表承载。
  */
+/** 文件清单默认展示的条目上限；超过时折叠在展开按钮后。 */
+private const val COLLAPSED_FILE_LIMIT = 5
+
 @Composable
 fun SkillStoreDetailContent(item: StoreSkillItem, operation: StoreOperation?, actions: SkillStoreDetailActions) {
     val entry = item.entry
+    var filesExpanded by remember(item.key) { mutableStateOf(false) }
+    val collapsible = entry.files.size > COLLAPSED_FILE_LIMIT
+    val visibleFiles = if (!collapsible || filesExpanded) entry.files else entry.files.take(COLLAPSED_FILE_LIMIT)
     InfinitySettingsPageLayout(title = entry.title, onBack = actions.onBack) { contentPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("skill_store_detail"),
@@ -152,19 +158,39 @@ fun SkillStoreDetailContent(item: StoreSkillItem, operation: StoreOperation?, ac
                 )
             }
             item(key = "files_header") {
-                Text(
-                    pluralStringResource(R.plurals.skill_store_file_count, entry.files.size, entry.files.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal).padding(bottom = InfinitySpacing.SectionHeaderBottom),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = InfinitySpacing.RowHorizontal)
+                        .padding(bottom = InfinitySpacing.SectionHeaderBottom),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    Text(
+                        pluralStringResource(R.plurals.skill_store_file_count, entry.files.size, entry.files.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (collapsible) {
+                        InfinityButton(
+                            text = stringResource(
+                                if (filesExpanded) R.string.skill_store_files_collapse else R.string.skill_store_files_expand,
+                            ),
+                            onClick = { filesExpanded = !filesExpanded },
+                            variant = InfinityButtonVariant.Subtle,
+                            size = InfinityButtonSize.Compact,
+                            modifier = Modifier.testTag("skill_store_files_toggle"),
+                        )
+                    }
+                }
             }
-            itemsIndexed(entry.files, key = { _, file -> "file:${file.path}" }) { index, file ->
+            itemsIndexed(visibleFiles, key = { _, file -> "file:${file.path}" }) { index, file ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                     modifier = Modifier
-                        .bettboxListGroupItem(index, entry.files.size)
+                        .bettboxListGroupItem(index, visibleFiles.size)
                         .fillMaxWidth()
                         .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
                 ) {
@@ -215,24 +241,10 @@ private fun StoreProperties(item: StoreSkillItem) {
         InfinityPropertyRow(label = stringResource(R.string.skill_store_detail_author), value = entry.author)
         InfinityPropertyRow(label = stringResource(R.string.skill_store_detail_license), value = entry.license)
         InfinityPropertyRow(label = stringResource(R.string.skill_store_detail_size), value = storeSizeText(entry.size))
-        InfinityPropertyRow(
-            label = "SHA-256",
-            valueContent = {
-                SelectionContainer {
-                    Text(
-                        entry.sha256,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                    )
-                }
-            },
-        )
     } }
 }
 
-/** 查看 SKILL.md、安装或更新（进行中为进度与取消）、已安装时卸载；放不下一行时整组竖排。 */
+/** 查看技能说明、安装或更新（进行中为进度与取消）、已安装时卸载；放不下一行时整组竖排。 */
 @Composable
 private fun StoreDetailButtons(
     item: StoreSkillItem,
@@ -242,12 +254,16 @@ private fun StoreDetailButtons(
 ) {
     val installed = item.installState is StoreInstallState.Installed || item.installState is StoreInstallState.UpdateAvailable
     InfinityButtonGroup(modifier = modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = actions.onViewSkillMd, modifier = Modifier.testTag("skill_store_view_skill_md")) {
-            Text(stringResource(R.string.skill_store_view_skill_md), maxLines = 1)
-        }
+        InfinityButton(
+            text = stringResource(R.string.skill_store_view_skill_md),
+            onClick = actions.onViewSkillMd,
+            variant = InfinityButtonVariant.Outline,
+            modifier = Modifier.testTag("skill_store_view_skill_md"),
+        )
         when {
-            operation is StoreOperation.Downloading -> OutlinedButton(
+            operation is StoreOperation.Downloading -> InfinityButton(
                 onClick = actions.onCancel,
+                variant = InfinityButtonVariant.Outline,
                 modifier = Modifier.testTag("skill_store_cancel"),
             ) {
                 CircularProgressIndicator(
@@ -263,32 +279,41 @@ private fun StoreDetailButtons(
                     modifier = Modifier.padding(start = InfinitySpacing.Small),
                 )
             }
-            operation == StoreOperation.Installing -> OutlinedButton(onClick = {}, enabled = false) {
+            operation == StoreOperation.Installing -> InfinityButton(
+                onClick = {},
+                variant = InfinityButtonVariant.Outline,
+                enabled = false,
+            ) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.skill_store_installing), maxLines = 1, modifier = Modifier.padding(start = InfinitySpacing.Small))
             }
             item.requiresAppUpdate -> Unit
-            item.installState is StoreInstallState.UpdateAvailable -> Button(
+            item.installState is StoreInstallState.UpdateAvailable -> InfinityButton(
+                text = stringResource(R.string.skill_store_update),
                 onClick = actions.onInstall,
+                variant = InfinityButtonVariant.Primary,
                 modifier = Modifier.testTag("skill_store_detail_update"),
-            ) { Text(stringResource(R.string.skill_store_update), maxLines = 1) }
+            )
             item.installState is StoreInstallState.Installed -> Unit
-            else -> Button(
+            else -> InfinityButton(
+                text = stringResource(R.string.skill_store_install),
                 onClick = actions.onInstall,
+                variant = InfinityButtonVariant.Primary,
                 modifier = Modifier.testTag("skill_store_detail_install"),
-            ) { Text(stringResource(R.string.skill_store_install), maxLines = 1) }
+            )
         }
         if (installed && operation == null) {
-            OutlinedButton(
+            InfinityButton(
+                text = stringResource(R.string.skill_store_uninstall),
                 onClick = actions.onUninstall,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                variant = InfinityButtonVariant.DestructiveSurface,
                 modifier = Modifier.testTag("skill_store_uninstall"),
-            ) { Text(stringResource(R.string.skill_store_uninstall), maxLines = 1) }
+            )
         }
     }
 }
 
-/** SKILL.md 全文：先下载并校验技能包（有缓存时直接读取），读取中、失败与正文交叉淡入。 */
+/** 技能说明全文：先下载并校验技能包（有缓存时直接读取），读取中、失败与正文交叉淡入。 */
 @Composable
 private fun SkillMarkdownSheet(key: String, load: suspend () -> Result<String>, onDismiss: () -> Unit) {
     var result by remember(key) { mutableStateOf<Result<String>?>(null) }
@@ -296,7 +321,7 @@ private fun SkillMarkdownSheet(key: String, load: suspend () -> Result<String>, 
     InfinityBottomSheet(
         show = true,
         onDismiss = onDismiss,
-        title = "SKILL.md",
+        title = stringResource(R.string.skill_store_instructions_title),
         height = InfinitySheetHeight.Large,
         scrollContent = true,
     ) {

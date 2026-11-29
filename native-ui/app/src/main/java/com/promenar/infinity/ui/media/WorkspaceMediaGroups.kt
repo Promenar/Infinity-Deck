@@ -24,9 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +52,8 @@ import coil3.compose.AsyncImagePainter
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaRef
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.MarkdownMediaReference
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -232,29 +232,27 @@ internal fun BoxScope.MediaPagerControls(
     modifier: Modifier = Modifier,
 ) {
     if (count < 2) return
-    val colors = IconButtonDefaults.filledTonalIconButtonColors(
-        containerColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f),
-        contentColor = MaterialTheme.infinityDomainColors.overlayContent,
-    )
+    val scrimFill = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)
+    val overlayTint = MaterialTheme.infinityDomainColors.overlayContent
     if (index > 0) {
-        FilledTonalIconButton(
+        InfinityIconButton(
+            icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+            contentDescription = stringResource(R.string.media_action_previous),
             onClick = onPrevious,
-            modifier = modifier.align(Alignment.CenterStart).padding(8.dp).size(36.dp),
-            shape = CircleShape,
-            colors = colors,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = stringResource(R.string.media_action_previous))
-        }
+            size = InfinityIconButtonSize.Compact,
+            tint = overlayTint,
+            modifier = modifier.align(Alignment.CenterStart).padding(8.dp).clip(CircleShape).background(scrimFill),
+        )
     }
     if (index < count - 1) {
-        FilledTonalIconButton(
+        InfinityIconButton(
+            icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = stringResource(R.string.media_action_next),
             onClick = onNext,
-            modifier = modifier.align(Alignment.CenterEnd).padding(8.dp).size(36.dp),
-            shape = CircleShape,
-            colors = colors,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = stringResource(R.string.media_action_next))
-        }
+            size = InfinityIconButtonSize.Compact,
+            tint = overlayTint,
+            modifier = modifier.align(Alignment.CenterEnd).padding(8.dp).clip(CircleShape).background(scrimFill),
+        )
     }
     Text(
         text = stringResource(R.string.media_carousel_page, index + 1, count),

@@ -11,7 +11,7 @@
     <string name="ks_graph_retract_none">本会话尚未向这张图谱写入内容</string>
     <string name="ks_graph_retract_count">已写入 %1$d 个实体、%2$d 条关系</string>
     <string name="ks_graph_retract_title">撤回本会话写入的内容？</string>
-    <string name="ks_graph_retract_message">从「%1$s」撤回本会话写入的内容（%2$d 个实体、%3$d 条关系），文档抽取的内容保留</string>
+    <string name="ks_graph_retract_message">将从「%1$s」移除 %2$d 个实体和 %3$d 条关系，文档内容不受影响。</string>
     <string name="ks_graph_retract_confirm">撤回</string>
     <string name="ks_graph_group_own">本会话图谱</string>
     <string name="ks_graph_group_collection">资料合集</string>
@@ -29,7 +29,7 @@
     <string name="ks_graph_rebind_desc">已写入的内容留在原图谱</string>
     <string name="ks_graph_rebind_adds_docs">「%1$s」的文档将加入本会话资料范围</string>
     <string name="ks_graph_rebind_confirm">绑定</string>
-    <string name="ks_folder_desc">切换只重新归类已抽取的实体，不重新调用模型</string>
+    <string name="ks_folder_desc">切换不消耗模型用量</string>
     <string name="ks_folder_mode_work">独立作品（默认）</string>
     <string name="ks_folder_mode_work_desc">只在本文件夹内合并同名实体</string>
     <string name="ks_folder_mode_shared">通用知识</string>

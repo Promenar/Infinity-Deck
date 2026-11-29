@@ -16,7 +16,7 @@
     <string name="workspace_picker_folder_name">Folder name</string>
     <string name="workspace_picker_create">Create</string>
     <string name="workspace_picker_name_empty">Enter a name</string>
-    <string name="workspace_picker_name_invalid_project">Use only letters, digits, “.”, “_” and “-”, up to 128 characters</string>
+    <string name="workspace_picker_name_invalid_project">Use letters, digits, ., _ or - (max 128)</string>
     <string name="workspace_picker_name_invalid_folder">The name contains characters or a reserved name that is not allowed</string>
     <string name="workspace_picker_name_reserved">This name is reserved. Choose another one</string>
     <string name="workspace_picker_name_exists">A folder with this name already exists</string>
@@ -32,8 +32,6 @@
     <string name="workspace_missing_name">Deleted workspace</string>
     <string name="workspace_unavailable_reason">Workspace unavailable: %1$s</string>
 
-    <string name="workspace_session_current">Current workspace</string>
-    <string name="workspace_session_busy">Can\'t switch while a reply is running</string>
     <string name="workspace_switch_notice">Switched from “%1$s” to “%2$s”</string>
     <string name="chat_top_workspace_cd">Workspace %1$s. Switch workspace</string>
     <string name="workspace_picker_reach_link">Agent reach</string>

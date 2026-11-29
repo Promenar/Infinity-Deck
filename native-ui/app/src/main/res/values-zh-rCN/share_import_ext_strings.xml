@@ -25,7 +25,7 @@
     <string name="share_import_ext_note_current">文件保存到本会话文件夹。能解析的格式会建索引，其它格式原样保存，由智能体自己处理。</string>
     <string name="share_import_ext_note_other">导入到“%1$s”的本会话文件夹，下次打开那个会话时智能体能看到。</string>
     <string name="share_import_ext_note_other_unselected">请选择要导入到哪个会话，应用不会替你选。</string>
-    <string name="share_import_ext_note_linux">写入 Linux 的 %1$s。智能体可以直接用命令处理，例如用 sqlite3 打开 .sqlite、用 pandoc 转 .epub。Linux 环境不进备份。</string>
+    <string name="share_import_ext_note_linux">写入 Linux 的 %1$s，智能体可直接用命令处理；不随备份保存。</string>
     <string name="share_import_ext_note_kb">保存到“%1$s”。能解析的格式会建索引；其它只保存，智能体需要时可以复制到 Linux 里处理。</string>
     <string name="share_import_ext_session_picker_title">选择会话</string>
     <string name="share_import_ext_session_picker_empty">没有其他会话</string>

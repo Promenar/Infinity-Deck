@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +66,9 @@ import com.promenar.infinity.domain.storage.RemoteTransferDirection
 import com.promenar.infinity.domain.storage.RemoteTransferState
 import com.promenar.infinity.domain.storage.RemoteTransferSummary
 import com.promenar.infinity.domain.storage.RemoteTransferTask
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -487,22 +489,70 @@ private fun RemoteTransferTaskCard(
                 }
             }
 
-            InfinityMetaLine(
-                segments = transferDetailSegments(task),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (task.state == RemoteTransferState.FAILED) scheme.error else scheme.onSurfaceVariant,
-                maxLines = 3,
-            )
+            val inlineAction: (@Composable () -> Unit)? = when {
+                task.state == RemoteTransferState.VERIFYING || task.state == RemoteTransferState.COMMITTING -> ({
+                    InfinityButton(
+                        text = stringResource(R.string.sftp_transfers_action_cancel),
+                        onClick = onCancel,
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Close,
+                    )
+                })
+                task.state == RemoteTransferState.CANCELLED ||
+                    (task.state == RemoteTransferState.SUCCEEDED && task.receipt == null) -> ({
+                    InfinityButton(
+                        text = stringResource(R.string.sftp_transfers_action_remove),
+                        onClick = onRemove,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.DeleteOutline,
+                    )
+                })
+                task.state == RemoteTransferState.FAILED && !task.canResume -> ({
+                    InfinityButton(
+                        text = stringResource(R.string.sftp_transfers_action_abandon),
+                        onClick = onRemove,
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.DeleteOutline,
+                    )
+                })
+                else -> null
+            }
 
-            TransferTaskActions(
-                task = task,
-                onPause = onPause,
-                onResume = onResume,
-                onCancel = onCancel,
-                onRetry = onRetry,
-                onRemove = onRemove,
-                onCopySha = onCopySha,
-            )
+            if (inlineAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                ) {
+                    InfinityMetaLine(
+                        segments = transferDetailSegments(task),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (task.state == RemoteTransferState.FAILED) scheme.error else scheme.onSurfaceVariant,
+                        maxLines = 3,
+                        modifier = Modifier.weight(1f),
+                    )
+                    inlineAction()
+                }
+            } else {
+                InfinityMetaLine(
+                    segments = transferDetailSegments(task),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (task.state == RemoteTransferState.FAILED) scheme.error else scheme.onSurfaceVariant,
+                    maxLines = 3,
+                )
+                TransferTaskActions(
+                    task = task,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onCancel = onCancel,
+                    onRetry = onRetry,
+                    onRemove = onRemove,
+                    onCopySha = onCopySha,
+                )
+            }
         }
     }
 }
@@ -555,7 +605,6 @@ private fun transferDetailSegments(task: RemoteTransferTask): List<String> {
             val receipt = task.receipt
             listOfNotNull(
                 formatFileSize(receipt?.sizeBytes ?: task.bytesTotal),
-                receipt?.verificationMethod,
                 receipt?.sha256?.let(::shortSha256),
             )
         }
@@ -600,18 +649,6 @@ private fun TransferTaskActions(
             )
         }
 
-        RemoteTransferState.VERIFYING,
-        RemoteTransferState.COMMITTING,
-        -> InfinityPillRow(reverseWhenStacked = false) {
-            InfinityPillButton(
-                text = stringResource(R.string.sftp_transfers_action_cancel),
-                icon = Icons.Rounded.Close,
-                onClick = onCancel,
-                tone = InfinityPillTone.DANGER,
-                compact = true,
-            )
-        }
-
         RemoteTransferState.PAUSED -> InfinityPillRow(reverseWhenStacked = true) {
             InfinityPillButton(
                 text = stringResource(R.string.sftp_transfers_action_cancel),
@@ -629,8 +666,8 @@ private fun TransferTaskActions(
             )
         }
 
-        RemoteTransferState.SUCCEEDED -> InfinityPillRow(reverseWhenStacked = false) {
-            if (task.receipt != null) {
+        RemoteTransferState.SUCCEEDED -> if (task.receipt != null) {
+            InfinityPillRow(reverseWhenStacked = false) {
                 InfinityPillButton(
                     text = stringResource(R.string.sftp_transfers_action_copy_sha),
                     icon = Icons.Rounded.ContentCopy,
@@ -638,25 +675,25 @@ private fun TransferTaskActions(
                     tone = InfinityPillTone.NEUTRAL,
                     compact = true,
                 )
+                InfinityPillButton(
+                    text = stringResource(R.string.sftp_transfers_action_remove),
+                    icon = Icons.Rounded.DeleteOutline,
+                    onClick = onRemove,
+                    tone = InfinityPillTone.NEUTRAL,
+                    compact = true,
+                )
             }
-            InfinityPillButton(
-                text = stringResource(R.string.sftp_transfers_action_remove),
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = onRemove,
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
-            )
         }
 
-        RemoteTransferState.FAILED -> InfinityPillRow(reverseWhenStacked = true) {
-            InfinityPillButton(
-                text = stringResource(R.string.sftp_transfers_action_abandon),
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = onRemove,
-                tone = InfinityPillTone.DANGER,
-                compact = true,
-            )
-            if (task.canResume) {
+        RemoteTransferState.FAILED -> if (task.canResume) {
+            InfinityPillRow(reverseWhenStacked = true) {
+                InfinityPillButton(
+                    text = stringResource(R.string.sftp_transfers_action_abandon),
+                    icon = Icons.Rounded.DeleteOutline,
+                    onClick = onRemove,
+                    tone = InfinityPillTone.DANGER,
+                    compact = true,
+                )
                 InfinityPillButton(
                     text = stringResource(R.string.sftp_transfers_action_retry),
                     icon = Icons.Rounded.Refresh,
@@ -667,16 +704,9 @@ private fun TransferTaskActions(
             }
         }
 
-        RemoteTransferState.CANCELLED -> InfinityPillRow(reverseWhenStacked = false) {
-            InfinityPillButton(
-                text = stringResource(R.string.sftp_transfers_action_remove),
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = onRemove,
-                tone = InfinityPillTone.NEUTRAL,
-                compact = true,
-            )
-        }
-
+        RemoteTransferState.VERIFYING,
+        RemoteTransferState.COMMITTING,
+        RemoteTransferState.CANCELLED,
         RemoteTransferState.PAUSING,
         RemoteTransferState.CANCELLING,
         -> Unit

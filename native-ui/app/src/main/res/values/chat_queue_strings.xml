@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_queue_send_cd">Queue message</string>
     <string name="chat_queue_send_more">More send options</string>
-    <string name="chat_queue_hint">Tap to queue · Hold for more</string>
     <string name="chat_queue_menu_queue">Queue</string>
     <string name="chat_queue_menu_steer">Send after current step</string>
     <string name="chat_queue_menu_now">Stop and send now</string>

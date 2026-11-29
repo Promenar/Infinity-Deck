@@ -14,7 +14,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -47,12 +46,9 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -97,6 +93,9 @@ import com.promenar.infinity.R
 import com.promenar.infinity.utils.InfinityLogger
 import com.promenar.infinity.data.wallpaper.ImportedWallpaperEntry
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -384,20 +383,15 @@ internal fun WallpaperSettingsScreenContent(
         horizontalContentPadding = 0.dp,
         actions = {
             if (config.isActive) {
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(R.string.wallpaper_action_reset),
                     onClick = onReset,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
                     modifier = Modifier
                         .padding(end = 8.dp)
-                        .height(32.dp)
                         .testTag("wallpaper_reset_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.wallpaper_action_reset),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                )
             }
         },
     ) { contentPadding ->
@@ -514,41 +508,25 @@ private fun WallpaperInteractivePreviewStage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilledTonalButton(
+                    InfinityButton(
+                        text = stringResource(
+                            if (showBubbles) R.string.wallpaper_preview_pure_framing
+                            else R.string.wallpaper_preview_show_bubbles,
+                        ),
                         onClick = onToggleBubbles,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                        modifier = Modifier.height(30.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (showBubbles) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(
-                                if (showBubbles) R.string.wallpaper_preview_pure_framing
-                                else R.string.wallpaper_preview_show_bubbles,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = if (showBubbles) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    )
                     if (isCustomPhoto) {
-                        FilledTonalButton(
+                        InfinityButton(
+                            text = stringResource(R.string.wallpaper_framing_center),
                             onClick = onResetFraming,
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
                             enabled = !activeFraming.isDefault,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp),
-                        ) {
-                            Icon(Icons.Rounded.CenterFocusStrong, null, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = stringResource(R.string.wallpaper_framing_center),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
+                            icon = Icons.Rounded.CenterFocusStrong,
+                        )
                     }
                 }
             }
@@ -903,23 +881,14 @@ private fun WallpaperControlsColumn(
                     color = scheme.onSurfaceVariant,
                 )
                 if (activeImageFile != null) {
-                    OutlinedButton(
+                    InfinityButton(
+                        text = stringResource(R.string.wallpaper_action_delete_current),
                         onClick = { onRequestDeletePhoto(activeImageFile) },
-                        shape = CircleShape,
-                        border = BorderStroke(0.8.dp, scheme.error.copy(alpha = 0.45f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(28.dp)
-                            .testTag("wallpaper_delete_current_button"),
-                    ) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = stringResource(R.string.wallpaper_action_delete_current),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.DeleteOutline,
+                        modifier = Modifier.testTag("wallpaper_delete_current_button"),
+                    )
                 }
             }
 
@@ -1104,32 +1073,19 @@ private fun WallpaperControlsColumn(
                                 color = scheme.onSurfaceVariant,
                             )
                         }
-                        FilledTonalButton(
+                        InfinityButton(
+                            text = stringResource(R.string.wallpaper_action_apply_accent),
                             onClick = { onApplyAccent(accentArgb) },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .height(32.dp)
-                                .testTag("wallpaper_apply_accent_button"),
-                        ) {
-                            Icon(Icons.Rounded.Colorize, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.wallpaper_action_apply_accent),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Colorize,
+                            accentOverride = accentColor,
+                            modifier = Modifier.testTag("wallpaper_apply_accent_button"),
+                        )
                     }
                 }
             }
         }
-
-        Text(
-            text = stringResource(R.string.wallpaper_footnote),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
     }
 }
 

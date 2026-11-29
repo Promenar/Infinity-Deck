@@ -5,7 +5,7 @@
     <string name="ltm_search_placeholder">Search memories</string>
     <string name="ltm_section_switch">Memory</string>
     <string name="ltm_enabled">Let agents remember</string>
-    <string name="ltm_enabled_desc">Memories are added to every turn</string>
+    <string name="ltm_enabled_desc">Applied automatically in every turn</string>
     <string name="ltm_switch_footer">Isolated chats keep their memories to themselves</string>
     <string name="ltm_empty">No memories yet</string>
     <string name="ltm_search_empty">No matching memories</string>

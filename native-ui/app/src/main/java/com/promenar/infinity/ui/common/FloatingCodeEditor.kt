@@ -20,8 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,13 +71,12 @@ fun FloatingCodeEditor(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.common_cd_back),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                InfinityIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.common_cd_back),
+                    onClick = onDismiss,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -93,22 +90,12 @@ fun FloatingCodeEditor(
                     modifier = Modifier.weight(1f)
                 )
 
-                IconButton(onClick = { onSave(code) }) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = stringResource(R.string.common_cd_save),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Check,
+                    contentDescription = stringResource(R.string.common_cd_save),
+                    onClick = { onSave(code) },
+                    variant = InfinityIconButtonVariant.Primary,
+                )
             }
 
             Box(

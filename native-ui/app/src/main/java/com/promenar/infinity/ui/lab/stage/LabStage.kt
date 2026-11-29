@@ -22,12 +22,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +45,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.ImmersiveSystemBars
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.lab.timeline.LabPlayer
 import com.promenar.infinity.ui.lab.timeline.SUPPORTED_LAB_SPEEDS
@@ -187,25 +188,33 @@ private fun LabControlBar(
                     Text(formatLabTime(duration), style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 if (player != null) {
-                    IconButton(onClick = { player.restart(); onTouch() }) {
-                        Icon(Icons.Rounded.Replay, contentDescription = stringResource(R.string.lab_ctrl_restart))
-                    }
-                    IconButton(onClick = { player.togglePlay(); onTouch() }, modifier = Modifier.testTag("lab_control_play")) {
-                        val playing = player.playback.playing
-                        Icon(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(if (playing) R.string.lab_ctrl_pause else R.string.lab_ctrl_play),
-                        )
-                    }
-                    TextButton(onClick = {
-                        val speeds = SUPPORTED_LAB_SPEEDS
-                        player.setSpeed(speeds[(speeds.indexOf(player.playback.speed) + 1) % speeds.size])
-                        onTouch()
-                    }) {
-                        Text(stringResource(R.string.lab_ctrl_speed, formatLabSpeed(player.playback.speed)))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Replay,
+                        contentDescription = stringResource(R.string.lab_ctrl_restart),
+                        onClick = { player.restart(); onTouch() },
+                    )
+                    val playing = player.playback.playing
+                    InfinityIconButton(
+                        icon = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (playing) R.string.lab_ctrl_pause else R.string.lab_ctrl_play),
+                        onClick = { player.togglePlay(); onTouch() },
+                        modifier = Modifier.testTag("lab_control_play"),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.lab_ctrl_speed, formatLabSpeed(player.playback.speed)),
+                        onClick = {
+                            val speeds = SUPPORTED_LAB_SPEEDS
+                            player.setSpeed(speeds[(speeds.indexOf(player.playback.speed) + 1) % speeds.size])
+                            onTouch()
+                        },
+                        variant = InfinityButtonVariant.Subtle,
+                        size = InfinityButtonSize.Compact,
+                    )
                 } else {
                     Text(
                         stringResource(R.string.lab_ctrl_state),
@@ -215,13 +224,14 @@ private fun LabControlBar(
                     )
                 }
                 Box(Modifier.weight(1f))
-                TextButton(onClick = onToggleRecording, modifier = Modifier.testTag("lab_control_record")) {
-                    Icon(if (recording) Icons.Rounded.VideocamOff else Icons.Rounded.Videocam, contentDescription = null)
-                    Text(
-                        stringResource(if (recording) R.string.lab_ctrl_record_exit else R.string.lab_ctrl_record),
-                        modifier = Modifier.padding(start = InfinitySpacing.XSmall),
-                    )
-                }
+                InfinityButton(
+                    text = stringResource(if (recording) R.string.lab_ctrl_record_exit else R.string.lab_ctrl_record),
+                    onClick = onToggleRecording,
+                    variant = if (recording) InfinityButtonVariant.DestructiveSurface else InfinityButtonVariant.Subtle,
+                    size = InfinityButtonSize.Compact,
+                    icon = if (recording) Icons.Rounded.VideocamOff else Icons.Rounded.Videocam,
+                    modifier = Modifier.testTag("lab_control_record"),
+                )
             }
             Text(
                 stringResource(R.string.lab_ctrl_hint),

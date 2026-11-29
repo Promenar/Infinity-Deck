@@ -12,8 +12,6 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -30,6 +28,8 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.remote.ModelTimeoutKind
 import com.promenar.infinity.data.remote.ModelTimeoutSettings
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
@@ -265,7 +265,6 @@ private fun ModelTimeoutSection(
     onTimeoutChange: (ModelTimeoutKind, Int) -> Unit,
 ) {
     val unit = stringResource(R.string.settings_model_timeout_unit)
-    val description = stringResource(R.string.settings_model_timeout_desc)
     InfinitySettingsSection(
         title = stringResource(R.string.settings_model_timeout_section),
         footer = stringResource(R.string.settings_model_timeout_footer),
@@ -276,7 +275,6 @@ private fun ModelTimeoutSection(
                 title = stringResource(kind.labelRes),
                 value = timeouts.seconds(kind),
                 spec = spec,
-                description = description,
                 onValueChange = { onTimeoutChange(kind, it.toInt()) },
                 modifier = Modifier.testTag("model_timeout:${kind.name.lowercase()}"),
             )
@@ -331,16 +329,14 @@ internal fun DefaultModelSettingItem(
             onClickLabel = selectModelLabel,
             trailingContent = if (selectedModelName.isEmpty()) null else {
                 {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = clearLabel,
                         onClick = onClearModel,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("default_model_clear:${role.type}"),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = clearLabel,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    )
                 }
             },
         )

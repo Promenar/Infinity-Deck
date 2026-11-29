@@ -1,15 +1,12 @@
 package com.promenar.infinity.ui.settings
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,9 +17,9 @@ import androidx.compose.ui.res.stringResource
 import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshActiveConnection
 import com.promenar.infinity.data.ssh.SshConnectionKind
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.theme.InfinitySpacing
 import java.util.Date
 
 /**
@@ -78,14 +75,13 @@ internal fun SshActiveConnectionsSection(
                 onClickLabel = if (terminal) stringResource(R.string.ssh_open_terminal) else null,
                 modifier = Modifier.testTag("ssh_active:${connection.kind.name.lowercase()}:${connection.alias}"),
                 trailingContent = {
-                    IconButton(onClick = { onDisconnect(connection) }, enabled = enabled) {
-                        Icon(
-                            Icons.Rounded.LinkOff,
-                            contentDescription = stringResource(R.string.remote_conn_disconnect, connection.alias),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(InfinitySpacing.RowIconSize),
-                        )
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.LinkOff,
+                        contentDescription = stringResource(R.string.remote_conn_disconnect, connection.alias),
+                        onClick = { onDisconnect(connection) },
+                        enabled = enabled,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 },
             )
         }

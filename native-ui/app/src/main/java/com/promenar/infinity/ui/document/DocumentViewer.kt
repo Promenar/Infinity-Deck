@@ -24,11 +24,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,7 +168,7 @@ private fun DocumentViewerTopBar(
             .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(DocumentViewerTags.CLOSE)) {
+        InfinityIconButton(onClick = onClose, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(DocumentViewerTags.CLOSE)) {
             Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.doc_viewer_close))
         }
         Column(Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small)) {
@@ -184,7 +184,7 @@ private fun DocumentViewerTopBar(
             }
         }
         iconActions.forEach { action ->
-            IconButton(
+            InfinityIconButton(
                 onClick = action.onClick,
                 enabled = action.enabled,
                 modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier),
@@ -209,7 +209,7 @@ private fun DocumentViewerSidePane(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(start = InfinitySpacing.XSmall, end = InfinitySpacing.Medium, top = InfinitySpacing.Small),
             ) {
-                IconButton(onClick = panel.onBack, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
+                InfinityIconButton(onClick = panel.onBack, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.doc_viewer_back))
                 }
                 Text(panel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

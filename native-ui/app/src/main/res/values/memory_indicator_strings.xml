@@ -9,12 +9,7 @@
         <item quantity="one">%d memory chunk</item>
         <item quantity="other">%d memory chunks</item>
     </plurals>
-    <string name="turn_memory_visibility_title">Who can retrieve it</string>
-    <string name="turn_memory_visibility_session">Always</string>
-    <string name="turn_memory_visibility_agent">When global memory is on</string>
-    <string name="turn_memory_visibility_shared">When global memory covers “All sessions”</string>
     <string name="turn_memory_chunks_title">Saved chunks</string>
-    <string name="turn_memory_writing_hint">Saving this turn to memory…</string>
     <string name="turn_memory_removed_hint">Messages kept</string>
     <string name="turn_memory_failed_hint">Check the embedding model, then try again</string>
     <string name="turn_memory_remove">Remove this turn from memory</string>
@@ -63,16 +58,13 @@
     <string name="rag_trace_source_memory">Memory %1$d</string>
     <string name="rag_trace_source_documents">Documents %1$d</string>
     <string name="rag_trace_ranking_vector">Vector similarity</string>
-    <string name="rag_trace_ranking_hybrid">Vector + keyword</string>
+    <string name="rag_trace_ranking_hybrid">Hybrid</string>
     <string name="rag_trace_rerank_value_api">%1$s</string>
     <string name="rag_trace_rerank_value_llm">LLM scoring (%1$s)</string>
     <string name="rag_trace_rerank_value_skipped">Skipped: fewer than two candidates</string>
     <string name="rag_trace_rerank_value_failed">Failed; original order kept</string>
     <string name="rag_trace_rerank_value_off">Off</string>
     <string name="rag_trace_duration">%1$d ms</string>
-    <string name="turn_memory_visibility_label_session">This session</string>
-    <string name="turn_memory_visibility_label_agent">Other sessions</string>
-    <string name="turn_memory_visibility_label_others">Other agents</string>
     <string name="turn_memory_role_user">You</string>
     <string name="turn_memory_role_assistant">Agent</string>
 </resources>

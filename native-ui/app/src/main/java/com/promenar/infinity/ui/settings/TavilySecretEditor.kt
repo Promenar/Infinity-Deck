@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,19 +104,20 @@ private fun SearchSecretEditor(
             },
             modifier = Modifier.testTag("${tagPrefix}_secret_field"),
         )
-        Button(
+        InfinityButton(
+            text = stringResource(R.string.shared_btn_save),
             onClick = {
                 actions.onSave(edit.toCharArray())
             },
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Large,
             enabled = edit.isNotBlank() && operation !is SearchSecretOperation.Saving &&
                 operation !is SearchSecretOperation.Initializing,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("${tagPrefix}_secret_save"),
-        ) {
-            Text(stringResource(R.string.shared_btn_save))
-        }
+        )
         when (operation) {
             SearchSecretOperation.Initializing -> Text(
                 stringResource(R.string.search_secret_loading),

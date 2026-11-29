@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -571,7 +570,6 @@ internal fun SessionToolsContent(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
     ) {
         InfinitySettingsSection(
             title = stringResource(R.string.sheet_tool_section_usage),
@@ -590,7 +588,7 @@ internal fun SessionToolsContent(
             val keepWebSearchReason = UnavailableReasons.keepWebSearch(toolCallingSupported)
             SettingsToggle(
                 title = stringResource(R.string.settings_ia_keep_web_search),
-                description = stringResource(keepWebSearchReason ?: R.string.settings_ia_keep_web_search_desc),
+                description = keepWebSearchReason?.let { stringResource(it) },
                 checked = options.keepWebSearchWhenToolsOff,
                 leadingSpacer = true,
                 enabled = keepWebSearchReason == null,
@@ -758,14 +756,7 @@ internal fun SessionContextPanelContent(
         SessionContextSettingsSection(params.autoSummaryThreshold, retainedTurns, isGenerating, isCompressing,
             onThresholdChange = { onParamsChange(params.copy(autoSummaryThreshold = it)) },
             onKeepRecentTurnsChange = { onParamsChange(params.copy(keepRecentTurns = it)) }, onCompactNow = onCompactNow)
-        val fullyDisabled = !ragOptions.enableMemory && !ragOptions.enableDocs && ragOptions.enableKnowledgeGraph != true
-        val retrievalFooter = buildList {
-            if (!isRerankAvailable) add(stringResource(R.string.sheet_settings_rerank_unavailable))
-            if (fullyDisabled) {
-                add(stringResource(R.string.sheet_settings_rag_disabled))
-                add(stringResource(R.string.sheet_settings_rag_disabled_hint))
-            }
-        }.joinToString("\n").ifBlank { null }
+        val retrievalFooter = stringResource(R.string.sheet_settings_rerank_unavailable).takeIf { !isRerankAvailable }
         InfinitySettingsSection(title = stringResource(R.string.session_retrieval_section), footer = retrievalFooter) {
             SettingsToggle(stringResource(R.string.sheet_settings_memory), checked = ragOptions.enableMemory, icon = Icons.Rounded.History,
                 onCheckedChange = { onRagOptionsChange { current -> current.withRetrievalToggle(SessionRetrievalToggle.Memory, it) } })
@@ -790,7 +781,6 @@ internal fun SessionContextPanelContent(
         )
         InfinitySettingsSection(
             title = stringResource(R.string.sheet_settings_ui_title),
-            footer = stringResource(R.string.settings_ia_message_font_footer),
         ) {
             InfinityStepperSetting(title = stringResource(R.string.settings_ia_message_font),
                 description = stringResource(R.string.settings_ia_message_font_desc), value = fontSize.toString(),

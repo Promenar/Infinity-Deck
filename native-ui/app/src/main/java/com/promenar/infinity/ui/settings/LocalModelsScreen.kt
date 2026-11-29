@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -80,6 +79,7 @@ import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityOptionItem
@@ -221,7 +221,9 @@ internal fun LocalModelsScreenContent(
                 InfinitySettingsGroup(footer = topFooter) {
                     SettingsToggle(
                         title = stringResource(R.string.local_models_inference),
-                        description = if (gpuAvailable) "llama.cpp · Vulkan" else "llama.cpp · CPU",
+                        description = stringResource(
+                            if (gpuAvailable) R.string.local_models_backend_gpu else R.string.local_models_backend_cpu,
+                        ),
                         icon = Icons.Rounded.Memory,
                         checked = engineEnabled,
                         onCheckedChange = onEngineEnabledChange,
@@ -312,7 +314,9 @@ internal fun LocalModelsScreenContent(
                             val anchor = remember(model.filePath) {
                                 modelMenuAnchors.getOrPut(model.filePath) { InfinityPopoverAnchor() }
                             }
-                            IconButton(
+                            InfinityIconButton(
+                                icon = Icons.Rounded.MoreHoriz,
+                                contentDescription = action,
                                 onClick = {
                                     if (!anchor.consumeRecentDismiss()) {
                                         openModelPath = model.filePath
@@ -320,9 +324,7 @@ internal fun LocalModelsScreenContent(
                                     }
                                 },
                                 modifier = Modifier.infinityPopoverAnchor(anchor),
-                            ) {
-                                Icon(Icons.Rounded.MoreHoriz, contentDescription = action)
-                            }
+                            )
                         },
                     )
                 }
@@ -369,13 +371,7 @@ internal fun LocalModelsScreenContent(
                     ),
                 )
                 InfinitySettingsGroup(
-                    footer = stringResource(
-                        when {
-                            !engineEnabled -> R.string.local_models_engine_disabled
-                            autoLoadOnStartup -> R.string.local_models_assignment_footer
-                            else -> R.string.local_models_assignment_footer_manual
-                        },
-                    ),
+                    footer = if (!engineEnabled) stringResource(R.string.local_models_engine_disabled) else null,
                 ) {
                     slots.entries.forEachIndexed { index, (role, state) ->
                         if (index > 0) HorizontalDivider()

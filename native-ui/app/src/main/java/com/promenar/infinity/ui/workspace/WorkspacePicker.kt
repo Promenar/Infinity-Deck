@@ -43,8 +43,6 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +86,10 @@ import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.ui.common.FolderBreadcrumbsBar
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -449,19 +451,16 @@ fun WorkspacePickerContent(
                 // 与返回按钮对称地放在页头右侧，不再单独占一行；Linux 起点列表的父目录是不可选的 `/`，首页没有当前目录，都不提供新建。
                 if (page != WorkspacePickerPage.Linux(null) && page != WorkspacePickerPage.Home) {
                     Spacer(Modifier.width(InfinitySpacing.Small))
-                    FilledTonalIconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.CreateNewFolder,
+                        contentDescription = stringResource(
+                            if (page == WorkspacePickerPage.Projects) R.string.workspace_picker_new_project else R.string.workspace_picker_new_folder,
+                        ),
                         onClick = onCreate,
+                        variant = InfinityIconButtonVariant.Surface,
                         enabled = !state.busy && !state.loading && state.loadError == null,
                         modifier = Modifier.size(40.dp).testTag("workspace_picker_create"),
-                    ) {
-                        Icon(
-                            Icons.Rounded.CreateNewFolder,
-                            contentDescription = stringResource(
-                                if (page == WorkspacePickerPage.Projects) R.string.workspace_picker_new_project else R.string.workspace_picker_new_folder,
-                            ),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    )
                 }
             },
         )
@@ -545,19 +544,15 @@ fun WorkspacePickerContent(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Button(
+            InfinityButton(
+                text = state.selectedProject?.takeIf { page is WorkspacePickerPage.Projects }
+                    ?.let { stringResource(R.string.workspace_picker_use_named, it) }
+                    ?: stringResource(R.string.workspace_picker_use_folder),
                 onClick = onUseFolder,
+                variant = InfinityButtonVariant.Primary,
                 enabled = ready && state.pickable() && state.loadError == null,
                 modifier = Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("workspace_picker_use"),
-            ) {
-                Text(
-                    state.selectedProject?.takeIf { page is WorkspacePickerPage.Projects }
-                        ?.let { stringResource(R.string.workspace_picker_use_named, it) }
-                        ?: stringResource(R.string.workspace_picker_use_folder),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
         }
     }
 }

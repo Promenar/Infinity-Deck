@@ -34,9 +34,12 @@ class ApprovalCardTagsTest {
             }
         }
 
+        val fileEditTitle = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(com.promenar.infinity.R.string.chat_step_file_edit_name)
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_CARD).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_REQUIRED).assertIsDisplayed()
-        rule.onNodeWithText("write_file").assertIsDisplayed()
+        rule.onNodeWithText(fileEditTitle).assertIsDisplayed()
+        rule.onNodeWithText("write_file").assertDoesNotExist()
         rule.onNodeWithText("Approve").assertIsDisplayed()
         rule.onNodeWithText("Reject").assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_DECLINE).performClick()
@@ -63,12 +66,15 @@ class ApprovalCardTagsTest {
             }
         }
 
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val fileEditTitle = ctx.getString(com.promenar.infinity.R.string.chat_step_file_edit_name)
+        val deleteFileTitle = ctx.getString(com.promenar.infinity.R.string.chat_approval_title_delete_file)
         rule.onNodeWithText("Current approval").assertDoesNotExist()
         rule.onNodeWithText("Up next: 1").assertIsDisplayed()
         rule.onNodeWithText("Approve current").assertIsDisplayed()
         rule.onNodeWithText("Reject current").assertIsDisplayed()
-        rule.onNodeWithText("write_file").assertIsDisplayed()
-        rule.onNodeWithText("delete_file").assertIsDisplayed()
+        rule.onNodeWithText(fileEditTitle).assertIsDisplayed()
+        rule.onNodeWithText(deleteFileTitle).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_APPROVE).assertIsNotEnabled()
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_DECLINE).assertIsNotEnabled()
         rule.onNodeWithContentDescription("Approve current write_file, risk file write, 1 remaining")
@@ -120,9 +126,11 @@ class ApprovalCardTagsTest {
             }
         }
 
+        val fileEditTitle = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(com.promenar.infinity.R.string.chat_step_file_edit_name)
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_CARD).assertIsDisplayed()
         rule.onNodeWithTag(UiTags.CHAT_APPROVAL_EXECUTED).assertIsDisplayed()
-        rule.onNodeWithText("write_file").assertIsDisplayed()
+        rule.onNodeWithText(fileEditTitle).assertIsDisplayed()
         rule.onAllNodesWithTag(UiTags.CHAT_APPROVAL_APPROVE).assertCountEquals(0)
         rule.onAllNodesWithTag(UiTags.CHAT_APPROVAL_DECLINE).assertCountEquals(0)
     }

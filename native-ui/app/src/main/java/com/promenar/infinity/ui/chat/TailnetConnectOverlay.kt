@@ -281,13 +281,14 @@ internal fun TailnetWaitingCard(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                InfinityPillButton(
-                    text = stringResource(R.string.tailnet_connect_cancel),
-                    onClick = onCancel,
-                    modifier = Modifier.testTag(TAILNET_CONNECT_CANCEL_TAG),
-                )
-            }
+            InfinityPillButton(
+                text = stringResource(R.string.tailnet_connect_cancel),
+                onClick = onCancel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp, bottom = 8.dp)
+                    .testTag(TAILNET_CONNECT_CANCEL_TAG),
+            )
         }
     }
 }

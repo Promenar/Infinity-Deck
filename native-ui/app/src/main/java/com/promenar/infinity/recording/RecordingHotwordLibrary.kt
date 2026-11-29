@@ -12,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -251,8 +250,7 @@ private fun hotwordImportLabel(result: RecordingHotwordImport): String =
 @Composable
 private fun HotwordVocabularyNotice(unknown: List<Char>) {
     if (unknown.isEmpty()) return
-    InfinitySectionFooterCard(
+    InfinityTypographicFootnote(
         text = stringResource(R.string.recording_hotword_out_of_vocab_detail, unknown.joinToString("、")),
-        maxLines = 3,
     )
 }

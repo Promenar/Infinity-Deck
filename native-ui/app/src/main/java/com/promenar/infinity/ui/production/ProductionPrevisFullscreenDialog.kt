@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +50,7 @@ import com.promenar.infinity.data.production.PrevisScene
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -125,13 +124,12 @@ internal fun ProductionPrevisFullscreenDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.p3_previs_exit_fullscreen),
-                                tint = scheme.onSurface,
-                            )
-                        }
+                        InfinityIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.p3_previs_exit_fullscreen),
+                            onClick = onDismiss,
+                            tint = scheme.onSurface,
+                        )
                         Column(Modifier.weight(1f)) {
                             val prefix = stringResource(
                                 R.string.p3_previs_shot_label_prefix,
@@ -294,17 +292,12 @@ internal fun ProductionPrevisFullscreenDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    IconButton(
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.SkipPrevious,
+                                        contentDescription = stringResource(R.string.p3_previs_prev_shot),
                                         onClick = { if (canPrev) onSelectShot(clampedIndex - 1) },
                                         enabled = canPrev,
-                                        modifier = Modifier.size(40.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipPrevious,
-                                            contentDescription = stringResource(R.string.p3_previs_prev_shot),
-                                            tint = if (canPrev) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-                                        )
-                                    }
+                                    )
                                     InfinityPillButton(
                                         text = playLabel,
                                         onClick = onTogglePlay,
@@ -312,17 +305,12 @@ internal fun ProductionPrevisFullscreenDialog(
                                         icon = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                         compact = true,
                                     )
-                                    IconButton(
+                                    InfinityIconButton(
+                                        icon = Icons.Rounded.SkipNext,
+                                        contentDescription = stringResource(R.string.p2_next_clip),
                                         onClick = { if (canNext) onSelectShot(clampedIndex + 1) },
                                         enabled = canNext,
-                                        modifier = Modifier.size(40.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SkipNext,
-                                            contentDescription = stringResource(R.string.p2_next_clip),
-                                            tint = if (canNext) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-                                        )
-                                    }
+                                    )
                                     Spacer(Modifier.weight(1f))
                                     InfinityPillButton(
                                         text = stringResource(R.string.p3_previs_capture_beauty),
@@ -356,17 +344,12 @@ internal fun ProductionPrevisFullscreenDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        IconButton(
+                                        InfinityIconButton(
+                                            icon = Icons.Rounded.SkipPrevious,
+                                            contentDescription = stringResource(R.string.p3_previs_prev_shot),
                                             onClick = { if (canPrev) onSelectShot(clampedIndex - 1) },
                                             enabled = canPrev,
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SkipPrevious,
-                                                contentDescription = stringResource(R.string.p3_previs_prev_shot),
-                                                tint = if (canPrev) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-                                            )
-                                        }
+                                        )
                                         InfinityPillButton(
                                             text = stringResource(if (playing) R.string.p3_previs_stop_short else R.string.p3_previs_play_short),
                                             onClick = onTogglePlay,
@@ -374,17 +357,12 @@ internal fun ProductionPrevisFullscreenDialog(
                                             icon = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                             compact = true,
                                         )
-                                        IconButton(
+                                        InfinityIconButton(
+                                            icon = Icons.Rounded.SkipNext,
+                                            contentDescription = stringResource(R.string.p2_next_clip),
                                             onClick = { if (canNext) onSelectShot(clampedIndex + 1) },
                                             enabled = canNext,
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SkipNext,
-                                                contentDescription = stringResource(R.string.p2_next_clip),
-                                                tint = if (canNext) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-                                            )
-                                        }
+                                        )
                                         Spacer(Modifier.weight(1f))
                                         Text(
                                             text = formatTimecodeRatio(currentTimeSeconds, totalDur),

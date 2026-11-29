@@ -50,7 +50,7 @@
     <string name="recording_voice_record_again">Record again</string>
     <string name="recording_voice_reading">At three this afternoon, meet in the conference room on the third floor to review the recording feature. We will discuss the hotword library and check the speakers in the transcript.</string>
     <string name="recording_voice_sample_failed">Voiceprint could not be saved. Use a clear voice sample and try again.</string>
-    <string name="recording_speaker_recognition_settings">Recognition</string>
+    <string name="recording_speaker_recognition_settings">Hotwords &amp; speakers</string>
     <string name="recording_voice_begin">Start</string>
-    <string name="recording_speaker_model_size">CAM++ Chinese · Download %1$d MB · Installed %2$d MB</string>
+    <string name="recording_speaker_model_size">Chinese · ~%1$d MB</string>
 </resources>

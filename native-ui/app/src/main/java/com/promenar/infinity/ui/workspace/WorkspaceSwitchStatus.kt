@@ -18,10 +18,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +32,10 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.model.SessionRunMode
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -95,15 +97,15 @@ internal fun WorkspaceSessionBar(status: WorkspaceSwitchStatus, runMode: Session
                 ),
             )
             Spacer(Modifier.weight(1f))
-            TextButton(
+            InfinityButton(
+                text = stringResource(R.string.workspace_picker_reach_link),
                 onClick = status.onOpenReach,
+                variant = InfinityButtonVariant.Subtle,
+                size = InfinityButtonSize.Compact,
+                icon = Icons.Rounded.VerifiedUser,
+                trailingIcon = Icons.Rounded.ChevronRight,
                 modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("workspace_picker_reach"),
-            ) {
-                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(4.dp))
-                Text(stringResource(R.string.workspace_picker_reach_link), maxLines = 1, style = MaterialTheme.typography.labelLarge)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
+            )
         }
         hint?.let { WorkspaceSwitchHintStrip(it, onStop = status.onStopGeneration) }
     }
@@ -142,13 +144,13 @@ private fun WorkspaceSwitchHintStrip(hint: SwitchHint, onStop: (() -> Unit)?) {
             modifier = Modifier.weight(1f),
         )
         if (hint.showStop && onStop != null) {
-            IconButton(onClick = onStop, modifier = Modifier.testTag("workspace_picker_stop_generation")) {
-                Icon(
-                    Icons.Rounded.Stop,
-                    contentDescription = stringResource(R.string.agent_reach_stop_generation),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Stop,
+                contentDescription = stringResource(R.string.agent_reach_stop_generation),
+                onClick = onStop,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("workspace_picker_stop_generation"),
+            )
         }
     }
 }

@@ -36,6 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -113,7 +116,7 @@ internal fun OnboardingCard(
     ) { Column(content = content) }
 }
 
-/** 主按钮：高 46dp 的胶囊，主色填充。 */
+/** 主按钮：高 46dp 的胶囊，采用全站方案 C 微光暗夜光轨胶囊。 */
 @Composable
 internal fun OnboardingPrimaryButton(
     onClick: () -> Unit,
@@ -121,11 +124,12 @@ internal fun OnboardingPrimaryButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Button(
+    InfinityButton(
         onClick = onClick,
+        variant = InfinityButtonVariant.Primary,
+        size = InfinityButtonSize.Large,
         enabled = enabled,
-        shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
         modifier = modifier.fillMaxWidth().height(OnboardingDimens.ButtonHeight),
         content = content,
     )

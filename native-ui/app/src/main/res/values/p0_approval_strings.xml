@@ -14,15 +14,14 @@
     <string name="chat_approval_title_ssh_install_key">Install SSH key</string>
     <string name="chat_approval_title_mcp">MCP tool</string>
     <string name="chat_approval_kind_builtin_command">Built-in command</string>
-    <string name="chat_approval_kind_builtin_command_detail">Runs with app permissions and can access all app data. Deletions can\'t be undone</string>
+    <string name="chat_approval_kind_builtin_command_detail">Can access app data. Deletions are permanent.</string>
     <string name="chat_approval_kind_termux_command">Termux command</string>
-    <string name="chat_approval_kind_termux_command_detail">Runs as Termux; reaches only Termux files and granted storage</string>
+    <string name="chat_approval_kind_termux_command_detail">Runs in Termux within its granted folders.</string>
     <string name="chat_approval_kind_ssh_command">Remote command</string>
     <string name="chat_approval_kind_ssh_command_detail">Runs with the remote account\'s permissions</string>
     <string name="chat_approval_kind_file_transfer">File transfer</string>
     <string name="chat_approval_kind_upload_detail">Uploads to %1$s.</string>
     <string name="chat_approval_kind_download_detail">Downloads from %1$s.</string>
     <string name="chat_approval_kind_tool">Built-in tool</string>
-    <string name="chat_approval_kind_tool_detail">Runs under fixed rules; no arbitrary commands</string>
     <string name="chat_approval_title_required">Needs approval: %1$s</string>
 </resources>

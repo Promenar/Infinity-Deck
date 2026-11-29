@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -265,15 +266,9 @@ internal fun SecretInputCard(
                 InteractiveAsyncBadge(agentRunning = agentRunning, modifier = Modifier.padding(top = 8.dp))
             }
             Text(
-                stringResource(R.string.secret_input_agent_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Text(
                 pending.request.purpose,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (style) {
@@ -351,7 +346,7 @@ internal fun SecretInputCard(
                     onClick = onGitHubBrowserLogin,
                     enabled = !submitting,
                     icon = Icons.Rounded.OpenInBrowser,
-                    modifier = Modifier.padding(top = 8.dp).testTag(UiTags.CHAT_SECRET_INPUT_GITHUB_LOGIN),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(UiTags.CHAT_SECRET_INPUT_GITHUB_LOGIN),
                 )
             }
             InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), spacing = 8.dp) {
@@ -384,14 +379,6 @@ internal fun SecretInputCard(
                     modifier = Modifier.testTag(UiTags.CHAT_SECRET_INPUT_SUBMIT),
                 )
             }
-            if (style == SecretInputStyle.JOB) {
-                Text(
-                    stringResource(R.string.secret_input_job_expiry_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
         }
     }
 }
@@ -399,12 +386,12 @@ internal fun SecretInputCard(
 /** 卡片里“标题 · 值”的一行。 */
 @Composable
 internal fun SecretInfoRow(head: String, value: String, monospace: Boolean = false) {
-    Row {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             head,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(76.dp),
+            modifier = Modifier.widthIn(min = 76.dp, max = 132.dp),
         )
         Text(
             value,

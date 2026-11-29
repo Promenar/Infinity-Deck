@@ -12,8 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,7 +59,9 @@ fun InfinityCommandBlock(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(R.string.settings_copy_command),
                         enabled = enabled,
                         onClick = {
                             haptics.perform(InfinityHapticEvent.CONFIRM)
@@ -75,9 +75,7 @@ fun InfinityCommandBlock(
                             }
                         },
                         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, stringResource(R.string.settings_copy_command))
-                    }
+                    )
                 }
                 SelectionContainer {
                     Text(

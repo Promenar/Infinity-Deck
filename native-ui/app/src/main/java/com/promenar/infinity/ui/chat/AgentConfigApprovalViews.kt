@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +33,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
@@ -45,7 +43,6 @@ import com.promenar.infinity.ui.chat.diff.AgentConfigPreviewBuilder
 import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.chat.diff.FieldChange
 import com.promenar.infinity.ui.common.diff.FileDiffView
-import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.forReading
 
 /**
@@ -53,26 +50,19 @@ import com.promenar.infinity.ui.theme.forReading
  * 提示词差异（默认展开，可收起）与影响说明。
  */
 @Composable
-internal fun AgentConfigApprovalBody(preview: ApprovalDiffPreview.AgentConfig, toolName: String, pending: Boolean) {
+internal fun AgentConfigApprovalBody(
+    preview: ApprovalDiffPreview.AgentConfig,
+    @Suppress("UNUSED_PARAMETER") toolName: String,
+    pending: Boolean,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("CHAT_APPROVAL_AGENT_CONFIG")) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val title = agentConfigTitle(preview)
-            Text(
-                text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            SelectionContainer {
-                Text(
-                    text = toolName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        val title = agentConfigTitle(preview)
+        Text(
+            text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         if (preview.reason.isNotBlank()) AgentConfigReason(preview.reason)
         if (preview.fields.isNotEmpty()) AgentConfigFieldTable(preview.fields, preview.op)
         preview.promptDiff?.let { diff ->
@@ -216,9 +206,9 @@ internal fun agentConfigFieldLabel(key: String, op: AgentConfigOp): String {
 @Composable
 internal fun agentConfigImpact(impact: AgentConfigImpact): String = when (impact) {
     is AgentConfigImpact.AgentPrompt ->
-        pluralStringResource(R.plurals.agent_config_impact_agent_prompt, impact.sessionCount, impact.agentName, impact.sessionCount)
+        pluralStringResource(R.plurals.agent_config_impact_agent_prompt, impact.sessionCount, impact.sessionCount)
     is AgentConfigImpact.AgentFields ->
-        pluralStringResource(R.plurals.agent_config_impact_agent_fields, impact.sessionCount, impact.agentName, impact.sessionCount)
+        pluralStringResource(R.plurals.agent_config_impact_agent_fields, impact.sessionCount, impact.sessionCount)
     AgentConfigImpact.NewAgent -> stringResource(R.string.agent_config_impact_new_agent)
     AgentConfigImpact.NewSession -> stringResource(R.string.agent_config_impact_new_session)
     AgentConfigImpact.CurrentSession -> stringResource(R.string.agent_config_impact_current_session)

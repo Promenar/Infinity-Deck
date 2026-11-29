@@ -1,7 +1,6 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +38,9 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.git.remote.GitHubDeviceFailure
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -86,8 +88,20 @@ internal fun GitHubLoginContent(
         when (state) {
             GitHubLoginState.Idle -> Unit
             GitHubLoginState.Requesting -> {
-                Progress(stringResource(R.string.github_login_requesting))
-                Buttons(cancel = actions.onCancel)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+                ) {
+                    Progress(stringResource(R.string.github_login_requesting), modifier = Modifier.weight(1f))
+                    InfinityButton(
+                        text = stringResource(R.string.common_cancel),
+                        onClick = actions.onCancel,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        modifier = Modifier.testTag("github_login_cancel"),
+                    )
+                }
             }
             is GitHubLoginState.AwaitingUser -> {
                 if (!opened) {
@@ -169,8 +183,12 @@ private fun UserCode(code: String, large: Boolean) {
 }
 
 @Composable
-private fun Progress(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
+private fun Progress(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+    ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         Text(text, style = MaterialTheme.typography.bodyLarge)
     }
@@ -194,18 +212,14 @@ private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bod
 private fun Note(text: String) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** 面板页脚：取消在左、主操作在最右；只有一个操作时靠右放单个胶囊，不铺满整行。 */
+/** 面板页脚：取消在左、主操作在最右；单个主动作统一等宽铺满，避免底部右对齐孤岛留白。 */
 @Composable
 private fun Buttons(
     cancel: (() -> Unit)? = null,
     secondary: Pair<String, () -> Unit>? = null,
     primary: Pair<String, () -> Unit>? = null,
 ) {
-    if (listOfNotNull(cancel, secondary, primary).size == 1) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { ButtonPills(cancel, secondary, primary) }
-    } else {
-        InfinityPillRow(Modifier.fillMaxWidth()) { ButtonPills(cancel, secondary, primary) }
-    }
+    InfinityPillRow(Modifier.fillMaxWidth()) { ButtonPills(cancel, secondary, primary) }
 }
 
 @Composable

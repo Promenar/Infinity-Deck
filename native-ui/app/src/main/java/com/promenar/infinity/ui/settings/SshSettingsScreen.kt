@@ -53,10 +53,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.platform.testTag
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
+import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -596,10 +597,7 @@ internal fun SshSettingsContent(
                 }
             }
             item("notes") {
-                InfinitySettingsSection(
-                    title = stringResource(R.string.ssh_visual_notes_section),
-                    footer = stringResource(R.string.ssh_backup_notice),
-                ) {}
+                InfinityTypographicFootnote(text = stringResource(R.string.ssh_backup_notice))
             }
         }
         state.hosts.firstOrNull { it.id == actionHostId }?.let { host ->
@@ -655,9 +653,12 @@ private fun SshHostRow(
             )
         },
         trailingContent = {
-            IconButton(onClick = onTerminal, enabled = enabled) {
-                Icon(Icons.Rounded.Terminal, contentDescription = stringResource(R.string.ssh_open_terminal))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Terminal,
+                contentDescription = stringResource(R.string.ssh_open_terminal),
+                onClick = onTerminal,
+                enabled = enabled,
+            )
         },
     )
 }
@@ -1031,13 +1032,14 @@ internal fun SshHostEditorForm(
                     modifier = Modifier.fillMaxWidth().padding(InfinitySpacing.Large),
                     verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                 ) {
-                    // 规则说明紧贴主机 ID 字段；该字段出错时整段说明随之标红。
+                    // 默认显示单行简短提示；字段出错时再展示完整字符规则。
+                    val aliasError = errorCode in SshErrorMessages.ALIAS_CODES
                     SshEditorField(
                         fields.alias, { fields.alias = SshHostDraft.normalizeAliasInput(it) }, R.string.ssh_alias,
                         enabled = !busy && existing == null,
-                        supportingText = stringResource(R.string.ssh_alias_help),
+                        supportingText = stringResource(if (aliasError) R.string.ssh_error_alias_invalid else R.string.ssh_alias_help),
                         placeholder = aliasSuggestion,
-                        isError = errorCode in SshErrorMessages.ALIAS_CODES,
+                        isError = aliasError,
                         testTag = "ssh_editor_alias",
                     )
                     SshEditorField(
@@ -1097,7 +1099,6 @@ internal fun SshHostEditorForm(
             }
             InfinitySettingsSection(
                 title = stringResource(R.string.ssh_forward_configure),
-                footer = stringResource(R.string.ssh_forward_loopback_only),
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.settings_batch1_network_forwarding),

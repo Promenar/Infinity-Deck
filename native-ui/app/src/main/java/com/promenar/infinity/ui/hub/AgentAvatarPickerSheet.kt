@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.hub
 
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
@@ -35,8 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -288,10 +288,12 @@ internal fun AgentAvatarPickerContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Button(
+            InfinityButton(
+                text = stringResource(R.string.agent_avatar_done),
                 onClick = { if (chosen) onConfirm(draftIcon, draftColor) else onDismiss() },
+                variant = InfinityButtonVariant.Primary,
                 modifier = Modifier.testTag(UiTags.AGENT_AVATAR_PICKER_DONE),
-            ) { Text(stringResource(R.string.agent_avatar_done)) }
+            )
         }
 
         val tabs = AvatarPickerTab.entries
@@ -500,10 +502,12 @@ private fun PhotoPane(photoUri: String?, onPickPhoto: () -> Unit) {
         if (photoUri != null) {
             AgentAvatar(icon = "", color = "", seed = "", name = "", photoUri = photoUri, size = 96.dp)
         }
-        FilledTonalButton(
+        InfinityButton(
+            text = stringResource(R.string.agent_avatar_photo_pick),
             onClick = onPickPhoto,
+            variant = InfinityButtonVariant.Surface,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(UiTags.AGENT_AVATAR_PICKER_PHOTO),
-        ) { Text(stringResource(R.string.agent_avatar_photo_pick)) }
+        )
         Text(
             text = stringResource(R.string.agent_avatar_photo_hint),
             style = MaterialTheme.typography.bodySmall,

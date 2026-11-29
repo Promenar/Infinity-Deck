@@ -6,8 +6,6 @@
     <string name="termux_title">Termux</string>
     <string name="termux_integration_section">Integration and status</string>
     <string name="termux_integration_title">Termux integration</string>
-    <string name="termux_integration_description">Allow the Agent to run commands in the local terminal. Execution follows the tool approval settings for each session.</string>
-    <string name="termux_intro">SSH and home folder mounts can be configured independently. Paste and run the setup commands below in Termux.</string>
     <string name="termux_installed">Installed</string>
     <string name="termux_not_installed">Not installed</string>
     <string name="termux_reading">Checking</string>
@@ -16,10 +14,8 @@
     <string name="termux_permission_reading">Checking command permission</string>
     <string name="termux_version">Version: %1$s</string>
     <string name="termux_not_available">Unavailable</string>
-    <string name="termux_diagnostic_description">This fixed test prints one marker to check command permission, external app access, and result delivery.</string>
     <string name="termux_run_diagnostic">Run diagnostic test</string>
     <string name="termux_refresh">Refresh status</string>
-    <string name="termux_diagnostic_requires_enabled">Enable Termux integration to run the diagnostic test.</string>
     <string name="termux_step_install">1 · Install Termux</string>
     <string name="termux_step_external_apps">2 · Allow external apps</string>
     <string name="termux_step_permission">3 · Grant command permission</string>
@@ -27,35 +23,22 @@
     <string name="termux_step_complete">Complete</string>
     <string name="termux_step_pending">Setup required</string>
     <string name="termux_step_optional">Optional</string>
-    <string name="termux_step_attention">Needs attention</string>
-    <string name="termux_install_description">Install 0.109 or newer from F-Droid or GitHub, then open it once.</string>
+    <string name="termux_install_description">Requires 0.109+. Open Termux once after installing.</string>
     <string name="termux_fdroid">F-Droid</string>
     <string name="termux_github">GitHub</string>
     <string name="termux_external_apps_description">Run the command above in Termux</string>
     <string name="termux_external_apps_verified">Verified by diagnostic</string>
     <string name="termux_external_apps_unverified">Run the diagnostic to verify</string>
-    <string name="termux_permission_description">Allow &brand; to run commands in the Termux environment. If no system prompt appears, open App info → Permissions → Other permissions. Status refreshes when you return to this page.</string>
     <string name="termux_request_permission">Request command permission</string>
     <string name="termux_app_details">&brand; app info</string>
-    <string name="termux_app_details_description">Manage command permission in system settings</string>
-    <string name="termux_ssh_description">Run these commands in Termux. The output of whoami is your SSH username.</string>
-    <string name="termux_ssh_password_description">For password sign-in, run passwd to set a password. For public key sign-in, configure a saved key below.</string>
-    <string name="termux_ssh_host_description">Add an SSH host at 127.0.0.1 on port 8022, enter the username shown by whoami, and choose password or key authentication. Verify the host fingerprint before the first connection.</string>
-    <string name="termux_sshd_description">For connections on this device only, start sshd with this command to listen on the loopback address.</string>
     <string name="termux_open_ssh">Open SSH host settings</string>
-    <string name="termux_key_missing">Save a key in SSH hosts first</string>
     <string name="termux_key_available">Saved key available</string>
     <string name="termux_reuse_key">Reuse a saved SSH key</string>
     <string name="termux_key_copy_description">Paste and run it in Termux</string>
     <string name="termux_copy_public_key">Copy public key</string>
     <string name="termux_copy_key_command">Copy authorized_keys command</string>
-    <string name="termux_picker_hint">If the picker does not open in Termux, select Termux in its sidebar. Choose another alias if the name is already in use.</string>
-    <string name="termux_read_only">Read only</string>
-    <string name="termux_read_write">Read and write</string>
     <string name="termux_background_section">Background execution and child processes</string>
-    <string name="termux_background_description">From Android 12, the system may end long tasks (signal 9). Some Android 14 devices offer “Disable child process restrictions” in Developer options.</string>
-    <string name="termux_wake_lock_description">For long tasks, run termux-wake-lock to stay awake and termux-wake-unlock when done. Uses more battery.</string>
-    <string name="termux_background_hint">If tasks stop in the background, allow full background activity for both &brand; and Termux.</string>
+    <string name="termux_background_description">Allow background activity for both apps if tasks stop; wake-lock uses more battery.</string>
     <string name="termux_diagnostic_success">Diagnostic passed</string>
     <string name="termux_diagnostic_failure">Diagnostic failed</string>
     <string name="termux_exit_code">Exit code: %1$s</string>
@@ -65,16 +48,16 @@
     <string name="termux_error_detail">Details: %1$s</string>
     <string name="termux_stdout">Standard output</string>
     <string name="termux_stderr">Error output</string>
-    <string name="termux_diagnostic_expected">Expected output: INFINITY_TERMUX_OK, with exit code 0.</string>
+    <string name="termux_diagnostic_expected">Unexpected diagnostic output. Check settings and retry.</string>
     <string name="termux_guidance_not_installed">Install Termux from F-Droid or GitHub, then open it once to finish initialization.</string>
     <string name="termux_guidance_version">Install Termux 0.109 or newer</string>
-    <string name="termux_guidance_permission">Grant RUN_COMMAND permission on this page or in the &brand; system app permissions.</string>
-    <string name="termux_guidance_external_apps">Set allow-external-apps=true in ~/.termux/termux.properties, run termux-reload-settings, and retry the diagnostic test.</string>
+    <string name="termux_guidance_permission">Grant command permission in Step 3 or system app permissions.</string>
+    <string name="termux_guidance_external_apps">Run Step 2 below in Termux to allow external apps, then retry.</string>
     <string name="termux_guidance_internal">Termux didn\'t finish. Open Termux to check.</string>
-    <string name="termux_guidance_command_failed">The command returned a nonzero exit code. Check stderr and the command arguments.</string>
-    <string name="termux_guidance_malformed">Termux did not return a valid result package. Update Termux and run the diagnostic command again.</string>
-    <string name="termux_guidance_integration_disabled">Enable Termux integration in Settings → Tools → Termux integration and diagnostics.</string>
-    <string name="termux_guidance_start_failed">Couldn\'t start the Termux command. Check that integration is on and both &brand; and Termux allow full background activity.</string>
+    <string name="termux_guidance_command_failed">Command failed. Check error output and arguments.</string>
+    <string name="termux_guidance_malformed">Invalid response from Termux. Update Termux and retry.</string>
+    <string name="termux_guidance_integration_disabled">Turn on Termux integration above first.</string>
+    <string name="termux_guidance_start_failed">Couldn\'t start command. Check integration and background access for both apps.</string>
     <string name="termux_guidance_invalid_arguments">Check the command, absolute working directory, input length, and timeout of 1–600 seconds.</string>
     <string name="termux_guidance_timeout">Timed out. The command may still be running; check and stop it in Termux.</string>
     <string name="termux_error_status">Could not read Termux status. Refresh again later.</string>
@@ -85,8 +68,6 @@
     <string name="termux_copy_command_label">command</string>
     <string name="termux_copied">Copied %1$s. Paste it in Termux.</string>
     <string name="termux_error_permission_denied">Command permission has not been granted. Allow it in &brand; app info → Permissions.</string>
-    <string name="termux_error_picker_empty">The system did not return folder access. Choose the folder again.</string>
-    <string name="termux_error_picker_provider">Choose the Termux home folder or one of its subfolders in the system picker.</string>
     <string name="termux_error_hosts">Could not read SSH hosts. Open SSH settings to check.</string>
     <string name="termux_error_save_integration">Could not save Termux integration settings. Try again.</string>
     <string name="termux_enabled_notice">Termux integration enabled.</string>
@@ -97,9 +78,6 @@
     <string name="termux_error_copy">Could not copy. Try again.</string>
     <string name="termux_error_permission_request">Could not request permission. Open &brand; app info to grant it manually.</string>
     <string name="termux_error_app_details">Could not open app info. Find &brand; permissions in system settings.</string>
-    <string name="termux_error_alias_control">The alias cannot contain line breaks or control characters.</string>
-    <string name="termux_error_alias_invalid">Enter a valid alias without paths or reserved names.</string>
-    <string name="termux_error_picker">Could not open the folder picker. Confirm Termux is installed and has been opened once.</string>
     <string name="termux_error_key_code">Could not read the SSH public key (%1$s). Check the key in SSH host settings.</string>
     <string name="termux_error_system_permission">The system denied the required permission. Check access in app info and try again.</string>
     <string name="termux_command_diagnostic" translatable="false">printf \'INFINITY_TERMUX_OK\\n\'</string>
@@ -107,7 +85,6 @@
     <string name="termux_command_ssh_setup" translatable="false">pkg install openssh\nwhoami</string>
     <string name="termux_command_password" translatable="false">passwd</string>
     <string name="termux_command_sshd" translatable="false">sshd -o ListenAddress=127.0.0.1</string>
-    <string name="termux_command_wake_lock" translatable="false">termux-wake-lock\ntermux-wake-unlock</string>
-    <string name="termux_step_files">5 · Termux file access</string>
+    <string name="termux_command_wake_lock" translatable="false">termux-wake-lock</string>
     <string name="termux_files_description">Authorize the Termux folder from a chat\'s External folders</string>
 </resources>

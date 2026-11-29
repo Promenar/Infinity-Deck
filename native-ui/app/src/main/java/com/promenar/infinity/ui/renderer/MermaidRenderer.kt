@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
 @Composable
@@ -80,32 +80,24 @@ fun MermaidBlock(
                 .padding(horizontal = 8.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.End
         ) {
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Default.ZoomIn,
+                contentDescription = "Fullscreen",
                 onClick = { showFullScreen = true },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    Icons.Default.ZoomIn,
-                    contentDescription = "Fullscreen",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
+            )
+            InfinityIconButton(
+                icon = Icons.Default.Download,
+                contentDescription = "Export PNG",
                 onClick = {
                     webViewRef?.let { wv ->
                         exportWebViewToPng(context, wv, exportBackground)
                     }
                 },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    Icons.Default.Download,
-                    contentDescription = "Export PNG",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            )
         }
     }
 
@@ -171,22 +163,18 @@ private fun MermaidFullScreenDialog(
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
             ) {
-                IconButton(
-                    onClick = { exportWebViewToPng(context, webView, exportBackground) }
-                ) {
-                    Icon(
-                        Icons.Default.Download,
-                        contentDescription = "Export PNG",
-                        tint = MaterialTheme.infinityDomainColors.overlayContent
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = MaterialTheme.infinityDomainColors.overlayContent
-                    )
-                }
+                InfinityIconButton(
+                    icon = Icons.Default.Download,
+                    contentDescription = "Export PNG",
+                    onClick = { exportWebViewToPng(context, webView, exportBackground) },
+                    tint = MaterialTheme.infinityDomainColors.overlayContent
+                )
+                InfinityIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close",
+                    onClick = onDismiss,
+                    tint = MaterialTheme.infinityDomainColors.overlayContent
+                )
             }
         }
     }
@@ -201,13 +189,13 @@ private fun exportWebViewToPng(
         if (context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            Toast.makeText(context, "Storage permission required", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.media_toast_storage_permission_required), Toast.LENGTH_SHORT).show()
             return
         }
     }
 
     if (webView.width <= 0 || webView.height <= 0) {
-        Toast.makeText(context, "Diagram not ready", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.media_toast_diagram_not_ready), Toast.LENGTH_SHORT).show()
         return
     }
 
@@ -243,9 +231,9 @@ private fun saveBitmapToMediaStore(context: android.content.Context, bitmap: Bit
             contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, contentValues, null, null)
         }
-        Toast.makeText(context, "Saved to Pictures/Infinity Deck", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.media_toast_saved_to_photos), Toast.LENGTH_SHORT).show()
     } else {
-        Toast.makeText(context, "Failed to save", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.media_toast_save_failed), Toast.LENGTH_SHORT).show()
     }
     bitmap.recycle()
 }

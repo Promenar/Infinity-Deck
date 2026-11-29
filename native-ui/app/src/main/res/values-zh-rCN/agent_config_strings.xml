@@ -35,10 +35,10 @@
     <string name="agent_config_field_skills">启用的技能</string>
     <string name="agent_config_field_mcp">启用的 MCP</string>
     <plurals name="agent_config_impact_agent_prompt">
-        <item quantity="other">影响“%1$s”的 %2$d 个会话，下一轮生效；旧版本可恢复</item>
+        <item quantity="other">将影响 %1$d 个会话，下一轮生效（可恢复旧版）。</item>
     </plurals>
     <plurals name="agent_config_impact_agent_fields">
-        <item quantity="other">影响“%1$s”的 %2$d 个会话，下一轮生效；新会话默认值仅用于新建会话</item>
+        <item quantity="other">将影响 %1$d 个会话，下一轮生效。</item>
     </plurals>
     <string name="agent_config_impact_new_agent">仅新建智能体，审批方式为“按风险审批”</string>
     <string name="agent_config_impact_new_session">仅新建会话，不切换</string>

@@ -35,12 +35,12 @@
     <string name="agent_config_field_skills">Enabled skills</string>
     <string name="agent_config_field_mcp">Enabled MCP</string>
     <plurals name="agent_config_impact_agent_prompt">
-        <item quantity="one">Affects %2$d chat of “%1$s” from the next turn; the old version can be restored</item>
-        <item quantity="other">Affects %2$d chats of “%1$s” from the next turn; the old version can be restored</item>
+        <item quantity="one">Applies to %1$d chat next turn (can be restored).</item>
+        <item quantity="other">Applies to %1$d chats next turn (can be restored).</item>
     </plurals>
     <plurals name="agent_config_impact_agent_fields">
-        <item quantity="one">Affects %2$d chat of “%1$s” from the next turn; new-chat defaults apply only to new chats</item>
-        <item quantity="other">Affects %2$d chats of “%1$s” from the next turn; new-chat defaults apply only to new chats</item>
+        <item quantity="one">Applies to %1$d chat next turn.</item>
+        <item quantity="other">Applies to %1$d chats next turn.</item>
     </plurals>
     <string name="agent_config_impact_new_agent">Creates the agent only; approvals: “Approve by risk”</string>
     <string name="agent_config_impact_new_session">Creates the chat only; you stay here</string>

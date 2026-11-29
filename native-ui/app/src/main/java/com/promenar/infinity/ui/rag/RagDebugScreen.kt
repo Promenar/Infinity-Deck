@@ -1,7 +1,6 @@
 package com.promenar.infinity.ui.rag
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,26 +20,30 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
-import androidx.compose.material3.MaterialTheme
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.common.SettingsSectionHeader
+import com.promenar.infinity.ui.common.bettboxListGroup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,204 +51,201 @@ fun RagDebugScreen(
     viewModel: RagViewModel = viewModel(factory = RagViewModel.factory(LocalContext.current.applicationContext as android.app.Application)),
     onNavigateBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val vectorStats by viewModel.vectorStats.collectAsState()
+    val sessionTitles by produceState<Map<String, String>>(emptyMap(), vectorStats?.bySession) {
+        val sessions = vectorStats?.bySession?.take(5).orEmpty()
+        if (sessions.isEmpty()) {
+            value = emptyMap()
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            val dao = runCatching { (context.applicationContext as? InfinityApplication)?.database?.sessionDao() }.getOrNull()
+                ?: return@withContext emptyMap()
+            buildMap {
+                sessions.forEach { session ->
+                    runCatching { dao.getById(session.sessionId)?.title?.takeIf { it.isNotBlank() } }
+                        .getOrNull()
+                        ?.let { put(session.sessionId, it) }
+                }
+            }
+        }
+    }
 
     InfinitySettingsPageLayout(
         title = stringResource(R.string.rag_debug_title),
         onBack = onNavigateBack,
         actions = {
-            IconButton(onClick = { viewModel.loadCollections() }) {
-                Icon(
-                    Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.workbench_refresh),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.workbench_refresh),
+                onClick = { viewModel.loadCollections() },
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
     ) { contentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(contentPadding)
-                .bettboxListGroup()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+                .padding(contentPadding),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bettboxListGroup()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.Storage,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Text(
-                    stringResource(R.string.rag_debug_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            val stats = vectorStats
-            if (stats != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "%,d".format(stats.total),
-                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        stringResource(R.string.rag_debug_total_vectors, stats.storageSizeMb),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                SettingsSectionHeader(stringResource(R.string.rag_debug_section_types))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    DistributionRow(
-                        label = stringResource(R.string.rag_debug_doc_vectors),
-                        count = stats.byType.doc,
-                        total = stats.total,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    DistributionRow(
-                        label = stringResource(R.string.rag_debug_memory_vectors),
-                        count = stats.byType.memory,
-                        total = stats.total,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    DistributionRow(
-                        label = stringResource(R.string.rag_debug_summary_vectors),
-                        count = stats.byType.summary,
-                        total = stats.total,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                SettingsSectionHeader(stringResource(R.string.rag_debug_section_health))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
+                val stats = vectorStats
+                if (stats != null) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            stringResource(R.string.rag_debug_redundancy),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            "%,d".format(stats.total),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "${"%.1f".format(stats.redundancyRate * 100)}%",
+                            stringResource(R.string.rag_debug_total_vectors, stats.storageSizeMb),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (stats.redundancyRate > 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { stats.redundancyRate.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (stats.redundancyRate > 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsSectionHeader(stringResource(R.string.rag_debug_section_types))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        DistributionRow(
+                            label = stringResource(R.string.rag_debug_doc_vectors),
+                            count = stats.byType.doc,
+                            total = stats.total,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        DistributionRow(
+                            label = stringResource(R.string.rag_debug_memory_vectors),
+                            count = stats.byType.memory,
+                            total = stats.total,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        DistributionRow(
+                            label = stringResource(R.string.rag_debug_summary_vectors),
+                            count = stats.byType.summary,
+                            total = stats.total,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                SettingsSectionHeader(stringResource(R.string.rag_debug_section_sessions))
-                val topSessions = stats.bySession.take(5)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    topSessions.forEachIndexed { index, session ->
+                    SettingsSectionHeader(stringResource(R.string.rag_debug_section_health))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text(
+                                stringResource(R.string.rag_debug_redundancy),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                "${"%.1f".format(stats.redundancyRate * 100)}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (stats.redundancyRate > 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { stats.redundancyRate.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = if (stats.redundancyRate > 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    SettingsSectionHeader(stringResource(R.string.rag_debug_section_sessions))
+                    val topSessions = stats.bySession.take(5)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        topSessions.forEachIndexed { index, session ->
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            "${index + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
-                                        "${index + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        sessionTitles[session.sessionId] ?: session.sessionId.take(12),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text(
-                                    session.sessionId.take(12),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    stringResource(R.string.rag_debug_vectors_count, "%,d".format(session.count)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
                                 )
                             }
-                            Text(
-                                stringResource(R.string.rag_debug_vectors_count, "%,d".format(session.count)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.Storage,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Text(
-                        stringResource(R.string.rag_debug_empty),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Storage,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            stringResource(R.string.rag_debug_empty),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.height(80.dp))
+            Spacer(modifier = Modifier.height(40.dp))
         }
     }
 }
@@ -258,13 +258,13 @@ private fun DistributionRow(
     color: androidx.compose.ui.graphics.Color
 ) {
     val fraction = if (total > 0) count.toFloat() / total else 0f
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text("%,d".format(count), style = MaterialTheme.typography.bodySmall, color = color)
         }
         LinearProgressIndicator(

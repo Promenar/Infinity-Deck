@@ -182,7 +182,6 @@ class ProductionReviewUiTest {
         assertThat(tabs).contains("if (expanded) Modifier.verticalScroll(bodyScrollState) else Modifier")
         assertThat(tabs).contains("if (!expanded) bodyScrollState.scrollTo(0)")
         assertThat(tabs).contains("compositeOver")
-        assertThat(tabs).contains("R.string.production_script_scrollable_hint")
     }
 
     @Test fun `内容修订超越已发送否决时界面标签自动退回待审且场重新入队待审`() {

@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,9 +35,8 @@ import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.forReading
-import com.promenar.infinity.ui.theme.infinityDomainColors
 
-/** `production_update` 涉及已锁定制作项时的结构化审批主体：修改理由、逐项字段差异、未锁定附属改动摘要与退回待审提示。 */
+/** `production_update` 涉及已锁定制作项时的结构化审批主体：修改理由、逐项字段差异与未锁定附属改动摘要。 */
 @Composable
 internal fun ProductionLockApprovalBody(
     preview: ApprovalDiffPreview.ProductionLock,
@@ -48,7 +45,6 @@ internal fun ProductionLockApprovalBody(
 ) {
     val preflight = preview.preflight
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
 
     Column(
         modifier = Modifier.testTag("CHAT_APPROVAL_PRODUCTION_LOCK"),
@@ -88,32 +84,6 @@ internal fun ProductionLockApprovalBody(
                 style = MaterialTheme.typography.bodySmall.forReading(),
                 color = scheme.onSurfaceVariant,
             )
-        }
-        if (preflight.showsVisualOrScriptRevertWarning) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = domain.warningContainer.copy(alpha = 0.35f),
-                border = BorderStroke(0.5.dp, domain.warning.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = domain.warning,
-                        modifier = Modifier.padding(top = 1.dp).size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.production_lock_visual_revert_warning),
-                        style = MaterialTheme.typography.bodySmall.forReading(),
-                        color = scheme.onSurface,
-                    )
-                }
-            }
         }
     }
 }

@@ -166,7 +166,6 @@ internal fun RecordingSettingsScreen(
                     item {
                         InfinitySettingsSection(
                             title = stringResource(R.string.recording_asr_section),
-                            footer = stringResource(R.string.recording_refine_section_footer),
                         ) {
                             InfinitySettingsItem(
                                 title = stringResource(R.string.recording_setup_title),

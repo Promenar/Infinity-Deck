@@ -296,40 +296,25 @@ private fun DialogButtons(
         }
         val stacked = cancelText != null && widest > half
         val confirm: @Composable (Modifier) -> Unit = { slot ->
-            Button(
+            InfinityButton(
+                text = confirmText,
                 onClick = onConfirm,
+                variant = if (isDestructive) InfinityButtonVariant.Destructive else InfinityButtonVariant.Primary,
+                size = InfinityButtonSize.Large,
                 enabled = confirmEnabled,
-                modifier = slot.height(DIALOG_BUTTON_HEIGHT).infinityPointerHand(confirmEnabled).then(confirmButtonModifier),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) scheme.error else scheme.primary,
-                    contentColor = if (isDestructive) scheme.onError else scheme.onPrimary,
-                ),
-                shape = CircleShape,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DIALOG_BUTTON_PADDING),
-            ) {
-                Text(confirmText, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+                modifier = slot.height(DIALOG_BUTTON_HEIGHT).then(confirmButtonModifier),
+            )
         }
         val cancel: @Composable (Modifier) -> Unit = { slot ->
             if (cancelText != null) {
-                val dark = scheme.surface.luminance() < 0.5f
-                Button(
+                InfinityButton(
+                    text = cancelText,
                     onClick = onCancel,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Large,
                     enabled = cancelEnabled,
-                    modifier = slot.height(DIALOG_BUTTON_HEIGHT).infinityPointerHand(cancelEnabled).then(cancelButtonModifier),
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (dark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.65f),
-                    ),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (dark) InfinityObsidianDialogChip else scheme.onSurface.copy(alpha = 0.06f),
-                        contentColor = scheme.onSurface,
-                    ),
-                    shape = CircleShape,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DIALOG_BUTTON_PADDING),
-                ) {
-                    Text(cancelText, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                    modifier = slot.height(DIALOG_BUTTON_HEIGHT).then(cancelButtonModifier),
+                )
             }
         }
         if (stacked) {

@@ -8,7 +8,7 @@
     <string name="linux_reach_broken">Environment needs repair</string>
     <string name="linux_reach_unavailable">Unavailable on this device</string>
     <string name="chat_approval_kind_linux_command">Linux command</string>
-    <string name="chat_approval_kind_linux_command_detail">Runs with app permissions; can access app data and the network. Deletions outside the workspace can\'t be undone</string>
+    <string name="chat_approval_kind_linux_command_detail">Can access app data and network. Outside deletes are permanent.</string>
     <string name="chat_tool_full_output">Full output</string>
     <string name="workspace_kind_linux_home">Linux environment</string>
     <string name="workspace_picker_linux_home">Home folder</string>

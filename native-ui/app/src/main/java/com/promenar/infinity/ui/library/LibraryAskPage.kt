@@ -67,17 +67,17 @@ import com.promenar.infinity.domain.library.AskMode
 import com.promenar.infinity.domain.library.AskScope
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.chat.copyToClipboard
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMenuItem
-import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
-import java.util.Locale
 
 /*
  * 问资料结果页：输入中列出本机关键词结果；按搜索键后显示“资料里的答案”（或降级说明）与混排的检索结果。
@@ -165,8 +165,9 @@ internal fun LibraryAskResults(
             val listed = state.listedHits
             val shown = listed.withIndex().filter { state.filter == null || it.value.kind == state.filter }
             val listState = rememberLazyListState()
-            // 头部条目数：提示或答案卡 1 条，筛选行 1 条。
-            val headerCount = 2
+            val showAnswerCard = state.phase != AskPhase.TYPING
+            // 头部条目数：答案卡（仅提交后）+ 筛选行。
+            val headerCount = if (showAnswerCard) 2 else 1
             LaunchedEffect(state.selectedHit) {
                 val selected = state.selectedHit ?: return@LaunchedEffect
                 val position = shown.indexOfFirst { it.index == selected }
@@ -178,18 +179,10 @@ internal fun LibraryAskResults(
                 contentPadding = PaddingValues(top = InfinitySpacing.XSmall, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             ) {
-                item(key = "head") {
-                    Box(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal).animateItem()) {
-                        AnimatedContent(
-                            targetState = state.phase == AskPhase.TYPING,
-                            transitionSpec = { InfinityMotion.fadeThrough() },
-                            label = "library_ask_head",
-                        ) { typing ->
-                            if (typing) {
-                                AskTypingHint(mode)
-                            } else {
-                                AskAnswerCard(state, actions)
-                            }
+                if (showAnswerCard) {
+                    item(key = "head") {
+                        Box(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal).animateItem()) {
+                            AskAnswerCard(state, actions)
                         }
                     }
                 }
@@ -220,21 +213,6 @@ internal fun LibraryAskResults(
     }
 }
 
-@Composable
-private fun AskTypingHint(mode: AskMode?) {
-    val text = when (mode) {
-        AskMode.NO_QUICK_MODEL -> R.string.library_ask_hint_no_quick
-        AskMode.KEYWORD_ONLY -> R.string.library_ask_hint_keyword
-        else -> R.string.library_ask_hint_full
-    }
-    Text(
-        stringResource(text),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.XSmall),
-    )
-}
-
 /** 答案卡：检索中、作答中、完成、失败与两种降级说明共用一张卡。 */
 @Composable
 private fun AskAnswerCard(state: AskUiState, actions: LibraryAskActions) {
@@ -247,7 +225,7 @@ private fun AskAnswerCard(state: AskUiState, actions: LibraryAskActions) {
         modifier = Modifier.fillMaxWidth().testTag(LibraryTags.page("ask_answer")),
     ) {
         Column(
-            Modifier.animateContentSize(InfinityMotion.contentSizeSpec()).padding(start = InfinitySpacing.Large, end = InfinitySpacing.Large, top = InfinitySpacing.Medium, bottom = InfinitySpacing.XSmall),
+            Modifier.animateContentSize(InfinityMotion.contentSizeSpec()).padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium),
             verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         ) {
             when {
@@ -271,10 +249,28 @@ private fun AskAnswerCard(state: AskUiState, actions: LibraryAskActions) {
 
 @Composable
 private fun DegradedBody(title: String, body: String, action: String, onAction: () -> Unit) {
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(body, style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall), horizontalArrangement = Arrangement.End) {
-        InfinityPillButton(text = action, onClick = onAction, tone = InfinityPillTone.PRIMARY, compact = true)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(body, style = MaterialTheme.typography.bodySmall)
+        }
+        InfinityButton(
+            text = action,
+            onClick = onAction,
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Compact,
+        )
     }
 }
 
@@ -322,13 +318,22 @@ private fun AnswerBody(state: AskUiState, actions: LibraryAskActions) {
                 }
                 AskBodyStage.FAILED -> {
                     if (state.answer.isNotEmpty()) AnswerText(state.answer, state.hits.size, actions.onSelect)
-                    Text(askErrorText(state.error), style = MaterialTheme.typography.bodyMedium, color = scheme.error)
-                    Row(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall), horizontalArrangement = Arrangement.End) {
-                        InfinityPillButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+                    ) {
+                        Text(
+                            askErrorText(state.error),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        InfinityButton(
                             text = stringResource(R.string.library_ask_retry),
                             onClick = actions.onRegenerate,
-                            tone = InfinityPillTone.NEUTRAL,
-                            compact = true,
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
                         )
                     }
                 }
@@ -348,14 +353,23 @@ private fun AnswerBody(state: AskUiState, actions: LibraryAskActions) {
 private fun AnswerFooter(state: AskUiState, actions: LibraryAskActions) {
     val scheme = MaterialTheme.colorScheme
     val cited = state.citedHitIndexes.size
-    if (cited > 0) {
-        Text(pluralStringResource(R.plurals.library_ask_answer_basis, cited, cited), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-    }
     Row(
-        Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall),
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small, Alignment.End),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (cited > 0) {
+            Text(
+                pluralStringResource(R.plurals.library_ask_answer_basis, cited, cited),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         if (state.answer.isNotBlank()) {
             AnswerAction(Icons.Rounded.ContentCopy, stringResource(R.string.library_ask_copy)) { actions.onCopy(stripCitations(state.answer)) }
         }
@@ -365,12 +379,12 @@ private fun AnswerFooter(state: AskUiState, actions: LibraryAskActions) {
 
 @Composable
 private fun AnswerAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    InfinityPillButton(
+    InfinityButton(
         text = label,
         onClick = onClick,
-        tone = InfinityPillTone.NEUTRAL,
+        variant = InfinityButtonVariant.Surface,
+        size = InfinityButtonSize.Compact,
         icon = icon,
-        compact = true,
     )
 }
 
@@ -556,11 +570,10 @@ private fun kindIcon(kind: AskHitKind): ImageVector = when (kind) {
 @Composable
 private fun MatchTag(hit: AskHit) {
     val scheme = MaterialTheme.colorScheme
-    val score = hit.similarity?.let { String.format(Locale.ROOT, "%.2f", it) }
     val (label, container, content) = when (hit.match) {
         AskMatch.BOTH -> Triple(stringResource(R.string.library_ask_match_both), scheme.primary.copy(alpha = 0.14f), scheme.primary)
         AskMatch.SEMANTIC -> Triple(
-            score?.let { stringResource(R.string.library_ask_match_semantic, it) } ?: stringResource(R.string.library_ask_match_semantic, "").trim(),
+            stringResource(R.string.library_ask_match_semantic),
             scheme.tertiary.copy(alpha = 0.14f),
             scheme.tertiary,
         )

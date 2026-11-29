@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,46 +25,31 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.common.InfinityScrollingLine
-import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.forReading
-import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.keepCjkTailTogether
 
 /** ComfyUI 工作流/提交器脚本管理审批正文（必经一次性审批，严格匹配已确认 v3 原型）。 */
 @Composable
 internal fun ComfyManagementApprovalBody(
     preview: ApprovalDiffPreview.ComfyManagement,
-    toolName: String,
+    @Suppress("UNUSED_PARAMETER") toolName: String,
     pending: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("CHAT_APPROVAL_COMFY_MANAGEMENT")) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (pending) stringResource(R.string.chat_approval_title_required, preview.title) else preview.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (preview.isDeletion) scheme.error else scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            SelectionContainer {
-                Text(
-                    text = toolName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            Text(
+                text = if (pending) stringResource(R.string.chat_approval_title_required, preview.title) else preview.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (preview.isDeletion) scheme.error else scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         if (preview.reason.isNotBlank()) AgentConfigReason(preview.reason)
         ComfyApprovalDetailTable(preview.rows.map { it.first to AnnotatedString(it.second) })
@@ -77,53 +60,22 @@ internal fun ComfyManagementApprovalBody(
 @Composable
 internal fun ComfyFixedOverrideApprovalBody(
     preview: ApprovalDiffPreview.ComfyFixedOverride,
-    toolName: String,
+    @Suppress("UNUSED_PARAMETER") toolName: String,
     pending: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
     val preflight = preview.preflight
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("CHAT_APPROVAL_COMFY_FIXED_OVERRIDE")) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val title = stringResource(R.string.comfy_override_approval_title)
-            InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            SelectionContainer {
-                Text(
-                    text = toolName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            color = domain.warningContainer,
-            border = BorderStroke(0.6.dp, domain.onWarningContainer.copy(alpha = 0.25f)),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(Icons.Rounded.Science, null, tint = domain.onWarningContainer, modifier = Modifier.size(18.dp))
-                Text(
-                    text = stringResource(R.string.comfy_override_approval_banner, preflight.diffs.size).keepCjkTailTogether(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = domain.onWarningContainer,
-                )
-            }
+        val title = stringResource(R.string.comfy_override_approval_title)
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            Text(
+                text = if (pending) stringResource(R.string.chat_approval_title_required, title) else title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         if (preflight.reason.isNotBlank()) AgentConfigReason(preflight.reason)
         val rows = buildList {

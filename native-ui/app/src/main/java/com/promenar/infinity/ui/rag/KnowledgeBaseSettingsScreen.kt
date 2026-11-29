@@ -175,7 +175,6 @@ internal fun KnowledgeBaseSettingsContent(
 
             InfinitySettingsSection(
                 title = stringResource(R.string.settings_ia_section_models),
-                footer = stringResource(R.string.settings_ia_models_footer),
             ) {
                 val unset = stringResource(R.string.settings_ia_model_unset)
                 InfinityValueRow(
@@ -217,7 +216,6 @@ internal fun KnowledgeBaseSettingsContent(
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.memory_state_title),
-                    description = stringResource(R.string.settings_ia_extra_call),
                     icon = Icons.AutoMirrored.Rounded.EventNote,
                     checked = config.memoryStateExtractionEnabled,
                     onCheckedChange = { value -> actions.onConfigChanged { copy(memoryStateExtractionEnabled = value) } },
@@ -226,7 +224,6 @@ internal fun KnowledgeBaseSettingsContent(
                 )
                 SettingsToggle(
                     title = stringResource(R.string.kg_session_extraction_title),
-                    description = stringResource(R.string.settings_ia_extra_call),
                     icon = Icons.Rounded.Share,
                     checked = config.kgSessionExtractionEnabled,
                     onCheckedChange = { value -> actions.onConfigChanged { copy(kgSessionExtractionEnabled = value) } },
@@ -265,19 +262,27 @@ private fun RetrievalDepthControl(config: RagConfiguration, onSelect: (Retrieval
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = InfinitySpacing.RowHorizontal),
         )
+        val selectedChoice = selectedRetrievalDepthChoice(config)
         InfinitySegmentedControl(
             segments = segments,
-            selected = selectedRetrievalDepthChoice(config),
+            selected = selectedChoice,
             onSelect = { choice -> (choice as? RetrievalDepthChoice.Level)?.let { onSelect(it.depth) } },
             fillWidth = true,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
             modifier = Modifier.testTag("kb_depth_control"),
         )
         Text(
-            text = stringResource(
-                R.string.settings_ia_depth_values,
-                config.memoryLimit, config.docLimit, config.rerankTopK, config.rerankFinalK,
-            ),
+            text = if (selectedChoice == RetrievalDepthChoice.Custom) {
+                stringResource(
+                    R.string.settings_ia_depth_values,
+                    config.memoryLimit, config.docLimit, config.rerankTopK, config.rerankFinalK,
+                )
+            } else {
+                stringResource(
+                    R.string.settings_retrieval_depth_summary,
+                    config.memoryLimit, config.docLimit,
+                )
+            },
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier

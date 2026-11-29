@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +66,9 @@ import com.promenar.infinity.startup.StartupScopeKind
 import com.promenar.infinity.startup.StartupStep
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -289,14 +291,15 @@ fun StartupIssuesSheetContent(
         }
         if (rows.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-                Button(
+                InfinityButton(
+                    text = stringResource(R.string.startup_issues_diagnose),
                     onClick = onDiagnose,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Large,
                     enabled = canDiagnose,
+                    icon = Icons.Rounded.AutoAwesome,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(StartupIssuesTags.DIAGNOSE),
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.startup_issues_diagnose), modifier = Modifier.padding(start = InfinitySpacing.Small))
-                }
+                )
                 if (!canDiagnose) {
                     Text(stringResource(R.string.startup_issues_diagnose_unavailable), style = InfinityTypography.bodySmall, color = colors.onSurfaceVariant)
                 }

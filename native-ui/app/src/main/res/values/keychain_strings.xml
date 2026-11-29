@@ -50,7 +50,6 @@
     <string name="keychain_prop_key_type">Type</string>
     <string name="keychain_prop_fingerprint">Fingerprint</string>
     <string name="keychain_prop_passphrase">Passphrase</string>
-    <string name="keychain_prop_public_key">Public key</string>
     <string name="keychain_git_via_github">GitHub browser sign-in</string>
     <string name="keychain_git_via_token">Token added manually</string>
     <string name="keychain_status_ok">Usable</string>
@@ -111,10 +110,8 @@
     <string name="keychain_show_value">Show</string>
     <string name="keychain_hide_value">Hide</string>
     <string name="keychain_generate">Generate password</string>
-    <string name="keychain_close">Close</string>
     <string name="keychain_invalid_url">Invalid address</string>
     <string name="keychain_save_failed">Couldn’t save</string>
-    <string name="keychain_saved">Saved to keychain</string>
     <string name="keychain_settings_entry_count_zero">No entries</string>
     <plurals name="keychain_settings_entry_count">
         <item quantity="one">%d entry</item>

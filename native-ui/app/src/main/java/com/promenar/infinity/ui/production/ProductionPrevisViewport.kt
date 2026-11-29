@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +71,7 @@ import com.promenar.infinity.data.production.PrevisVideoEncoder
 import com.promenar.infinity.data.production.PrevisVideoResult
 import com.promenar.infinity.data.production.decodePrevisDataUrl
 import com.promenar.infinity.data.production.totalDurationSeconds
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -626,19 +626,13 @@ internal fun PermanentCutTransportBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.SkipPrevious,
+            contentDescription = stringResource(R.string.p3_previs_prev_shot),
             onClick = onPrev,
             enabled = canPrev,
-            modifier = Modifier
-                .size(40.dp)
-                .testTag(ProductionCutTags.PREV_CLIP),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = stringResource(R.string.p3_previs_prev_shot),
-                tint = if (canPrev) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-            )
-        }
+            modifier = Modifier.testTag(ProductionCutTags.PREV_CLIP),
+        )
         Surface(
             onClick = onTogglePlay,
             enabled = playEnabled,
@@ -676,19 +670,13 @@ internal fun PermanentCutTransportBar(
                 )
             }
         }
-        IconButton(
+        InfinityIconButton(
+            icon = Icons.Rounded.SkipNext,
+            contentDescription = stringResource(R.string.p2_next_clip),
             onClick = onNext,
             enabled = canNext,
-            modifier = Modifier
-                .size(40.dp)
-                .testTag(ProductionCutTags.NEXT_CLIP),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = stringResource(R.string.p2_next_clip),
-                tint = if (canNext) scheme.onSurface else scheme.onSurface.copy(alpha = 0.34f),
-            )
-        }
+            modifier = Modifier.testTag(ProductionCutTags.NEXT_CLIP),
+        )
         Spacer(Modifier.weight(1f))
         Text(
             text = formatTimecodeRatio(currentTimeSeconds, totalDurationSeconds),

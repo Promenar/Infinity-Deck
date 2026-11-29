@@ -1,8 +1,6 @@
 package com.promenar.infinity.ui.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -46,14 +42,17 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.repository.DailyTokenStats
 import com.promenar.infinity.domain.repository.SessionTokenUsage
 import com.promenar.infinity.ui.common.ConfirmDialog
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -116,20 +115,16 @@ internal fun TokenUsageScreenContent(
                 .padding(contentPadding),
         ) {
         state.error?.let { error ->
-            Text(
-                text = stringResource(
+            TokenUsageErrorBanner(
+                message = stringResource(
                     when (error) {
                         TokenStatsErrorCode.LOAD_FAILED -> R.string.token_load_failed
                         TokenStatsErrorCode.CLEAR_FAILED -> R.string.token_clear_failed
                     },
                 ),
-                color = MaterialTheme.colorScheme.error,
+                onRetry = onRetry,
+                modifier = Modifier.padding(bottom = 12.dp),
             )
-            InfinityRetryButton(
-                onClick = onRetry,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         if (state.operation == TokenStatsOperation.LOADING) {
@@ -148,8 +143,11 @@ internal fun TokenUsageScreenContent(
             GlobalStatsCard(state)
 
             if (state.mediaUsageUnavailable) {
-                Text(stringResource(R.string.media_usage_load_failed), color = MaterialTheme.colorScheme.error)
-                InfinityRetryButton(onClick = onRetryMediaUsage)
+                TokenUsageErrorBanner(
+                    message = stringResource(R.string.media_usage_load_failed),
+                    onRetry = onRetryMediaUsage,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
             }
             if (state.mediaUsage.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(20.dp))
@@ -196,7 +194,6 @@ internal fun TokenUsageScreenContent(
                 InfinitySettingsSection(title = stringResource(R.string.token_top_sessions)) {
                     state.topSessions.forEachIndexed { index, session -> SessionRankingRow(index + 1, session) }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
             }
 
             if (state.dailyTrend.isNotEmpty()) {
@@ -210,7 +207,6 @@ internal fun TokenUsageScreenContent(
                 InfinitySettingsSection(title = stringResource(R.string.token_by_model)) {
                     state.modelBreakdown.forEach { model -> ModelBreakdownRow(model) }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
             }
 
             if (state.globalInput == 0L && state.globalOutput == 0L) {
@@ -231,9 +227,13 @@ internal fun TokenUsageScreenContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
         if (state.operation != TokenStatsOperation.LOADING) {
+            val precededBySection = !(state.globalInput == 0L && state.globalOutput == 0L) &&
+                (state.modelBreakdown.isNotEmpty() ||
+                    (state.dailyTrend.isEmpty() && (state.topSessions.isNotEmpty() || state.categoryBreakdown.isNotEmpty())))
+            if (!precededBySection) {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
             InfinitySettingsSection(title = stringResource(R.string.settings_retrieval_data_section)) {
                 InfinitySettingsItem(
                     icon = Icons.Rounded.DeleteOutline,
@@ -245,6 +245,38 @@ internal fun TokenUsageScreenContent(
             }
         }
         }
+    }
+}
+
+@Composable
+private fun TokenUsageErrorBanner(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(scheme.error.copy(alpha = 0.08f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        InfinityButton(
+            text = stringResource(R.string.shared_btn_retry),
+            onClick = onRetry,
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Compact,
+            icon = Icons.Rounded.Refresh,
+        )
     }
 }
 

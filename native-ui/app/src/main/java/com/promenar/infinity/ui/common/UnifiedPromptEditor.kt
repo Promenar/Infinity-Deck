@@ -35,11 +35,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.Title
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -427,13 +424,13 @@ private fun PromptEditorTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.prompt_editor_cd_close),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        InfinityIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.prompt_editor_cd_close),
+            onClick = onBack,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(48.dp),
+        )
         InfinityHeaderTitle(
             text = title,
             style = MaterialTheme.typography.titleLarge,
@@ -456,8 +453,9 @@ private fun PromptEditorTopBar(
 @Composable
 private fun PromptSaveButton(isSaving: Boolean, onSave: () -> Unit, modifier: Modifier = Modifier) {
     val savingDescription = stringResource(R.string.shared_loading)
-    Button(
+    InfinityButton(
         onClick = onSave,
+        variant = InfinityButtonVariant.Primary,
         modifier = modifier
             .heightIn(min = 48.dp)
             .testTag(UiTags.PROMPT_EDITOR_SAVE)
@@ -619,9 +617,13 @@ private fun PromptEditorToolbar(
 
 @Composable
 private fun ToolbarButton(icon: ImageVector, @StringRes description: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(imageVector = icon, contentDescription = stringResource(description), modifier = Modifier.size(22.dp))
-    }
+    InfinityIconButton(
+        icon = icon,
+        contentDescription = stringResource(description),
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+    )
 }
 
 private fun TextFieldState.applyPromptEdit(build: (String, Int, Int) -> PromptTextEdit) {

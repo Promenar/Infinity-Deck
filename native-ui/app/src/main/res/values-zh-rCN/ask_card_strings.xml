@@ -7,7 +7,6 @@
     <string name="ask_card_tab_done">已回答</string>
     <string name="ask_card_single_hint">单选</string>
     <string name="ask_card_multi_hint">可多选</string>
-    <string name="ask_card_other_hint">都不合适？在下方输入框写下你的回答</string>
     <string name="ask_card_skip">跳过提问</string>
     <string name="ask_card_next">下一题</string>
     <string name="ask_card_submit">提交回答</string>

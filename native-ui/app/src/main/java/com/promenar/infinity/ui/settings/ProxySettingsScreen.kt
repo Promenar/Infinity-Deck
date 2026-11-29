@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,9 +37,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Public
@@ -47,12 +47,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -116,6 +114,9 @@ import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -125,8 +126,8 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
-import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.production.ProductionStatusChip
@@ -229,30 +230,24 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
         title = stringResource(R.string.proxy_title),
         onBack = onBack,
         actions = {
-            IconButton(
+            InfinityIconButton(
+                icon = Icons.Rounded.Speed,
+                contentDescription = stringResource(R.string.proxy_action_test_latency),
                 onClick = viewModel::testAllLatency,
                 enabled = enabledCount > 0 && !state.testingLatency,
+                variant = InfinityIconButtonVariant.Ghost,
                 modifier = Modifier.testTag(ProxyTags.ACTION_TEST_LATENCY),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Speed,
-                    contentDescription = stringResource(R.string.proxy_action_test_latency),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            IconButton(
+            )
+            InfinityIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.proxy_action_add_nodes),
                 onClick = {
                     viewModel.clearImportError()
                     showImportSheet = true
                 },
+                variant = InfinityIconButtonVariant.Ghost,
                 modifier = Modifier.testTag(ProxyTags.ACTION_ADD_NODES),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.proxy_action_add_nodes),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            )
         },
     ) { contentPadding ->
         Box(Modifier.fillMaxSize()) {
@@ -427,9 +422,7 @@ internal fun ProxySettingsContent(
             ) {
                 SettingsToggle(
                     title = stringResource(R.string.proxy_enable),
-                    description = stringResource(
-                        if (state.available) R.string.proxy_enable_desc else R.string.proxy_unavailable_desc,
-                    ),
+                    description = if (state.available) null else stringResource(R.string.proxy_unavailable_desc),
                     checked = state.available && settings.enabled,
                     enabled = state.available,
                     onCheckedChange = actions.onEnabledChange,
@@ -596,28 +589,9 @@ internal fun ProxySettingsContent(
         }
 
         item("scope") {
-            InfinitySettingsSection(title = stringResource(R.string.proxy_section_scope)) {
-                InfinitySettingsRowLayout(
-                    icon = Icons.Rounded.Dns,
-                    title = stringResource(R.string.proxy_scope_providers_title),
-                    subtitle = stringResource(R.string.proxy_scope_providers_desc),
-                    subtitleMaxLines = 2,
-                )
-                InfinityGroupDivider()
-                InfinitySettingsRowLayout(
-                    icon = Icons.Rounded.Language,
-                    title = stringResource(R.string.proxy_scope_browser_title),
-                    subtitle = stringResource(R.string.proxy_scope_browser_desc),
-                    subtitleMaxLines = 2,
-                )
-                InfinityGroupDivider()
-                InfinitySettingsRowLayout(
-                    icon = Icons.Rounded.Terminal,
-                    title = stringResource(R.string.proxy_scope_linux_title),
-                    subtitle = stringResource(R.string.proxy_scope_linux_desc),
-                    subtitleMaxLines = 2,
-                )
-            }
+            InfinityTypographicFootnote(
+                text = stringResource(R.string.proxy_scope_summary_footnote),
+            )
         }
 
         item("bottom_space") { Spacer(Modifier.height(24.dp)) }
@@ -652,6 +626,7 @@ internal fun ProxySettingsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProxyStatusCard(
     state: ProxySettingsUiState,
@@ -700,7 +675,7 @@ private fun ProxyStatusCard(
             stringResource(R.string.proxy_active_outbound, activeNode.name)
         proxyState.fallbackReason != null -> proxyState.fallbackReason
         activeNode != null -> stringResource(R.string.proxy_active_outbound, activeNode.name)
-        else -> stringResource(R.string.proxy_nodes_empty_desc)
+        else -> stringResource(R.string.proxy_status_empty_hint)
     }
 
     Surface(
@@ -719,9 +694,10 @@ private fun ProxyStatusCard(
             ) {
                 Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(statusLabel, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                         ProductionStatusChip(modeLabel, ProductionTone.INFO)
@@ -746,31 +722,6 @@ private fun ProxyStatusCard(
                             color = if (proxyState.error != null) scheme.error else scheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = proxyState.running && proxyState.listenPort != null,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                proxyState.listenPort?.let { port ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (domain.isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        InfinityMetaLine(
-                            segments = listOf(
-                                stringResource(R.string.proxy_loopback_addr, port),
-                                stringResource(R.string.proxy_loopback_protocol),
-                            ),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 2,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         )
                     }
                 }
@@ -859,27 +810,31 @@ private fun ProxySubscriptionRow(
         modifier = Modifier.testTag(ProxyTags.subscription(subscription.id)),
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onRefresh, enabled = !refreshing) {
+                InfinityIconButton(
+                    onClick = onRefresh,
+                    enabled = !refreshing,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    contentDescription = stringResource(R.string.proxy_subscription_refresh_cd),
+                ) {
                     if (refreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.proxy_subscription_refresh_cd),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
                     }
                 }
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.proxy_subscription_more_cd),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.proxy_subscription_more_cd),
+                        onClick = { menuExpanded = true },
+                        variant = InfinityIconButtonVariant.Ghost,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     InfinityDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -912,24 +867,29 @@ private fun ProxySubscriptionRow(
 
 @Composable
 private fun ProxyEmptyNodesCard(onImport: () -> Unit) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(ProxyTags.EMPTY_NODES),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = stringResource(R.string.proxy_nodes_empty_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.proxy_nodes_empty_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(2.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.proxy_nodes_empty_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.proxy_nodes_empty_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         InfinityPillButton(
             text = stringResource(R.string.proxy_nodes_empty_action),
             onClick = onImport,
@@ -1180,17 +1140,14 @@ private fun ProxyNodeRow(
 
             if (!fallbackMode) {
                 Box {
-                    IconButton(
+                    InfinityIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.proxy_node_more_cd),
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.proxy_node_more_cd),
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Compact,
+                        tint = scheme.onSurfaceVariant,
+                    )
                     InfinityDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },

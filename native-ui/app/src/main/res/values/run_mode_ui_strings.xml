@@ -8,7 +8,7 @@
     <string name="run_mode_chip_unavailable_cd">Run mode: %1$s, environment unavailable</string>
     <string name="run_mode_linux_desc">Full command line; can install packages</string>
     <string name="run_mode_builtin_desc">Limited tools; can\'t install packages</string>
-    <string name="run_mode_switch_note">Switching doesn\'t move files. In Linux, session files are at /home/session</string>
+    <string name="run_mode_switch_note">Switching modes does not move existing files.</string>
     <string name="run_mode_select_title">Choose a run mode</string>
     <string name="run_mode_unavailable_title">Linux unavailable</string>
     <string name="run_mode_unavailable_body">%1$s Fix it before running commands</string>
@@ -26,10 +26,10 @@
     <string name="run_mode_working_reset">Resetting Linux…</string>
     <string name="run_mode_working_export">Exporting…</string>
     <string name="run_mode_repair_failed_title">Can\'t repair without data loss</string>
-    <string name="run_mode_repair_failed_body">Resetting erases the Linux system and /root; /home/session is kept</string>
+    <string name="run_mode_repair_failed_body">Resetting erases Linux and personal files; session files stay.</string>
     <string name="run_mode_rebuild_failed_title">Linux can\'t be rebuilt</string>
     <string name="run_mode_rebuild_failed_body">Export the projects under /root if you need them, then switch to built-in mode.</string>
-    <string name="run_mode_loss_summary">Deletes the Linux system (%1$s), /root (%2$s) and other home folders (%3$s).</string>
+    <string name="run_mode_loss_summary">Deletes system (%1$s), home (%2$s), and other folders (%3$s). Session files stay.</string>
     <plurals name="run_mode_loss_packages">
         <item quantity="one">%1$d installed package</item>
         <item quantity="other">%1$d installed packages</item>
@@ -39,11 +39,11 @@
         <item quantity="other">%1$d locations couldn\'t be read and aren\'t counted</item>
     </plurals>
     <string name="run_mode_action_reset">Reset Linux</string>
-    <string name="run_mode_action_export">Export projects under /root…</string>
+    <string name="run_mode_action_export">Export Linux home files…</string>
     <string name="run_mode_export_private">Export to session folder</string>
     <string name="run_mode_export_external">Choose a folder…</string>
     <string name="run_mode_reset_confirm_title">Reset Linux?</string>
-    <string name="run_mode_reset_confirm_message">Installed packages and projects under /root are deleted and can\'t be restored. /home/session is kept.</string>
+    <string name="run_mode_reset_confirm_message">Installed packages and Linux home files will be permanently deleted. Session files stay.</string>
     <string name="run_mode_export_done_title">Export finished</string>
     <string name="run_mode_export_partial_title">Some files weren\'t exported</string>
     <plurals name="run_mode_export_files">
@@ -64,7 +64,7 @@
     <string name="run_mode_switch_failed">Couldn\'t switch the run mode. Try again.</string>
     <string name="run_mode_action_failed">Couldn\'t finish. Try again.</string>
     <string name="run_mode_startup_action">Fix</string>
-    <string name="run_mode_folder_real_path_only">Linux conversations can only add folders by device path.</string>
+    <string name="run_mode_folder_real_path_only">Linux chats require a storage path.</string>
     <string name="run_mode_folder_need_all_files">Allow all-files access to add a device folder.</string>
     <string name="run_mode_folder_mode_required">Choose a run mode before adding folders.</string>
     <string name="run_mode_folder_saf_hidden">Hidden in Linux</string>

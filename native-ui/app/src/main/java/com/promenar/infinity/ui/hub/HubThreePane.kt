@@ -6,7 +6,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -34,13 +33,15 @@ import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Start
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -484,7 +485,7 @@ internal fun HubThreePaneLayout(
 /** 会话顶栏左键：三列时“←|”展开会话，展开后“|→”还原三列。 */
 @Composable
 internal fun HubExpandButton(expanded: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(HubThreePaneTags.EXPAND)) {
+    InfinityIconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(HubThreePaneTags.EXPAND)) {
         Icon(
             imageVector = Icons.Rounded.Start,
             contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),
@@ -521,25 +522,19 @@ internal fun HubSessionStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(6.dp))
-        IconButton(
+        InfinityIconButton(
             onClick = onOpenList,
+            variant = InfinityIconButtonVariant.Surface,
+            size = InfinityIconButtonSize.Compact,
             enabled = enabled,
             modifier = Modifier
                 .size(32.dp)
-                .border(
-                    width = 0.75.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f),
-                    shape = RoundedCornerShape(10.dp),
-                )
                 .testTag(HubThreePaneTags.STRIP_OPEN_LIST),
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ViewSidebar,
                 contentDescription = stringResource(R.string.hub_strip_open_list),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 // 侧栏图标的窄栏画在左侧，与会话条所在一致。
                 modifier = Modifier
                     .size(17.dp)
@@ -887,10 +882,12 @@ internal fun HubPaneEmpty(
             Spacer(Modifier.height(16.dp))
             var menuOpen by remember { mutableStateOf(false) }
             Box {
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(R.string.hub_new_chat),
                     onClick = { if (agents.isEmpty()) onRequestAdd() else menuOpen = true },
+                    variant = InfinityButtonVariant.AccentSurface,
                     modifier = Modifier.testTag(HubThreePaneTags.EMPTY_NEW_CHAT),
-                ) { Text(stringResource(R.string.hub_new_chat)) }
+                )
                 HubNewChatMenu(
                     expanded = menuOpen,
                     onDismiss = { menuOpen = false },

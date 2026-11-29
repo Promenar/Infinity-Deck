@@ -11,7 +11,7 @@
     <string name="onboarding_linux_space">%1$s free · needs about %2$s</string>
     <string name="onboarding_linux_install">Install and continue</string>
     <string name="onboarding_linux_skip">Skip for now</string>
-    <string name="onboarding_linux_background_note">Installs in the background. You can also install it later in Settings › Linux</string>
+    <string name="onboarding_linux_background_note">Installs in background; available later in Settings</string>
     <string name="onboarding_linux_capsule_running">Linux %1$d%%</string>
     <string name="onboarding_linux_capsule_preparing">Installing Linux</string>
     <string name="onboarding_linux_capsule_stopped">Linux stopped</string>
@@ -56,14 +56,14 @@
     <string name="local_inference_release_unavailable">This version doesn\'t support local models. Choose a cloud provider.</string>
 
     <string name="onboarding_model_title">Choose a model</string>
-    <string name="onboarding_model_desc">Picking a model marked “Needs check” sends one test request</string>
+    <string name="onboarding_model_desc">You can switch models anytime</string>
     <string name="onboarding_model_loading">Fetching models…</string>
     <string name="onboarding_model_tag_chat">Chat</string>
     <string name="onboarding_model_tag_reasoning">Reasoning</string>
     <string name="onboarding_model_tag_unknown">Needs check</string>
     <string name="onboarding_model_tag_checking">Checking</string>
     <string name="onboarding_model_tag_failed">Failed</string>
-    <string name="onboarding_model_hidden">%1$d non-chat models hidden (embedding, image…)</string>
+    <string name="onboarding_model_hidden">%1$d non-chat models hidden</string>
     <string name="onboarding_model_use">Use this model</string>
     <string name="onboarding_model_empty">No chat models found. Refresh or reconnect</string>
     <string name="onboarding_model_refresh">Refresh list</string>
@@ -81,8 +81,8 @@
     <string name="onboarding_agent_summary_env">Runs in</string>
     <string name="onboarding_agent_env_linux">Linux</string>
     <string name="onboarding_agent_env_builtin">Built-in</string>
-    <string name="onboarding_agent_env_installing">Built-in · switches to Linux once installed</string>
-    <string name="onboarding_agent_env_stopped">Built-in (Linux install stopped)</string>
+    <string name="onboarding_agent_env_installing">Built-in (Linux installing)</string>
+    <string name="onboarding_agent_env_stopped">Built-in (Linux stopped)</string>
     <string name="onboarding_agent_action">Create agent</string>
     <string name="onboarding_agent_creating">Creating…</string>
 

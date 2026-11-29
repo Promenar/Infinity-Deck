@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="github_login_section">GitHub</string>
     <string name="github_login_title">Sign in to GitHub in browser</string>
-    <string name="github_login_entry_footer">Replaces any existing github.com token</string>
     <string name="github_login_requesting">Getting an authorization code…</string>
     <string name="github_login_instructions">Open %1$s in your browser and enter this code.</string>
     <string name="github_login_code_note">Code valid for 15 minutes</string>
@@ -20,7 +18,7 @@
     <string name="github_login_denied_title">You declined authorization</string>
     <string name="github_login_denied_detail">Try again to get a new code</string>
     <string name="github_login_disabled_title">Device sign-in is off</string>
-    <string name="github_login_disabled_detail">Enable Device Flow in the OAuth App settings, then try again</string>
+    <string name="github_login_disabled_detail">Browser sign-in isn\'t enabled for this app. Use a token instead.</string>
     <string name="github_login_network_title">Can’t reach GitHub</string>
     <string name="github_login_network_detail">Check your connection and try again.</string>
     <string name="github_login_invalid_title">Unexpected response from GitHub</string>

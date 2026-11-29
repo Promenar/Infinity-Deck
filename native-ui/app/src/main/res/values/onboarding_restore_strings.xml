@@ -3,11 +3,11 @@
     <string name="onboarding_restore_entry_title">Restore from backup</string>
     <string name="onboarding_restore_entry_subtitle">Import a backup and skip setup</string>
     <string name="onboarding_restore_sheet_title">Restore from backup</string>
-    <string name="onboarding_restore_sheet_desc">Replaces current agents, providers and settings, then restarts</string>
+    <string name="onboarding_restore_sheet_desc">Replaces current data and restarts</string>
     <string name="onboarding_restore_source_file">Choose a backup file</string>
     <string name="onboarding_restore_source_file_desc">.iwb file</string>
     <string name="onboarding_restore_source_webdav">Restore from WebDAV</string>
-    <string name="onboarding_restore_source_webdav_desc">Enter your server to list cloud backups</string>
+    <string name="onboarding_restore_source_webdav_desc">Cloud server</string>
     <string name="onboarding_restore_webdav_list">List backups</string>
     <string name="onboarding_restore_webdav_backups">Cloud backups</string>
     <string name="onboarding_restore_webdav_empty">No backups on this server</string>
@@ -15,7 +15,7 @@
     <string name="onboarding_restore_confirm_title">Restore this backup?</string>
     <string name="onboarding_restore_meta_version">From version %1$s</string>
     <string name="onboarding_restore_keys_missing">Keys not included</string>
-    <string name="onboarding_restore_encrypted_hint">Encrypted. Requires the export password</string>
+    <string name="onboarding_restore_encrypted_hint">Encrypted · Password required</string>
     <string name="onboarding_restore_unknown_hint">Encryption unknown</string>
     <string name="onboarding_restore_confirm">Restore and restart</string>
     <string name="onboarding_restore_change">Choose another</string>

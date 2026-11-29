@@ -5,7 +5,7 @@
     <string name="ltm_search_placeholder">搜索记忆</string>
     <string name="ltm_section_switch">记忆</string>
     <string name="ltm_enabled">允许智能体主动记忆</string>
-    <string name="ltm_enabled_desc">记忆每轮加入提示词</string>
+    <string name="ltm_enabled_desc">每轮对话自动参考这些记忆</string>
     <string name="ltm_switch_footer">隔离会话的记忆只属于该会话</string>
     <string name="ltm_empty">还没有记忆</string>
     <string name="ltm_search_empty">没有匹配的记忆</string>

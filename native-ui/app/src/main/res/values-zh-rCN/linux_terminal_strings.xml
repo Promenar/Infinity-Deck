@@ -6,7 +6,7 @@
     <string name="linux_terminal_workspace_untitled">未命名会话</string>
     <string name="linux_terminal_tab">终端 %1$d</string>
     <string name="linux_terminal_tab_exited">终端 %1$d · 已退出</string>
-    <string name="linux_terminal_job_tab">智能体任务 #%1$d · 只读</string>
+    <string name="linux_terminal_job_tab">任务 #%1$d</string>
     <string name="linux_terminal_new">新建终端</string>
     <string name="linux_terminal_close">关闭当前页签</string>
     <string name="linux_terminal_close_title">关闭终端 %1$d？</string>
@@ -53,7 +53,7 @@
     <string name="linux_output_runtime_termux">Termux</string>
     <string name="linux_output_runtime_ssh">SSH</string>
     <string name="linux_output_runtime_python">内置 Python</string>
-    <string name="linux_output_sizes">stdout %1$s · stderr %2$s</string>
+    <string name="linux_output_sizes">输出 %1$s · 错误 %2$s</string>
     <string name="linux_output_size_log">日志 %1$s</string>
     <string name="linux_output_size_log_name">日志</string>
     <string name="linux_output_segment_merged">合并</string>
@@ -65,7 +65,7 @@
     <string name="linux_output_search_previous">上一个匹配</string>
     <string name="linux_output_search_next">下一个匹配</string>
     <string name="linux_output_truncated_tail">%1$s 仅保留最后 %2$s 字符（原始 %3$s）</string>
-    <string name="linux_output_truncated_summary">失败摘要：%1$s 仅保留最后 %2$s 字符（原始 %3$s）</string>
+    <string name="linux_output_truncated_summary">%1$s 仅保留末尾 %2$s / %3$s 字符</string>
     <string name="linux_output_truncated_log">仅显示日志最后 %1$s 字符</string>
     <string name="linux_output_truncated_log_path">仅显示日志最后 %1$s 字符 · 完整日志：%2$s</string>
     <string name="linux_output_footer_complete">— 完整输出 · %1$s 字节 —</string>

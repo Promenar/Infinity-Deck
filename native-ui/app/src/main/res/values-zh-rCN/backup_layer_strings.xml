@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_layer_core">核心</string>
-    <string name="backup_layer_core_desc">设置、提供商、智能体与提示词历史、主动记忆、头像、技能包</string>
+    <string name="backup_layer_core_desc">设置、提供商、智能体、记忆与技能</string>
     <string name="backup_layer_knowledge_desc">知识库文档与标签</string>
     <string name="backup_layer_sessions_desc">会话、消息、产物与任务记录</string>
     <string name="backup_layer_files">工作区文件</string>
-    <string name="backup_layer_files_desc">会话工作区文件，不含文件夹工作区</string>
+    <string name="backup_layer_files_desc">会话内工作区文件（不含外部文件夹）</string>
     <string name="backup_layer_keys_desc">API Key 等密钥，需加密</string>
     <string name="backup_layer_always">始终包含</string>
     <string name="backup_layer_size">约 %1$s</string>
@@ -14,8 +14,7 @@
     <string name="backup_layer_separator">、</string>
     <string name="backup_layer_summary">%1$s · 约 %2$s</string>
     <string name="backup_encrypt_required">包含密钥时必须加密</string>
-    <string name="backup_layers_footer">恢复只替换包内内容，其余保留本机数据</string>
-    <string name="backup_layers_footer_estimate">预计约 %1$s · 恢复只替换包内内容，其余保留本机数据</string>
+    <string name="backup_layers_footer">恢复仅替换包内包含的项目。</string>
     <string name="backup_export_result_title">备份完成</string>
     <plurals name="backup_export_result_skipped">
         <item quantity="other">%d 项没有备份</item>

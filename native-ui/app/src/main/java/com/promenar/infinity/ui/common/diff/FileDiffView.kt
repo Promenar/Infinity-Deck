@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.ViewStream
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -209,15 +209,15 @@ private fun FileDiffHeader(
         DiffCounts(model, if (model.fileName == null) Modifier.weight(1f) else Modifier)
         if (showModeToggle) {
             val toSideBySide = mode == FileDiffViewMode.UNIFIED
-            IconButton(onClick = onToggleMode, modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget)) {
-                Icon(
-                    imageVector = if (toSideBySide) Icons.Rounded.VerticalSplit else Icons.Rounded.ViewStream,
-                    contentDescription = stringResource(
-                        if (toSideBySide) R.string.file_diff_switch_to_side_by_side else R.string.file_diff_switch_to_unified,
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            InfinityIconButton(
+                icon = if (toSideBySide) Icons.Rounded.VerticalSplit else Icons.Rounded.ViewStream,
+                contentDescription = stringResource(
+                    if (toSideBySide) R.string.file_diff_switch_to_side_by_side else R.string.file_diff_switch_to_unified,
+                ),
+                onClick = onToggleMode,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget),
+            )
         }
     }
 }

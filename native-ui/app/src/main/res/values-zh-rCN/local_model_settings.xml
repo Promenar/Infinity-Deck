@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="local_models_inference">本地推理</string>
+    <string name="local_models_backend_gpu">GPU 加速</string>
+    <string name="local_models_backend_cpu">CPU 运行</string>
     <string name="local_models_auto_load_on_startup">启动时自动加载模型</string>
     <string name="local_models_auto_load_on_startup_on">冷启动或重开引擎时自动恢复</string>
     <string name="local_models_auto_load_on_startup_off">仅在手动加载或按需使用时载入</string>
-    <string name="local_models_auto_load_footer_on">已开启启动自动加载：模型常驻会占用数百 MB 至数 GB 内存，非高频使用建议关闭，以免挤压 Linux 编译或大型 Git 等重负载任务空间。</string>
-    <string name="local_models_auto_load_footer_off">非高频使用建议关闭：模型常驻会占用数百 MB 至数 GB 内存，可能挤压 Linux 编译或大型 Git 等重负载任务空间。</string>
+    <string name="local_models_auto_load_footer_on">常驻加载会占用较多内存，按需加载更省资源。</string>
+    <string name="local_models_auto_load_footer_off">常驻加载会占用较多内存，按需加载更省资源。</string>
     <string name="local_models_library">模型库</string>
     <string name="local_models_assignment">模型分配</string>
     <string name="local_models_import">导入模型</string>

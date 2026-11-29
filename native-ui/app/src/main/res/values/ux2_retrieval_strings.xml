@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ux2_rewrite_footnote">Adds a model call before automatic retrieval</string>
+    <string name="ux2_rewrite_footnote">Refines queries; adds one model call</string>
 </resources>

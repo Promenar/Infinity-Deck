@@ -16,7 +16,7 @@
     <plurals name="git_panel_change_count_truncated">
         <item quantity="other">%d+ 项改动</item>
     </plurals>
-    <string name="git_panel_entry_python_unavailable">当前设备没有内置 Python</string>
+    <string name="git_panel_entry_python_unavailable">此设备暂不支持 Git 状态</string>
     <string name="git_panel_entry_loading">正在读取状态…</string>
     <string name="git_panel_entry_failed">无法读取 Git 状态</string>
     <string name="git_panel_group_staged">已暂存</string>
@@ -44,11 +44,11 @@
         <item quantity="other">仅显示前 %1$d 个文件</item>
     </plurals>
     <string name="git_panel_commit_no_files">该提交没有改动文件</string>
-    <string name="git_panel_diff_staged">已暂存 · HEAD → 索引</string>
-    <string name="git_panel_diff_unstaged">未暂存 · 索引 → 工作区</string>
+    <string name="git_panel_diff_staged">已暂存改动</string>
+    <string name="git_panel_diff_unstaged">未暂存改动</string>
     <string name="git_panel_diff_untracked">未跟踪 · 新文件</string>
     <string name="git_panel_diff_commit">%1$s · 相对父提交</string>
-    <string name="git_panel_error_python">无法显示 Git 信息，可经 Termux 或 SSH 执行 git</string>
+    <string name="git_panel_error_python">此设备暂不支持内置 Git 状态视图</string>
     <string name="git_panel_error_not_repository">当前工作区不是 Git 仓库</string>
     <string name="git_panel_error_workspace">会话工作区不可用</string>
     <string name="git_panel_error_timeout">读取 Git 信息超时</string>

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.settings
 
+import android.text.format.DateUtils
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import androidx.compose.animation.AnimatedContent
@@ -47,9 +48,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
@@ -448,10 +447,19 @@ internal fun BackupSettingsScreenContent(
                     exit = InfinityMotion.shrinkOut,
                 ) {
                     lastOperationText?.let { status ->
-                        Column(Modifier.fillMaxWidth().animateContentSize(InfinityMotion.contentSizeSpec()).padding(16.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(InfinityMotion.contentSizeSpec())
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             Text(
                                 text = status,
-                                modifier = Modifier.testTag(UiTags.BACKUP_OPERATION_STATUS),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag(UiTags.BACKUP_OPERATION_STATUS),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (uiState.operation is BackupOperation.Error || uiState.operation is BackupOperation.Blocked)
                                     MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,7 +472,7 @@ internal fun BackupSettingsScreenContent(
                                 InfinityPillButton(
                                     text = stringResource(R.string.common_btn_cancel),
                                     onClick = actions.onCancelOperation,
-                                    modifier = Modifier.padding(top = 8.dp),
+                                    compact = true,
                                 )
                             }
                         }
@@ -504,12 +512,11 @@ internal fun BackupSettingsScreenContent(
             item {
                 InfinitySettingsSection(
                     title = stringResource(R.string.backup_section_local),
-                    footer = stringResource(R.string.settings_batch1_backup_local_footer),
                 ) {
                     ExportButton(
                         icon = Icons.Rounded.Download,
                         title = stringResource(R.string.backup_export_title),
-                        subtitle = stringResource(if (uiState.isExporting) R.string.backup_exporting else R.string.settings_batch1_backup_export_summary),
+                        subtitle = if (uiState.isExporting) stringResource(R.string.backup_exporting) else null,
                         modifier = Modifier.fillMaxWidth().testTag(UiTags.BACKUP_EXPORT),
                         enabled = uiState.canExecute,
                         onClick = actions.onExport,
@@ -517,7 +524,7 @@ internal fun BackupSettingsScreenContent(
                     ExportButton(
                         icon = Icons.Rounded.Upload,
                         title = stringResource(R.string.backup_import_title),
-                        subtitle = stringResource(if (uiState.isImporting) R.string.backup_importing else R.string.settings_batch1_backup_import_summary),
+                        subtitle = (if (uiState.isImporting) R.string.backup_importing else null)?.let { stringResource(it) },
                         modifier = Modifier.fillMaxWidth().testTag(UiTags.BACKUP_IMPORT),
                         enabled = uiState.canExecute,
                         onClick = actions.onImport,
@@ -525,11 +532,10 @@ internal fun BackupSettingsScreenContent(
                 }
             }
             item {
+                val webDavOffReason = UnavailableReasons.webDavActions(uiState.webdavEnabled)?.let { stringResource(it) }
                 InfinitySettingsSection(
                     title = stringResource(R.string.backup_section_webdav),
-                    footer = uiState.selectedRemote?.let { remote ->
-                        listOf(stringResource(R.string.backup_remote_size, remote.sizeBytes), remote.lastModifiedEpochMillis.toString()).joinToString("\n")
-                    },
+                    footer = webDavOffReason,
                 ) {
                     SettingsToggle(
                         icon = Icons.Rounded.CloudSync,
@@ -542,20 +548,16 @@ internal fun BackupSettingsScreenContent(
                         checked = uiState.webdavEnabled,
                         onCheckedChange = actions.onWebDavEnabledChange,
                     )
-                    // WebDAV 关闭时上传、刷新与恢复保留在原位置并灰显，副标题写明开启方式；云端备份列表只在开启后出现。
-                    val webDavOffReason = UnavailableReasons.webDavActions(uiState.webdavEnabled)?.let { stringResource(it) }
                     val webDavReady = uiState.webdavEnabled && uiState.canExecute && uiState.webDavReadiness == WebDavReadiness.Ready
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Upload,
                         title = stringResource(R.string.backup_upload_cloud),
-                        subtitle = webDavOffReason,
                         onClick = actions.onUpload,
                         enabled = webDavReady,
                     )
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(R.string.backup_remote_refresh),
-                        subtitle = webDavOffReason,
                         onClick = actions.onRefreshRemote,
                         enabled = webDavReady,
                     )
@@ -587,9 +589,14 @@ internal fun BackupSettingsScreenContent(
                                     )
                                     else -> uiState.remoteBackups.forEach { remote ->
                                         val selected = uiState.selectedRemote == remote
+                                        val remoteMeta = listOfNotNull(
+                                            remote.sizeBytes.takeIf { it >= 0 }?.let { formatBackupBytes(it) },
+                                            remote.lastModifiedEpochMillis.takeIf { it > 0 }?.let { formatRemoteBackupTime(it) },
+                                        ).takeIf { it.isNotEmpty() }
                                         InfinitySettingsItem(
                                             icon = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.CloudSync,
                                             title = remote.fileName,
+                                            subtitleSegments = remoteMeta,
                                             onClick = { actions.onSelectRemote(remote) },
                                             enabled = uiState.canExecute,
                                             modifier = Modifier.semantics { this.selected = selected },
@@ -601,10 +608,15 @@ internal fun BackupSettingsScreenContent(
                     }
                     val restoreReason = UnavailableReasons.webDavActions(uiState.webdavEnabled)
                         ?: UnavailableReasons.cloudRestore(uiState.selectedRemote != null)
+                    val restoreSubtitle = if (uiState.webdavEnabled) {
+                        UnavailableReasons.cloudRestore(uiState.selectedRemote != null)?.let { stringResource(it) }
+                    } else {
+                        null
+                    }
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Restore,
                         title = stringResource(R.string.backup_restore_cloud),
-                        subtitle = restoreReason?.let { stringResource(it) },
+                        subtitle = restoreSubtitle,
                         enabled = restoreReason == null && uiState.canExecute,
                         onClick = actions.onRestoreRemote,
                     )
@@ -734,10 +746,17 @@ internal fun BackupPasswordDialog(
 internal fun shouldStackBackupActions(fontScale: Float): Boolean = fontScale >= 1.5f
 
 @Composable
+private fun formatRemoteBackupTime(millis: Long): String = DateUtils.formatDateTime(
+    LocalContext.current,
+    millis,
+    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+)
+
+@Composable
 private fun ExportButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit

@@ -16,7 +16,7 @@
     <!-- 新会话默认模式 -->
     <string name="linux_run_mode_default_title">新会话默认模式</string>
     <string name="linux_run_mode_linux_title">Linux</string>
-    <string name="linux_run_mode_linux_subtitle">Alpine 环境，可用 apk 装包</string>
+    <string name="linux_run_mode_linux_subtitle">完整命令行，可安装软件包</string>
     <string name="linux_run_mode_builtin_title">内置</string>
     <string name="linux_run_mode_builtin_subtitle">只使用受限的内置工具</string>
     <string name="linux_run_mode_default_note">仅对新会话生效</string>

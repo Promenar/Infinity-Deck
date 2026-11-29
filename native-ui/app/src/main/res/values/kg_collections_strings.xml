@@ -19,7 +19,7 @@
     <string name="kgc_batch_pending_desc">The %1$d already extracted stay as they are</string>
     <string name="kgc_batch_all">Re-extract all %1$d</string>
     <string name="kgc_batch_all_desc">Replaces the old graph once the new one is ready</string>
-    <string name="kgc_batch_estimate">%1$s · ~%2$s windows, ~%3$s calls, output up to ~%4$s tokens; retries may add a few calls</string>
+    <string name="kgc_batch_estimate">%1$s · ~%2$s calls</string>
     <string name="kgc_batch_estimating">Estimating usage…</string>
     <string name="kgc_batch_failed">Couldn\'t estimate: %1$s</string>
     <string name="kgc_batch_no_model">No graph model selected. Choose one in Knowledge graph settings</string>
@@ -29,7 +29,7 @@
     <string name="kgc_settings_title">Collection · %1$s</string>
     <string name="kgc_type_header">Collection type</string>
     <string name="kgc_order_header">Article order</string>
-    <string name="kgc_order_desc">Reordering only recomputes the timeline; nothing is re-extracted</string>
+    <string name="kgc_order_desc">Updates timeline order only</string>
     <string name="kgc_order_reset">Sort by name</string>
     <string name="kgc_order_new">New</string>
     <string name="kgc_order_up">Move %1$s up</string>
@@ -37,7 +37,6 @@
     <string name="kgc_order_empty">No extracted articles yet</string>
     <string name="kgc_order_item">%1$d. %2$s</string>
     <string name="kgc_merge_header">Entity merging</string>
-    <string name="kgc_merge_desc">The model runs only when you tap Check</string>
     <string name="kgc_merge_none">No candidates to review</string>
     <string name="kgc_merge_check">Check</string>
     <string name="kgc_merge_checking">Checking…</string>

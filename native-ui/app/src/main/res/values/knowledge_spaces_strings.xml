@@ -11,7 +11,7 @@
     <string name="ks_graph_retract_none">This session has not written to this graph</string>
     <string name="ks_graph_retract_count">Added %1$d entities, %2$d relations</string>
     <string name="ks_graph_retract_title">Retract this session\'s additions?</string>
-    <string name="ks_graph_retract_message">Retracts this chat\'s additions to “%1$s” (%2$d entities, %3$d relations). Content from documents is kept</string>
+    <string name="ks_graph_retract_message">Removes %2$d entities and %3$d relations from “%1$s”. Document data stays.</string>
     <string name="ks_graph_retract_confirm">Retract</string>
     <string name="ks_graph_group_own">This session\'s graph</string>
     <string name="ks_graph_group_collection">Library collection</string>
@@ -29,7 +29,7 @@
     <string name="ks_graph_rebind_desc">Content already written stays in the original graph</string>
     <string name="ks_graph_rebind_adds_docs">Documents in “%1$s” join this chat\'s document scope</string>
     <string name="ks_graph_rebind_confirm">Bind</string>
-    <string name="ks_folder_desc">Switching only regroups extracted entities; the model isn\'t called again</string>
+    <string name="ks_folder_desc">Doesn\'t re-run the model</string>
     <string name="ks_folder_mode_work">Standalone work (default)</string>
     <string name="ks_folder_mode_work_desc">Same-name entities merge within this folder only</string>
     <string name="ks_folder_mode_shared">General knowledge</string>

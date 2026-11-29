@@ -21,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import android.app.Application
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -70,20 +71,16 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -149,10 +146,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityPropertyDivider
 import com.promenar.infinity.ui.common.InfinityPropertyRow
@@ -270,6 +271,16 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
     val transferSummary by remember(host.remoteTransfers) {
         host.remoteTransfers?.summary ?: flowOf(null)
     }.collectAsStateWithLifecycle(initialValue = null)
+    val remoteTasks by remember(host.remoteTransfers) {
+        host.remoteTransfers?.tasks ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val locations by host.viewModel.locations.collectAsStateWithLifecycle()
+    val hasRemoteStatus = remember(remoteTasks, locations.locations) {
+        locations.locations.any { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE } ||
+            remoteTasks.any {
+                it.state.isActiveTransfer() || it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED
+            }
+    }
     val overview by host.viewModel.overview.collectAsStateWithLifecycle()
     val groups = rememberLibraryNavGroups(host)
     val locationActions = host.locationActions
@@ -352,8 +363,10 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
                     }
                 }
             }
-            item(key = "home-overview-remote") {
-                LibraryRemoteStatusCard(host)
+            if (hasRemoteStatus) {
+                item(key = "home-overview-remote") {
+                    LibraryRemoteStatusCard(host)
+                }
             }
         }
     }
@@ -367,6 +380,16 @@ internal fun LibraryOverviewContent(host: LibraryPageHost, padding: PaddingValue
     val pending by vm.pending.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val busy by vm.busyDocuments.collectAsStateWithLifecycle()
+    val remoteTasks by remember(host.remoteTransfers) {
+        host.remoteTransfers?.tasks ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val locations by vm.locations.collectAsStateWithLifecycle()
+    val hasRemoteStatus = remember(remoteTasks, locations.locations) {
+        locations.locations.any { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE } ||
+            remoteTasks.any {
+                it.state.isActiveTransfer() || it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED
+            }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= WideContentWidth
         val pendingCard: @Composable () -> Unit = {
@@ -396,8 +419,10 @@ internal fun LibraryOverviewContent(host: LibraryPageHost, padding: PaddingValue
                     if (entryCards) host.navigator.push(entry) else host.navigator.openSection(section)
                 }
             }
-            item(key = "remote-status") {
-                LibraryRemoteStatusCard(host)
+            if (hasRemoteStatus) {
+                item(key = "remote-status") {
+                    LibraryRemoteStatusCard(host)
+                }
             }
             if (wide) {
                 item(key = "columns") {
@@ -825,7 +850,13 @@ private fun PendingRow(doc: PendingDocument, busy: Boolean, onOpen: () -> Unit, 
             else -> null
         }
         if (action != null) {
-            FilledTonalButton(onClick = onResolve, enabled = !busy) { Text(stringResource(action), maxLines = 1) }
+            InfinityButton(
+                text = stringResource(action),
+                onClick = onResolve,
+                variant = InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Compact,
+                enabled = !busy,
+            )
         }
     }
 }
@@ -1008,7 +1039,11 @@ private fun LibraryDocumentPage(
                 // 窄屏的详情与被引用收进底部面板，正文再长也能直接打开。
                 if (!wide && !notFound) {
                     val attentionText = attention?.let { stringResource(documentAttentionText(it)) }
-                    IconButton(onClick = { showDetails = true }, modifier = Modifier.testTag("library_doc_details")) {
+                    InfinityIconButton(
+                        onClick = { showDetails = true },
+                        variant = InfinityIconButtonVariant.Ghost,
+                        modifier = Modifier.testTag("library_doc_details"),
+                    ) {
                         BadgedBox(
                             badge = {
                                 if (attentionText != null) {
@@ -1026,9 +1061,11 @@ private fun LibraryDocumentPage(
                 if (!notFound) LibraryRecordingPlayback(documentId)
                 val root = rootUuid
                 if (root != null) {
-                    IconButton(onClick = { host.onNavigateToSecondary(NavDestinations.docEditor(root, documentId)) }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.library_doc_edit))
-                    }
+                    InfinityIconButton(
+                        icon = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.library_doc_edit),
+                        onClick = { host.onNavigateToSecondary(NavDestinations.docEditor(root, documentId)) },
+                    )
                 }
             },
         ) { padding ->
@@ -1234,10 +1271,13 @@ private fun DocumentStatusRow(info: DocumentInsight, pending: PendingDocument?, 
         supporting = reason,
         trailing = if (action == null) null else {
             {
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(action),
                     onClick = { if (pending?.kind == PendingKind.FAILED) host.viewModel.retry(info.documentId) else host.viewModel.rebuild(info.documentId) },
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
                     enabled = enabled,
-                ) { Text(stringResource(action), maxLines = 1) }
+                )
             }
         },
     )
@@ -1321,13 +1361,14 @@ private fun DocumentGraphRows(info: DocumentInsight, pending: PendingDocument?, 
         value = text,
         trailing = if (action == null) null else {
             {
-                FilledTonalButton(
+                InfinityButton(
+                    text = stringResource(action.first),
                     onClick = action.second,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
                     enabled = enabled && graph !is DocumentGraphState.Extracting,
                     modifier = Modifier.testTag("library_doc_graph_action"),
-                ) {
-                    Text(stringResource(action.first), maxLines = 1)
-                }
+                )
             }
         },
     )
@@ -1468,14 +1509,6 @@ private fun LibraryViewModel.resolveAttention(attention: DocumentAttention, info
 private fun LibraryFragmentsContent(host: LibraryPageHost, padding: PaddingValues) {
     val groups by host.viewModel.fragmentGroups.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item(key = "desc") {
-            Text(
-                stringResource(R.string.library_fragments_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = InfinitySpacing.Medium),
-            )
-        }
         if (groups.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_fragments_empty)) }
         itemsIndexed(groups, key = { _, it -> it.sessionId }) { index, group ->
             ProvideGroupedPress {
@@ -1527,9 +1560,12 @@ private fun LibraryFragmentSessionPage(
         modifier = Modifier.testTag(LibraryTags.page("fragment_session")),
         actions = {
             if (fragments.isNotEmpty()) {
-                TextButton(onClick = { confirmClear = true }) {
-                    Text(stringResource(R.string.library_fragments_clear), maxLines = 1, color = MaterialTheme.colorScheme.error)
-                }
+                InfinityButton(
+                    text = stringResource(R.string.library_fragments_clear),
+                    onClick = { confirmClear = true },
+                    variant = InfinityButtonVariant.DestructiveSurface,
+                    size = InfinityButtonSize.Compact,
+                )
             }
         },
     ) { padding ->
@@ -1571,9 +1607,11 @@ private fun FragmentRow(fragment: ConversationFragment, onDelete: () -> Unit) {
                     Text(fragment.content, style = MaterialTheme.typography.bodyMedium, maxLines = 12, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.library_fragment_delete))
-            }
+            InfinityIconButton(
+                icon = Icons.Rounded.DeleteOutline,
+                contentDescription = stringResource(R.string.library_fragment_delete),
+                onClick = onDelete,
+            )
         }
     }
 }
@@ -1606,15 +1644,14 @@ private fun LibraryMemoryPage(
         crumbs = crumbs,
         modifier = Modifier.testTag(LibraryTags.page("memory")),
         actions = {
-            IconButton(onClick = {
-                if (searching) memory.setQuery("")
-                searching = !searching
-            }) {
-                Icon(
-                    if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.library_memory_search),
-                )
-            }
+            InfinityIconButton(
+                icon = if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = stringResource(R.string.library_memory_search),
+                onClick = {
+                    if (searching) memory.setQuery("")
+                    searching = !searching
+                },
+            )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize()) {
@@ -1629,13 +1666,40 @@ private fun LibraryMemoryPage(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small).keepsFocusOnTap(),
                 )
             }
-            if (!enabled) {
-                Text(
-                    stringResource(R.string.library_memory_disabled),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small),
-                )
+            AnimatedVisibility(visible = !enabled, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+                val domain = MaterialTheme.infinityDomainColors
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = domain.info.copy(alpha = 0.12f),
+                    contentColor = domain.info,
+                    border = BorderStroke(0.8.dp, domain.info.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.XSmall),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            stringResource(R.string.library_memory_disabled),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        InfinityButton(
+                            text = stringResource(R.string.library_memory_enable),
+                            onClick = { memory.setEnabled(true) },
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                            accentOverride = domain.info,
+                        )
+                    }
+                }
             }
             LongTermMemoryContent(
                 enabled = enabled,

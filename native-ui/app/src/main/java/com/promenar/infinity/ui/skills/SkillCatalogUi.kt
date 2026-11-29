@@ -13,11 +13,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +40,8 @@ import com.promenar.infinity.data.skills.DiscoveredSkill
 import com.promenar.infinity.data.skills.SkillScope
 import com.promenar.infinity.data.skills.SkillStatus
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -214,7 +214,7 @@ private fun SkillTrustDialog(skill: DiscoveredSkill, onConfirm: () -> Unit, onDi
     InfinityConfirmDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.skills_runtime_trust_title, skill.displayName ?: skill.name),
-        message = stringResource(R.string.skills_runtime_trust_message, skill.virtualDir),
+        message = stringResource(R.string.skills_runtime_trust_message),
         confirmText = stringResource(R.string.skills_runtime_trust),
         cancelText = stringResource(R.string.common_btn_cancel),
         onConfirm = onConfirm,
@@ -269,25 +269,38 @@ private fun SkillDetailSheet(
             }
             InfinityButtonGroup {
                 if (skill.status == SkillStatus.PENDING_TRUST) {
-                    OutlinedButton(onClick = onRequestTrust) { Text(stringResource(R.string.skills_runtime_trust)) }
+                    InfinityButton(
+                        text = stringResource(R.string.skills_runtime_trust),
+                        onClick = onRequestTrust,
+                        variant = InfinityButtonVariant.Primary,
+                    )
                 }
                 if (skill.modifiedSinceConfirmed) {
-                    OutlinedButton(onClick = { actions.onAcknowledge(skill) }) {
-                        Text(stringResource(R.string.skills_runtime_acknowledge))
-                    }
+                    InfinityButton(
+                        text = stringResource(R.string.skills_runtime_acknowledge),
+                        onClick = { actions.onAcknowledge(skill) },
+                        variant = InfinityButtonVariant.AccentSurface,
+                    )
                 }
                 val onEdit = actions.onEdit
                 if (onEdit != null && skill.scope == SkillScope.USER && skill.status != SkillStatus.BROKEN) {
-                    OutlinedButton(onClick = { onDismiss(); onEdit(skill) }) { Text(stringResource(R.string.skills_runtime_edit)) }
+                    InfinityButton(
+                        text = stringResource(R.string.skills_runtime_edit),
+                        onClick = { onDismiss(); onEdit(skill) },
+                        variant = InfinityButtonVariant.Outline,
+                    )
                 }
-                if (skill.scope != SkillScope.BUILTIN) OutlinedButton(
-                    onClick = { confirmDelete = true },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(R.string.shared_btn_delete)) }
+                if (skill.scope != SkillScope.BUILTIN) {
+                    InfinityButton(
+                        text = stringResource(R.string.shared_btn_delete),
+                        onClick = { confirmDelete = true },
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                    )
+                }
             }
             Text(
-                "SKILL.md",
-                style = MaterialTheme.typography.labelMedium,
+                stringResource(R.string.skills_runtime_instructions_header),
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )

@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +55,7 @@ fun InfinityStatusStrip(
     onDismiss: (() -> Unit)? = null,
     dismissEnabled: Boolean = true,
     dismissModifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val (containerTarget, contentTarget) = statusStripColors(kind)
     val container by animateColorAsState(containerTarget, tween(InfinityMotion.DurationShort), label = "status_strip_container")
@@ -88,13 +88,20 @@ fun InfinityStatusStrip(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
+            action?.invoke()
             if (onDismiss != null) {
-                IconButton(onClick = onDismiss, enabled = dismissEnabled, modifier = dismissModifier.size(48.dp)) {
+                InfinityIconButton(
+                    onClick = onDismiss,
+                    enabled = dismissEnabled,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    contentDescription = stringResource(R.string.status_strip_dismiss),
+                    accentOverride = content.copy(alpha = if (dismissEnabled) 0.85f else 0.4f),
+                    modifier = dismissModifier.size(48.dp),
+                ) {
                     Icon(
                         Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.status_strip_dismiss),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = content.copy(alpha = if (dismissEnabled) 0.85f else 0.4f),
                     )
                 }
             }
