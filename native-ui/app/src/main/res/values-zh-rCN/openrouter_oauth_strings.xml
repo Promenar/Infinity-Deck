@@ -24,8 +24,10 @@
     <string name="oauth_openrouter_card_title">一键授权登录 OpenRouter</string>
     <string name="oauth_openrouter_card_subtitle">浏览器一键授权，自动写入个人 API 密钥</string>
     <string name="oauth_openrouter_btn_signin">登录</string>
+    <string name="oauth_openrouter_btn_retry">重试</string>
     <string name="oauth_openrouter_btn_primary">使用 OpenRouter 一键登录</string>
     <string name="oauth_openrouter_btn_manual">改用手动粘贴 API 密钥</string>
+    <string name="oauth_openrouter_btn_manual_short">手动粘贴密钥</string>
     <string name="oauth_openrouter_btn_back_oauth">切回 OpenRouter 一键登录</string>
     <string name="oauth_openrouter_waiting_title">等待 OpenRouter 授权返回…</string>
     <string name="oauth_openrouter_waiting_desc">已在浏览器中打开授权确认页，同意后将自动返回并加密保存密钥。</string>
@@ -36,10 +38,11 @@
     <string name="oauth_openrouter_proxy_desc">授权换取密钥与调用海外模型自动走内置代理或系统代理</string>
     <string name="oauth_openrouter_proxy_action">内置代理</string>
     <string name="oauth_openrouter_proxy_running">内置代理已开启</string>
-    <string name="oauth_openrouter_err_network_title">连接 openrouter.ai 超时或受阻</string>
-    <string name="oauth_openrouter_err_network_desc">当前网络无法直连海外授权接口，可开启应用内置代理后重试，或切换其它提供商。</string>
-    <string name="oauth_openrouter_err_rejected">授权码已过期或被拒绝，请重新发起一键登录。</string>
-    <string name="oauth_openrouter_err_state">授权安全校验未通过，请重新发起登录。</string>
+    <string name="oauth_openrouter_err_network_title">无法连接 openrouter.ai</string>
+    <string name="oauth_openrouter_err_network_desc">授权后未能连上 OpenRouter 接口，请检查网络或开启内置代理后点击重试，也可切换提供商。</string>
+    <string name="oauth_openrouter_err_network_desc_form">授权后未能连上 OpenRouter 接口，请检查网络或开启内置代理后点击重试。</string>
+    <string name="oauth_openrouter_err_rejected">授权码已过期或被拒绝，请重试。</string>
+    <string name="oauth_openrouter_err_state">授权安全校验未通过，请重试。</string>
     <string name="oauth_openrouter_err_browser">未找到可用浏览器打开授权页面。</string>
     <string name="oauth_openrouter_success_filled">已通过 OpenRouter 一键授权填入个人 API 密钥</string>
 

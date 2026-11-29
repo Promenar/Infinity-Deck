@@ -23,6 +23,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.promenar.infinity.data.remote.oauth.OpenRouterCallbackResult
 import com.promenar.infinity.data.remote.oauth.OpenRouterExchangeResult
 import com.promenar.infinity.data.remote.oauth.OpenRouterLoopbackServer
@@ -31,9 +34,16 @@ import com.promenar.infinity.ui.settings.ProviderBadgeTone
 import com.promenar.infinity.ui.settings.ProviderPresetBadge
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class OpenRouterOAuthFailureKind {
     NETWORK_OR_BLOCKED,
@@ -51,20 +61,30 @@ sealed interface OpenRouterOAuthUiState {
 
 @Stable
 class OpenRouterOAuthController(
-    private val context: Context,
+    context: Context,
     private val scope: CoroutineScope,
     private val onApiKeyReceived: (String) -> Unit,
+    private val awaitForeground: suspend () -> Unit = {},
+    private val openBrowser: (String) -> Boolean = { openExternalBrowserUrl(context, it) },
+    private val bindLoopbackServer: () -> OpenRouterLoopbackServer = { OpenRouterLoopbackServer.bind() },
+    private val exchangeCode: suspend (code: String, codeVerifier: String) -> OpenRouterExchangeResult = { code, verifier ->
+        OpenRouterOAuth.exchangeAuthorizationCodeWithRetry(code, verifier)
+    },
 ) {
     var uiState by mutableStateOf<OpenRouterOAuthUiState>(OpenRouterOAuthUiState.Idle)
         private set
 
     private var activeJob: Job? = null
     private var activeServer: OpenRouterLoopbackServer? = null
+    private var pendingExchange: PendingExchange? = null
+
+    private class PendingExchange(val code: String, val codeVerifier: String)
 
     fun start() {
         cancel()
+        if (!scope.isActive) return
         val server = try {
-            OpenRouterLoopbackServer.bind()
+            bindLoopbackServer()
         } catch (_: Exception) {
             uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED)
             return
@@ -76,58 +96,98 @@ class OpenRouterOAuthController(
             codeChallenge = pkce.codeChallenge,
             state = pkce.state,
         )
-        if (!openExternalBrowserUrl(context, authUrl)) {
+        if (!openBrowser(authUrl)) {
             server.close()
             activeServer = null
             uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.BROWSER_UNAVAILABLE)
             return
         }
         uiState = OpenRouterOAuthUiState.WaitingBrowser(authUrl)
-        activeJob = scope.launch {
-            try {
-                when (val callback = server.awaitAuthorizationCode(expectedState = pkce.state)) {
-                    is OpenRouterCallbackResult.Authorized -> {
-                        uiState = OpenRouterOAuthUiState.Exchanging
-                        when (val exchange = OpenRouterOAuth.exchangeAuthorizationCode(callback.code, pkce.codeVerifier)) {
-                            is OpenRouterExchangeResult.Success -> {
-                                uiState = OpenRouterOAuthUiState.Idle
-                                onApiKeyReceived(exchange.apiKey)
-                            }
-                            is OpenRouterExchangeResult.NetworkOrBlocked -> {
-                                uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED)
-                            }
-                            is OpenRouterExchangeResult.Rejected, OpenRouterExchangeResult.InvalidResponse -> {
-                                uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.REJECTED)
-                            }
-                        }
-                    }
-                    OpenRouterCallbackResult.StateMismatch -> {
-                        uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.STATE_MISMATCH)
-                    }
-                    OpenRouterCallbackResult.TimedOut -> {
-                        uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED)
-                    }
-                    OpenRouterCallbackResult.Cancelled -> {
-                        if (uiState is OpenRouterOAuthUiState.WaitingBrowser) {
-                            uiState = OpenRouterOAuthUiState.Idle
-                        }
-                    }
-                    is OpenRouterCallbackResult.Failed -> {
-                        uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.REJECTED)
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val callback = try {
+                server.awaitAuthorizationCode(expectedState = pkce.state)
             } finally {
                 server.close()
                 if (activeServer === server) activeServer = null
             }
+            ensureActive()
+            when (callback) {
+                is OpenRouterCallbackResult.Authorized -> {
+                    val pending = PendingExchange(callback.code, pkce.codeVerifier)
+                    pendingExchange = pending
+                    uiState = OpenRouterOAuthUiState.Exchanging
+                    exchangePending(pending, restartOnRejection = false)
+                }
+                OpenRouterCallbackResult.StateMismatch -> {
+                    uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.STATE_MISMATCH)
+                }
+                OpenRouterCallbackResult.TimedOut, is OpenRouterCallbackResult.Failed -> {
+                    uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.REJECTED)
+                }
+                OpenRouterCallbackResult.Cancelled -> {
+                    uiState = OpenRouterOAuthUiState.Idle
+                }
+            }
+        }
+        // 作用域可能在协程开始前取消，此时协程体内的 finally 不会执行。
+        job.invokeOnCompletion { cause -> if (cause != null) server.close() }
+        activeJob = job
+        job.start()
+    }
+
+    fun retry() {
+        if (!scope.isActive) {
+            cancel()
+            return
+        }
+        val pending = pendingExchange
+        val failure = uiState as? OpenRouterOAuthUiState.Failed
+        if (pending == null || failure?.kind != OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED) {
+            start()
+            return
+        }
+        uiState = OpenRouterOAuthUiState.Exchanging
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            exchangePending(pending, restartOnRejection = true)
+        }
+        activeJob = job
+        job.start()
+    }
+
+    private suspend fun exchangePending(pending: PendingExchange, restartOnRejection: Boolean) {
+        val context = currentCoroutineContext()
+        try {
+            awaitForeground()
+            context.ensureActive()
+            val exchange = exchangeCode(pending.code, pending.codeVerifier)
+            context.ensureActive()
+            when (exchange) {
+                is OpenRouterExchangeResult.Success -> {
+                    pendingExchange = null
+                    uiState = OpenRouterOAuthUiState.Idle
+                    onApiKeyReceived(exchange.apiKey)
+                }
+                is OpenRouterExchangeResult.NetworkOrBlocked -> {
+                    uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED)
+                }
+                is OpenRouterExchangeResult.Rejected, OpenRouterExchangeResult.InvalidResponse -> {
+                    pendingExchange = null
+                    if (restartOnRejection) start()
+                    else uiState = OpenRouterOAuthUiState.Failed(OpenRouterOAuthFailureKind.REJECTED)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            if (pendingExchange === pending) {
+                pendingExchange = null
+                uiState = OpenRouterOAuthUiState.Idle
+            }
+            throw cancelled
         }
     }
 
     fun reopenBrowser() {
         val current = uiState as? OpenRouterOAuthUiState.WaitingBrowser ?: return
-        openExternalBrowserUrl(context, current.authUrl)
+        openBrowser(current.authUrl)
     }
 
     fun cancel() {
@@ -135,11 +195,13 @@ class OpenRouterOAuthController(
         activeJob = null
         activeServer?.close()
         activeServer = null
+        pendingExchange = null
         uiState = OpenRouterOAuthUiState.Idle
     }
 
     fun clearError() {
         if (uiState is OpenRouterOAuthUiState.Failed) {
+            pendingExchange = null
             uiState = OpenRouterOAuthUiState.Idle
         }
     }
@@ -150,19 +212,41 @@ fun rememberOpenRouterOAuthController(
     onApiKeyReceived: (String) -> Unit,
 ): OpenRouterOAuthController {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val latestCallback by rememberUpdatedState(onApiKeyReceived)
-    val controller = remember(context, scope) {
+    val controller = remember(context, scope, lifecycle) {
         OpenRouterOAuthController(
             context = context,
             scope = scope,
             onApiKeyReceived = { latestCallback(it) },
+            awaitForeground = { lifecycle.awaitOpenRouterForeground() },
         )
     }
     DisposableEffect(controller) {
         onDispose { controller.cancel() }
     }
     return controller
+}
+
+internal suspend fun Lifecycle.awaitOpenRouterForeground() = withContext(Dispatchers.Main.immediate) {
+    while (!currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (currentState == Lifecycle.State.DESTROYED) throw CancellationException("OAuth 生命周期已销毁")
+        val foreground = CompletableDeferred<Unit>()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> foreground.complete(Unit)
+                Lifecycle.Event.ON_DESTROY -> foreground.cancel()
+                else -> Unit
+            }
+        }
+        try {
+            addObserver(observer)
+            foreground.await()
+        } finally {
+            removeObserver(observer)
+        }
+    }
 }
 
 /** 安全拉起外部系统浏览器访问控制台或 OAuth 授权页。 */

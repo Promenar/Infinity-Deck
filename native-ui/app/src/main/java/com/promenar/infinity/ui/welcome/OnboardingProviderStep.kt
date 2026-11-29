@@ -49,11 +49,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
@@ -95,6 +97,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -337,6 +340,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                     builtInProxyRunning = state.builtInProxyRunning,
                     connecting = connecting,
                     onStartOAuth = openRouterOAuth::start,
+                    onRetryOAuth = openRouterOAuth::retry,
                     onReopenOAuth = openRouterOAuth::reopenBrowser,
                     onCancelOAuth = openRouterOAuth::cancel,
                     onOpenBuiltInProxy = actions.onOpenBuiltInProxy,
@@ -530,6 +534,7 @@ private fun OnboardingOpenRouterOAuthCard(
     builtInProxyRunning: Boolean,
     connecting: Boolean,
     onStartOAuth: () -> Unit,
+    onRetryOAuth: () -> Unit,
     onReopenOAuth: () -> Unit,
     onCancelOAuth: () -> Unit,
     onOpenBuiltInProxy: () -> Unit,
@@ -638,26 +643,27 @@ private fun OnboardingOpenRouterOAuthCard(
 
                 is OpenRouterOAuthUiState.Failed -> {
                     val isNetwork = oauthState.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED
+                    val accent = if (isNetwork) domain.warning else scheme.error
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = (if (isNetwork) domain.warning else scheme.error).copy(alpha = 0.16f),
-                                modifier = Modifier.size(34.dp),
+                                color = accent.copy(alpha = 0.16f),
+                                modifier = Modifier.padding(top = 2.dp).size(34.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.WifiOff,
+                                        imageVector = if (isNetwork) Icons.Rounded.WifiOff else Icons.Rounded.ErrorOutline,
                                         contentDescription = null,
-                                        tint = if (isNetwork) domain.warning else scheme.error,
+                                        tint = accent,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = stringResource(
                                         when (oauthState.kind) {
@@ -679,40 +685,57 @@ private fun OnboardingOpenRouterOAuthCard(
                                 }
                             }
                         }
+                        Button(
+                            onClick = onRetryOAuth,
+                            enabled = !connecting,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 46.dp)
+                                .testTag("onboarding_openrouter_oauth_retry_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.oauth_openrouter_btn_retry),
+                                style = OnboardingType.button(),
+                            )
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onSwitchPreset,
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                            ) {
-                                Text(stringResource(R.string.onboarding_v2_switch_preset), maxLines = 1)
-                            }
-                            FilledTonalButton(
-                                onClick = if (isNetwork) onOpenBuiltInProxy else onStartOAuth,
-                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                             ) {
                                 Text(
-                                    text = stringResource(
-                                        if (isNetwork) R.string.oauth_openrouter_proxy_action
-                                        else R.string.oauth_openrouter_btn_signin,
-                                    ),
-                                    maxLines = 1,
+                                    text = stringResource(R.string.onboarding_v2_switch_preset),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
-                        }
-                        OutlinedButton(
-                            onClick = onSwitchToManual,
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
-                        ) {
-                            Text(stringResource(R.string.oauth_openrouter_btn_manual), style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                onClick = onSwitchToManual,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.oauth_openrouter_btn_manual_short),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (showChinaProxyHint) {
+            if (showChinaProxyHint || (oauthState as? OpenRouterOAuthUiState.Failed)?.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = (if (builtInProxyRunning) domain.success else domain.warning).copy(alpha = 0.10f),

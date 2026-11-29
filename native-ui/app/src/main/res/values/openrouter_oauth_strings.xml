@@ -24,8 +24,10 @@
     <string name="oauth_openrouter_card_title">Sign in with OpenRouter</string>
     <string name="oauth_openrouter_card_subtitle">One-tap browser sign-in, saves your personal API key automatically</string>
     <string name="oauth_openrouter_btn_signin">Sign in</string>
+    <string name="oauth_openrouter_btn_retry">Retry</string>
     <string name="oauth_openrouter_btn_primary">Sign in with OpenRouter</string>
     <string name="oauth_openrouter_btn_manual">Or paste API key manually</string>
+    <string name="oauth_openrouter_btn_manual_short">Paste API key</string>
     <string name="oauth_openrouter_btn_back_oauth">Switch back to one-click sign-in</string>
     <string name="oauth_openrouter_waiting_title">Waiting for OpenRouter…</string>
     <string name="oauth_openrouter_waiting_desc">Approve access in your browser to return automatically and encrypt your key locally.</string>
@@ -37,8 +39,9 @@
     <string name="oauth_openrouter_proxy_action">Built-In Proxy</string>
     <string name="oauth_openrouter_proxy_running">Built-In Proxy active</string>
     <string name="oauth_openrouter_err_network_title">Unable to reach openrouter.ai</string>
-    <string name="oauth_openrouter_err_network_desc">Your network could not reach OpenRouter directly. Enable Built-In Proxy and retry, or switch presets.</string>
-    <string name="oauth_openrouter_err_rejected">Authorization expired or rejected. Please try signing in again.</string>
+    <string name="oauth_openrouter_err_network_desc">Could not reach OpenRouter to finish sign-in. Check your network or Built-In Proxy and tap Retry, or switch presets.</string>
+    <string name="oauth_openrouter_err_network_desc_form">Could not reach OpenRouter to finish sign-in. Check your network or Built-In Proxy and tap Retry.</string>
+    <string name="oauth_openrouter_err_rejected">Authorization expired or rejected. Please retry.</string>
     <string name="oauth_openrouter_err_state">Authorization verification failed. Please retry.</string>
     <string name="oauth_openrouter_err_browser">No browser available to open the sign-in page.</string>
     <string name="oauth_openrouter_success_filled">OpenRouter API key filled via OAuth</string>

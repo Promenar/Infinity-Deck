@@ -7,8 +7,14 @@ import com.promenar.infinity.data.proxy.BuiltInProxyRouting
 import com.promenar.infinity.data.proxy.InstalledBuiltInProxyRouting
 import com.promenar.infinity.data.proxy.applyOptionalBuiltInProxy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -22,12 +28,16 @@ import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import java.io.BufferedReader
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -36,6 +46,10 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 data class OpenRouterPkcePair(
     val codeVerifier: String,
@@ -93,7 +107,6 @@ object OpenRouterOAuthDeepLinkBus {
  * - 严禁在任何日志中打印 `code`、`code_verifier` 或返回的 `sk-or-v1-...` 密钥。
  */
 object OpenRouterOAuth {
-    private const val TAG = "OpenRouterOAuth"
     const val AUTH_BASE_URL = "https://openrouter.ai/auth"
     const val DEFAULT_EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys"
 
@@ -162,29 +175,58 @@ object OpenRouterOAuth {
         codeVerifier: String,
         exchangeUrl: String = DEFAULT_EXCHANGE_URL,
         routing: () -> BuiltInProxyRouting = { InstalledBuiltInProxyRouting.routing },
-        clientBuilder: () -> OkHttpClient.Builder = {
-            OkHttpClient.Builder()
-                .connectTimeout(18, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
-                .writeTimeout(18, TimeUnit.SECONDS)
-                .applyOptionalBuiltInProxy(routing = routing, publicTargetOnly = true)
-        },
+        clientBuilder: () -> OkHttpClient.Builder = { buildExchangeClient(routing) },
+    ): OpenRouterExchangeResult = exchangeAuthorizationCodeOnce(
+        code, codeVerifier, exchangeUrl, clientBuilder, oneShot = false,
+    )
+
+    private suspend fun exchangeAuthorizationCodeOnce(
+        code: String,
+        codeVerifier: String,
+        exchangeUrl: String,
+        clientBuilder: () -> OkHttpClient.Builder,
+        oneShot: Boolean,
     ): OpenRouterExchangeResult = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
             put("code", code)
             put("code_verifier", codeVerifier)
             put("code_challenge_method", "S256")
-        }.toString()
+        }.toString().toRequestBody(JSON_MEDIA_TYPE)
+        val requestBody = if (oneShot) {
+            object : RequestBody() {
+                override fun contentType() = payload.contentType()
+                override fun contentLength() = payload.contentLength()
+                override fun writeTo(sink: BufferedSink) = payload.writeTo(sink)
+                override fun isOneShot() = true
+            }
+        } else {
+            payload
+        }
         val request = Request.Builder()
             .url(exchangeUrl)
             .header("Accept", "application/json")
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .post(requestBody)
             .build()
+        var requestMayHaveBeenSent = false
+        val context = currentCoroutineContext()
+        var cancellationHandle: DisposableHandle? = null
         try {
-            val client = clientBuilder().build()
-            client.newCall(request).execute().use { response ->
+            var client = clientBuilder().build()
+            if (oneShot) {
+                client = client.newBuilder()
+                    .addNetworkInterceptor { chain ->
+                        // 此拦截器在连接建立后执行。进入发送阶段后，授权码可能已被消费。
+                        requestMayHaveBeenSent = true
+                        chain.proceed(chain.request())
+                    }
+                    .build()
+            }
+            val call = client.newCall(request)
+            if (oneShot) cancellationHandle = context[Job]?.invokeOnCancellation { call.cancel() }
+            call.execute().use { response ->
+                requestMayHaveBeenSent = true
                 val status = response.code
-                val body = response.body?.string().orEmpty()
+                val body = response.body?.takeIf { !oneShot || status in 200..299 }?.string().orEmpty()
                 when {
                     status in 200..299 -> {
                         val key = runCatching {
@@ -206,14 +248,55 @@ object OpenRouterOAuth {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
-            InfinityLogger.logError(TAG, error)
-            OpenRouterExchangeResult.NetworkOrBlocked(httpStatus = null)
+            if (oneShot) context.ensureActive()
+            InfinityLogger.diagnostic("oauth.openrouter.exchange_io_error", mapOf("errorType" to error.javaClass.simpleName))
+            if (oneShot && requestMayHaveBeenSent) OpenRouterExchangeResult.InvalidResponse
+            else OpenRouterExchangeResult.NetworkOrBlocked()
         } catch (error: Exception) {
-            InfinityLogger.logError(TAG, error)
-            OpenRouterExchangeResult.NetworkOrBlocked(httpStatus = null)
+            InfinityLogger.diagnostic("oauth.openrouter.exchange_error", mapOf("errorType" to error.javaClass.simpleName))
+            if (oneShot) OpenRouterExchangeResult.InvalidResponse
+            else OpenRouterExchangeResult.NetworkOrBlocked()
+        } finally {
+            cancellationHandle?.dispose()
         }
     }
+
+    suspend fun exchangeAuthorizationCodeWithRetry(
+        code: String,
+        codeVerifier: String,
+        exchangeUrl: String = DEFAULT_EXCHANGE_URL,
+        routing: () -> BuiltInProxyRouting = { InstalledBuiltInProxyRouting.routing },
+        clientBuilder: () -> OkHttpClient.Builder = { buildExchangeClient(routing) },
+        retryDelaysMillis: List<Long> = listOf(350L, 900L),
+        delayFn: suspend (Long) -> Unit = ::delay,
+        exchangeCall: suspend (String, String) -> OpenRouterExchangeResult = { authCode, verifier ->
+            exchangeAuthorizationCodeOnce(authCode, verifier, exchangeUrl, clientBuilder, oneShot = true)
+        },
+    ): OpenRouterExchangeResult {
+        val context = currentCoroutineContext()
+        val delays = retryDelaysMillis.iterator()
+        while (true) {
+            context.ensureActive()
+            val result = exchangeCall(code, codeVerifier)
+            context.ensureActive()
+            if (result !is OpenRouterExchangeResult.NetworkOrBlocked || result.httpStatus != null || !delays.hasNext()) {
+                return result
+            }
+            delayFn(delays.next())
+        }
+    }
+
+    private fun buildExchangeClient(routing: () -> BuiltInProxyRouting): OkHttpClient.Builder =
+        OkHttpClient.Builder()
+            .connectTimeout(18, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(18, TimeUnit.SECONDS)
+            .applyOptionalBuiltInProxy(routing = routing, publicTargetOnly = true)
 }
+
+@OptIn(InternalCoroutinesApi::class)
+private fun Job.invokeOnCancellation(action: () -> Unit) =
+    invokeOnCompletion(onCancelling = true) { cause -> if (cause != null) action() }
 
 /**
  * 本机回环（`127.0.0.1` 随机端口）一次性 OAuth 回调接收器：
@@ -226,70 +309,126 @@ class OpenRouterLoopbackServer private constructor(
     val port: Int get() = serverSocket.localPort
     val callbackUrl: String get() = "http://127.0.0.1:$port/callback"
 
+    @Volatile
+    private var activeClient: Socket? = null
+
     suspend fun awaitAuthorizationCode(
         expectedState: String,
-        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
-    ): OpenRouterCallbackResult = withContext(Dispatchers.IO) {
-        val deadline = System.currentTimeMillis() + timeoutMillis
+        timeoutMillis: Long? = null,
+    ): OpenRouterCallbackResult {
+        val context = currentCoroutineContext()
+        // 在取消开始时解除阻塞，否则 Job 要等 accept() 返回才能完成。
+        val cancellationHandle = context[Job]?.invokeOnCancellation(::close)
         try {
-            while (System.currentTimeMillis() < deadline && !serverSocket.isClosed) {
-                val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(100L)
-                serverSocket.soTimeout = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                val socket = try {
-                    serverSocket.accept()
-                } catch (_: SocketTimeoutException) {
-                    return@withContext OpenRouterCallbackResult.TimedOut
-                } catch (_: IOException) {
-                    return@withContext OpenRouterCallbackResult.Cancelled
-                }
-
-                socket.use { client ->
-                    client.soTimeout = 5_000
-                    val reader = BufferedReader(InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8))
-                    val requestLine = reader.readLine()
-                    // 消费请求头直至空行，避免浏览器复位连接。
-                    var headerCount = 0
-                    while (headerCount < 64) {
-                        val line = reader.readLine() ?: break
-                        if (line.isEmpty()) break
-                        headerCount++
-                    }
-                    val params = OpenRouterOAuth.parseCallbackQuery(requestLine)
-                    if (params == null) {
-                        writeHttpResponse(client, 404, "text/plain; charset=utf-8", "Not found")
-                        continue
-                    }
-                    val code = params["code"]?.trim().orEmpty()
-                    val returnedState = params["state"]?.trim()
-                    // 兼容 OpenRouter 在部分场景未透传 state：若返回了 state 则必须严格常时间匹配。
-                    if (returnedState != null && !OpenRouterOAuth.constantTimeEquals(expectedState, returnedState)) {
-                        writeHttpResponse(client, 400, "text/html; charset=utf-8", buildResultHtml(success = false))
-                        return@withContext OpenRouterCallbackResult.StateMismatch
-                    }
-                    if (code.isBlank()) {
-                        writeHttpResponse(client, 400, "text/html; charset=utf-8", buildResultHtml(success = false))
-                        return@withContext OpenRouterCallbackResult.Failed("missing_code")
-                    }
-                    writeHttpResponse(client, 200, "text/html; charset=utf-8", buildResultHtml(success = true))
-                    return@withContext OpenRouterCallbackResult.Authorized(code)
-                }
-            }
-            OpenRouterCallbackResult.TimedOut
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            OpenRouterCallbackResult.Cancelled
+            val deadline = timeoutMillis?.let { TimeSource.Monotonic.markNow() + it.coerceAtLeast(1L).milliseconds }
+            val result = withContext(Dispatchers.IO) { readCallback(expectedState, deadline) }
+            context.ensureActive()
+            return result
         } finally {
+            cancellationHandle?.dispose()
             close()
         }
     }
 
+    private fun readCallback(expectedState: String, deadline: TimeMark?): OpenRouterCallbackResult {
+        try {
+            while (!serverSocket.isClosed) {
+                if (deadline?.hasPassedNow() == true) return OpenRouterCallbackResult.TimedOut
+                val socket = try {
+                    serverSocket.soTimeout = deadline?.remainingSocketTimeout(Int.MAX_VALUE) ?: 0
+                    serverSocket.accept()
+                } catch (_: SocketTimeoutException) {
+                    continue
+                }
+
+                activeClient = socket
+                try {
+                    socket.use { client ->
+                        if (serverSocket.isClosed) return OpenRouterCallbackResult.Cancelled
+                        val params = readCallbackQuery(client, deadline)
+                        if (deadline?.hasPassedNow() == true) return OpenRouterCallbackResult.TimedOut
+                        if (params == null) {
+                            writeHttpResponse(client, 404, "text/plain; charset=utf-8", "Not found")
+                            continue
+                        }
+                        val code = params["code"]?.trim().orEmpty()
+                        val returnedState = params["state"]?.trim()
+                        // 兼容 OpenRouter 未透传 state 的场景。若返回了 state，则必须常时间匹配。
+                        val result = when {
+                            returnedState != null && !OpenRouterOAuth.constantTimeEquals(expectedState, returnedState) ->
+                                OpenRouterCallbackResult.StateMismatch
+                            code.isBlank() -> OpenRouterCallbackResult.Failed("missing_code")
+                            else -> OpenRouterCallbackResult.Authorized(code)
+                        }
+                        val success = result is OpenRouterCallbackResult.Authorized
+                        writeHttpResponse(client, if (success) 200 else 400, "text/html; charset=utf-8", buildResultHtml(success))
+                        return if (deadline?.hasPassedNow() == true) OpenRouterCallbackResult.TimedOut else result
+                    }
+                } catch (_: IOException) {
+                    // 浏览器可能预建连接或提前断开。继续等待回调，并重新检查截止时间。
+                } finally {
+                    activeClient = null
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return OpenRouterCallbackResult.Cancelled
+        }
+        return OpenRouterCallbackResult.Cancelled
+    }
+
     override fun close() {
         runCatching { serverSocket.close() }
+        runCatching { activeClient?.close() }
+    }
+
+    private fun readCallbackQuery(client: Socket, deadline: TimeMark?): Map<String, String>? {
+        val clientDeadline = TimeSource.Monotonic.markNow() + CLIENT_READ_TIMEOUT_MILLIS.milliseconds
+        val input = object : FilterInputStream(client.getInputStream()) {
+            private var remainingBytes = MAX_CALLBACK_REQUEST_BYTES
+
+            // 每次底层读取均使用剩余时间，防止分段请求延长显式截止时间。
+            private fun updateReadTimeout() {
+                if (remainingBytes == 0) throw IOException()
+                val remainingMillis = clientDeadline.remainingSocketTimeout(CLIENT_READ_TIMEOUT_MILLIS)
+                client.soTimeout = deadline?.remainingSocketTimeout(remainingMillis) ?: remainingMillis
+            }
+
+            override fun read(): Int {
+                updateReadTimeout()
+                return super.read().also { if (it >= 0) remainingBytes-- }
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (length == 0) return 0
+                updateReadTimeout()
+                return super.read(buffer, offset, minOf(length, remainingBytes)).also {
+                    if (it > 0) remainingBytes -= it
+                }
+            }
+        }
+        val reader = BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8))
+        val requestLine = reader.readLine()
+        // 消费请求头直至空行，避免浏览器复位连接。
+        for (index in 0 until 64) {
+            if (reader.readLine().isNullOrEmpty()) break
+        }
+        return try {
+            OpenRouterOAuth.parseCallbackQuery(requestLine)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun TimeMark.remainingSocketTimeout(maximum: Int): Int {
+        val remaining = -elapsedNow()
+        if (remaining <= Duration.ZERO) throw SocketTimeoutException()
+        return remaining.inWholeMilliseconds.coerceIn(1L, maximum.toLong()).toInt()
     }
 
     private fun writeHttpResponse(
-        socket: java.net.Socket,
+        socket: Socket,
         status: Int,
         contentType: String,
         body: String,
@@ -354,7 +493,8 @@ $autoRedirect
     }
 
     companion object {
-        const val DEFAULT_TIMEOUT_MILLIS = 300_000L
+        private const val CLIENT_READ_TIMEOUT_MILLIS = 5_000
+        private const val MAX_CALLBACK_REQUEST_BYTES = 64 * 1024
 
         fun bind(): OpenRouterLoopbackServer {
             val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))

@@ -43,8 +43,10 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.common.BettboxListGroup
@@ -265,6 +268,7 @@ internal data class ProviderFormActions(
     val onOpenTailscaleSettings: () -> Unit = {},
     val onOpenBuiltInProxySettings: () -> Unit = {},
     val onStartOpenRouterOAuth: () -> Unit = {},
+    val onRetryOpenRouterOAuth: () -> Unit = {},
     val onReopenOpenRouterOAuth: () -> Unit = {},
     val onCancelOpenRouterOAuth: () -> Unit = {},
     val onOpenConsoleKeyUrl: (String) -> Unit = {},
@@ -1143,6 +1147,7 @@ fun ProviderFormScreen(
             onOpenTailscaleSettings = onOpenTailscaleSettings,
             onOpenBuiltInProxySettings = onOpenBuiltInProxySettings,
             onStartOpenRouterOAuth = openRouterOAuth::start,
+            onRetryOpenRouterOAuth = openRouterOAuth::retry,
             onReopenOpenRouterOAuth = openRouterOAuth::reopenBrowser,
             onCancelOpenRouterOAuth = openRouterOAuth::cancel,
             onOpenConsoleKeyUrl = { url -> openExternalBrowserUrl(context, url) },
@@ -1701,6 +1706,7 @@ private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFo
             ProviderFormOpenRouterOAuthBanner(
                 oauthState = state.openRouterOAuthState,
                 onStart = actions.onStartOpenRouterOAuth,
+                onRetry = actions.onRetryOpenRouterOAuth,
                 onReopen = actions.onReopenOpenRouterOAuth,
                 onCancel = actions.onCancelOpenRouterOAuth,
                 onOpenBuiltInProxy = actions.onOpenBuiltInProxySettings,
@@ -1775,6 +1781,7 @@ private fun CloudProviderSection(state: ProviderFormUiState, actions: ProviderFo
 private fun ProviderFormOpenRouterOAuthBanner(
     oauthState: OpenRouterOAuthUiState,
     onStart: () -> Unit,
+    onRetry: () -> Unit,
     onReopen: () -> Unit,
     onCancel: () -> Unit,
     onOpenBuiltInProxy: () -> Unit,
@@ -1899,7 +1906,7 @@ private fun ProviderFormOpenRouterOAuthBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.WifiOff,
+                            imageVector = if (isNetwork) Icons.Rounded.WifiOff else Icons.Rounded.ErrorOutline,
                             contentDescription = null,
                             tint = tint,
                             modifier = Modifier.size(18.dp),
@@ -1919,7 +1926,7 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     }
                     if (isNetwork) {
                         Text(
-                            text = stringResource(R.string.oauth_openrouter_err_network_desc),
+                            text = stringResource(R.string.oauth_openrouter_err_network_desc_form),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -1929,19 +1936,32 @@ private fun ProviderFormOpenRouterOAuthBanner(
                             OutlinedButton(
                                 onClick = onOpenBuiltInProxy,
                                 shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.weight(1f).height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 36.dp),
                             ) {
-                                Text(stringResource(R.string.oauth_openrouter_proxy_action), style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = stringResource(R.string.oauth_openrouter_proxy_action),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                         }
                         FilledTonalButton(
-                            onClick = onStart,
+                            onClick = onRetry,
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 36.dp)
+                                .testTag("provider_form_openrouter_oauth_retry_btn"),
                         ) {
-                            Text(stringResource(R.string.oauth_openrouter_btn_signin), style = MaterialTheme.typography.labelMedium)
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.oauth_openrouter_btn_retry),
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }

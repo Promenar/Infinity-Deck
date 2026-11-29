@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.86.3-beta] - 2026-11-29
+
+- **修复 Android 15–17 上 OpenRouter OAuth 一键登录后台网络受限竞态、取消多余本地等待超时并补齐失败态重试交互（[OpenRouterOAuth.kt](native-ui/app/src/main/java/com/promenar/infinity/data/remote/oauth/OpenRouterOAuth.kt)、[OpenRouterOAuthController.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/OpenRouterOAuthController.kt)、[OnboardingProviderStep.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingProviderStep.kt)、[ProviderFormScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderFormScreen.kt)、[OpenRouterOAuthTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/remote/oauth/OpenRouterOAuthTest.kt)、[OpenRouterOAuthControllerTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/OpenRouterOAuthControllerTest.kt)）**：
+  - 取消 `OpenRouterLoopbackServer.awaitAuthorizationCode` 默认 5 分钟本地等待超时（改为 `timeoutMillis = null` / `soTimeout = 0` 持续等待浏览器授权返回），协程取消时立即关闭监听与已接入套接字；
+  - `OpenRouterOAuthController` 收到回环授权码后挂起等待应用恢复前台 `Lifecycle.State.RESUMED` 再发起换票，并新增 `exchangeAuthorizationCodeWithRetry` 对请求发出前的纯传输层失败按 `350ms` / `900ms` 退避重试（防 Android 15–17 后台网络限制及恢复前台 BPF 放行窗口；对已进入发送阶段的 `oneShot` 请求与明确 HTTP 响应不自动重放授权码）；
+  - 控制器新增 `retry()`，网络失败时在内存保留未消费的 `(code, codeVerifier)` 供一键前台重换密钥，服务端拒收过期码时自动重开浏览器发起新授权；
+  - 引导页与设置页 OpenRouter 失败态均补齐显式「重试」按钮与语义图标，消除引导页中重复出现的「内置代理」按钮，并将中文网络失败标题修正为「无法连接 openrouter.ai」。
+
 ## [0.86.2-beta] - 2026-11-29
 
 - **修复 5 项 SFTP 远程挂载 Agent 工具 Schema 校验失败并补齐 139 项全量内置工具预检门禁（[RemoteMountSkills.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/skills/RemoteMountSkills.kt)、[BuiltInToolSchemaDefinitionTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/chat/manager/skills/BuiltInToolSchemaDefinitionTest.kt)、[RemoteMountSkillsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/storage/RemoteMountSkillsTest.kt)）**：
