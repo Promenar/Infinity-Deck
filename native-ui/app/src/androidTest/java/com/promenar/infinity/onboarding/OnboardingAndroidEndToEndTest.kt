@@ -118,11 +118,15 @@ class OnboardingAndroidEndToEndTest {
         waitForStep(OnboardingStep.PROVIDER)
         rule.activityRule.scenario.recreate()
         rule.waitUntil(timeoutMillis = 10_000) {
-            rule.onAllNodesWithText("Connect an AI provider").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Choose an AI provider").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Connect an AI provider").assertIsDisplayed()
+        rule.onNodeWithText("Choose an AI provider").assertIsDisplayed()
         rule.onNodeWithTag("onboarding_step_provider").assertIsDisplayed()
-        // 合并后的连接页只有一个连接按钮，不再出现第二个“测试连接”步骤。
+        // 英文默认选中 OpenRouter 一键授权；切到手动填 API Key 后只出现单个“连接”按钮，不再出现第二个“测试连接”步骤。
+        waitForTag("onboarding_openrouter_oauth_btn")
+        rule.onNodeWithTag("onboarding_openrouter_oauth_btn").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.oauth_openrouter_btn_manual)).performScrollTo().performClick()
+        waitForTag("onboarding_provider_connect")
         rule.onAllNodesWithTag("onboarding_provider_connect").assertCountEquals(1)
         rule.onAllNodesWithText(rule.activity.getString(R.string.provider_form_btn_test)).assertCountEquals(0)
 
@@ -278,7 +282,6 @@ class OnboardingAndroidEndToEndTest {
     @Test
     fun localProviderRespectsBuildCapabilityAndStaysOnProvider() {
         assumeTrue("常规E2E不在force-stop分阶段模式运行", phaseArgument() == null)
-        val app = rule.activity.application as InfinityApplication
         rule.activity.intent.putExtra(MainActivity.EXTRA_ONBOARDING_LOCAL_PROBE_FAILURE_FOR_TESTING, true)
         rule.activityRule.scenario.recreate()
         waitForStep(OnboardingStep.LANGUAGE)
@@ -292,20 +295,10 @@ class OnboardingAndroidEndToEndTest {
         rule.onNodeWithTag("onboarding_service_more").performScrollTo().performClick()
         waitForTag("onboarding_service_list")
         rule.onNodeWithTag("onboarding_service_list").assertIsDisplayed()
-        val localTag = "onboarding_service_sheet_Local"
-        if (app.localInferenceRuntimeGate.isAvailable) {
-            rule.onNodeWithTag("onboarding_service_list").performScrollToNode(hasTestTag(localTag))
-            rule.onNodeWithTag(localTag).performClick()
-            rule.onNodeWithTag("onboarding_provider_connect").performClick()
-            val unavailable = rule.activity.getString(R.string.onboarding_local_model_unavailable)
-            rule.waitUntil(timeoutMillis = 10_000) {
-                rule.onAllNodesWithText(unavailable).fetchSemanticsNodes().isNotEmpty()
-            }
-            rule.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
-        } else {
-            // 不带本地推理的构建不提供本地选项，也就不会走到缺少模型的分支。
-            rule.onAllNodesWithTag(localTag).assertCountEquals(0)
-        }
+        // 新手引导已将本地 GGUF 推理收口至常规设置，预设面板仅展示云端/自定义选项，不出现 Local。
+        rule.onNodeWithTag("onboarding_service_list").performScrollToNode(hasTestTag("onboarding_service_sheet_OpenRouter"))
+        rule.onNodeWithTag("onboarding_service_sheet_OpenRouter").assertIsDisplayed()
+        rule.onAllNodesWithTag("onboarding_service_sheet_Local").assertCountEquals(0)
         assertStep(OnboardingStep.PROVIDER)
     }
 

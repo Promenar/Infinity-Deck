@@ -14,6 +14,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.87.3-beta] - 2026-11-30
+
+- **同步首次启动引导设备回归测试至新手引导 v2（[OnboardingAndroidEndToEndTest.kt](native-ui/app/src/androidTest/java/com/promenar/infinity/onboarding/OnboardingAndroidEndToEndTest.kt)）**：
+  - 将英文重建断言更新为新手引导 v2 标题「Choose an AI provider」及默认 OpenRouter 一键授权入口（并切换手动 API Key 校验单连接按钮契约），同时更新预设列表测试以校验本地 GGUF 选项已收口至常规设置，消除 API 31 发行前 `onboarding-full` 设备回归失配。
 - **修复宿主 Git 桥接拦截 `-c core.pager=cat` 兼容问题并优化阻断诊断（[GitHostConfig.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/GitHostConfig.kt)、[GitHostConfigTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/exec/GitHostConfigTest.kt)）**：
   - 针对宿主 Git 参数校验，精准放行标准分离形式且显式等号的 `-c core.pager=cat`（与宿主内置 `GIT_PAGER=cat` 无分页哨兵等价，同时保持对粘连 `-ccore.pager=...`、无值/空值、路径或任意 pager 命令、以及 `pager.*`/`--config-env` 等全局配置键的严格拦截），并将 `commit.gpgsign`/`tag.gpgsign` 的 `false` 限定值检查一并收口到显式值约束分支；
   - 区分全局 `-c` 与 `git config` 的阻断错误文案，为 `core.pager` 冲突明确提示使用 `--no-pager` 或 `-c core.pager=cat`，全程不回显原始配置键与值，避免敏感参数泄露。
