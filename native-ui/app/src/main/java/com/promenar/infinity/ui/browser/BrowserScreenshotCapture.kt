@@ -21,6 +21,7 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -88,6 +89,17 @@ internal class BrowserScreenshotCapture(
         source: () -> BrowserWindowCaptureSource?,
         requireCurrent: () -> Unit,
     ): BrowserScreenshot {
+        fun verifyCurrent() {
+            try {
+                requireCurrent()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                throw staleBrowserScreenshot().apply { initCause(failure) }
+            }
+        }
+
+        verifyCurrent()
         val shown = source()
         if (shown == null) {
             val size = screenshotSize(view.width, view.height)
@@ -97,35 +109,59 @@ internal class BrowserScreenshotCapture(
                 canvas.scale(size.scale, size.scale)
                 view.draw(canvas)
                 val png = encode(bitmap)
-                requireCurrent()
+                verifyCurrent()
                 return BrowserScreenshot(png, BrowserScreenshotMode.SOFTWARE)
             } finally { bitmap.recycle() }
         }
 
-        fun verifySource() {
-            requireCurrent()
-            if (source() != shown) throw staleBrowserScreenshot()
+        fun requireSameHost(): BrowserWindowCaptureSource {
+            verifyCurrent()
+            val next = source() ?: throw staleBrowserScreenshot()
+            if (next.window !== shown.window || next.decor !== shown.decor ||
+                next.token != shown.token || next.generation != shown.generation
+            ) throw staleBrowserScreenshot()
+            return next
         }
 
         var captured: Bitmap? = null
         try {
             val copied = withTimeoutOrNull(timeoutMillis) {
-                repeat(2) {
-                    verifySource()
-                    windowCapture.awaitFrame(shown)
-                    verifySource()
-                    copy(shown)?.let { frame ->
-                        captured = frame
-                        verifySource()
-                        return@withTimeoutOrNull true
+                var current: BrowserWindowCaptureSource = shown
+                var retriedNoData = false
+                while (captured == null) {
+                    windowCapture.awaitFrame(current)
+                    val afterFrame = requireSameHost()
+                    if (afterFrame != current) {
+                        current = afterFrame
+                        continue
                     }
-                    // NO_DATA 只等下一帧重试一次，沿用同一个捕获时限。
+
+                    val frame = try {
+                        copy(current)
+                    } catch (failure: BrowserActionException) {
+                        requireSameHost()
+                        throw failure
+                    }
+                    captured = frame
+                    val afterCopy = requireSameHost()
+                    if (frame == null) {
+                        // 几何变化引起的重试也沿用同一次 NO_DATA 重试额度。
+                        if (retriedNoData) {
+                            throw BrowserActionException("SCREENSHOT_FAILED", "窗口尚无可复制画面，请稍后重试。")
+                        }
+                        retriedNoData = true
+                    } else if (afterCopy != current) {
+                        frame.recycle()
+                        captured = null
+                    }
+                    current = afterCopy
                 }
-                throw BrowserActionException("SCREENSHOT_FAILED", "窗口尚无可复制画面，请稍后重试。")
+                true
             }
             if (copied == null) throw BrowserActionException("SCREENSHOT_FAILED", "等待浏览器窗口画面超时，请稍后重试。")
             val png = encode(checkNotNull(captured))
-            verifySource()
+            // 帧已通过复制时的几何校验，编码完成后仅确认来源仍有效。
+            requireSameHost()
             return BrowserScreenshot(png, BrowserScreenshotMode.WINDOW)
         } finally { captured?.recycle() }
     }

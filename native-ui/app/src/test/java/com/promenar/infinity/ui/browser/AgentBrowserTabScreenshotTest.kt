@@ -14,6 +14,10 @@ import com.promenar.infinity.data.browser.BrowserActionException
 import com.promenar.infinity.data.browser.BrowserScreenshotMode
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import java.io.OutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -154,6 +158,143 @@ class AgentBrowserTabScreenshotTest {
         assertThat(driver.copies).isEmpty()
     }
 
+    @Test fun `横幅滑入时只复制连续一帧稳定后的矩形`() = runTest {
+        val (view, source) = fixture()
+        val moving = source.copy(rect = Rect(12, 48, 4108, 1520), layoutGeneration = 1)
+        val stable = moving.copy(rect = Rect(12, 84, 4108, 1520), layoutGeneration = 2)
+        var current = source
+        val driver = RecordingCapture().apply {
+            onFrame = {
+                current = when (frames) {
+                    1 -> moving
+                    2 -> stable
+                    else -> current
+                }
+            }
+        }
+
+        val result = BrowserScreenshotCapture(driver).capture(view, { current }, {})
+
+        assertThat(result.mode).isEqualTo(BrowserScreenshotMode.WINDOW)
+        assertThat(driver.events).containsExactly("帧", "帧", "帧", "复制").inOrder()
+        assertThat(driver.copySources).containsExactly(stable)
+        assertThat(driver.copies.single().isRecycled).isTrue()
+    }
+
+    @Test fun `复制期间矩形变化时先回收旧帧再等布局稳定`() = runTest {
+        val (view, source) = fixture()
+        val moving = source.copy(rect = Rect(12, 48, 4108, 1520), layoutGeneration = 1)
+        val stable = moving.copy(layoutGeneration = 2)
+        var current = source
+        val driver = RecordingCapture().apply {
+            onFrame = {
+                if (frames == 2) {
+                    assertThat(copies.single().isRecycled).isTrue()
+                    current = stable
+                }
+            }
+            reply = { count, done ->
+                if (count == 1) current = moving
+                done(PixelCopy.SUCCESS)
+            }
+        }
+
+        val result = BrowserScreenshotCapture(driver).capture(view, { current }, {})
+
+        assertThat(result.mode).isEqualTo(BrowserScreenshotMode.WINDOW)
+        assertThat(driver.events).containsExactly("帧", "复制", "帧", "帧", "复制").inOrder()
+        assertThat(driver.copySources).containsExactly(source, stable).inOrder()
+        assertThat(driver.copies.all(Bitmap::isRecycled)).isTrue()
+    }
+
+    @Test fun `布局重试与首次无画面重试共用预算且无画面最多重试一次`() = runTest {
+        val (view, source) = fixture()
+        var current = source
+        val driver = RecordingCapture().apply {
+            reply = { count, done ->
+                if (count == 2) {
+                    current = source.copy(layoutGeneration = 1)
+                    done(PixelCopy.SUCCESS)
+                } else {
+                    done(PixelCopy.ERROR_SOURCE_NO_DATA)
+                }
+            }
+        }
+
+        val failure = runCatching { BrowserScreenshotCapture(driver).capture(view, { current }, {}) }.exceptionOrNull()
+
+        assertThat((failure as BrowserActionException).code).isEqualTo("SCREENSHOT_FAILED")
+        assertThat(failure.message).contains("尚无可复制画面")
+        assertThat(driver.events).containsExactly("帧", "复制", "帧", "复制", "帧", "复制").inOrder()
+        assertThat(driver.copies.all(Bitmap::isRecycled)).isTrue()
+    }
+
+    @Test fun `持续布局变化到总时限仍未稳定时超时且回收旧帧`() = runTest {
+        val (view, source) = fixture()
+        var current = source
+        val driver = RecordingCapture().apply {
+            onFrame = {
+                delay(400)
+                if (frames > 1) current = current.copy(layoutGeneration = current.layoutGeneration + 1)
+            }
+            reply = { _, done ->
+                current = current.copy(layoutGeneration = 1)
+                done(PixelCopy.SUCCESS)
+            }
+        }
+
+        val failure = runCatching { BrowserScreenshotCapture(driver).capture(view, { current }, {}) }.exceptionOrNull()
+
+        assertThat((failure as BrowserActionException).code).isEqualTo("SCREENSHOT_FAILED")
+        assertThat(failure.message).contains("超时")
+        assertThat(testScheduler.currentTime).isEqualTo(2_000L)
+        assertThat(driver.copies.single().isRecycled).isTrue()
+    }
+
+    @Test fun `编码期间横幅收起时保留已稳定复制的画面`() = runTest {
+        val (view, source) = fixture()
+        var current = source
+        val driver = RecordingCapture()
+        val png = byteArrayOf(1, 2, 3)
+        withEncoding({
+            current = source.copy(rect = Rect(12, 0, 4108, 1520), layoutGeneration = 1)
+            it.write(png)
+        }) {
+            val result = BrowserScreenshotCapture(driver).capture(view, { current }, {})
+            assertThat(result.mode).isEqualTo(BrowserScreenshotMode.WINDOW)
+            assertThat(result.png).isEqualTo(png)
+        }
+        assertThat(driver.copySources).containsExactly(source)
+    }
+
+    @Test fun `编码期间收起或换宿主时丢弃画面且回收位图`() = runTest {
+        val (view, source) = fixture()
+        for (lost in listOf(null, source.copy(generation = 2))) {
+            var current: BrowserWindowCaptureSource? = source
+            val driver = RecordingCapture()
+            withEncoding({ current = lost }) {
+                val failure = runCatching { BrowserScreenshotCapture(driver).capture(view, { current }, {}) }.exceptionOrNull()
+                assertThat((failure as BrowserActionException).code).isEqualTo("SCREENSHOT_STALE")
+            }
+            assertThat(driver.copySources).containsExactly(source)
+        }
+    }
+
+    @Test fun `编码期间切页导致当前页检查失败时立即丢弃画面`() = runTest {
+        val (view, source) = fixture()
+        var switched = false
+        val driver = RecordingCapture()
+        withEncoding({ switched = true }) {
+            val failure = runCatching {
+                BrowserScreenshotCapture(driver).capture(view, { source }) {
+                    if (switched) throw BrowserActionException("NO_PAGE", "页签已切换")
+                }
+            }.exceptionOrNull()
+            assertThat((failure as BrowserActionException).code).isEqualTo("SCREENSHOT_STALE")
+        }
+        assertThat(driver.copySources).containsExactly(source)
+    }
+
     @Test fun `窗口复制期间收起页签丢弃结果并释放位图`() = runTest {
         val (view, source) = fixture()
         var current: BrowserWindowCaptureSource? = source
@@ -188,10 +329,30 @@ class AgentBrowserTabScreenshotTest {
         return view to BrowserWindowCaptureSource(activity.window, view, Binder(), 1, Rect(12, 20, 4108, 1520))
     }
 
+    private suspend fun withEncoding(onEncode: (OutputStream) -> Unit, block: suspend () -> Unit) {
+        val bitmap = mockk<Bitmap>(relaxUnitFun = true) {
+            every { width } returns 2048
+            every { height } returns 750
+            every { compress(Bitmap.CompressFormat.PNG, 100, any()) } answers {
+                onEncode(thirdArg())
+                true
+            }
+        }
+        mockkStatic(Bitmap::class)
+        try {
+            every { Bitmap.createBitmap(any<Int>(), any<Int>(), Bitmap.Config.ARGB_8888) } returns bitmap
+            block()
+        } finally {
+            unmockkStatic(Bitmap::class)
+        }
+        verify(exactly = 1) { bitmap.recycle() }
+    }
+
     private class RecordingCapture : BrowserWindowCapture {
         var frames = 0
         val events = mutableListOf<String>()
         val copies = mutableListOf<Bitmap>()
+        val copySources = mutableListOf<BrowserWindowCaptureSource>()
         val sizes = mutableListOf<Pair<Int, Int>>()
         var onFrame: suspend () -> Unit = {}
         var reply: (Int, (Int) -> Unit) -> Unit = { _, done -> done(PixelCopy.SUCCESS) }
@@ -205,6 +366,7 @@ class AgentBrowserTabScreenshotTest {
         override fun request(source: BrowserWindowCaptureSource, bitmap: Bitmap, onResult: (Int) -> Unit) {
             events += "复制"
             copies += bitmap
+            copySources += source
             sizes += bitmap.width to bitmap.height
             reply(copies.size, onResult)
         }

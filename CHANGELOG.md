@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.87.5-beta] - 2026-11-30
+
+- **修复内置浏览器截图在「智能体操作中」横幅滑入动画期间触发可见区域变化误报（[BrowserScreenshotCapture.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotCapture.kt)、[AgentBrowserTabScreenshotTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/browser/AgentBrowserTabScreenshotTest.kt)）**：
+  - 同一宿主窗口与挂载代次下仅因顶部状态横幅等布局动画导致可见矩形变化时，截图在既有 2 秒总预算内自动等待连续一帧几何稳定后再发起 `PixelCopy`（复制期间几何微调则安全回收并重试，编码完成后仅复核宿主与当前页签有效性）；切页、收起、被浮层遮挡或宿主换代仍立即返回 `SCREENSHOT_STALE` 防止串屏。
+
 ## [0.87.4-beta] - 2026-11-30
 
 - **修复内置浏览器 `browser_screenshot` 无法捕获 WebGL/GPU 合成画面与预览错误掩盖（[BrowserScreenshotCapture.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotCapture.kt)、[AgentBrowserTab.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/AgentBrowserTab.kt)、[BrowserPage.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserPage.kt)、[BrowserScreenshotPublisher.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotPublisher.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[MainActivity.kt](native-ui/app/src/main/java/com/promenar/infinity/MainActivity.kt)）**：
