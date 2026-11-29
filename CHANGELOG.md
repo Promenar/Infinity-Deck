@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **公开产品门面、文档体系与 GitHub Release 文案规范全面重构（[README.md](README.md)、[docs/guide/README.md](docs/guide/README.md)、[docs/release-notes-style.md](docs/release-notes-style.md)、[docs/release-notes/v0.87.0-beta.md](docs/release-notes/v0.87.0-beta.md)、[scripts/ci/release-metadata.py](scripts/ci/release-metadata.py)、[website/](website/)）**：
+  - **GitHub Release 面向用户精简说明规范与自动校验**：新增 `docs/release-notes-style.md` 与 `docs/release-notes/v0.87.0-beta.md`，升级 `scripts/ci/release-metadata.py` 优先采用用户版发布说明并校验字数、源码路径与夸张表述（回退兼容 `CHANGELOG.md`），同步纳入 `android-static-checks.sh` 与 `AGENTS.md §6`；
+  - **十篇简体中文单一事实源文档与中文默认 README**：将超长单文件拆分为涵盖安装迁移、模型路由与 GGUF、智能体、影视短片制作面板、离线录音知识库、状态面板/画布/口袋锁/壁纸/宠物、免 Root Linux 与私有网络、工作区与 SFTP 远程挂载、安全隐私及开发构建的 10 篇指南；`README.md` 切为简体中文默认首页并换装 OPPO Find N5 `v0.87.0-beta` 脱敏新图；
+  - **官网（`website/`）视觉与架构重构**：落地原生 WebGL2 4-Level HDR 织光丝带首屏、7 大实机工作流零圆角裁边画框、4 项交互巧思卡片、与 `docs/guide/` 同源的三栏文档中心（含零 CDN `⌘K` 即时检索），以及将 `v0.87.0-beta` 16 张新图、历史版本快照与早期宣传片下沉归档整合至 `/changelog/` 的版本演进与画廊（同时清除全部过期旧图与过时录屏）。
+
 ## [0.87.0-beta] - 2026-11-29
 
 - **全站三大前端专题治理：过度解释性文案瘦身、高密度零空腹布局重构与方案 C「微光暗夜光轨胶囊」按钮视觉重制（[InfinityButtons.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[InfinityPillButton.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityPillButton.kt)、[InfinitySettingsSection.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySettingsSection.kt)、[UniformRowHeight.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/UniformRowHeight.kt)、[OnboardingProviderStep.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingProviderStep.kt)、[ProxySettingsScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProxySettingsScreen.kt) 及全站 170+ 前端组件与 100+ 中英字符串资源）**：

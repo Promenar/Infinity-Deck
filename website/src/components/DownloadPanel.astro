@@ -1,35 +1,58 @@
 ---
-// 下载台：版本、APK 按钮、SHA-256 与平台状态。首页与下载页共用。
-import { strings, href } from '../i18n.mjs';
+// 下载台：版本、APK 按钮、SHA-256 校验与平台状态。首页与下载页共用。
 import { formatSize, formatDate, RELEASES_URL, LATEST_RELEASE_URL } from '../lib/release.mjs';
 
-interface Props { locale: 'zh' | 'en'; release: any; heading: 'h1' | 'h2'; showPageLink?: boolean }
-const { locale, release, heading: Heading, showPageLink = false } = Astro.props;
-const t = strings[locale].download;
+interface Props {
+  release: any;
+  heading: 'h1' | 'h2';
+  showPageLink?: boolean;
+}
+
+const { release, heading: Heading, showPageLink = false } = Astro.props;
+const reqs = [
+  'Android 12+ (ARM64)',
+  '免 Root 内置 Alpine Linux',
+  'BYOK 自带密钥本地直连',
+  'GPL-3.0 开源',
+];
 ---
 <div class="dl" data-release={release.tag}>
-  <div class="icon-orb"><img src="/icon.png" alt="" width="220" height="220"></div>
+  <div class="icon-orb">
+    <img src="/icon.png" alt="Infinity Deck 应用图标" width="156" height="156">
+  </div>
   <div>
-    <Heading class="sweep" data-sweep>{t.title}</Heading>
+    <Heading>下载 Infinity Deck</Heading>
     <p class="ver">
-      {locale === 'zh'
-        ? <Fragment><b data-version>{release.tag}</b>，<span class="nw"><span data-date>{formatDate(release.publishedAt, locale)}</span>{t.released}</span></Fragment>
-        : <Fragment><b data-version>{release.tag}</b>, <span class="nw">{`${t.released} `}<span data-date>{formatDate(release.publishedAt, locale)}</span></span></Fragment>}
-      <a class="newer" href={LATEST_RELEASE_URL} data-newer hidden>{t.newer}</a>
+      GitHub 最新侧载发行：<b data-version>{release.tag}</b>（<span data-date>{formatDate(release.publishedAt, 'zh')}</span> 发布）
+      <a class="newer" href={LATEST_RELEASE_URL} data-newer hidden>发现更新版本</a>
     </p>
     <div class="cta">
-      <a class="btn btn-primary" href={release.apk.url} data-apk>{t.apk} <small data-size>{formatSize(release.apk.size)}</small></a>
-      <a class="btn btn-ghost" href={showPageLink ? href(locale, '/download/') : RELEASES_URL}>{showPageLink ? strings[locale].download.stepsTitle : t.all}</a>
+      <a class="btn btn-primary" href={release.apk.url} data-apk>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"></path>
+          <path d="m7 10 5 5 5-5"></path>
+          <path d="M5 21h14"></path>
+        </svg>
+        <span>下载 Android 侧载版 APK</span>
+        <small data-size>{formatSize(release.apk.size)}</small>
+      </a>
+      <a class="btn btn-secondary" href={showPageLink ? '/download/' : RELEASES_URL} target={showPageLink ? undefined : '_blank'} rel={showPageLink ? undefined : 'noopener noreferrer'}>
+        {showPageLink ? '查看校验步骤、宠物与技能包' : '在 GitHub 查看全部版本'}
+      </a>
+      <a class="btn btn-ghost" href="/docs/install-and-upgrade/">安装与迁移指南</a>
     </div>
-    <div class="sha" data-sha-row data-sha-file={t.shaFile}>
-      <span class="sha-l">{t.shaLabel}</span>
+    <div class="sha" data-sha-row data-sha-file="下载新版 .sha256 文件">
+      <span class="sha-l">SHA-256</span>
       <code data-sha>{release.sha256}</code>
-      <button class="btn btn-ghost btn-sm" type="button" data-copy data-copied={t.copied} data-selected={t.selected}>{t.copy}</button>
+      <button class="btn btn-ghost btn-xs" type="button" data-copy data-copied="已复制" data-selected="已全选">复制校验值</button>
     </div>
-    <div class="reqs">{t.reqs.map(r => <span>{r}</span>)}</div>
+    <div class="reqs">
+      {reqs.map(r => <span>{r}</span>)}
+    </div>
     <div class="soon">
-      <div class="platform live"><b>{t.platforms.android}</b><span>{t.available}</span></div>
-      <div class="platform"><b>{t.platforms.macos}</b><span>{t.soon}</span></div>
+      <div class="platform live"><b>Android（侧载完整版）</b><span>已可用</span></div>
+      <div class="platform"><b>Google Play（精简合规版）</b><span>审核筹备中</span></div>
+      <div class="platform"><b>macOS 桌面端</b><span>规划中</span></div>
     </div>
   </div>
 </div>

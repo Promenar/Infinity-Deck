@@ -1,5 +1,7 @@
 node_modules/
 dist/
 .astro/
-# 宣传片体积大，不进 Git；从 promo/deck-launch/renders/share/ 复制，见 README
+# 宣传片体积大，不进 Git；发布构建前由本地 promo/ 工程复制到对应目录，见 website/README.md
 public/media/*/promo.mp4
+public/media/archive/*-promo-*.mp4
+public/media/v087/*-promo-*.mp4

@@ -1,39 +1,186 @@
 ---
-import GuideLinks from '../components/GuideLinks.astro';
 import Base from '../layouts/Base.astro';
-import { strings } from '../i18n.mjs';
+import { DOC_GROUPS, getDocs } from '../lib/docs.mjs';
 
-interface Props { locale: 'zh' | 'en' }
-const { locale } = Astro.props;
-const t = strings[locale].docs;
+interface Props {
+  activeSlug?: string;
+}
+
+const { activeSlug } = Astro.props;
+const docs = getDocs();
+const activeDoc = activeSlug ? docs.find(d => d.slug === activeSlug) ?? null : null;
+
+const prevDoc = activeDoc && activeDoc.index > 0 ? docs[activeDoc.index - 1] : null;
+const nextDoc = activeDoc && activeDoc.index < docs.length - 1 ? docs[activeDoc.index + 1] : null;
+
+const grouped = DOC_GROUPS.map(group => ({
+  ...group,
+  items: docs.filter(d => d.group === group.id),
+}));
+
+const pagePath = activeDoc ? activeDoc.url : '/docs/';
+const pageTitle = activeDoc
+  ? `${activeDoc.title} · 文档中心 · Infinity Deck`
+  : '文档中心 · Infinity Deck';
+const pageDescription = activeDoc
+  ? activeDoc.summary
+  : 'Infinity Deck 十篇简体中文专题指南：安装升级、模型与本地推理、智能体、影视短片制作面板、离线录音知识库、交互细节、免 Root Alpine Linux 与安全架构。';
+
+const QUICK_FAQS = [
+  {
+    q: '第一次使用需要准备什么？',
+    a: '一部 Android 12+ ARM64 手机，以及任意一家常用模型服务商的 API Key（或直接用 OpenRouter OAuth 一键登录 / 下载本地 GGUF 模型离线体验）。',
+  },
+  {
+    q: '侧载版和未来 Google Play 版有什么区别？',
+    a: '侧载版内置完整的免 Root Alpine Linux 环境、全套命令行工具链与高级私有网络能力；Play 版聚焦对话、知识库与符合商店政策的通用工作流。',
+  },
+  {
+    q: '数据、代码和录音会上传到官方服务器吗？',
+    a: '不会。Infinity Deck 没有官方账号体系与云端中转服务器，所有本地文件与加密密钥库仅保存在你自己的设备上，只直连你主动配置的模型或私有主机。',
+  },
+  {
+    q: '文档内容如何与 GitHub 仓库保持同步？',
+    a: '本中心所有文章在构建期直接读取仓库根的 docs/guide/*.md 生成，与 GitHub 阅读内容完全同源；每篇顶部都提供 GitHub 源文件直达入口。',
+  },
+];
 ---
-<Base locale={locale} path="/docs/" title={`${t.title} · Infinity Deck`} description={t.description} current="docs">
-  <div class="wrap page">
-    <header class="page-head">
-      <h1 class="sweep" data-sweep>{t.title}</h1>
-      <p>{t.lede}</p>
-    </header>
-    <GuideLinks locale={locale} />
-    <div class="guides">
-      {t.guides.map(([name, desc, url]) => (
-        <a class="guide" href={url}>
-          <h2>{name}{t.langNote && <span class="lang-chip">{t.langNote}</span>}</h2>
-          <p>{desc}</p>
+<Base path={pagePath} title={pageTitle} description={pageDescription} current="docs" solidHeader={true}>
+  <div class="wrap-wide docs-shell">
+    <!-- 左栏：十篇专题导航 -->
+    <aside class="docs-nav" aria-label="文档目录">
+      <div class="docs-nav-top">
+        <a
+          class="btn btn-secondary btn-sm"
+          href="/docs/"
+          aria-current={!activeDoc ? 'page' : undefined}
+        >
+          文档总览（十篇专题）
         </a>
-      ))}
-    </div>
-    <section class="page-head" aria-labelledby="product-answers">
-      <h2 id="product-answers">{t.faqTitle}</h2>
-      {t.faq.map(([question, answer]) => (
-        <div>
-          <h3>{question}</h3>
-          <p>{answer}</p>
+        <button class="btn btn-ghost btn-sm" type="button" data-open-search>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <span>即时搜索文档 ⌘K</span>
+        </button>
+      </div>
+
+      {grouped.map(group => (
+        <div class="docs-group">
+          <p class="docs-group-title">{group.label}</p>
+          <ul>
+            {group.items.map(item => (
+              <li>
+                <a
+                  href={item.url}
+                  aria-current={activeDoc?.slug === item.slug ? 'page' : undefined}
+                >
+                  {item.shortTitle}
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       ))}
-    </section>
-    <div class="more-links">
-      <h2>{t.moreTitle}</h2>
-      {t.more.map(([name, url]) => <a class="btn btn-ghost btn-sm" href={url}>{name}</a>)}
-    </div>
+    </aside>
+
+    <!-- 中栏：总览或正文 -->
+    <article class="doc-article">
+      {activeDoc ? (
+        <>
+          <div class="doc-meta-bar">
+            <span class="wf-tag">{activeDoc.groupLabel}</span>
+            <a class="btn btn-ghost btn-xs" href={activeDoc.sourceUrl} target="_blank" rel="noopener noreferrer">
+              在 GitHub 查看源文件
+            </a>
+          </div>
+          <h1>{activeDoc.title}</h1>
+          <div class="doc-content" set:html={activeDoc.html} />
+
+          <nav class="doc-pager" aria-label="上下篇导航">
+            {prevDoc ? (
+              <a href={prevDoc.url}>
+                <small>上一篇</small>
+                <strong>{prevDoc.shortTitle}</strong>
+              </a>
+            ) : (
+              <a href="/docs/">
+                <small>返回目录</small>
+                <strong>文档中心总览</strong>
+              </a>
+            )}
+
+            {nextDoc ? (
+              <a href={nextDoc.url}>
+                <small>下一篇</small>
+                <strong>{nextDoc.shortTitle}</strong>
+              </a>
+            ) : (
+              <a href="/changelog/">
+                <small>继续浏览</small>
+                <strong>版本演进与实机画廊</strong>
+              </a>
+            )}
+          </nav>
+        </>
+      ) : (
+        <>
+          <p class="kicker">DOCUMENTATION HUB · SINGLE SOURCE OF TRUTH</p>
+          <h1>Infinity Deck 使用文档</h1>
+          <p class="sec-lede" style="margin-block-end: 26px;">
+            全部十篇简体中文专题指南直接从仓库 <code>docs/guide/</code> 同步生成，覆盖从下载安装、模型接入、影视短片制作面板、会话状态面板到免 Root Linux 与安全架构的完整使用方式。
+          </p>
+
+          {grouped.map(group => (
+            <section id={`group-${group.id}`} style="margin-block-start: 34px;">
+              <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffffff;">{group.label}</h2>
+              <div class="docs-card-grid" style="margin-block-start: 0;">
+                {group.items.map(item => (
+                  <a class="doc-index-card" href={item.url}>
+                    <span>{group.label}</span>
+                    <h3>{item.shortTitle}</h3>
+                    <p>{item.summary}</p>
+                  </a>
+                ))}
+              </div>
+            </section>
+          ))}
+
+          <section id="faq" style="margin-block-start: 48px; padding-block-start: 32px; border-block-start: 1px solid var(--line);">
+            <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffffff;">常见问题速查</h2>
+            <div class="docs-faq-grid">
+              {QUICK_FAQS.map(item => (
+                <div class="docs-faq-card">
+                  <h3>{item.q}</h3>
+                  <p>{item.a}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+    </article>
+
+    <!-- 右栏：本页目录 Scroll-Spy -->
+    <aside class="doc-toc" aria-label="本页目录">
+      <p class="doc-toc-title">本页目录</p>
+      {activeDoc && activeDoc.toc.length > 0 ? (
+        <ul>
+          {activeDoc.toc.map(h => (
+            <li>
+              <a class={h.depth === 3 ? 'depth-3' : undefined} href={`#${h.id}`}>{h.text}</a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul>
+          {grouped.map(group => (
+            <li><a href={`#group-${group.id}`}>{group.label}</a></li>
+          ))}
+          <li><a href="#faq">常见问题速查</a></li>
+        </ul>
+      )}
+    </aside>
   </div>
 </Base>

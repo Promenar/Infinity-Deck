@@ -1,0 +1,11 @@
+---
+import Docs from '../../views/Docs.astro';
+import { getDocs } from '../../lib/docs.mjs';
+
+export function getStaticPaths() {
+  return getDocs().map(doc => ({ params: { slug: doc.slug } }));
+}
+
+const { slug } = Astro.params;
+---
+<Docs activeSlug={slug} />

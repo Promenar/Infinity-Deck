@@ -69,10 +69,11 @@
   - 只含修复时，补丁号加 1；
   - `-beta` 后缀保留到用户决定转为正式版。
 - 升版本与出包在同一提交完成：
-  - 把 `CHANGELOG.md` 顶部 `[Unreleased]` 的内容切为 `## [版本名] - YYYY-MM-DD` 小节，并新开空的 `[Unreleased]`；
+  - 把 `CHANGELOG.md` 顶部 `[Unreleased]` 的内容切为 `## [版本名] - YYYY-MM-DD` 工程记录小节，并新开空的 `[Unreleased]`；
+  - 按 [docs/release-notes-style.md](docs/release-notes-style.md) 在 `docs/release-notes/v<versionName>.md` 编写面向用户的精简版 GitHub Release 说明（150–450 字、无源码路径/内部设计代号/夸张词），并用 `python3 scripts/ci/release-metadata.py --check-style` 校验；
   - 同步 README 与 `.agent/registry.md` 中的当前版本描述。
 - 交付报告写明版本名、versionCode 与安装包 SHA-256。
-- 对外发布：版本提交推送 `main` 后，经用户授权推送注释标签 `v<versionName>`，由 `.github/workflows/release.yml` 构建、验签并发布 GitHub Release；发布说明取自 `CHANGELOG.md` 对应版本小节。流程见 [docs/distribution-builds.md](docs/distribution-builds.md)。
+- 对外发布：版本提交推送 `main` 后，经用户授权推送注释标签 `v<versionName>`，由 `.github/workflows/release.yml` 构建、验签并发布 GitHub Release；发布说明优先取自 `docs/release-notes/v<versionName>.md`（不存在时回退取 `CHANGELOG.md` 对应版本小节）。流程见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
 *规范更新于 2026-11-25。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*

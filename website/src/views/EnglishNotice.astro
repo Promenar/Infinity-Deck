@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+
+interface Props {
+  path: string;
+  zhTarget: string;
+  sectionName: string;
+}
+
+const { path, zhTarget, sectionName } = Astro.props;
+const GITHUB = 'https://github.com/Promenar/Infinity-Deck';
+---
+<Base
+  path={path}
+  locale="en"
+  title={`${sectionName} · Infinity Deck (Chinese-First Release)`}
+  description="Infinity Deck public documentation and website are currently maintained in Simplified Chinese first."
+  indexable={false}
+  solidHeader={true}
+>
+  <div class="wrap page-main">
+    <section class="notice-card">
+      <p class="kicker">LANGUAGE NOTICE · SIMPLIFIED CHINESE FIRST</p>
+      <h1>Infinity Deck is currently published in Simplified Chinese first</h1>
+      <p>
+        Starting with the <code>v0.87.0-beta</code> public documentation and website overhaul, all 10 feature guides, fresh real-device captures, and release notes are authored and maintained in Simplified Chinese first so every capability stays accurate and up to date.
+      </p>
+      <p>
+        English localization will be refreshed after the Simplified Chinese edition is reviewed. In the meantime, you can explore the full Chinese site or download signed releases directly from GitHub.
+      </p>
+      <div class="notice-actions">
+        <a class="btn btn-primary" href={zhTarget} data-lang-choice="zh">Open Simplified Chinese Page</a>
+        <a class="btn btn-secondary" href="/download/" data-lang-choice="zh">Download Android APK</a>
+        <a class="btn btn-ghost" href={`${GITHUB}/releases`} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+      </div>
+    </section>
+  </div>
+</Base>

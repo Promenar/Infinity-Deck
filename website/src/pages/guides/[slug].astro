@@ -1,9 +1,44 @@
 ---
-import Guide from '../../views/Guide.astro';
-import { guides } from '../../guides.mjs';
+import Base from '../../layouts/Base.astro';
+
+const REDIRECTS: Record<string, { target: string; title: string }> = {
+  'android-ai-coding': {
+    target: '/docs/workspaces/',
+    title: 'Android AI 编码与工作区指南',
+  },
+  'android-ssh-ops': {
+    target: '/docs/execution-environments/',
+    title: 'Android 执行环境、Tailscale 与 SSH 指南',
+  },
+};
+
 export function getStaticPaths() {
-  return Object.keys(guides).map(slug => ({ params: { slug } }));
+  return [
+    { params: { slug: 'android-ai-coding' } },
+    { params: { slug: 'android-ssh-ops' } },
+  ];
 }
+
 const { slug } = Astro.params;
+const entry = REDIRECTS[slug ?? ''] ?? { target: '/docs/', title: '文档中心' };
 ---
-<Guide locale="zh" slug={slug} />
+<Base
+  path={`/guides/${slug}/`}
+  title={`${entry.title} · 已迁移 · Infinity Deck`}
+  description="该专题文章已整合至 Infinity Deck 新版十篇中文文档中心。"
+  indexable={false}
+  solidHeader={true}
+>
+  <meta slot="head" http-equiv="refresh" content={`0;url=${entry.target}`}>
+  <div class="wrap page-main">
+    <section class="notice-card">
+      <p class="kicker">MOVED · 文档已迁移</p>
+      <h1>{entry.title}已迁移至新版文档中心</h1>
+      <p>如果浏览器未自动跳转，请点击下方按钮前往新地址。</p>
+      <div class="notice-actions">
+        <a class="btn btn-primary" href={entry.target}>前往新版文档</a>
+        <a class="btn btn-secondary" href="/docs/">查看全部十篇专题</a>
+      </div>
+    </section>
+  </div>
+</Base>

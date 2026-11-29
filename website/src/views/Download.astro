@@ -1,62 +1,158 @@
 ---
 import Base from '../layouts/Base.astro';
 import DownloadPanel from '../components/DownloadPanel.astro';
-import { strings, GITHUB } from '../i18n.mjs';
 import { getRelease } from '../lib/release-data.mjs';
 import { PETS } from '../data/pets.mjs';
+import { categories, skills } from '../data/skills.mjs';
 
-interface Props { locale: 'zh' | 'en' }
-const { locale } = Astro.props;
-const t = strings[locale].download;
 const release = await getRelease();
 const file = release.apk.name;
----
-<Base locale={locale} path="/download/" title={`${t.pageTitle} · Infinity Deck`} description={t.pageDescription} current="download">
-  <div class="wrap page">
-    <DownloadPanel locale={locale} release={release} heading="h1" />
+const catLabel = new Map(categories.map(c => [c.id, c.title['zh-CN']]));
 
-    <div class="dl-page prose">
-      <section>
-        <h2>{t.stepsTitle}</h2>
-        <ol class="steps">{t.steps.map(s => <li>{s}</li>)}</ol>
+const INSTALL_STEPS = [
+  '下载上方最新的 Android 侧载版 APK 安装包，按需通过下方命令核对 SHA-256 校验值。',
+  '在手机上允许来自浏览器或文件管理器的安装请求，完成安装后启动应用。',
+  '在向导中填入任意常用模型服务商的 API Key，或使用 OpenRouter OAuth 一键登录；也可直接下载本地 GGUF 模型离线体验。',
+  '如需命令行、Git 与脚本执行，在「环境」页启用随包集成的免 Root Alpine Linux；折叠屏展开后自动切入三栏工作台。',
+];
+---
+<Base
+  path="/download/"
+  title="下载与校验 · Infinity Deck"
+  description="下载 Infinity Deck 最新 Android 侧载版 APK、核对 SHA-256 校验值，以及获取官方 .idpet 会话宠物与官方技能包目录。"
+  current="download"
+  solidHeader={true}
+>
+  <div class="wrap page-main">
+    <DownloadPanel release={release} heading="h1" />
+
+    <div class="dl-sections">
+      <!-- 安装步骤 -->
+      <section class="dl-section" id="install-steps">
+        <h2>四步完成安装与首次上手</h2>
+        <p>侧载完整版支持覆盖升级，升级前建议在「设置 → 备份与迁移」中先导出一份加密备份。</p>
+        <ol class="steps-list">
+          {INSTALL_STEPS.map(step => <li>{step}</li>)}
+        </ol>
       </section>
-      <section id="pets">
-        <h2>{t.petsTitle}</h2>
-        <p>{t.petsBody}</p>
-        <ul class="pets">
-          {PETS.map(p => (
-            <li>
-              <img src={`/pets/${p.thumb}`} alt="" width="96" height="96" loading="lazy" decoding="async">
-              <div class="pet-b">
-                <b>{p.name}</b>
-                <dl>
-                  <dt>{t.petVersion}</dt><dd>{p.version}</dd>
-                  <dt>{t.petSize}</dt><dd>{(p.size / 1048576).toFixed(1)} MB</dd>
-                  <dt>{t.petLicense}</dt><dd>{t.petLicenseValue}</dd>
-                  <dt>SHA-256</dt><dd><code>{p.sha256}</code></dd>
-                </dl>
-                <a class="btn btn-ghost btn-sm" href={`/pets/${p.file}`} download={p.file}>{t.petDownload}</a>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section>
-        <h2>{t.verifyTitle}</h2>
-        <p>{t.verifyHint}</p>
-        <div class="verify">
-          <div><span>macOS</span><pre>shasum -a 256 {file}</pre></div>
-          <div><span>Linux</span><pre>sha256sum {file}</pre></div>
-          <div><span>Windows</span><pre>certutil -hashfile {file} SHA256</pre></div>
+
+      <!-- SHA-256 校验 -->
+      <section class="dl-section" id="verify">
+        <h2>核对安装包 SHA-256 校验值</h2>
+        <p>将下方命令输出的 64 位十六进制摘要与上方下载台或 GitHub Release 中的 <code>.sha256</code> 文件比对，完全一致即可放心安装。</p>
+        <div class="verify-grid">
+          <div class="verify-card">
+            <span>macOS</span>
+            <pre>shasum -a 256 {file}</pre>
+          </div>
+          <div class="verify-card">
+            <span>Linux</span>
+            <pre>sha256sum {file}</pre>
+          </div>
+          <div class="verify-card">
+            <span>Windows PowerShell</span>
+            <pre>certutil -hashfile {file} SHA256</pre>
+          </div>
         </div>
       </section>
-      <section>
-        <h2>{t.linuxTitle}</h2>
-        <p>{t.linuxBody}</p>
+
+      <!-- 渠道差异 -->
+      <section class="dl-section" id="channels">
+        <h2>侧载完整版与 Google Play 版说明</h2>
+        <p>两者共用相同的对话、知识库与界面规范，按分发渠道政策区分执行环境能力。详细迁移规则见 <a href="/docs/install-and-upgrade/" style="color: var(--accent); text-decoration: underline;">安装、升级与迁移指南</a>。</p>
+        <div class="md-table-wrap">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>能力维度</th>
+                <th>Android 侧载完整版（当前推荐）</th>
+                <th>Google Play 精简版（筹备中）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>多模型 BYOK、交互画布、状态面板、影视面板、离线录音与知识库</td>
+                <td>完整支持</td>
+                <td>完整支持</td>
+              </tr>
+              <tr>
+                <td>内置免 Root Alpine Linux、PTY 终端与本地脚本执行</td>
+                <td>随包内置，开箱即用</td>
+                <td>遵循商店可执行代码政策不内置</td>
+              </tr>
+              <tr>
+                <td>内置 Tailscale、内置多协议代理、SSH/SFTP 远程挂载</td>
+                <td>完整支持</td>
+                <td>按商店合规范围裁剪</td>
+              </tr>
+              <tr>
+                <td>获取方式</td>
+                <td>本页或 GitHub Releases（附 SHA-256）</td>
+                <td>上线后由 Google Play 自动更新</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
-      <section>
-        <h2>{t.upgradeTitle}</h2>
-        <p>{t.upgradeBody} <a href={`${GITHUB}/blob/main/docs/guide/install-and-upgrade.md`}>{t.upgradeLink}</a></p>
+
+      <!-- 官方会话宠物 .idpet -->
+      <section class="dl-section" id="pets">
+        <h2>官方会话宠物（.idpet）</h2>
+        <p>
+          开放声明式格式，下载后在应用「设置 → 会话宠物 → 导入宠物包」即可启用，可为不同模型分配专属伙伴，也支持在闲置时甩出屏幕隐藏、摇晃手机唤回。
+        </p>
+        <div class="cards-2">
+          {PETS.map(pet => (
+            <article class="pet-card">
+              <img src={`/pets/${pet.thumb}`} alt={`${pet.name} 会话宠物预览图`} width="108" height="108" loading="lazy" decoding="async">
+              <div>
+                <h3>{pet.name}</h3>
+                <dl class="pet-meta">
+                  <dt>版本</dt><dd>v{pet.version}</dd>
+                  <dt>大小</dt><dd>{(pet.size / 1048576).toFixed(1)} MB</dd>
+                  <dt>许可</dt><dd>CC BY-NC-SA 4.0（可自由传播，非商用）</dd>
+                  <dt>SHA-256</dt><dd><code>{pet.sha256}</code></dd>
+                </dl>
+                <a class="btn btn-secondary btn-sm" href={`/pets/${pet.file}`} download={pet.file}>
+                  下载 {pet.file}
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <!-- 官方技能包目录 -->
+      <section class="dl-section" id="skills">
+        <div class="archive-head">
+          <div>
+            <h2>官方技能包目录（Skills）</h2>
+            <p style="margin: 0; color: var(--ink-2); font-size: 15px;">
+              应用内技能商店可直接订阅本目录，也可单独下载压缩包离线导入；全部技能遵循开放 <code>SKILL.md</code> 规范。
+            </p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/skills/index.json" target="_blank" rel="noopener noreferrer">查看 index.json 清单</a>
+        </div>
+
+        <div class="cards-3">
+          {skills.map(skill => {
+            const archive = `${skill.name}-${skill.version}.zip`;
+            const channelText = skill.channels.length === 2 ? '全渠道可用' : '仅侧载版';
+            return (
+              <article class="skill-card">
+                <div class="skill-card-top">
+                  <h3>{skill.title['zh-CN']}</h3>
+                  <span class="skill-cat">{catLabel.get(skill.category) ?? skill.category}</span>
+                </div>
+                <p>{skill.summary['zh-CN']}</p>
+                <div class="skill-card-foot">
+                  <small>{skill.name} · v{skill.version} · {channelText}</small>
+                  <a class="btn btn-ghost btn-xs" href={`/skills/${archive}`} download={archive}>下载</a>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </section>
     </div>
   </div>

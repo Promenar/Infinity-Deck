@@ -1,149 +1,279 @@
 ---
 import Base from '../layouts/Base.astro';
-import GuideLinks from '../components/GuideLinks.astro';
 import DownloadPanel from '../components/DownloadPanel.astro';
-import { strings, href, storyMedia, GITHUB } from '../i18n.mjs';
 import { getRelease } from '../lib/release-data.mjs';
+import { getDocs } from '../lib/docs.mjs';
 import { versioned } from '../lib/asset.mjs';
+import { WORKFLOWS, CRAFT_DETAILS } from '../data/gallery.mjs';
 
-interface Props { locale: 'zh' | 'en' }
-const { locale } = Astro.props;
-const t = strings[locale];
 const release = await getRelease();
-const site = Astro.site!;
-const siteUrl = site.href;
-const appId = new URL('/#app', site).href;
-const structuredData = {
-  '@context': 'https://schema.org',
-  '@graph': [
-    ...(locale === 'zh' ? [{ '@type': 'WebSite', '@id': new URL('/#website', site).href, url: siteUrl, name: 'Infinity Deck', inLanguage: ['zh-CN', 'en'], about: { '@id': appId } }] : []),
-    { '@type': 'SoftwareApplication', '@id': appId, name: 'Infinity Deck', operatingSystem: 'Android 12+', applicationCategory: 'DeveloperApplication', url: siteUrl, downloadUrl: new URL(href(locale, '/download/'), site).href, license: `${GITHUB}/blob/main/LICENSE`, sameAs: GITHUB },
-  ],
-};
-const media = storyMedia(locale).map(m => ({ ...m, src: versioned(m.src), poster: m.poster && versioned(m.poster) }));
+const docs = getDocs();
+
+const SECURITY_ITEMS = [
+  {
+    num: '01',
+    title: '自带密钥，本地直连',
+    desc: '所有大模型、绘图、语音和私有算力请求都从你的手机直接发往你配置的服务端；无需注册账号，不经第三方中转，也没有强制订阅。',
+  },
+  {
+    num: '02',
+    title: '硬件级密钥库与防截屏保密输入',
+    desc: 'API Key、SSH 私钥、OAuth 令牌与代理凭证使用 Android Keystore 硬件级加密保存；遇到敏感凭据输入时自动启用防截屏保护，明文仅停留在受控执行边界内。',
+  },
+  {
+    num: '03',
+    title: '端到端加密备份与工作区凭据隔离',
+    desc: '全量本地备份使用 PBKDF2-HMAC-SHA256 与 AES-256-GCM 加密，并主动剔除本机凭据与临时状态；内置 Linux 内的 Git 与 gh 认证由本机受控代理注入，工作区不留明文密码。',
+  },
+  {
+    num: '04',
+    title: 'GPL-3.0 开源与 SHA-256 可验证发行',
+    desc: '客户端与官网源码全部公开于 GitHub，每次侧载发行均由自动化构建产出并附带独立 .sha256 校验文件，安装前可在任意设备上自行核验。',
+  },
+];
 ---
-<Base locale={locale} path="/" title={t.meta.title} description={t.meta.description} current="home">
-  <script slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData)} />
-  <section class="hero">
-    <div class="hero-stage" id="stage" title={t.hero.hint}>
-      <canvas id="ring" role="img" aria-label={t.hero.canvas}></canvas>
-      <div class="hint" aria-hidden="true">{t.hero.hint}</div>
-    </div>
-    <div class="wrap">
-      <h1 class="sweep" data-sweep>{t.hero.title}</h1>
-      <p class="lede">{t.hero.lede}</p>
-      <div class="cta">
-        <a class="btn btn-primary" href={href(locale, '/download/')}>{t.hero.download}</a>
-        <a class="btn btn-ghost" href={GITHUB}>{t.hero.source}</a>
+<Base
+  path="/"
+  title="Infinity Deck · 装进口袋的开源 AI 工作台"
+  description="为 Android 手机与大屏折叠屏原生打造的开源 AI 工作台：免 Root Alpine Linux、多步智能体与交互画布、影视短片制作面板、会话状态面板、离线录音知识库与内置私有网络。"
+  current="home"
+>
+  <canvas id="silk-gl" aria-hidden="true"></canvas>
+
+  <!-- 01 · HERO -->
+  <section class="hero" id="hero-stage" aria-label="Infinity Deck 首屏介绍">
+    <div class="hero-stage-spacer" aria-hidden="true"></div>
+    <div class="hero-copy">
+      <a class="hero-pill" href="/changelog/">
+        <span class="dot" aria-hidden="true"></span>
+        <span>v0.87.0-beta 全新实拍图集已上线 · 查看版本演进画廊</span>
+      </a>
+      <h1 class="hero-title"><span class="nowrap-phrase">装进口袋的</span><span class="nowrap-phrase">开源 AI 工作台</span></h1>
+      <p class="hero-lede">
+        为 Android 手机与大屏折叠屏原生打造：自带免 Root Alpine Linux、多步智能体与交互画布、影视短片制作面板、会话状态面板、离线录音知识库与内置私有网络——合上单手接续，展开三栏全流程开工。
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="/download/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"></path>
+            <path d="m7 10 5 5 5-5"></path>
+            <path d="M5 21h14"></path>
+          </svg>
+          <span>下载 Android 安装包</span>
+        </a>
+        <a class="btn btn-secondary" href="/docs/">浏览十篇中文文档</a>
+        <button class="btn btn-ghost" id="silk-morph-btn" type="button" aria-pressed="false">切换字标形态</button>
       </div>
-      <div class="facts"><span>{release.tag}</span>{t.hero.facts.map(f => <span>{f}</span>)}</div>
-    </div>
-  </section>
-
-  <section id="film" aria-label={t.film.label}>
-    <div class="wrap">
-      <figure class="film">
-        <video id="film-video" src={versioned(`/media/${locale}/promo.mp4`)} poster={versioned(`/media/${locale}/promo-poster.jpg`)} preload="none" playsinline aria-label={t.film.label}></video>
-        <button class="film-play" id="film-play" type="button">
-          <span class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg><span class="label">{t.film.play}</span><small>0:53</small></span>
-        </button>
-      </figure>
-    </div>
-  </section>
-
-  <section id="why">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2 class="sweep" data-sweep>{t.why.title}</h2>
-        <p>{t.why.lede}</p>
+      <div class="hero-meta">
+        <span>Android 12+ (ARM64)</span>
+        <span>·</span>
+        <span>免 Root 内置 Linux</span>
+        <span>·</span>
+        <span>BYOK 自带密钥本地直连</span>
+        <span>·</span>
+        <span>GPL-3.0 开源</span>
       </div>
-      <ul class="diffs">
-        {t.why.points.map(([b, s]) => <li><b>{b}</b><span>{s}</span></li>)}
-      </ul>
     </div>
   </section>
 
-  <section id="story" aria-label={t.story.label}>
-    <div class="wrap story-pin">
-      <div class="chapters">
-        {t.story.chapters.map((c, i) => (
-          <article class={i === 0 ? 'chapter on' : 'chapter'} data-ch={i}>
-            <p class="kicker">{c.kicker}</p>
-            <h3 class="sweep">{c.title}</h3>
-            <p set:html={c.body} />
-          </article>
+  <!-- 02 · 七大实机工作流 -->
+  <section class="section" id="workflows" aria-labelledby="workflows-heading">
+    <div class="wrap">
+      <p class="kicker">WORKFLOWS · OPPO FIND N5 v0.87.0-BETA 脱敏实拍</p>
+      <h2 class="sec-title" id="workflows-heading">一套工作台，覆盖代码、画布、影视、跑团与私有内网</h2>
+      <p class="sec-lede">
+        下面每一帧画面均来自真实折叠屏实机运行与脱敏裁切，四角界面完整无遮挡；点击任意截图即可打开全清灯箱放大核对细节。
+      </p>
+
+      <div class="workflow-stack">
+        {WORKFLOWS.map((wf, idx) => {
+          const first = wf.views[0];
+          const firstSrc = versioned(first.image);
+          return (
+            <article class:list={['workflow-item', { reverse: idx % 2 === 1 }]} id={`wf-${wf.id}`}>
+              <div class="workflow-text">
+                <div class="wf-meta">
+                  <span class="wf-num">{wf.num}</span>
+                  <span class="wf-tag">{wf.tag}</span>
+                </div>
+                <h3 class="wf-title">{wf.title}</h3>
+                <p class="wf-desc">{wf.desc}</p>
+                <ul class="wf-bullets">
+                  {wf.bullets.map(b => <li>{b}</li>)}
+                </ul>
+                <div class="wf-actions">
+                  <a class="btn btn-secondary btn-sm" href={wf.docUrl}>
+                    <span>{wf.docLabel}</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5 12h14"></path>
+                      <path d="m12 5 7 7-7 7"></path>
+                    </svg>
+                  </a>
+                </div>
+              </div>
+
+              <div class="workflow-visual" data-view-switcher={wf.views.length > 1 ? '' : undefined}>
+                {wf.views.length > 1 && (
+                  <div class="view-tabs" role="group" aria-label={`${wf.tag}视图切换`}>
+                    {wf.views.map((view, vIdx) => (
+                      <button
+                        class="btn btn-ghost btn-xs"
+                        type="button"
+                        aria-pressed={vIdx === 0 ? 'true' : 'false'}
+                        data-view-idx={vIdx}
+                        data-src={versioned(view.image)}
+                        data-alt={view.alt}
+                        data-aspect={view.aspect}
+                      >
+                        {view.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div class="shot-frame" data-view-frame data-aspect={first.aspect}>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-lightbox-src={firstSrc}
+                    data-lightbox-alt={first.alt}
+                    aria-label={`放大查看实机截图：${first.alt}`}
+                  >
+                    <img
+                      class="shot-img"
+                      data-view-img
+                      src={firstSrc}
+                      alt={first.alt}
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      decoding="async"
+                    />
+                  </button>
+                  <span class="shot-zoom-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="7"></circle>
+                      <path d="m20 20-3.5-3.5"></path>
+                      <path d="M11 8v6M8 11h6"></path>
+                    </svg>
+                    <span>查看原图</span>
+                  </span>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 · 日常交互巧思 -->
+  <section class="section section-solid" id="craft" aria-labelledby="craft-heading">
+    <div class="wrap">
+      <p class="kicker">DAILY CRAFT · 顺手、克制、扛得住长任务</p>
+      <h2 class="sec-title" id="craft-heading">大能力之外，这些打磨已久的细节让移动工作更顺手</h2>
+      <p class="sec-lede">
+        把壁纸氛围、口袋防误触、开放格式会话宠物和细粒度视觉反馈做进原生交互里——不抢走正文注意力，但在真正需要时刚好顺手。
+      </p>
+
+      <div class="craft-grid">
+        {CRAFT_DETAILS.map(item => {
+          const src = versioned(item.image);
+          return (
+            <article class="craft-card">
+              <div class="craft-head">
+                <div class="wf-meta">
+                  <span class="wf-tag">{item.tag}</span>
+                </div>
+                <h3>{item.title}</h3>
+                <p>{item.desc}</p>
+              </div>
+              <div class="craft-media">
+                <div class="shot-frame" data-aspect={item.aspect}>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-lightbox-src={src}
+                    data-lightbox-alt={item.alt}
+                    aria-label={`放大查看实机截图：${item.alt}`}
+                  >
+                    <img class="shot-img" src={src} alt={item.alt} loading="lazy" decoding="async" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <div class="wf-actions" style="margin-block-start: 28px;">
+        <a class="btn btn-secondary" href="/docs/workspace-craft/">阅读完整工作台交互细节</a>
+        <a class="btn btn-ghost" href="/download/#pets">下载官方 .idpet 会话宠物</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 · 隐私与架构边界 -->
+  <section class="section" id="security" aria-labelledby="security-heading">
+    <div class="wrap">
+      <p class="kicker">ARCHITECTURE & PRIVACY</p>
+      <h2 class="sec-title" id="security-heading">钥匙握在自己手里，数据留在你的设备里</h2>
+      <p class="sec-lede">
+        不需要把你的代码仓库、录音逐字稿或私人模型密钥托付给陌生云端——每一条安全与隐私边界都有清晰的实现与可核验的工程代码。
+      </p>
+
+      <div class="spec-rows">
+        {SECURITY_ITEMS.map(item => (
+          <div class="spec-row">
+            <span class="spec-num">{item.num}</span>
+            <h3>{item.title}</h3>
+            <p>{item.desc}</p>
+          </div>
         ))}
       </div>
 
-      <div class="device-stage">
-        <div class="device" id="device" style={`--img: url('${versioned(`/media/${locale}/inner-inspector.state.plan.webp`)}'); --outer: url('${versioned(`/media/${locale}/outer-chat.state.ops-report.webp`)}')`}>
-          <div class="panel" id="panel">
-            {media.map((m, i) => m.kind === 'video'
-              ? <video class:list={['media', { on: i === 0 }]} data-ch={i} src={m.src} poster={m.poster} muted playsinline loop preload={i === 0 ? 'auto' : 'none'} aria-label={m.alt}></video>
-              : <img class:list={['media', { on: i === 0 }]} data-ch={i} src={m.src} alt={m.alt} loading="lazy" decoding="async">)}
-          </div>
-          <div class="halves" id="halves" aria-hidden="true">
-            <div class="half l"></div>
-            <div class="half r" id="flap"><div class="face front"></div><div class="face back"></div></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="rail" id="rail"></div>
-    </div>
-  </section>
-
-  <section id="trust">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2 class="sweep" data-sweep>{t.trust.title}</h2>
-        <p>{t.trust.lede}</p>
-      </div>
-      <div class="trust-grid">
-        <ul class="promises">
-          {t.trust.promises.map(([b, s]) => <li><b>{b}</b><span>{s}</span></li>)}
-        </ul>
-        <div class="demo" id="demo" aria-live="polite" data-strings={JSON.stringify(t.trust.demo)}>
-          <div class="demo-top">
-            <span class="t">{t.trust.demo.session}</span><span class="meta">web-01</span>
-            <button class="btn btn-ghost btn-sm" id="replay" type="button">{t.trust.demo.replay}</button>
-          </div>
-          <div class="log" id="log"></div>
-        </div>
+      <div class="wf-actions" style="margin-block-start: 28px;">
+        <a class="btn btn-secondary" href="/docs/security-privacy/">查看完整密钥与隐私说明</a>
       </div>
     </div>
   </section>
 
-  <section id="features">
+  <!-- 05 · 十篇中文文档中心与演进画廊入口 -->
+  <section class="section section-solid" id="docs-overview" aria-labelledby="docs-home-heading">
     <div class="wrap">
-      <div class="sec-head">
-        <h2 class="sweep" data-sweep>{t.features.title}</h2>
-        <p>{t.features.lede}</p>
-      </div>
-      <div class="feat-cols">
-        {t.features.groups.map(([name, items], i) => (
-          <div class="feat" style={`--d:${i}`}>
-            <div class="strip"></div>
-            <h3>{name}</h3>
-            <ul>{items.map(item => <li>{item}</li>)}</ul>
-          </div>
+      <p class="kicker">DOCUMENTATION · 与仓库 DOCS/GUIDE 单一事实源同步</p>
+      <h2 class="sec-title" id="docs-home-heading">十篇专题指南，把每个模块讲透</h2>
+      <p class="sec-lede">
+        官网文档直接从 GitHub 仓库的 <code>docs/guide/</code> 构建生成，随时按下 <kbd>⌘K</kbd> 即可即时检索全部章节，不再把所有细节塞满首页。
+      </p>
+
+      <div class="docs-card-grid">
+        {docs.map(doc => (
+          <a class="doc-index-card" href={doc.url}>
+            <span>{doc.groupLabel}</span>
+            <h3>{doc.shortTitle}</h3>
+            <p>{doc.summary}</p>
+          </a>
         ))}
       </div>
-      <GuideLinks locale={locale} />
-      <p class="feat-more"><a href={`${GITHUB}/blob/main/docs/guide/features.md`}>{t.features.more}</a></p>
+
+      <div class="film-callout">
+        <div>
+          <p class="kicker" style="margin-block-end: 6px;">EVOLUTION GALLERY & CHANGELOG</p>
+          <h3>想看全套 16 张新图、早期宣传片与版本成长史？</h3>
+          <p>演进画廊完整收录了 v0.87.0-beta 全量脱敏实拍图、历史里程碑快照、两支可在线播放的早期宣传片，以及清晰的更新日志。</p>
+        </div>
+        <a class="btn btn-primary" href="/changelog/">进入版本演进画廊</a>
+      </div>
     </div>
   </section>
 
-  <section id="download">
+  <!-- 06 · 下载台 -->
+  <section class="section" id="download-home" aria-label="下载 Infinity Deck">
     <div class="wrap">
-      <DownloadPanel locale={locale} release={release} heading="h2" showPageLink />
+      <DownloadPanel release={release} heading="h2" showPageLink={true} />
     </div>
   </section>
+
+  <script>
+    import '../scripts/silk-ribbon.ts';
+  </script>
 </Base>
-
-<script>
-  import '../scripts/ring.ts';
-  import '../scripts/story.ts';
-  import '../scripts/demo.ts';
-  import '../scripts/film.ts';
-</script>

@@ -1,51 +1,295 @@
 ---
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Marked } from 'marked';
 import Base from '../layouts/Base.astro';
-import { strings, GITHUB, href } from '../i18n.mjs';
 import { parseChangelog, absolutizeLink, versionAnchor } from '../lib/changelog.mjs';
-import { formatDate } from '../lib/release.mjs';
+import { getCuratedReleaseSummary } from '../lib/docs.mjs';
+import { formatDate, RELEASES_URL } from '../lib/release.mjs';
+import { versioned } from '../lib/asset.mjs';
+import { V087_GALLERY, LEGACY_MILESTONES } from '../data/gallery.mjs';
 
-interface Props { locale: 'zh' | 'en' }
-const { locale } = Astro.props;
-const t = strings[locale].changelog;
-// 更新日志直接读仓库根的 CHANGELOG.md，App 发版时官网随之更新
-// 构建在 website/ 目录内运行（npm run build），仓库根即上一级
+const GITHUB = 'https://github.com/Promenar/Infinity-Deck';
 const source = readFileSync(resolve(process.cwd(), '..', 'CHANGELOG.md'), 'utf8');
 const releases = parseChangelog(source);
-const marked = new Marked({
+
+const md = new Marked({
   gfm: true,
   walkTokens(token) {
-    if (token.type === 'link' || token.type === 'image') token.href = absolutizeLink(token.href, `${GITHUB}/blob/main/`);
+    if (token.type === 'link' || token.type === 'image') {
+      token.href = absolutizeLink(token.href, `${GITHUB}/blob/main/`);
+    }
   },
 });
-const rendered = releases.map(r => ({ ...r, id: versionAnchor(r.version), html: locale === 'zh' ? marked.parse(r.body) as string : undefined }));
+
+const latest = releases[0];
+const curatedLatestHtml = latest ? getCuratedReleaseSummary(latest.version) : null;
+const recentReleases = releases.slice(1, 15).map(r => ({
+  ...r,
+  id: versionAnchor(r.version),
+  curatedHtml: getCuratedReleaseSummary(r.version),
+  html: String(md.parse(r.body)),
+}));
+const olderReleases = releases.slice(15);
+
+const innerCount = V087_GALLERY.filter(item => item.group === 'inner').length;
+const studioCount = V087_GALLERY.filter(item => item.group === 'studio').length;
+const outerCount = V087_GALLERY.filter(item => item.group === 'outer').length;
+
+const NEW_FILM_ACTS = [
+  { num: 'ACT 01', title: '声音到知识：离线录音、声纹区分与知识检索' },
+  { num: 'ACT 02', title: '展开全流程开工：三栏代码、单元测试与交互画布' },
+  { num: 'ACT 03', title: '影视短片制作面板：设定卡、分镜出片到粗剪时间线' },
+  { num: 'ACT 04', title: '随身细节收尾：状态面板、壁纸宠物与防误触口袋锁' },
+];
 ---
-<Base locale={locale} path="/changelog/" title={`${t.title} · Infinity Deck`} description={t.description} current="changelog">
-  <div class="wrap page">
+<Base
+  path="/changelog/"
+  title="版本演进与实机画廊 · Infinity Deck"
+  description="Infinity Deck v0.87.0-beta 全套 16 张脱敏实机画廊、历史版本界面与宣传片归档，以及完整版本变更时间线。"
+  current="changelog"
+  solidHeader={true}
+>
+  <div class="wrap page-main">
     <header class="page-head">
-      <h1 class="sweep" data-sweep>{t.title}</h1>
-      <p>{t.lede}</p>
+      <p class="kicker">EVOLUTION GALLERY & CHANGELOG</p>
+      <h1>版本演进与实机画廊</h1>
+      <p>
+        这里同时记录 Infinity Deck 的最新形态与成长脉络：顶部展示 <code>v0.87.0-beta</code> 全套脱敏实拍图与新版短片企划；中段下沉归档早期界面快照与两支历史宣传片；底部汇总完整版本变更时间线。
+      </p>
+      <div class="wf-actions">
+        <a class="btn btn-primary btn-sm" href="#v087-gallery">v0.87.0 实机画廊</a>
+        <a class="btn btn-secondary btn-sm" href="#archive">历史版本与宣传片归档</a>
+        <a class="btn btn-ghost btn-sm" href="#releases">更新日志（共 {releases.length} 版）</a>
+      </div>
     </header>
-    <div class="cl">
-      <nav class="cl-index" aria-label={t.jump}>
-        <b>{t.jump}</b>
-        {rendered.map(r => <a href={`#${r.id}`}>{r.version}</a>)}
-      </nav>
-      <div>
-        {rendered.map(r => (
-          <article class="release" id={r.id}>
-            <div class="release-h">
-              <h2><a href={`#${r.id}`}>{r.version}</a></h2>
-              <time datetime={r.date}>{formatDate(`${r.date}T00:00:00Z`, locale)}</time>
+
+    <!-- 01 · 当前主线画廊（v0.87.0-beta） -->
+    <section class="gallery-block" id="v087-gallery" aria-labelledby="v087-heading">
+      <div class="archive-head">
+        <div>
+          <p class="kicker">CURRENT MILESTONE · 2026-11-29</p>
+          <h2 class="sec-title" id="v087-heading" style="font-size: clamp(24px, 3vw, 34px);">
+            v0.87.0-beta 实机画廊（OPPO Find N5 脱敏实拍）
+          </h2>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="/download/">获取安装包</a>
+      </div>
+
+      {curatedLatestHtml && (
+        <div class="release-summary-box doc-content" style="margin-block-start: 20px;">
+          <div set:html={curatedLatestHtml} />
+          <div class="wf-actions" style="margin-block-start: 14px;">
+            <a class="btn btn-ghost btn-xs" href={`${GITHUB}/blob/main/CHANGELOG.md#0870-beta---2026-11-29`} target="_blank" rel="noopener noreferrer">
+              在 GitHub 查看本版工程提交明细
+            </a>
+          </div>
+        </div>
+      )}
+
+      <div class="filter-bar" role="group" aria-label="画廊分类筛选" data-gallery-filter="v087-grid">
+        <button class="btn btn-ghost btn-sm" type="button" data-filter="all" aria-pressed="true">全部实拍（{V087_GALLERY.length}）</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-filter="inner" aria-pressed="false">展开内屏工作台（{innerCount}）</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-filter="studio" aria-pressed="false">影视短片制作（{studioCount}）</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-filter="outer" aria-pressed="false">单手外屏与细节（{outerCount}）</button>
+      </div>
+
+      <div class="gallery-grid" id="v087-grid">
+        {V087_GALLERY.map((shot, idx) => {
+          const src = versioned(shot.image);
+          return (
+            <figure class="gallery-card" data-group={shot.group} style="margin: 0;">
+              <div class="shot-frame" data-aspect={shot.aspect}>
+                <button
+                  class="shot-trigger"
+                  type="button"
+                  data-lightbox-src={src}
+                  data-lightbox-alt={`${shot.title} — ${shot.caption}`}
+                  aria-label={`放大查看：${shot.title}`}
+                >
+                  <img
+                    class="shot-img"
+                    src={src}
+                    alt={`${shot.title}：${shot.caption}`}
+                    loading={idx < 3 ? 'eager' : 'lazy'}
+                    decoding="async"
+                  />
+                </button>
+              </div>
+              <figcaption>
+                <h3>{shot.title}</h3>
+                <p>{shot.caption}</p>
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
+
+      <!-- 新版宣传短片企划卡片 -->
+      <div class="film-callout">
+        <div style="flex: 1 1 min(360px, 100%); min-inline-size: 0;">
+          <p class="kicker" style="margin-block-end: 6px;">FLAGSHIP FILM PLAN · 全新分镜已定稿 · 实机录制筹备中</p>
+          <h3>新版核心演示短片：《手机展开，全流程开工》</h3>
+          <p>
+            区别于早期的远程告警排查题材，新片围绕 <code>v0.87.0-beta</code> 完整重构：在 56 秒内以「合上捕捉灵感 → 展开三栏代码与画布 → 影视短片制作面板成片 → 状态面板与口袋锁随身收尾」四幕一气呵成。
+          </p>
+        </div>
+        <div class="film-acts-grid">
+          {NEW_FILM_ACTS.map(act => (
+            <div class="film-act-pill">
+              <span>{act.num}</span>
+              <strong>{act.title}</strong>
             </div>
-            {locale === 'zh' ? <div class="release-b" set:html={r.html} /> :
-              <p class="release-b"><a href={`${href('zh', '/changelog/')}#${r.id}`}>Read the release notes in Chinese</a></p>}
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 · 历史里程碑下沉归档 -->
+    <section class="archive-section" id="archive" aria-labelledby="archive-heading">
+      <p class="kicker">HISTORICAL ARCHIVE · 早期版本下沉留档</p>
+      <h2 class="sec-title" id="archive-heading" style="font-size: clamp(24px, 3vw, 34px);">
+        历史界面与早期宣传片归档
+      </h2>
+      <p class="sec-lede">
+        以下素材记录了项目从早期 <code>Infinity Workbench</code> 到更名 <code>Infinity Deck</code> 再到多能力扩展阶段的真实面貌，界面样式与功能范围与当前版本存在明显差异，按时间倒序保留作为项目发展史。
+      </p>
+
+      <div class="archive-stack">
+        {LEGACY_MILESTONES.map(item => (
+          <article class="archive-card">
+            <div class="archive-head">
+              <div class="archive-ver">
+                <span class="archive-badge">{item.version}</span>
+                <span class="archive-era">{item.era}</span>
+              </div>
+              <time datetime={item.date} style="font-family: var(--f-mono); font-size: 13px; color: var(--ink-3);">
+                {formatDate(`${item.date}T00:00:00Z`, 'zh')}
+              </time>
+            </div>
+            <h3>{item.filmTitle ? `${item.filmTitle}（${item.duration}）` : `${item.version} 界面快照`}</h3>
+            <p>{item.summary}</p>
+
+            {item.shots && (
+              <div class="archive-shots-grid">
+                {item.shots.map(shot => {
+                  const src = versioned(shot.image);
+                  return (
+                    <div class="archive-shot-item">
+                      <div class="shot-frame" style="padding: 6px; border-radius: 10px;">
+                        <button
+                          class="shot-trigger"
+                          type="button"
+                          data-lightbox-src={src}
+                          data-lightbox-alt={`${item.version} 归档快照 · ${shot.title}`}
+                          aria-label={`放大查看历史快照：${shot.title}`}
+                        >
+                          <img class="shot-img" src={src} alt={`${item.version} ${shot.title}`} loading="lazy" decoding="async" />
+                        </button>
+                      </div>
+                      <span>{shot.title}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {item.video && item.poster && (
+              <div class="archive-video-wrap">
+                {existsSync(resolve(process.cwd(), 'public', item.video.replace(/^\//, ''))) ? (
+                  <video controls playsinline preload="metadata" poster={versioned(item.poster)}>
+                    <source src={versioned(item.video)} type="video/mp4" />
+                    当前浏览器不支持视频播放，请下载或升级浏览器后观看。
+                  </video>
+                ) : (
+                  <img class="shot-img" src={versioned(item.poster)} alt={`${item.filmTitle} 宣传片封面`} loading="lazy" decoding="async" />
+                )}
+              </div>
+            )}
           </article>
         ))}
-        <p class="cl-older"><a href={`${GITHUB}/blob/main/CHANGELOG.md`}>{t.older}</a></p>
       </div>
-    </div>
+    </section>
+
+    <!-- 03 · 更新日志时间线 -->
+    <section class="changelog-section" id="releases" aria-labelledby="releases-heading">
+      <div class="archive-head">
+        <div>
+          <p class="kicker">RELEASE TIMELINE · 同步自仓库 CHANGELOG.MD</p>
+          <h2 class="sec-title" id="releases-heading" style="font-size: clamp(24px, 3vw, 34px);">
+            版本变更记录（共 {releases.length} 个已记录版本）
+          </h2>
+        </div>
+        <div class="wf-actions" style="margin-block-start: 0;">
+          <a class="btn btn-secondary btn-sm" href={RELEASES_URL} target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+          <a class="btn btn-ghost btn-sm" href={`${GITHUB}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">完整 CHANGELOG.md</a>
+        </div>
+      </div>
+
+      <nav class="cl-jump-bar" aria-label="近期版本快速跳转">
+        {releases.slice(0, 12).map(r => (
+          <a class="btn btn-ghost btn-xs" href={`#${versionAnchor(r.version)}`}>v{r.version}</a>
+        ))}
+      </nav>
+
+      {latest && (
+        <article class="release-entry" id={versionAnchor(latest.version)}>
+          <div class="release-entry-head">
+            <h3>v{latest.version}</h3>
+            <time datetime={latest.date}>{formatDate(`${latest.date}T00:00:00Z`, 'zh')}</time>
+          </div>
+          {curatedLatestHtml ? (
+            <div class="release-summary-box doc-content">
+              <div set:html={curatedLatestHtml} />
+              <div class="wf-actions" style="margin-block-start: 14px;">
+                <a class="btn btn-ghost btn-xs" href={`${GITHUB}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">
+                  查看本版完整工程变更记录
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div class="doc-content" set:html={String(md.parse(latest.body))} />
+          )}
+        </article>
+      )}
+
+      {recentReleases.map((r, idx) => (
+        <article class="release-entry" id={r.id}>
+          <div class="release-entry-head">
+            <h3>v{r.version}</h3>
+            <time datetime={r.date}>{formatDate(`${r.date}T00:00:00Z`, 'zh')}</time>
+          </div>
+          {r.curatedHtml ? (
+            <div class="release-summary-box doc-content" set:html={r.curatedHtml} />
+          ) : (
+            <details class="release-details" open={idx < 2}>
+              <summary>{idx < 2 ? '收起 / 展开工程更新详情' : `展开 v${r.version} 更新详情`}</summary>
+              <div class="doc-content" set:html={r.html} />
+            </details>
+          )}
+        </article>
+      ))}
+
+      {olderReleases.length > 0 && (
+        <div class="release-entry" style="border-block-end: 0;">
+          <details class="release-details">
+            <summary>展开更早的 {olderReleases.length} 个历史版本索引（跳转 GitHub 查看完整记录）</summary>
+            <div class="archive-older-grid">
+              {olderReleases.map(r => (
+                <a
+                  class="archive-older-link"
+                  href={`${GITHUB}/blob/main/CHANGELOG.md`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>v{r.version}</span>
+                  <small>{r.date}</small>
+                </a>
+              ))}
+            </div>
+          </details>
+        </div>
+      )}
+    </section>
   </div>
 </Base>
