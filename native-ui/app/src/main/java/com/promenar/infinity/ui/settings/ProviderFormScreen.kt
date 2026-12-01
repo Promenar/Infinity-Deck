@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -1247,47 +1246,17 @@ internal fun ProviderFormContent(
                 }
                 if (state.deleteEntry != UnavailableReasons.ProviderDeleteEntry.HIDDEN) {
                     animatedFormItem("delete") {
-                        val scheme = MaterialTheme.colorScheme
-                        val deleteLabel = stringResource(R.string.provider_form_delete)
-                        Surface(
-                            shape = InfinityShapeTokens.Large,
-                            color = scheme.errorContainer.copy(alpha = 0.42f),
+                        InfinityButton(
+                            text = stringResource(R.string.provider_form_delete),
+                            onClick = actions.onDelete,
+                            variant = InfinityButtonVariant.DestructiveSurface,
+                            size = InfinityButtonSize.Large,
+                            icon = Icons.Rounded.DeleteOutline,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp, bottom = InfinitySpacing.Large)
-                                .clip(InfinityShapeTokens.Large)
-                                .clickable(role = Role.Button, onClickLabel = deleteLabel, onClick = actions.onDelete)
-                                .infinityPointerHand()
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = deleteLabel
-                                }
                                 .testTag(UiTags.PROVIDER_FORM_DELETE),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = scheme.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = deleteLabel,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                    color = scheme.error,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
+                        )
                     }
                 }
             }

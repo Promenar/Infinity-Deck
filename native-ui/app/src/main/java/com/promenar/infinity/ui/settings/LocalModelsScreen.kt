@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -42,10 +40,9 @@ import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -65,7 +62,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
@@ -76,6 +76,9 @@ import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
@@ -252,31 +255,41 @@ internal fun LocalModelsScreenContent(
                         title = stringResource(R.string.local_models_library),
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
+                    InfinityButton(
                         onClick = onImport,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
                         enabled = !isImporting,
-                        shape = CircleShape,
-                        color = if (!isImporting) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                        contentColor = if (!isImporting) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                        modifier = Modifier
-                            .padding(end = InfinitySpacing.Small)
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 36.dp),
+                        modifier = Modifier.padding(end = InfinitySpacing.Small),
                     ) {
+                        val contentColor = LocalContentColor.current
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
                         ) {
                             if (isImporting) {
-                                InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                InfinityCircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = contentColor,
+                                    trackColor = contentColor.copy(alpha = 0.28f),
+                                )
                             } else {
-                                Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                             Text(
-                                stringResource(if (isImporting) R.string.local_models_importing else R.string.local_models_import),
-                                style = MaterialTheme.typography.labelLarge,
+                                text = stringResource(if (isImporting) R.string.local_models_importing else R.string.local_models_import),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = contentColor,
                                 maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

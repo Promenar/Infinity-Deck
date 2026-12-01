@@ -40,6 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -235,37 +239,52 @@ fun InfinityChip(
 ) {
     val haptics = LocalInfinityHaptics.current
     val on = selected == true
-    val shape = SegmentTrackShape
+    val shape = InfinityShapeTokens.Chip
+    val spec = resolveInfinityChipSpec(selected = on, enabled = enabled)
     val clickModifier = if (selected == null) {
-        Modifier.infinityPointerHand(enabled).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    } else {
-        Modifier.infinityPointerHand(enabled).selectable(selected = on, enabled = enabled, role = Role.Checkbox, onClick = { if (haptic) haptics.select(false); onClick() })
-    }
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .alpha(if (enabled) 1f else 0.38f)
-            .heightIn(min = ChipHeight)
-            .clip(shape)
-            .background(if (on) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (on) Modifier.border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant), shape) else Modifier)
-            .then(clickModifier)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            when {
-                leading != null -> leading()
-                on -> Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Modifier.infinityPointerHand(enabled).clickable(enabled = enabled, role = Role.Button, onClick = {
+            val beforeSeq = haptics.dispatchSeq
+            onClick()
+            if (haptic && haptics.dispatchSeq == beforeSeq) {
+                haptics.perform(InfinityHapticEvent.TAP)
             }
-            Text(
-                text = label,
-                style = InfinityTypography.labelLarge.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal),
-                color = if (on || selected == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            trailing?.invoke()
+        })
+    } else {
+        Modifier.infinityPointerHand(enabled).selectable(selected = on, enabled = enabled, role = Role.Checkbox, onClick = {
+            if (haptic) haptics.select(false)
+            onClick()
+        })
+    }
+    CompositionLocalProvider(LocalContentColor provides spec.content) {
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .heightIn(min = ChipHeight)
+                .clip(shape)
+                .drawWithCache {
+                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                    onDrawBehind { drawRect(brush = bgBrush) }
+                }
+                .obsidianTopGlint(spec.topGlint, cornerRadius = 10.dp, strokeWidth = 0.7.dp)
+                .border(spec.borderWidth, spec.borderColor, shape)
+                .then(clickModifier)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                when {
+                    leading != null -> leading()
+                    on -> Icon(Icons.Rounded.Check, contentDescription = null, tint = spec.content, modifier = Modifier.size(16.dp))
+                }
+                Text(
+                    text = label,
+                    style = InfinityTypography.labelLarge.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal),
+                    color = spec.content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                trailing?.invoke()
+            }
         }
     }
 }

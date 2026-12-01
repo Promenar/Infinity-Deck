@@ -233,6 +233,16 @@ internal fun resolveInfinityButtonSpec(
     }
 }
 
+internal fun defaultButtonHaptic(variant: InfinityButtonVariant): InfinityHapticEvent = when (variant) {
+    InfinityButtonVariant.Primary -> InfinityHapticEvent.PRIMARY_ACTION
+    InfinityButtonVariant.Destructive,
+    InfinityButtonVariant.DestructiveSurface -> InfinityHapticEvent.DESTRUCTIVE
+    InfinityButtonVariant.AccentSurface,
+    InfinityButtonVariant.Surface,
+    InfinityButtonVariant.Outline,
+    InfinityButtonVariant.Subtle -> InfinityHapticEvent.TAP
+}
+
 /** 全站统一胶囊按钮底壳：供 [InfinityButton] 及分体胶囊 [InfinitySplitPillButton] 共享。 */
 @Composable
 internal fun InfinityButtonSurface(
@@ -245,9 +255,11 @@ internal fun InfinityButtonSurface(
     minHeight: Dp = InfinityButtonSize.Standard.minHeight,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     accentOverride: Color? = null,
+    haptic: InfinityHapticEvent? = defaultButtonHaptic(variant),
     content: @Composable RowScope.(contentColor: Color) -> Unit,
 ) {
     val spec = resolveInfinityButtonSpec(variant = variant, enabled = enabled, accentOverride = accentOverride)
+    val haptics = LocalInfinityHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val animationsEnabled = rememberAnimationsEnabled() && !LocalInspectionMode.current
@@ -289,7 +301,13 @@ internal fun InfinityButtonSurface(
                     indication = InfinityIndication,
                     enabled = enabled,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = {
+                        val beforeSeq = haptics.dispatchSeq
+                        onClick()
+                        if (haptics.dispatchSeq == beforeSeq) {
+                            haptic?.let(haptics::perform)
+                        }
+                    },
                 )
                 .padding(contentPadding),
         ) {
@@ -418,6 +436,14 @@ fun InfinityIconButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
+    val defaultHaptic = when (variant) {
+        InfinityIconButtonVariant.Primary -> InfinityHapticEvent.PRIMARY_ACTION
+        InfinityIconButtonVariant.DestructiveSurface -> InfinityHapticEvent.DESTRUCTIVE
+        InfinityIconButtonVariant.Surface,
+        InfinityIconButtonVariant.Outline -> InfinityHapticEvent.TAP
+        InfinityIconButtonVariant.Ghost -> null
+    }
     val spec = when {
         variant == InfinityIconButtonVariant.Ghost -> InfinityButtonVisualSpec(
             topFill = Color.Transparent,
@@ -471,7 +497,13 @@ fun InfinityIconButton(
                     indication = null,
                     enabled = enabled,
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = {
+                        val beforeSeq = haptics.dispatchSeq
+                        onClick()
+                        if (haptics.dispatchSeq == beforeSeq) {
+                            defaultHaptic?.let(haptics::perform)
+                        }
+                    },
                 ),
         ) {
             Box(

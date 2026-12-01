@@ -116,6 +116,14 @@ class ThemeViewModel(
         store.setStatusHapticsEnabled(enabled)
     }
 
+    fun setRichHapticsEnabled(enabled: Boolean) {
+        store.setRichHapticsEnabled(enabled)
+    }
+
+    fun setStreamingHapticsEnabled(enabled: Boolean) {
+        store.setStreamingHapticsEnabled(enabled)
+    }
+
     fun setTouchLockUnlock(unlock: com.promenar.infinity.ui.theme.TouchLockUnlock) {
         store.setTouchLockUnlock(unlock)
     }

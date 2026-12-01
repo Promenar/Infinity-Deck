@@ -1,7 +1,9 @@
 package com.promenar.infinity.ui.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -67,6 +71,7 @@ import com.promenar.infinity.domain.storage.RemoteTransferTask
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -74,6 +79,10 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.files.formatFileSize
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
@@ -158,11 +167,19 @@ internal fun RemoteTransferHeaderButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val label = stringResource(R.string.sftp_transfers_title)
+    val spec = resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = true)
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(InfinitySpacing.MinimumTouchTarget)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .infinityPointerHand()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            )
             .semantics { contentDescription = label }
             .testTag("library_header_transfers"),
         contentAlignment = Alignment.Center,
@@ -176,19 +193,31 @@ internal fun RemoteTransferHeaderButton(
                 }
             },
         ) {
-            Surface(
-                shape = CircleShape,
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapVert,
-                        contentDescription = null,
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(19.dp),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .drawWithCache {
+                        val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                        onDrawBehind { drawRect(brush = bgBrush) }
+                    }
+                    .obsidianTopGlint(spec.topGlint, cornerRadius = 17.dp, strokeWidth = 0.65.dp)
+                    .then(
+                        if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                            Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)
+                        } else {
+                            Modifier
+                        },
                     )
-                }
+                    .pressFeedback(interaction, CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SwapVert,
+                    contentDescription = null,
+                    tint = spec.content,
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
     }
@@ -363,21 +392,19 @@ internal fun RemoteTransferManagerList(
 
 @Composable
 private fun TransferFilterChipPill(text: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
+    InfinityFilterChip(
+        selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) scheme.primary else scheme.surfaceContainerHigh,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        label = {
+            Text(
+                text = text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        shape = CircleShape,
+        showSelectedCheck = false,
+    )
 }
 
 @Composable

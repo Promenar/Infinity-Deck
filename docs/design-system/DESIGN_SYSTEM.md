@@ -181,7 +181,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | :--- | :--- | :--- |
 | 普通 / 图标 / 悬浮按钮 | `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton` | 原生 MD3 `Button`、`OutlinedButton`、`TextButton`、`FilledTonalButton`、`ElevatedButton`、`IconButton`、`FloatingActionButton` |
 | 表单输入框 | `InfinityTextField`（14dp 黑曜石凹槽 + 1.2dp 聚焦光轨）、`InfinityFieldRow`（分组内无框行）、`InfinitySearchBar` | 原生 MD3 `OutlinedTextField` |
-| 筛选芯片 | `InfinityFilterChip` / `InfinityChip`（10dp 圆角 + 方案 C 光轨选中态） | 原生 MD3 `FilterChip` |
+| 筛选芯片 | `InfinityFilterChip` / `InfinityChip`（10dp 圆角 + 方案 C 光轨选中态） | 原生 MD3 `FilterChip`、`InputChip` |
 | 进度与加载指示器 | `InfinityLinearProgressIndicator`（6dp 微光渐变胶囊轨）、`InfinityCircularProgressIndicator`（圆端细环）、`InfinityLoadingIndicator`（三点律动） | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
 | 设置分组与列表行 | `InfinitySettingsSection`（底层共享 `BettboxListGroup` 连续表面）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片 |
 | 折叠分区 | `InfinityCollapsibleSection` | 已退役 `CollapsibleSection` |
@@ -211,12 +211,13 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **系统减少动效铁律**：所有自定义动画（按压缩放、光晕、环境光浸润、LED 点阵）必须尊重 `rememberAnimationsEnabled()` 与系统移除动画设置；关闭时保持静默零帧循环。
 - **布局稳定性铁律**：交互中谨慎改变已渲染区域高度；测连中/同步中等状态优先复用按钮内加载态与顶部悬浮胶囊，杜绝整页抖动。
 
-### 7.2 触感反馈分档（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）
+### 7.2 线性马达精细触感与防疲劳契约（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）
 
-触感分为 **交互类（立即反馈）** 与 **状态类（仅关键节点触发一次，不随流式高频振动）**：
-- 交互类：`SELECTION`（离散单选切换，点已选不振）、`STEP`（步进与滑块刻度）、`TOGGLE_ON` / `TOGGLE_OFF`（开关）、`CONFIRM`（发送/批准/复制）、`REJECT`（拒绝）。
-- 状态类：`ATTENTION`（工具待审批）、`COMPLETED`（长轮次完成）、`FAILED`（执行失败）。
-- 所有触感仅走 `View.performHapticFeedback`，无需额外系统振动权限，并严格服从 `hapticsEnabled` / `statusHapticsEnabled` 与系统触摸振动总开关。
+触感分为 **交互类（立即反馈）**、**状态类（关键节点单次提醒）** 与 **流式打字类（可选高频微振）**，共 13 档语义事件：
+- **交互类**：`TAP`（次级按钮/图标钮轻点）、`STEP`（滑块/步进刻度）、`SELECTION`（芯片/分段/选项离散切换，点已选不振）、`PRIMARY_ACTION`（发送/保存/录音启停双段机械感）、`TOGGLE_ON` / `TOGGLE_OFF`（开关升降双音）、`CONFIRM`（批准/复制上扬双点）、`REJECT`（拒绝下沉双点）、`DESTRUCTIVE`（删除/清空双沉振）。
+- **状态类**：`ATTENTION`（待审批/警告三连轻叩）、`COMPLETED`（超过 10 秒的长回复完成和弦）、`FAILED`（失败三重沉振）；同步接入 `InfinityNoticeHost` 状态悬浮胶囊。
+- **流式打字类**：`STREAM_TICK`（回复实时流式输出时的轻柔高频微振），严格限定在前台 `RESUMED`、未开启触摸锁、支持 LRA 原语的硬件上生效；最小间隔 `52ms`（句末标点与换行微幅加重），连续输出超 `15s` 自动静默防疲劳。
+- **硬件驱动与零重振纪律**：基于 Android 12+ 原生 `VibratorManager` + `VibrationEffect.Composition`（使用普通权限 `VIBRATE`，零运行时弹窗）自动探测设备原语支持并遵循系统触摸振动总开关，不支持线性马达原语的机型自动无感降级回 `View.performHapticFeedback`；`InfinityButton` / `InfinityIconButton` / `InfinityPillButton` 内置变体默认触感并通过 `dispatchSeq` 自动去重，绝不同一次点按触发双重振动。外观设置页提供 4 项独立开关（总开关、线性马达精细波形、流式打字触感、状态提醒）及内嵌试振条。
 
 ### 7.3 多形态与折叠屏适配契约
 

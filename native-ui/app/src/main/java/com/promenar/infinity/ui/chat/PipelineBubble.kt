@@ -46,6 +46,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
@@ -57,8 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -102,8 +105,11 @@ import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.renderer.ImageLightbox
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.obsidianTopGlint
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
@@ -864,19 +870,43 @@ private fun ErrorMessageSegment(
                         horizontalArrangement = Arrangement.Start,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
-                            onClick = { rawExpanded = !rawExpanded },
-                            shape = InfinityShapeTokens.Field,
-                            color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
-                            contentColor = scheme.onSurfaceVariant,
-                            border = BorderStroke(
-                                0.75.dp,
-                                if (rawExpanded) scheme.error.copy(alpha = 0.36f)
-                                else scheme.outlineVariant.copy(alpha = if (dark) 0.5f else 0.7f),
-                            ),
+                        val toggleSpec = resolveInfinityButtonSpec(
+                            variant = if (rawExpanded) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
+                            enabled = true,
+                            accentOverride = if (rawExpanded) scheme.error else null,
+                        )
+                        val toggleShape = InfinityShapeTokens.Field
+                        val toggleInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .testTag(UiTags.CHAT_FAILURE_RAW_TOGGLE)
-                                .semantics { contentDescription = toggleCd },
+                                .semantics { contentDescription = toggleCd }
+                                .minimumInteractiveComponentSize()
+                                .clip(toggleShape)
+                                .drawWithCache {
+                                    val bgBrush = Brush.verticalGradient(listOf(toggleSpec.topFill, toggleSpec.bottomFill))
+                                    onDrawBehind { drawRect(brush = bgBrush) }
+                                }
+                                .obsidianTopGlint(
+                                    toggleSpec.topGlint,
+                                    cornerRadius = 14.dp,
+                                    strokeWidth = toggleSpec.topGlintWidth,
+                                )
+                                .then(
+                                    if (toggleSpec.borderWidth > 0.dp && toggleSpec.borderColor.alpha > 0f) {
+                                        Modifier.border(toggleSpec.borderWidth, toggleSpec.borderColor, toggleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .infinityPointerHand()
+                                .clickable(
+                                    interactionSource = toggleInteraction,
+                                    indication = InfinityIndication,
+                                    role = Role.Button,
+                                    onClick = { rawExpanded = !rawExpanded },
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -885,7 +915,7 @@ private fun ErrorMessageSegment(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                val chipContentColor = if (rawExpanded) scheme.onSurface else scheme.onSurfaceVariant
+                                val chipContentColor = if (rawExpanded) toggleSpec.content else scheme.onSurfaceVariant
                                 if (httpLabel != null) {
                                     Text(
                                         text = httpLabel,
@@ -897,7 +927,7 @@ private fun ErrorMessageSegment(
                                     Text(
                                         text = InfinityMetaSeparator,
                                         style = InfinityTypography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
+                                        color = chipContentColor.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -912,7 +942,7 @@ private fun ErrorMessageSegment(
                                 Icon(
                                     imageVector = if (rawExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
+                                    tint = chipContentColor,
                                     modifier = Modifier.size(15.dp),
                                 )
                             }
@@ -991,30 +1021,63 @@ private fun ErrorMessageSegment(
                                     val copyText = stringResource(
                                         if (copiedRaw) R.string.chat_failure_copied else R.string.chat_failure_copy_raw,
                                     )
-                                    Surface(
-                                        onClick = {
-                                            copyToClipboard(context, "$diagnosticCopyHeader\n$payload")
-                                            copiedRaw = true
-                                        },
-                                        shape = InfinityShapeTokens.Medium,
-                                        color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerLowest,
-                                        contentColor = scheme.onSurface,
-                                        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
-                                        modifier = Modifier.testTag(UiTags.CHAT_FAILURE_RAW_COPY),
+                                    val copySpec = resolveInfinityButtonSpec(
+                                        variant = if (copiedRaw) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
+                                        enabled = true,
+                                        accentOverride = if (copiedRaw) MaterialTheme.infinityDomainColors.success else null,
+                                    )
+                                    val copyShape = InfinityShapeTokens.Medium
+                                    val copyInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .testTag(UiTags.CHAT_FAILURE_RAW_COPY)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(copyShape)
+                                            .drawWithCache {
+                                                val bgBrush = Brush.verticalGradient(listOf(copySpec.topFill, copySpec.bottomFill))
+                                                onDrawBehind { drawRect(brush = bgBrush) }
+                                            }
+                                            .obsidianTopGlint(
+                                                copySpec.topGlint,
+                                                cornerRadius = 12.dp,
+                                                strokeWidth = copySpec.topGlintWidth,
+                                            )
+                                            .then(
+                                                if (copySpec.borderWidth > 0.dp && copySpec.borderColor.alpha > 0f) {
+                                                    Modifier.border(copySpec.borderWidth, copySpec.borderColor, copyShape)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .infinityPointerHand()
+                                            .clickable(
+                                                interactionSource = copyInteraction,
+                                                indication = InfinityIndication,
+                                                role = Role.Button,
+                                                onClick = {
+                                                    copyToClipboard(context, "$diagnosticCopyHeader\n$payload")
+                                                    copiedRaw = true
+                                                },
+                                            ),
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 28.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Icon(
                                                 imageVector = if (copiedRaw) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                                                 contentDescription = null,
+                                                tint = copySpec.content,
                                                 modifier = Modifier.size(13.dp),
                                             )
                                             Text(
                                                 text = copyText,
                                                 style = InfinityTypography.labelSmall,
+                                                color = copySpec.content,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )

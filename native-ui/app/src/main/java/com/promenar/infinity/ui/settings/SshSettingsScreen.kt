@@ -1136,9 +1136,6 @@ internal fun SshHostEditorForm(
                 }
             }
         }
-        val scheme = MaterialTheme.colorScheme
-        val saveContainer = if (busy) scheme.primary.copy(alpha = 0.85f) else scheme.primary
-        val saveContent = scheme.onPrimary
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1153,42 +1150,37 @@ internal fun SshHostEditorForm(
                 enabled = !busy,
                 modifier = Modifier.weight(1f),
             )
-            Surface(
-                onClick = onSave,
-                enabled = !busy,
-                shape = CircleShape,
-                color = saveContainer,
-                contentColor = saveContent,
+            com.promenar.infinity.ui.common.InfinityButton(
+                onClick = { if (!busy) onSave() },
+                variant = com.promenar.infinity.ui.common.InfinityButtonVariant.Primary,
+                size = com.promenar.infinity.ui.common.InfinityButtonSize.Large,
+                enabled = true,
                 modifier = Modifier
                     .weight(1f)
-                    .minimumInteractiveComponentSize()
                     .heightIn(min = 48.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                val contentTint = androidx.compose.material3.LocalContentColor.current
+                AnimatedVisibility(
+                    visible = busy,
+                    enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
+                    exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                 ) {
-                    AnimatedVisibility(
-                        visible = busy,
-                        enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
-                        exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            InfinityCircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = saveContent,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        InfinityCircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = contentTint,
+                            trackColor = contentTint.copy(alpha = 0.28f),
+                        )
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        text = stringResource(R.string.ssh_save),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                    )
                 }
+                Text(
+                    text = stringResource(R.string.ssh_save),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentTint,
+                    maxLines = 1,
+                )
             }
         }
     }

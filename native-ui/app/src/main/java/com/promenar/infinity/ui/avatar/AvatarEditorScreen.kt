@@ -3,8 +3,9 @@ package com.promenar.infinity.ui.avatar
 import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -48,6 +49,10 @@ import androidx.compose.material3.Text
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.ui.theme.InfinityIndication
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -457,12 +464,32 @@ private fun ToolRow(
 
 @Composable
 private fun ToolButton(tool: EditorTool, enabled: Boolean, stacked: Boolean, modifier: Modifier = Modifier) {
-    val content = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val spec = resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = enabled)
+    val content = spec.content
+    val shape = InfinityShapeTokens.Large
+    val interactionSource = remember { MutableInteractionSource() }
     val buttonModifier = modifier
         .heightIn(min = if (stacked) 64.dp else 52.dp)
-        .clip(InfinityShapeTokens.Large)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .clickable(enabled = enabled, onClick = tool.onClick)
+        .clip(shape)
+        .drawWithCache {
+            val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+            onDrawBehind { drawRect(brush = bgBrush) }
+        }
+        .obsidianTopGlint(spec.topGlint, cornerRadius = 16.dp, strokeWidth = spec.topGlintWidth)
+        .then(
+            if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                Modifier.border(spec.borderWidth, spec.borderColor, shape)
+            } else {
+                Modifier
+            },
+        )
+        .infinityPointerHand(enabled)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = InfinityIndication,
+            enabled = enabled,
+            onClick = tool.onClick,
+        )
         .semantics(mergeDescendants = true) {
             role = Role.Button
             contentDescription = tool.description

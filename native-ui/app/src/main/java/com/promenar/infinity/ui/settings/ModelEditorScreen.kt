@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -85,6 +83,7 @@ import com.promenar.infinity.ui.common.InfinityChoice
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFieldRow
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityMultiChoiceSheet
@@ -446,67 +445,61 @@ internal fun ModelEditorScreen(
                     FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 11.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
                             .testTag("model_editor_type_picker"),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         ModelTypeSpecs.forEach { spec ->
                             val isSelected = normalizedModelFilterType(selectedType) == spec.key
                             val label = stringResource(spec.labelRes)
-                            Surface(
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                                border = if (isSelected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.45f)) else null,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .clickable(role = Role.RadioButton) {
-                                        if (spec.key != selectedType) {
-                                            activeCaps = capabilitiesForTypeChange(activeCaps, spec.key)
-                                            selectedType = spec.key
-                                            val existingMediaGroup = model.mediaSettings?.group
-                                            val nextMediaGroup = when (spec.key.lowercase()) {
-                                                "video" -> MediaGroup.VIDEO
-                                                "speech", "audio" -> MediaGroup.SPEECH
-                                                "music" -> MediaGroup.MUSIC
-                                                "image" -> MediaGroup.IMAGE
-                                                else -> null
-                                            }
-                                            if (existingMediaGroup != null && existingMediaGroup != nextMediaGroup) {
-                                                onSetMediaSettings?.invoke(null)
-                                            }
+                            InfinityFilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (spec.key != selectedType) {
+                                        activeCaps = capabilitiesForTypeChange(activeCaps, spec.key)
+                                        selectedType = spec.key
+                                        val existingMediaGroup = model.mediaSettings?.group
+                                        val nextMediaGroup = when (spec.key.lowercase()) {
+                                            "video" -> MediaGroup.VIDEO
+                                            "speech", "audio" -> MediaGroup.SPEECH
+                                            "music" -> MediaGroup.MUSIC
+                                            "image" -> MediaGroup.IMAGE
+                                            else -> null
+                                        }
+                                        if (existingMediaGroup != null && existingMediaGroup != nextMediaGroup) {
+                                            onSetMediaSettings?.invoke(null)
                                         }
                                     }
-                                    .infinityPointerHand()
-                                    .semantics {
-                                        role = Role.RadioButton
-                                        selected = isSelected
-                                    }
-                                    .testTag(UiTags.providerModelsTypeAction(model.id, spec.key)),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = spec.icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(13.dp),
-                                    )
+                                },
+                                label = {
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                         ),
-                                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                        color = LocalContentColor.current,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
-                                }
-                            }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = spec.icon,
+                                        contentDescription = null,
+                                        tint = LocalContentColor.current,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                },
+                                showSelectedCheck = false,
+                                modifier = Modifier
+                                    .semantics {
+                                        role = Role.RadioButton
+                                        selected = isSelected
+                                    }
+                                    .testTag(UiTags.providerModelsTypeAction(model.id, spec.key)),
+                            )
                         }
                     }
                 }
@@ -657,46 +650,17 @@ internal fun ModelEditorScreen(
                 ModelSessionHeaderSetting(mode = sessionHeaderMode, onMode = { sessionHeaderMode = it })
             }
             item("delete") {
-                val deleteLabel = stringResource(R.string.model_editor_delete)
-                Surface(
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.errorContainer.copy(alpha = 0.42f),
+                InfinityButton(
+                    text = stringResource(R.string.model_editor_delete),
+                    onClick = { showDeleteConfirmation = true },
+                    variant = InfinityButtonVariant.DestructiveSurface,
+                    size = InfinityButtonSize.Large,
+                    icon = Icons.Rounded.DeleteOutline,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp, bottom = InfinitySpacing.Large)
-                        .clip(InfinityShapeTokens.Large)
-                        .clickable(role = Role.Button, onClickLabel = deleteLabel) { showDeleteConfirmation = true }
-                        .infinityPointerHand()
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = deleteLabel
-                        }
                         .testTag(UiTags.providerModelsEditorDeleteAction(model.id)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = scheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = deleteLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = scheme.error,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
+                )
             }
         }
     }

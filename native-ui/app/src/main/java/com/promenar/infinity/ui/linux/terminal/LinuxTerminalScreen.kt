@@ -2,6 +2,8 @@ package com.promenar.infinity.ui.linux.terminal
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -74,12 +80,16 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.linux.output.AnsiPalette
 import com.promenar.infinity.ui.linux.output.AnsiParser
 import com.promenar.infinity.ui.linux.output.OutputDocument
 import com.promenar.infinity.ui.linux.output.OutputLineColors
 import com.promenar.infinity.ui.linux.output.outputLine
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -501,31 +511,51 @@ private fun RowScope.KeyButton(
     tag: String = UiTags.linuxTerminalKey(id),
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val contentColor = if (enabled) androidx.compose.ui.graphics.Color.Unspecified else colors.onSurface.copy(alpha = 0.38f)
-    Surface(
-        selected = selected,
-        onClick = onClick,
+    val shape = MaterialTheme.shapes.small
+    val spec = resolveInfinityButtonSpec(
+        variant = if (selected) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
-        modifier = Modifier
-            .weight(weight)
-            .height(CompactTouchTarget)
-            .testTag(tag)
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    CompositionLocalProvider(LocalContentColor provides spec.content) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(weight)
+                .height(CompactTouchTarget)
+                .clip(shape)
+                .drawWithCache {
+                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                    onDrawBehind { drawRect(brush = bgBrush) }
+                }
+                .obsidianTopGlint(spec.topGlint, cornerRadius = 8.dp, strokeWidth = spec.topGlintWidth)
+                .then(
+                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                        Modifier.border(spec.borderWidth, spec.borderColor, shape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .infinityPointerHand(enabled)
+                .selectable(
+                    selected = selected,
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = InfinityIndication,
+                    onClick = onClick,
+                )
+                .testTag(tag)
+                .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (enabled) LocalContentColor.current else contentColor)
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = spec.content)
             } else if (label != null) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontFamily = if (monospace) InfinityMonospace else null,
                     maxLines = 1,
-                    color = contentColor,
+                    color = spec.content,
                 )
             }
         }

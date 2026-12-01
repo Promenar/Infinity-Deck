@@ -68,7 +68,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -270,6 +269,7 @@ internal fun RecordingPageContent(
     val active = current != null && state.activeId == current.id
     val historyList = rememberLazyListState()
     val animationsEnabled = rememberAnimationsEnabled()
+    val haptics = LocalInfinityHaptics.current
     InfinityPageLayout(
         title = stringResource(R.string.recording_title),
         onBack = pageBack,
@@ -338,7 +338,11 @@ internal fun RecordingPageContent(
                             if (shown == null) {
                                 RecordingWorkspaceHistory(
                                     state, historyList, historyQuery, { historyQuery = it },
-                                    onStart = { clearSelection(); onBegin() },
+                                    onStart = {
+                                        clearSelection()
+                                        haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                                        onBegin()
+                                    },
                                     onReturn = { clearSelection(); onReturnActive() },
                                     onSelect = onSelect,
                                     selecting = historySelecting,
@@ -405,7 +409,10 @@ internal fun RecordingPageContent(
                                     ) {
                                         InfinityPillButton(
                                             text = stringResource(R.string.recording_discard),
-                                            onClick = onDiscard,
+                                            onClick = {
+                                                haptics.perform(InfinityHapticEvent.DESTRUCTIVE)
+                                                onDiscard()
+                                            },
                                             tone = InfinityPillTone.DANGER,
                                             compact = true,
                                         )
@@ -635,6 +642,7 @@ private fun RecordingWideBody(
 @Composable
 private fun WorkspaceRecorder(view: RecordingView, onPlay: () -> Unit, onSeek: (Float) -> Unit, onSeekFinished: () -> Unit) {
     val current = requireNotNull(view.current)
+    val haptics = LocalInfinityHaptics.current
     val elapsed = if (view.active) view.state.durationMs else if (view.playing || view.positionMs > 0) view.positionMs.toLong() else current.durationMs
     Surface(shape = RoundedCornerShape(19.dp), color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()) {
@@ -691,7 +699,10 @@ private fun WorkspaceRecorder(view: RecordingView, onPlay: () -> Unit, onSeek: (
                 InfinityIconButton(
                     icon = if (view.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(if (view.playing) R.string.recording_pause else R.string.recording_play),
-                    onClick = onPlay,
+                    onClick = {
+                        haptics.perform(if (view.playing) InfinityHapticEvent.TOGGLE_OFF else InfinityHapticEvent.TOGGLE_ON)
+                        onPlay()
+                    },
                     variant = InfinityIconButtonVariant.Surface,
                     enabled = current.audioBytes > 0 && !current.captureRollbackPending,
                 )
@@ -1555,6 +1566,7 @@ private fun RecordingActionButtons(
     view: RecordingView, compact: Boolean, onPauseResume: () -> Unit, onFinish: () -> Unit,
     onContinue: () -> Unit, onReturnActive: () -> Unit,
 ) {
+    val haptics = LocalInfinityHaptics.current
     val actionMode = when {
         view.active -> RecordingFooterActionMode.ACTIVE
         view.state.activeId != null -> RecordingFooterActionMode.RETURN_ACTIVE
@@ -1573,13 +1585,19 @@ private fun RecordingActionButtons(
             ) {
                 InfinityPillButton(
                     stringResource(if (view.paused) R.string.recording_continue_action else R.string.recording_pause),
-                    onPauseResume,
+                    {
+                        haptics.perform(if (view.paused) InfinityHapticEvent.TOGGLE_ON else InfinityHapticEvent.TOGGLE_OFF)
+                        onPauseResume()
+                    },
                     compact = compact,
                     icon = if (view.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                 )
                 InfinityPillButton(
                     stringResource(R.string.recording_finish_save),
-                    onFinish,
+                    {
+                        haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                        onFinish()
+                    },
                     compact = compact,
                     tone = InfinityPillTone.PRIMARY,
                     icon = Icons.Rounded.Stop,
@@ -1592,7 +1610,10 @@ private fun RecordingActionButtons(
             )
             RecordingFooterActionMode.CONTINUE -> InfinityPillButton(
                 stringResource(R.string.recording_resume),
-                onContinue,
+                {
+                    haptics.perform(InfinityHapticEvent.PRIMARY_ACTION)
+                    onContinue()
+                },
                 icon = Icons.Rounded.Mic,
                 enabled = !view.recognizing,
             )
@@ -1693,11 +1714,11 @@ internal fun RecordingEditorContent(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
                     hotwords.forEach { term ->
                         val removeLabel = stringResource(R.string.recording_hotword_remove, term)
-                        InputChip(
+                        InfinityFilterChip(
                             selected = false,
                             onClick = { onHotwords(hotwords - term) },
                             label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             modifier = Modifier.semantics { contentDescription = removeLabel },
                         )
                     }

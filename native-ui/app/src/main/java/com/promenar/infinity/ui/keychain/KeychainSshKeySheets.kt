@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -29,20 +27,22 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.ssh.SshHost
@@ -50,6 +50,9 @@ import com.promenar.infinity.domain.keychain.DeployStage
 import com.promenar.infinity.domain.keychain.KeychainCategory
 import com.promenar.infinity.domain.keychain.KeychainItem
 import com.promenar.infinity.domain.keychain.SshKeyType
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -111,17 +114,6 @@ private fun KeychainSheetButtons(
     onConfirm: () -> Unit,
     confirmTag: String,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val interactive = confirmEnabled && !busy
-    val container = when {
-        busy -> scheme.primary.copy(alpha = 0.85f)
-        confirmEnabled -> scheme.primary
-        else -> scheme.onSurface.copy(alpha = 0.12f)
-    }
-    val content = when {
-        busy || confirmEnabled -> scheme.onPrimary
-        else -> scheme.onSurface.copy(alpha = 0.38f)
-    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
@@ -133,45 +125,41 @@ private fun KeychainSheetButtons(
             enabled = !busy,
             modifier = Modifier.weight(1f),
         )
-        Surface(
-            onClick = onConfirm,
-            enabled = interactive,
-            shape = CircleShape,
-            color = container,
-            contentColor = content,
+        // 提交中保持主按钮视觉不灰置，并在点击回调内拦截重复触发
+        InfinityButton(
+            onClick = { if (!busy) onConfirm() },
+            variant = InfinityButtonVariant.Primary,
+            size = InfinityButtonSize.Large,
+            enabled = confirmEnabled || busy,
             modifier = Modifier
                 .weight(1f)
-                .minimumInteractiveComponentSize()
-                .heightIn(min = 48.dp)
                 .testTag(confirmTag),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+            val contentColor = LocalContentColor.current
+            AnimatedVisibility(
+                visible = busy,
+                enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
+                exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
             ) {
-                AnimatedVisibility(
-                    visible = busy,
-                    enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
-                    exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        InfinityCircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = content,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    InfinityCircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                        trackColor = contentColor.copy(alpha = 0.28f),
+                    )
+                    Spacer(Modifier.width(8.dp))
                 }
-                Text(
-                    text = confirmText,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
             }
+            Text(
+                text = confirmText,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -1,63 +1,335 @@
 package com.promenar.infinity.ui.common
 
+import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
- * 应用内的触感事件。交互类在用户操作时立即触发；状态类只在需要用户留意的节点触发一次，
- * 不随流式输出、工具步骤等高频变化振动。
+ * 应用内的触感事件语义分类。
+ * - 交互类在用户操作时立即触发；
+ * - 状态类（[status] = true）仅在需要留意的节点触发一次；
+ * - 流式类（[streaming] = true）用于回复流式输出时的轻柔高频打字微振，仅在线性马达支持原语合成时触发。
  */
-enum class InfinityHapticEvent(val status: Boolean = false) {
+enum class InfinityHapticEvent(
+    val status: Boolean = false,
+    val streaming: Boolean = false,
+) {
+    /** 次级按钮、图标钮的极轻点按。 */
+    TAP,
+    /** 发送、保存、录音启停等主行动按钮。 */
+    PRIMARY_ACTION,
+    /** 删除、清空、移出等破坏性动作。 */
+    DESTRUCTIVE,
     /** 分段、标签、选项等离散选择。 */
     SELECTION,
     /** 步进器加减、滑块跨过刻度。 */
     STEP,
     TOGGLE_ON,
     TOGGLE_OFF,
-    /** 发送、批准、复制等确认动作。 */
+    /** 批准、复制、提交等确认动作。 */
     CONFIRM,
     /** 拒绝审批等否定动作。 */
     REJECT,
-    /** 有工具调用等待你审批。 */
+    /** 有工具调用等待你审批或出现重要警告。 */
     ATTENTION(status = true),
     /** 较长的一轮生成完成。 */
     COMPLETED(status = true),
-    /** 生成失败。 */
+    /** 生成或操作失败。 */
     FAILED(status = true),
+    /** 回复流式输出时的轻柔高频打字微振（独立开关控制）。 */
+    STREAM_TICK(streaming = true),
 }
 
-/** 事件对应的系统触感常量；新常量不可用时回退到旧系统上语义最接近的一档。 */
+/** 单段线性马达原语脉冲。 */
+internal data class HapticPrimitiveStep(
+    val primitiveId: Int,
+    val scale: Float,
+    val delayMs: Int = 0,
+)
+
+/**
+ * 线性马达多原语组合波形配方（基于 Android 12+ `VibrationEffect.Composition`）。
+ * 不同交互赋予明确区分的起振、间隔与收尾质感，同时把振幅克制在低眩光、不震手的区间。
+ */
+internal fun infinityHapticRecipe(
+    event: InfinityHapticEvent,
+    accent: Boolean = false,
+    previewBurst: Boolean = false,
+): List<HapticPrimitiveStep> = when (event) {
+    InfinityHapticEvent.TAP -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.32f),
+    )
+    InfinityHapticEvent.STEP -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.28f),
+    )
+    InfinityHapticEvent.SELECTION -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.42f),
+    )
+    InfinityHapticEvent.PRIMARY_ACTION -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.54f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.34f, delayMs = 16),
+    )
+    InfinityHapticEvent.TOGGLE_ON -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.34f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.54f, delayMs = 18),
+    )
+    InfinityHapticEvent.TOGGLE_OFF -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.38f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.24f, delayMs = 16),
+    )
+    InfinityHapticEvent.CONFIRM -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.44f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.68f, delayMs = 28),
+    )
+    InfinityHapticEvent.REJECT -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.48f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_THUD, 0.46f, delayMs = 32),
+    )
+    InfinityHapticEvent.DESTRUCTIVE -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_THUD, 0.68f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.48f, delayMs = 38),
+    )
+    InfinityHapticEvent.ATTENTION -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.46f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.64f, delayMs = 36),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.74f, delayMs = 56),
+    )
+    InfinityHapticEvent.COMPLETED -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.42f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.60f, delayMs = 30),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_THUD, 0.48f, delayMs = 46),
+    )
+    InfinityHapticEvent.FAILED -> listOf(
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_THUD, 0.72f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_THUD, 0.62f, delayMs = 44),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.46f, delayMs = 44),
+    )
+    InfinityHapticEvent.STREAM_TICK -> if (previewBurst) {
+        // 设置页试振：连贯 4 击轻柔节奏，直觉体验流式打字感。
+        listOf(
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.16f),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.19f, delayMs = 56),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.15f, delayMs = 56),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.23f, delayMs = 64),
+        )
+    } else {
+        listOf(
+            HapticPrimitiveStep(
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                if (accent) 0.22f else 0.15f,
+            ),
+        )
+    }
+}
+
+/**
+ * 将配方映射到当前设备实际支持的原语集合；不支持某项 API 31 原语但具备基础 LRA `CLICK/TICK` 时
+ * 自动等价代换，完全不具备 LRA 原语的设备返回空列表由调用方回退系统标准触感。
+ */
+internal fun adaptHapticRecipe(
+    recipe: List<HapticPrimitiveStep>,
+    supportedPrimitives: Set<Int>,
+): List<HapticPrimitiveStep> {
+    if (recipe.isEmpty() || supportedPrimitives.isEmpty()) return emptyList()
+    val adapted = ArrayList<HapticPrimitiveStep>(recipe.size)
+    for (step in recipe) {
+        val mapped = when {
+            step.primitiveId in supportedPrimitives -> step
+            step.primitiveId == VibrationEffect.Composition.PRIMITIVE_LOW_TICK &&
+                VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives ->
+                step.copy(
+                    primitiveId = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    scale = (step.scale * 0.72f).coerceIn(0.08f, 1f),
+                )
+            step.primitiveId == VibrationEffect.Composition.PRIMITIVE_THUD &&
+                VibrationEffect.Composition.PRIMITIVE_CLICK in supportedPrimitives ->
+                step.copy(
+                    primitiveId = VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    scale = (step.scale * 0.85f).coerceIn(0.12f, 1f),
+                )
+            step.primitiveId == VibrationEffect.Composition.PRIMITIVE_QUICK_RISE &&
+                VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives ->
+                step.copy(
+                    primitiveId = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    scale = (step.scale * 0.80f).coerceIn(0.12f, 1f),
+                )
+            else -> return emptyList()
+        }
+        adapted.add(mapped)
+    }
+    return adapted
+}
+
+/** 事件对应的系统回退触感常量；新常量不可用时回退到旧系统上语义最接近的一档。 */
 internal fun infinityHapticConstant(event: InfinityHapticEvent, sdkInt: Int): Int = when (event) {
-    InfinityHapticEvent.SELECTION, InfinityHapticEvent.STEP ->
+    InfinityHapticEvent.TAP, InfinityHapticEvent.SELECTION, InfinityHapticEvent.STEP, InfinityHapticEvent.STREAM_TICK ->
         if (sdkInt >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
     InfinityHapticEvent.TOGGLE_ON ->
         if (sdkInt >= 34) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.CLOCK_TICK
     InfinityHapticEvent.TOGGLE_OFF ->
         if (sdkInt >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
-    InfinityHapticEvent.CONFIRM, InfinityHapticEvent.COMPLETED ->
+    InfinityHapticEvent.PRIMARY_ACTION, InfinityHapticEvent.CONFIRM, InfinityHapticEvent.COMPLETED ->
         if (sdkInt >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
-    InfinityHapticEvent.REJECT, InfinityHapticEvent.FAILED ->
+    InfinityHapticEvent.REJECT, InfinityHapticEvent.DESTRUCTIVE, InfinityHapticEvent.FAILED ->
         if (sdkInt >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     InfinityHapticEvent.ATTENTION -> HapticFeedbackConstants.LONG_PRESS
 }
 
+/** 线性马达执行后端接口，便于单测注入验证原语组合与降级逻辑。 */
+internal interface InfinityHapticEngine {
+    val supportsRichPrimitives: Boolean
+    val supportsStreamTick: Boolean
+    fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean
+}
+
+/** Android 12+ 原生线性马达后端（自动探测原语能力并遵循系统触摸振动总开关）。 */
+internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHapticEngine {
+    private val appContext = context.applicationContext
+    private val vibrator: Vibrator? = runCatching {
+        appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            ?.takeIf { it.hasVibrator() }
+    }.getOrNull()
+
+    internal val supportedPrimitives: Set<Int> = runCatching {
+        val vib = vibrator ?: return@runCatching emptySet()
+        val flags = vib.arePrimitivesSupported(
+            VibrationEffect.Composition.PRIMITIVE_CLICK,
+            VibrationEffect.Composition.PRIMITIVE_TICK,
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+            VibrationEffect.Composition.PRIMITIVE_THUD,
+            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+            VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
+        )
+        val ids = intArrayOf(
+            VibrationEffect.Composition.PRIMITIVE_CLICK,
+            VibrationEffect.Composition.PRIMITIVE_TICK,
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+            VibrationEffect.Composition.PRIMITIVE_THUD,
+            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+            VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
+        )
+        buildSet {
+            for (i in ids.indices) {
+                if (i < flags.size && flags[i]) add(ids[i])
+            }
+        }
+    }.getOrDefault(emptySet())
+
+    override val supportsRichPrimitives: Boolean =
+        VibrationEffect.Composition.PRIMITIVE_CLICK in supportedPrimitives &&
+            VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+
+    override val supportsStreamTick: Boolean =
+        VibrationEffect.Composition.PRIMITIVE_LOW_TICK in supportedPrimitives ||
+            VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+
+    override fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean {
+        val vib = vibrator ?: return false
+        if (!isSystemTouchHapticsEnabled()) return true // 系统关闭触摸振动时视为已静默处理，不再回退
+        val adapted = adaptHapticRecipe(steps, supportedPrimitives)
+        if (adapted.isEmpty()) return false
+        return runCatching {
+            val composition = VibrationEffect.startComposition()
+            adapted.forEach { step ->
+                composition.addPrimitive(
+                    step.primitiveId,
+                    step.scale.coerceIn(0.05f, 1f),
+                    step.delayMs.coerceAtLeast(0),
+                )
+            }
+            val effect = composition.compose()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val attrs = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_TOUCH)
+                    .build()
+                vib.vibrate(effect, attrs)
+            } else {
+                @Suppress("DEPRECATION")
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, attrs)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isSystemTouchHapticsEnabled(): Boolean = runCatching {
+        Settings.System.getInt(
+            appContext.contentResolver,
+            Settings.System.HAPTIC_FEEDBACK_ENABLED,
+            1,
+        ) != 0
+    }.getOrDefault(true)
+}
+
 /**
- * 通过视图触感反馈振动：系统“触摸振动”关闭时由系统静默忽略，因此无需振动权限。
- * [interaction] 关闭时所有事件都不触发；[status] 只控制状态类事件。
+ * 统一触感反馈控制器。
+ * - [interaction] 关闭时所有事件均静默；
+ * - [status] 控制状态提醒类事件；
+ * - [rich] 开启且设备支持 LRA 原语时启用线性马达多原语组合，否则自动回退系统 `View.performHapticFeedback`；
+ * - [streaming] 控制流式回复打字微振（仅在 LRA 原语可用时生效，避免普通转子马达产生杂音）。
  */
-@Immutable
-class InfinityHaptics(
+@Stable
+class InfinityHaptics internal constructor(
     private val view: View?,
     val interaction: Boolean,
     val status: Boolean,
+    val rich: Boolean = true,
+    val streaming: Boolean = true,
+    private val engine: InfinityHapticEngine? = null,
 ) {
-    fun allows(event: InfinityHapticEvent): Boolean = interaction && (!event.status || status)
+    /** 本次会话已执行的触感计数，用于原子组件感知调用方是否已自行触发领域触感，杜绝同一次点按双重振动。 */
+    @Volatile
+    internal var dispatchSeq: Long = 0L
+        private set
+
+    /** 设备线性马达是否支持多原语精细触感。 */
+    val supportsRichMotor: Boolean
+        get() = engine?.supportsRichPrimitives == true
+
+    /** 设备线性马达是否支持流式打字微振。 */
+    val supportsStreamingMotor: Boolean
+        get() = engine?.supportsStreamTick == true
+
+    fun allows(event: InfinityHapticEvent): Boolean = when {
+        !interaction -> false
+        event.status -> status
+        event.streaming -> streaming
+        else -> true
+    }
 
     fun perform(event: InfinityHapticEvent) {
-        if (allows(event)) play(event)
+        if (!allows(event)) return
+        play(event = event, accent = false, previewBurst = false)
+    }
+
+    /** 流式回复输出单次微振；[accent] 为 true 表示句末标点或换行处的轻微重音。 */
+    fun performStreamTick(accent: Boolean = false) {
+        if (!allows(InfinityHapticEvent.STREAM_TICK)) return
+        play(event = InfinityHapticEvent.STREAM_TICK, accent = accent, previewBurst = false)
+    }
+
+    /** 设置页“试振不同手感”专用：按当前精细/回退模式实时示范指定事件手感（流式打字示范 4 击节奏）。 */
+    fun previewSample(event: InfinityHapticEvent) {
+        if (!interaction) return
+        play(
+            event = event,
+            accent = false,
+            previewBurst = event == InfinityHapticEvent.STREAM_TICK,
+        )
     }
 
     fun toggle(checked: Boolean) = perform(if (checked) InfinityHapticEvent.TOGGLE_ON else InfinityHapticEvent.TOGGLE_OFF)
@@ -68,16 +340,41 @@ class InfinityHaptics(
     }
 
     /** 打开触感反馈的这一下偏好尚未生效，单独回应这次操作。 */
-    fun confirmEnabled() = play(InfinityHapticEvent.TOGGLE_ON)
+    fun confirmEnabled() = play(InfinityHapticEvent.TOGGLE_ON, accent = false, previewBurst = false)
 
-    private fun play(event: InfinityHapticEvent) {
+    private fun play(event: InfinityHapticEvent, accent: Boolean, previewBurst: Boolean) {
+        dispatchSeq += 1L
+        val lra = engine
+        if (event == InfinityHapticEvent.STREAM_TICK) {
+            // 流式高频微振严格限定于支持原语的线性马达，避免非 LRA 机型产生粗糙嗡鸣。
+            if (lra != null && lra.supportsStreamTick) {
+                lra.playRecipe(infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))
+            } else if (previewBurst) {
+                // 设置页手动试振在无 LRA 机型时给一次温和系统轻点作为反馈。
+                val target = view ?: return
+                runCatching { target.performHapticFeedback(infinityHapticConstant(event, Build.VERSION.SDK_INT)) }
+            }
+            return
+        }
+        if (rich && lra != null && lra.supportsRichPrimitives) {
+            if (lra.playRecipe(infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))) {
+                return
+            }
+        }
         val target = view ?: return
         // 视图已分离或系统拒绝时不影响调用方的动作本身。
         runCatching { target.performHapticFeedback(infinityHapticConstant(event, Build.VERSION.SDK_INT)) }
     }
 
     companion object {
-        val None = InfinityHaptics(view = null, interaction = false, status = false)
+        val None = InfinityHaptics(
+            view = null,
+            interaction = false,
+            status = false,
+            rich = false,
+            streaming = false,
+            engine = null,
+        )
     }
 }
 

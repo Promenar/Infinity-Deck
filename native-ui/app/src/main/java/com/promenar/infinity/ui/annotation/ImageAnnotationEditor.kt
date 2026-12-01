@@ -25,7 +25,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,6 +100,8 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -776,14 +778,19 @@ private fun BottomPanel(state: AnnotationEditorState) {
                 when (state.sizeLevel) { 0 -> R.string.annotation_size_small; 2 -> R.string.annotation_size_large; else -> R.string.annotation_size_medium },
             )
             val sizeDescription = stringResource(R.string.annotation_cd_size, sizeLabel)
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { state.cycleSize() }
-                    .semantics { contentDescription = sizeDescription },
-                contentAlignment = Alignment.Center,
+            InfinityIconButton(
+                onClick = { state.cycleSize() },
+                variant = InfinityIconButtonVariant.Outline,
+                size = InfinityIconButtonSize.Standard,
+                contentDescription = sizeDescription,
             ) {
-                Box(Modifier.size(36.dp).border(1.dp, colors.outline, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(sizeLabel, style = InfinityTypography.labelMedium, color = colors.onSurface, maxLines = 1)
-                }
+                Text(
+                    text = sizeLabel,
+                    style = InfinityTypography.labelMedium,
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
         if (state.board.isEmpty) {

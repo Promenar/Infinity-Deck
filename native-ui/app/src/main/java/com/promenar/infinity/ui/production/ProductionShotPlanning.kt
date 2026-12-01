@@ -34,8 +34,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -842,12 +845,14 @@ private fun CharacterReferenceCard(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Surface(shape = CircleShape, color = scheme.surfaceContainerHighest, onClick = onLook, enabled = enabled) {
-                        Row(Modifier.heightIn(min = 36.dp).padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(look?.name ?: stringResource(R.string.p2_missing_look), style = MaterialTheme.typography.labelLarge)
-                            Icon(Icons.Rounded.ExpandMore, contentDescription = stringResource(R.string.p2_look), modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    InfinityButton(
+                        text = look?.name ?: stringResource(R.string.p2_missing_look),
+                        onClick = onLook,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        enabled = enabled,
+                        trailingIcon = Icons.Rounded.ExpandMore,
+                    )
                 }
                 if (look != null) {
                     if (inputMode == ReferenceInputMode.SHEET && !look.sheetPath.isNullOrBlank()) {
@@ -1313,39 +1318,22 @@ private fun InlineResolutionOptionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = InfinityShapeTokens.Chip,
-        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
-        border = if (selected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.5f)) else null,
-        modifier = modifier
-            .heightIn(min = 38.dp)
-            .clip(InfinityShapeTokens.Chip)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = scheme.onPrimaryContainer,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-            }
+    InfinityFilterChip(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        label = {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
+        },
+        showSelectedCheck = true,
+        modifier = modifier.semantics { role = Role.RadioButton },
+    )
 }
 
 @Composable

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,16 +47,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +66,9 @@ import com.promenar.infinity.domain.storage.SftpRemoteProbeResult
 import com.promenar.infinity.ui.chat.components.isGeneratedMountAlias
 import com.promenar.infinity.ui.chat.components.mountAliasFromFolderName
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
@@ -568,40 +565,17 @@ private fun SftpMountFormBody(
 
             // 5. 编辑模式下的移出列表危险操作区
             if (editing && onRequestRemove != null) {
-                val removeLabel = stringResource(R.string.library_location_action_remove_list)
-                Surface(
-                    shape = InfinityShapeTokens.Large,
-                    color = scheme.errorContainer.copy(alpha = 0.42f),
-                    border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.35f)),
+                InfinityButton(
+                    text = stringResource(R.string.library_location_action_remove_list),
+                    onClick = onRequestRemove,
+                    variant = InfinityButtonVariant.DestructiveSurface,
+                    size = InfinityButtonSize.Large,
+                    icon = Icons.Rounded.LinkOff,
+                    enabled = !busy,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(InfinityShapeTokens.Large)
-                        .clickable(enabled = !busy, role = Role.Button, onClickLabel = removeLabel, onClick = onRequestRemove)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = removeLabel
-                        }
                         .testTag("sftp_mount_remove_btn"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = scheme.error, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = removeLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = scheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                )
             }
             Spacer(Modifier.height(InfinitySpacing.Small))
         }

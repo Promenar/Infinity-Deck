@@ -107,9 +107,23 @@ fun InfinityTheme(
 
     val hapticsEnabled = preferences?.hapticsEnabled ?: false
     val statusHapticsEnabled = preferences?.statusHapticsEnabled ?: false
-    val haptics = remember(view, hapticsEnabled, statusHapticsEnabled) {
+    val richHapticsEnabled = preferences?.richHapticsEnabled ?: true
+    val streamingHapticsEnabled = preferences?.streamingHapticsEnabled ?: true
+    val hapticContext = LocalContext.current
+    val hapticEngine = remember(hapticContext, view.isInEditMode) {
+        if (view.isInEditMode) null
+        else com.promenar.infinity.ui.common.AndroidLinearMotorHapticEngine(hapticContext)
+    }
+    val haptics = remember(view, hapticsEnabled, statusHapticsEnabled, richHapticsEnabled, streamingHapticsEnabled, hapticEngine) {
         if (view.isInEditMode) com.promenar.infinity.ui.common.InfinityHaptics.None
-        else com.promenar.infinity.ui.common.InfinityHaptics(view, hapticsEnabled, statusHapticsEnabled)
+        else com.promenar.infinity.ui.common.InfinityHaptics(
+            view = view,
+            interaction = hapticsEnabled,
+            status = statusHapticsEnabled,
+            rich = richHapticsEnabled,
+            streaming = streamingHapticsEnabled,
+            engine = hapticEngine,
+        )
     }
 
     CompositionLocalProvider(

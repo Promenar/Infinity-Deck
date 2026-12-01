@@ -74,7 +74,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -82,7 +81,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -343,7 +341,7 @@ internal fun ProxySettingsContent(
     var pendingDeleteNode by remember { mutableStateOf<ProxyNodeItem?>(null) }
 
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = com.promenar.infinity.ui.common.LocalInfinityHaptics.current
     val reorderState = remember { ProxyNodeReorderState() }
     val latestNodes by rememberUpdatedState(settings.nodes)
     val latestOnMoveNode by rememberUpdatedState(actions.onMoveNode)
@@ -397,7 +395,7 @@ internal fun ProxySettingsContent(
             if (step != 0f) {
                 val consumed = listState.scrollBy(step)
                 if (consumed != 0f && reorderState.onDragDelta(consumed)) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.STEP)
                 }
             }
         }
@@ -553,12 +551,12 @@ internal fun ProxySettingsContent(
                                     },
                                     onDragStart = {
                                         if (!reorderState.isDragging && reorderState.startDrag(node.id, latestNodes)) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.SELECTION)
                                         }
                                     },
                                     onDragDelta = { deltaY ->
                                         if (reorderState.draggingId == node.id && reorderState.onDragDelta(deltaY)) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.STEP)
                                         }
                                     },
                                     onDragEnd = {

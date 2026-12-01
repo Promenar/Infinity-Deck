@@ -51,10 +51,14 @@ data class InfinityThemePreferences(
     val textScale: Float = 1f,
     /** 一轮回复完成后把思考与工具过程收为一行摘要，只单独显示最终正文。 */
     val collapseFinishedTurns: Boolean = true,
-    /** 点按、开关、发送与审批等交互的触感反馈；关闭后状态提醒也不振动。 */
+    /** 点按、开关、发送与审批等交互的触感反馈；关闭后状态提醒与流式微振也不触发。 */
     val hapticsEnabled: Boolean = true,
     /** 等待审批、较长生成完成或失败时振动一次。 */
     val statusHapticsEnabled: Boolean = true,
+    /** 启用 Android 12+ 线性马达多原语组合波形，区分不同交互手感；不支持时自动回退系统标准触感。 */
+    val richHapticsEnabled: Boolean = true,
+    /** 回复流式输出时通过线性马达提供轻柔高频打字微振（自动限频与防疲劳），可随时单独关闭。 */
+    val streamingHapticsEnabled: Boolean = true,
     /** 生成中锁定触摸后的解锁方式；生成期间屏幕始终保持常亮。 */
     val touchLockUnlock: TouchLockUnlock = TouchLockUnlock.HOLD,
     /** 输入框浮岛、生成状态指示与空会话三处动效的样式，颜色都跟随主题色。 */

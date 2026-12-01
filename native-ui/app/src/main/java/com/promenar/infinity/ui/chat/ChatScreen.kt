@@ -93,6 +93,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
@@ -104,6 +105,7 @@ import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.common.reportInfinityNoticeHeaderBottom
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -4087,24 +4089,22 @@ private fun GenerationStatusButton(
 ) {
     val active = status == GenerationStatus.UPLOADING || status == GenerationStatus.THINKING || status == GenerationStatus.RECEIVING
     val canSend = enabled && isModelSelected
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            status == GenerationStatus.ERROR -> MaterialTheme.colorScheme.error
-            active || canSend -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-        animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard),
-        label = "chat_send_container",
+    val visualVariant = if (status == GenerationStatus.ERROR) {
+        com.promenar.infinity.ui.common.InfinityButtonVariant.Destructive
+    } else {
+        com.promenar.infinity.ui.common.InfinityButtonVariant.Primary
+    }
+    val visualEnabled = status == GenerationStatus.ERROR || active || canSend
+    val targetSpec = com.promenar.infinity.ui.common.resolveInfinityButtonSpec(
+        variant = visualVariant,
+        enabled = visualEnabled,
     )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            status == GenerationStatus.ERROR -> MaterialTheme.colorScheme.onError
-            active || canSend -> MaterialTheme.colorScheme.onPrimary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        },
-        animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard),
-        label = "chat_send_content",
-    )
+    val colorSpec = tween<Color>(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard)
+    val topFill by animateColorAsState(targetValue = targetSpec.topFill, animationSpec = colorSpec, label = "chat_send_top_fill")
+    val bottomFill by animateColorAsState(targetValue = targetSpec.bottomFill, animationSpec = colorSpec, label = "chat_send_bottom_fill")
+    val borderColor by animateColorAsState(targetValue = targetSpec.borderColor, animationSpec = colorSpec, label = "chat_send_border")
+    val topGlint by animateColorAsState(targetValue = targetSpec.topGlint, animationSpec = colorSpec, label = "chat_send_glint")
+    val contentColor by animateColorAsState(targetValue = targetSpec.content, animationSpec = colorSpec, label = "chat_send_content")
     val statusDescription = stringResource(
         when (status) {
             GenerationStatus.IDLE -> R.string.chat_status_ready
@@ -4153,8 +4153,23 @@ private fun GenerationStatusButton(
             strokeWidth = 2.dp,
         )
     }
+    val sendShape = LocalComposerIslandStyle.current.sendShape
     Box(
-        modifier = Modifier.size(40.dp).clip(LocalComposerIslandStyle.current.sendShape).background(containerColor)
+        modifier = Modifier
+            .size(40.dp)
+            .clip(sendShape)
+            .drawWithCache {
+                val bgBrush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(topFill, bottomFill))
+                onDrawBehind { drawRect(brush = bgBrush) }
+            }
+            .obsidianTopGlint(topGlint, cornerRadius = 20.dp, strokeWidth = targetSpec.topGlintWidth)
+            .then(
+                if (targetSpec.borderWidth > 0.dp && borderColor.alpha > 0f) {
+                    Modifier.border(targetSpec.borderWidth, borderColor, sendShape)
+                } else {
+                    Modifier
+                },
+            )
             .infinityContextClickable(
                 enabled = status == GenerationStatus.IDLE || status == GenerationStatus.RECEIVING ||
                     status == GenerationStatus.THINKING || status == GenerationStatus.UPLOADING ||
@@ -4169,10 +4184,13 @@ private fun GenerationStatusButton(
                 onClick = {
             when (status) {
                 GenerationStatus.IDLE -> {
-                    if (canSend) haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.CONFIRM)
+                    if (canSend) haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.PRIMARY_ACTION)
                     onSend()
                 }
-                GenerationStatus.ERROR -> onDismissError()
+                GenerationStatus.ERROR -> {
+                    haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.TAP)
+                    onDismissError()
+                }
                 GenerationStatus.COMPLETED -> Unit
                 else -> {
                     haptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.SELECTION)

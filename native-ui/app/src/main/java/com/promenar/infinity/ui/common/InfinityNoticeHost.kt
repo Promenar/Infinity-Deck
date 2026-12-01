@@ -493,6 +493,19 @@ private fun InfinityNoticeCapsule(
     val latestDismiss by rememberUpdatedState(onDismiss)
 
     var swipeOffsetPx by remember(message.id) { mutableFloatStateOf(0f) }
+    val noticeHaptics = LocalInfinityHaptics.current
+    LaunchedEffect(message.id) {
+        val event = when (message.severity) {
+            InfinityNoticeSeverity.ERROR -> InfinityHapticEvent.FAILED
+            InfinityNoticeSeverity.WARNING -> InfinityHapticEvent.ATTENTION
+            InfinityNoticeSeverity.SUCCESS -> InfinityHapticEvent.CONFIRM
+            InfinityNoticeSeverity.INFO -> null
+        }
+        // 仅在状态提醒开关开启时随悬浮胶囊弹出给出对应线性马达提示，不打扰用户常规操作。
+        if (event != null && noticeHaptics.status) {
+            noticeHaptics.perform(event)
+        }
+    }
 
     val accent = when (message.severity) {
         InfinityNoticeSeverity.SUCCESS -> domain.success

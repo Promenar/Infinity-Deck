@@ -108,6 +108,7 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -136,7 +137,6 @@ import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
 import com.promenar.infinity.ui.common.infinityHorizontalWheelScroll
-import com.promenar.infinity.ui.common.infinityPointerHand
 import com.promenar.infinity.ui.common.status.NoticeSeverity
 import com.promenar.infinity.ui.common.status.UiStatusNotice
 import com.promenar.infinity.ui.common.verticalFadingEdges
@@ -642,15 +642,15 @@ private fun ProviderModelsFilterRow(
     active: ProviderModelFilter,
     onSelect: (ProviderModelFilter) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .infinityHorizontalWheelScroll(scrollState)
             .horizontalScroll(scrollState)
-            .padding(bottom = 10.dp),
+            .padding(bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEach { option ->
             val isSelected = option.filter == active
@@ -663,31 +663,30 @@ private fun ProviderModelsFilterRow(
                     option.count,
                 )
             }
-            Surface(
+            InfinityFilterChip(
+                selected = isSelected,
+                onClick = { onSelect(option.filter) },
+                label = {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = LocalContentColor.current,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 shape = CircleShape,
-                color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                showSelectedCheck = false,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Tab) { onSelect(option.filter) }
-                    .infinityPointerHand()
+                    .testTag("provider_models_filter:${option.filter.key}")
                     .semantics {
                         role = Role.Tab
                         selected = isSelected
-                    }
-                    .testTag("provider_models_filter:${option.filter.key}"),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                )
-            }
+                    },
+            )
         }
     }
 }

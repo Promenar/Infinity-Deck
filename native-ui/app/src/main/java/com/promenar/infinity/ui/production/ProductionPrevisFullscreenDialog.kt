@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.production
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +45,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.production.PrevisScene
 import com.promenar.infinity.data.production.totalDurationSeconds
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -247,31 +246,20 @@ internal fun ProductionPrevisFullscreenDialog(
                         ) {
                             shots.forEachIndexed { idx, shot ->
                                 val selected = idx == clampedIndex
-                                Surface(
+                                InfinityFilterChip(
+                                    selected = selected,
                                     onClick = { onSelectShot(idx) },
-                                    shape = InfinityShapeTokens.Chip,
-                                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                                    border = BorderStroke(
-                                        width = if (selected) 1.dp else 0.5.dp,
-                                        color = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.45f),
-                                    ),
-                                    modifier = Modifier
-                                        .widthIn(min = 96.dp)
-                                        .height(36.dp),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 10.dp),
-                                    ) {
+                                    label = {
                                         Text(
                                             text = "${idx + 1} ${shot.label ?: shot.code} ${secondsLabel(shot.duration)}",
                                             style = InfinityTypography.labelMedium,
-                                            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                }
+                                    },
+                                    showSelectedCheck = false,
+                                    modifier = Modifier.widthIn(min = 96.dp),
+                                )
                             }
                         }
 

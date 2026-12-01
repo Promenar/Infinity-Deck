@@ -648,6 +648,31 @@ fun ChatRoute(
     }
     // 回复生成期间始终保持亮屏；触摸锁定后同样只在生成期间常亮，结束后屏幕按系统设置熄灭。
     var touchLocked by rememberSaveable(sessionId) { mutableStateOf(false) }
+    // 流式回复打字微振：仅前台可见、未锁定触摸且开启对应开关时，随正文增量按限频触发。
+    val streamHapticLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val streamingHaptics = remember(chatViewModel) { ChatStreamingHapticTracker() }
+    LaunchedEffect(
+        streamingHaptics,
+        uiState.session?.id,
+        uiState.streamingMessageId,
+        uiState.status,
+        uiState.streamingContent.length,
+        touchLocked,
+    ) {
+        val foreground = streamHapticLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val pulse = streamingHaptics.onStreamSnapshot(
+            sessionId = uiState.session?.id,
+            messageId = uiState.streamingMessageId,
+            status = uiState.status,
+            content = uiState.streamingContent,
+            isForeground = foreground,
+            touchLocked = touchLocked,
+            nowMs = System.currentTimeMillis(),
+        )
+        if (pulse != null) {
+            haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)
+        }
+    }
     LaunchedEffect(uiState.isGenerating, activity) {
         if (uiState.isGenerating) {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -171,17 +171,27 @@ class ThemePreferenceStoreTest {
         val store = ThemePreferenceStore(contextFor(prefs))
         assertThat(store.state.value.hapticsEnabled).isTrue()
         assertThat(store.state.value.statusHapticsEnabled).isTrue()
+        assertThat(store.state.value.richHapticsEnabled).isTrue()
+        assertThat(store.state.value.streamingHapticsEnabled).isTrue()
 
         store.setStatusHapticsEnabled(false)
+        store.setRichHapticsEnabled(false)
+        store.setStreamingHapticsEnabled(false)
         assertThat(store.state.value.hapticsEnabled).isTrue()
         assertThat(store.state.value.statusHapticsEnabled).isFalse()
+        assertThat(store.state.value.richHapticsEnabled).isFalse()
+        assertThat(store.state.value.streamingHapticsEnabled).isFalse()
         store.setHapticsEnabled(false)
         // 沿用旧设置项 haptic_enabled，备份恢复的值直接生效。
         verify { editor.putBoolean("haptic_enabled", false) }
         verify { editor.putBoolean("haptic_status_enabled", false) }
+        verify { editor.putBoolean("haptic_rich_enabled", false) }
+        verify { editor.putBoolean("haptic_streaming_enabled", false) }
         val reloaded = ThemePreferenceStore(contextFor(prefs)).state.value
         assertThat(reloaded.hapticsEnabled).isFalse()
         assertThat(reloaded.statusHapticsEnabled).isFalse()
+        assertThat(reloaded.richHapticsEnabled).isFalse()
+        assertThat(reloaded.streamingHapticsEnabled).isFalse()
     }
 
     @Test

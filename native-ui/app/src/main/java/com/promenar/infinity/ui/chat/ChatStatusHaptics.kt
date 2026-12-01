@@ -83,3 +83,85 @@ private val ChatHapticSnapshot.isRunning: Boolean
 
 internal fun com.promenar.infinity.data.model.ApprovalRequest.hapticKey(): String =
     identityHash ?: listOfNotNull(assistantMessageId, toolName, args).joinToString("|")
+
+/** 流式输出单次打字微振的力度档位：普通字符轻击，句末标点或换行处微幅加重形成自然节律。 */
+internal enum class StreamHapticPulse { SUBTLE, ACCENT }
+
+/**
+ * 流式输出打字感限频与防疲劳控制器。
+ * - 仅在前台可见、未开启口袋触摸锁、处于 [GenerationStatus.RECEIVING] 且正文长度真实增长时触发；
+ * - 每次触发至少间隔 [minIntervalMs]（默认 52ms，约 16–19Hz）；
+ * - 单轮连续输出超过 [maxBurstMs]（默认 15 秒）后自动静默防疲劳，待新一轮流式回复或切换消息时重置。
+ */
+internal class ChatStreamingHapticTracker(
+    private val minIntervalMs: Long = 52L,
+    private val maxBurstMs: Long = 15_000L,
+) {
+    private var lastSessionId: String? = null
+    private var lastMessageId: String? = null
+    private var lastLength: Int = 0
+    private var burstStartedAtMs: Long? = null
+    private var lastPulseAtMs: Long? = null
+
+    fun onStreamSnapshot(
+        sessionId: String?,
+        messageId: String?,
+        status: GenerationStatus,
+        content: String,
+        isForeground: Boolean,
+        touchLocked: Boolean,
+        nowMs: Long,
+    ): StreamHapticPulse? {
+        if (!isForeground || touchLocked || status != GenerationStatus.RECEIVING || sessionId == null) {
+            if (status != GenerationStatus.RECEIVING || sessionId != lastSessionId) {
+                reset(sessionId, messageId, content.length)
+            } else {
+                lastLength = content.length
+            }
+            return null
+        }
+
+        val length = content.length
+        if (sessionId != lastSessionId || messageId != lastMessageId || length < lastLength) {
+            // 新会话、新消息或流内容重置：仅记录基线，若首次即含真实输出则在下一增量或当次非空起振。
+            val isFreshNonEmpty = sessionId == lastSessionId && messageId != lastMessageId && length > 0
+            reset(sessionId, messageId, length)
+            if (!isFreshNonEmpty) return null
+            burstStartedAtMs = nowMs
+            lastPulseAtMs = nowMs
+            return pulseKindFor(content, 0, length)
+        }
+
+        if (length == lastLength) return null
+        val prevLength = lastLength
+        lastLength = length
+
+        val burstStart = burstStartedAtMs ?: nowMs.also { burstStartedAtMs = it }
+        if (nowMs - burstStart > maxBurstMs) return null
+
+        val lastTick = lastPulseAtMs
+        if (lastTick != null && nowMs - lastTick < minIntervalMs) return null
+
+        lastPulseAtMs = nowMs
+        return pulseKindFor(content, prevLength, length)
+    }
+
+    private fun reset(sessionId: String?, messageId: String?, length: Int) {
+        lastSessionId = sessionId
+        lastMessageId = messageId
+        lastLength = length
+        burstStartedAtMs = null
+        lastPulseAtMs = null
+    }
+
+    private fun pulseKindFor(content: String, startIndex: Int, endIndex: Int): StreamHapticPulse {
+        val from = startIndex.coerceIn(0, content.length)
+        val to = endIndex.coerceIn(from, content.length)
+        for (i in from until to) {
+            when (content[i]) {
+                '\n', '。', '！', '？', '.', '!', '?' -> return StreamHapticPulse.ACCENT
+            }
+        }
+        return StreamHapticPulse.SUBTLE
+    }
+}

@@ -21,7 +21,7 @@ internal object BackupPreferencePolicy {
         ),
         "settings" to setOf(
             "comfy_configuration_v1",
-            "language", "theme_mode", "theme_color_source", "haptic_enabled", "haptic_status_enabled", "loop_limit", "user_name", "user_avatar", "profile_show_brand",
+            "language", "theme_mode", "theme_color_source", "haptic_enabled", "haptic_status_enabled", "haptic_rich_enabled", "haptic_streaming_enabled", "loop_limit", "user_name", "user_avatar", "profile_show_brand",
             "wallpaper_kind", "wallpaper_preset", "wallpaper_blur_dp", "wallpaper_dim_fraction", "wallpaper_assistant_card",
             "task_token_limit", "tool_loop_repeat_limit", "stream_retry_limit",
             "extra_providers_count", "extra_providers_ids", "all_models", "enabled_models", "all_models_order",

@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.0-beta] - 2026-12-01
+
+- **全站剩余手写扁平 MD3 按钮 30 处扫尾收口与旧芯片重载升级（[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[SshSettingsScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/SshSettingsScreen.kt)、[KeychainSshKeySheets.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/keychain/KeychainSshKeySheets.kt)、[ProviderModelsScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderModelsScreen.kt)、[InfinitySegmented.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySegmented.kt)、[RecordingContent.kt](native-ui/app/src/main/java/com/promenar/infinity/recording/RecordingContent.kt) 等 24 个 UI 与录屏文件）**：
+  - 将聊天输入浮岛发送/停止/错误圆形按钮（`GenerationStatusButton`）、SSH 与钥匙串弹窗主按钮（加载环对齐 `LocalContentColor`）、服务商/模型/SFTP 全宽破坏性删除条、模型与远程传输筛选胶囊、顶栏带角标「传输管理」圆钮、导入/播控/范围/审批排队展开/头像工具/画笔粗细/Linux 终端扩展按键等 30 处手写扁平按钮与 `InfinitySegmented.kt` 旧 `InfinityChip` 重载全部统一至方案 C 零实时模糊光轨体系；
+  - 清零全仓最后 1 处原生 MD3 `InputChip`（录音热词标签）并将其纳入 `scripts/ci/check-design-system.py` 与单元测试静态拦截；刷新 157 张受影响截图基线与 38 条 Linux 覆盖条目。
+- **Android 12+ 线性马达多原语精细触感引擎、流式回复打字触感与全站覆盖补齐（[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[ChatStatusHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatStatusHaptics.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[ThemeScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ThemeScreen.kt)、[InfinityButtons.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[InfinityNoticeHost.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityNoticeHost.kt)、[BackupPreferencePolicy.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/BackupPreferencePolicy.kt)）**：
+  - 引入普通权限 `android.permission.VIBRATE` 并落地基于 `VibratorManager` + `VibrationEffect.Composition` 的原生线性马达引擎（自动探测原语能力并遵循系统触摸振动设置，无线性马达硬件时无感回退 `View.performHapticFeedback`），为 13 档语义事件（`TAP`、`PRIMARY_ACTION`、`DESTRUCTIVE`、`SELECTION`、`STEP`、`TOGGLE_ON/OFF`、`CONFIRM/REJECT`、`ATTENTION`、`COMPLETED`、`FAILED`、`STREAM_TICK`）编排差异化多原语组合波形；
+  - 新增 `ChatStreamingHapticTracker` 实现流式回复高频轻柔打字感（仅前台未锁屏且支持 LRA 原语时触发，`≥52ms` 限频、句末标点与换行微幅加重、连续输出超 15 秒自动防疲劳静默）；在「设置 → 外观 → 触感」新增「线性马达精细波形」「流式回复打字触感」两项独立开关（均默认开启，可随时关闭并同步纳入便携备份）与内嵌「试振不同手感」4 按钮试振条；
+  - 为 `InfinityButton` / `InfinityIconButton` / `InfinityPillButton` / `InfinityFloatingActionButton` 接入按变体映射的 `dispatchSeq` 防重振内置触感，同步覆盖 `InfinityConfirmDialog`、`InfinityNoticeHost` 状态胶囊、录音启停暂停放弃及 `ProxySettingsScreen` / `PetOverlay` 统一收口。
+
 ## [0.88.0-beta] - 2026-12-01
 
 - **完成设计系统 Phase 2 全站风格化控件统一与 Phase 3 CI 静态护栏落地（[InfinityTextField.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTextField.kt)、[InfinityChip.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityChip.kt)、[InfinityProgressIndicator.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityProgressIndicator.kt)、[Shape.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/theme/Shape.kt)、[check-design-system.py](scripts/ci/check-design-system.py)）**：

@@ -11,7 +11,9 @@ import android.webkit.WebView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,9 +75,15 @@ import com.promenar.infinity.data.production.PrevisVideoEncoder
 import com.promenar.infinity.data.production.PrevisVideoResult
 import com.promenar.infinity.data.production.decodePrevisDataUrl
 import com.promenar.infinity.data.production.totalDurationSeconds
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMonospace
-import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
 import java.lang.ref.WeakReference
@@ -634,43 +644,15 @@ internal fun PermanentCutTransportBar(
             enabled = canPrev,
             modifier = Modifier.testTag(ProductionCutTags.PREV_CLIP),
         )
-        Surface(
+        InfinityButton(
+            text = stringResource(if (playing) R.string.p3_previs_stop_short else R.string.p3_previs_play_short),
             onClick = onTogglePlay,
+            variant = if (playing) InfinityButtonVariant.Primary else InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Compact,
             enabled = playEnabled,
-            shape = RoundedCornerShape(50),
-            color = if (playing) scheme.primaryContainer else scheme.surfaceContainerHighest,
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .testTag("p2_cut_play"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = when {
-                        !playEnabled -> scheme.onSurface.copy(alpha = 0.38f)
-                        playing -> scheme.onPrimaryContainer
-                        else -> scheme.onSurface
-                    },
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(if (playing) R.string.p3_previs_stop_short else R.string.p3_previs_play_short),
-                    style = InfinityTypography.labelLarge,
-                    color = when {
-                        !playEnabled -> scheme.onSurface.copy(alpha = 0.38f)
-                        playing -> scheme.onPrimaryContainer
-                        else -> scheme.onSurface
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
+            icon = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+            modifier = Modifier.testTag("p2_cut_play"),
+        )
         InfinityIconButton(
             icon = Icons.Rounded.SkipNext,
             contentDescription = stringResource(R.string.p2_next_clip),
@@ -703,28 +685,83 @@ internal fun PrevisOverlayPill(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val overlayText = domain.overlayContent
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = when {
-            highlighted -> scheme.primaryContainer.copy(alpha = 0.92f)
-            darkSurface -> scheme.scrim.copy(alpha = 0.62f)
-            else -> scheme.surfaceContainerHighest.copy(alpha = 0.88f)
-        },
-        border = BorderStroke(
-            0.5.dp,
-            if (highlighted) scheme.primary.copy(alpha = 0.55f) else overlayText.copy(alpha = 0.16f),
-        ),
-        modifier = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = if (highlighted) scheme.onPrimaryContainer else overlayText,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+    // 可点高亮态或浅底可点态走方案 C 按钮光轨材质；其余保持只读或深色暗幕底以确保 3D 预览上清晰可读。
+    val buttonSpec = when {
+        onClick != null && highlighted -> resolveInfinityButtonSpec(InfinityButtonVariant.Primary, enabled = true)
+        onClick != null && !darkSurface -> resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = true)
+        else -> null
+    }
+    if (buttonSpec != null && onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(CircleShape)
+                .drawWithCache {
+                    val bgBrush = Brush.verticalGradient(listOf(buttonSpec.topFill, buttonSpec.bottomFill))
+                    onDrawBehind { drawRect(brush = bgBrush) }
+                }
+                .obsidianTopGlint(
+                    buttonSpec.topGlint,
+                    cornerRadius = 12.dp,
+                    strokeWidth = buttonSpec.topGlintWidth,
+                )
+                .then(
+                    if (buttonSpec.borderWidth > 0.dp && buttonSpec.borderColor.alpha > 0f) {
+                        Modifier.border(buttonSpec.borderWidth, buttonSpec.borderColor, CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .infinityPointerHand()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = InfinityIndication,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = buttonSpec.content,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = when {
+                highlighted -> scheme.primaryContainer.copy(alpha = 0.92f)
+                darkSurface -> scheme.scrim.copy(alpha = 0.62f)
+                else -> scheme.surfaceContainerHighest.copy(alpha = 0.88f)
+            },
+            border = BorderStroke(
+                0.5.dp,
+                if (highlighted) scheme.primary.copy(alpha = 0.55f) else overlayText.copy(alpha = 0.16f),
+            ),
+            modifier = if (onClick != null) {
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .infinityPointerHand()
+                    .clickable(role = Role.Button, onClick = onClick)
+            } else {
+                Modifier
+            },
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = if (highlighted) scheme.onPrimaryContainer else overlayText,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 
@@ -737,23 +774,53 @@ internal fun PrevisOverlayIconButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val overlayText = MaterialTheme.infinityDomainColors.overlayContent
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (active) scheme.primaryContainer.copy(alpha = 0.92f) else scheme.scrim.copy(alpha = 0.62f),
-        border = BorderStroke(0.5.dp, overlayText.copy(alpha = 0.16f)),
+    val activeSpec = if (active) resolveInfinityButtonSpec(InfinityButtonVariant.Primary, enabled = true) else null
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(32.dp)
-            .semantics { this.contentDescription = contentDescription },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (active) scheme.onPrimaryContainer else overlayText,
-                modifier = Modifier.size(17.dp),
+            .clip(CircleShape)
+            .then(
+                if (activeSpec != null) {
+                    Modifier
+                        .drawWithCache {
+                            val bgBrush = Brush.verticalGradient(listOf(activeSpec.topFill, activeSpec.bottomFill))
+                            onDrawBehind { drawRect(brush = bgBrush) }
+                        }
+                        .obsidianTopGlint(
+                            activeSpec.topGlint,
+                            cornerRadius = 16.dp,
+                            strokeWidth = activeSpec.topGlintWidth,
+                        )
+                        .then(
+                            if (activeSpec.borderWidth > 0.dp && activeSpec.borderColor.alpha > 0f) {
+                                Modifier.border(activeSpec.borderWidth, activeSpec.borderColor, CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                } else {
+                    Modifier
+                        .background(scheme.scrim.copy(alpha = 0.62f))
+                        .border(0.5.dp, overlayText.copy(alpha = 0.16f), CircleShape)
+                },
             )
-        }
+            .infinityPointerHand()
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = InfinityIndication,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = activeSpec?.content ?: overlayText,
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
 

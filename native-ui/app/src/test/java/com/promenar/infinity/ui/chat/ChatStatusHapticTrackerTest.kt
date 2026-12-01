@@ -117,4 +117,49 @@ class ChatStatusHapticTrackerTest {
             .isEqualTo(ChatGenerationOutcome.Kind.CANCELLED)
         assertThat(chatGenerationOutcomeKind(GenerationPhase.STREAMING, handledFailure = false)).isNull()
     }
+
+    @Test
+    fun `流式打字控制器在前台接收时按最小间隔限频并在句末标点加强`() {
+        val tracker = ChatStreamingHapticTracker(minIntervalMs = 50L, maxBurstMs = 15_000L)
+        // 首次进入会话建立基线，不补发历史内容
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "你好", isForeground = true, touchLocked = false, nowMs = 1_000L),
+        ).isNull()
+        // 文本增长触发轻柔微振
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "你好世界", isForeground = true, touchLocked = false, nowMs = 1_060L),
+        ).isEqualTo(StreamHapticPulse.SUBTLE)
+        // 未满 50ms 间隔被限频抑制
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "你好世界呀", isForeground = true, touchLocked = false, nowMs = 1_090L),
+        ).isNull()
+        // 满间隔且新增包含句末标点触发轻重音
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "你好世界呀。", isForeground = true, touchLocked = false, nowMs = 1_120L),
+        ).isEqualTo(StreamHapticPulse.ACCENT)
+    }
+
+    @Test
+    fun `流式打字在后台、触摸锁或连续超过防疲劳时长后自动静默，新消息重置`() {
+        val tracker = ChatStreamingHapticTracker(minIntervalMs = 50L, maxBurstMs = 1_000L)
+        tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "a", isForeground = true, touchLocked = false, nowMs = 0L)
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "ab", isForeground = true, touchLocked = false, nowMs = 100L),
+        ).isEqualTo(StreamHapticPulse.SUBTLE)
+        // 后台与触摸锁静默
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "abc", isForeground = false, touchLocked = false, nowMs = 200L),
+        ).isNull()
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "abcd", isForeground = true, touchLocked = true, nowMs = 300L),
+        ).isNull()
+        // 超过 1000ms 防疲劳阈值后静默
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "abcde", isForeground = true, touchLocked = false, nowMs = 1_200L),
+        ).isNull()
+        // 同一会话的新一条流式回复重新计入防疲劳窗口
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m2", GenerationStatus.RECEIVING, "新回复", isForeground = true, touchLocked = false, nowMs = 1_300L),
+        ).isEqualTo(StreamHapticPulse.SUBTLE)
+    }
 }

@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -469,29 +468,13 @@ private fun AskScopeButton(scope: AskScope, onScope: (AskScope) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val label = scopeLabel(scope)
     Box(Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal)) {
-        Surface(
+        InfinityButton(
+            text = stringResource(R.string.library_ask_scope, label),
             onClick = { open = true },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .heightIn(min = 36.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    stringResource(R.string.library_ask_scope, label),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-        }
+            variant = InfinityButtonVariant.Surface,
+            size = InfinityButtonSize.Compact,
+            trailingIcon = Icons.Rounded.ArrowDropDown,
+        )
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             listOf(AskScope.AllIndexed, AskScope.Library).forEach { option ->
                 InfinityMenuItem(

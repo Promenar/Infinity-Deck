@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,8 +75,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +99,7 @@ import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileTypeFilter
 import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityIconButton
@@ -106,6 +111,10 @@ import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.pressFeedback
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.files.state.FileSearchState
 import com.promenar.infinity.ui.files.state.FileTransferMode
@@ -658,13 +667,26 @@ private fun FileHeaderTitle(
 @Composable
 private fun HostBadge(badge: FileHeaderBadge) {
     val onClick = badge.onClick
+    val spec = if (onClick != null) {
+        resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = true)
+    } else {
+        null
+    }
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-            .clip(InfinityShapeTokens.Large)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(role = Role.Button, onClickLabel = badge.onClickLabel, onClick = onClick)
+                    Modifier
+                        .infinityPointerHand()
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = badge.onClickLabel,
+                            onClick = onClick,
+                        )
                 } else {
                     Modifier
                 },
@@ -673,11 +695,29 @@ private fun HostBadge(badge: FileHeaderBadge) {
             .testTag(UiTags.FM_HOST_BADGE),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
+        val pillModifier = if (spec != null) {
+            Modifier
+                .clip(InfinityShapeTokens.Large)
+                .drawWithCache {
+                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                    onDrawBehind { drawRect(brush = bgBrush) }
+                }
+                .obsidianTopGlint(spec.topGlint, cornerRadius = 16.dp, strokeWidth = spec.topGlintWidth)
+                .then(
+                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                        Modifier.border(spec.borderWidth, spec.borderColor, InfinityShapeTokens.Large)
+                    } else {
+                        Modifier
+                    },
+                )
+                .pressFeedback(interaction, InfinityShapeTokens.Large)
+        } else {
+            Modifier
                 .clip(InfinityShapeTokens.Large)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+        }
+        Row(
+            modifier = pillModifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -685,7 +725,7 @@ private fun HostBadge(badge: FileHeaderBadge) {
             Text(
                 text = badge.text,
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = spec?.content ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
             )

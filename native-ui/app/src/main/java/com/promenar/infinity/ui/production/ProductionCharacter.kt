@@ -3,7 +3,10 @@ package com.promenar.infinity.ui.production
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,11 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +75,9 @@ import com.promenar.infinity.data.production.populatedReferenceViews
 import com.promenar.infinity.data.production.populatedSlots
 import com.promenar.infinity.domain.mediagen.MediaChannel
 import com.promenar.infinity.domain.mediagen.MediaGroup
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -75,7 +85,11 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
 import com.promenar.infinity.ui.media.WorkspaceImageItem
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.UUID
@@ -756,19 +770,21 @@ private fun VersionReviewCard(
                 ) {
                     sortedVersions.forEach { item ->
                         val selected = item.number == version.number
-                        Surface(
-                            shape = CircleShape,
-                            color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        InfinityFilterChip(
+                            selected = selected,
                             onClick = { onSelectVersion(item.number) },
-                        ) {
-                            Text(
-                                stringResource(R.string.production_panel_version, item.number),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.production_panel_version, item.number),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            shape = CircleShape,
+                            showSelectedCheck = false,
+                        )
                     }
                 }
                 ProductionStatusChip(versionChip.text, versionChip.tone)
@@ -1082,19 +1098,21 @@ private fun VersionChipsRow(
         Text(stringResource(R.string.production_panel_section_versions), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         versions.forEach { (number, label) ->
             val selected = number == selectedVersion
-            Surface(
-                shape = CircleShape,
-                color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+            InfinityFilterChip(
+                selected = selected,
                 onClick = { onSelectVersion(number) },
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                )
-            }
+                label = {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+                shape = CircleShape,
+                showSelectedCheck = false,
+            )
         }
     }
 }
@@ -1264,21 +1282,48 @@ private fun ViewSlotCard(
                     }
                 }
                 if (!isDefaultSlot) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.inverseSurface.copy(alpha = 0.86f),
-                        onClick = onRemove,
-                        enabled = enabled,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.p2_remove_slot),
-                                tint = scheme.inverseOnSurface,
-                                modifier = Modifier.size(15.dp),
+                    val removeSpec = resolveInfinityButtonSpec(InfinityButtonVariant.Surface, enabled = enabled)
+                    val removeCd = stringResource(R.string.p2_remove_slot)
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .drawWithCache {
+                                val bgBrush = Brush.verticalGradient(listOf(removeSpec.topFill, removeSpec.bottomFill))
+                                onDrawBehind { drawRect(brush = bgBrush) }
+                            }
+                            .obsidianTopGlint(
+                                removeSpec.topGlint,
+                                cornerRadius = 14.dp,
+                                strokeWidth = removeSpec.topGlintWidth,
                             )
-                        }
+                            .then(
+                                if (removeSpec.borderWidth > 0.dp && removeSpec.borderColor.alpha > 0f) {
+                                    Modifier.border(removeSpec.borderWidth, removeSpec.borderColor, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .infinityPointerHand(enabled)
+                            .semantics { contentDescription = removeCd }
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = InfinityIndication,
+                                enabled = enabled,
+                                role = Role.Button,
+                                onClick = onRemove,
+                            ),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = removeSpec.content,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
             }

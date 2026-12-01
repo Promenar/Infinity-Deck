@@ -17,6 +17,8 @@ class ThemePreferenceStore(context: Context) {
         const val COLLAPSE_FINISHED_TURNS_KEY = "theme_collapse_finished_turns"
         const val HAPTICS_KEY = "haptic_enabled"
         const val STATUS_HAPTICS_KEY = "haptic_status_enabled"
+        const val RICH_HAPTICS_KEY = "haptic_rich_enabled"
+        const val STREAMING_HAPTICS_KEY = "haptic_streaming_enabled"
         const val TOUCH_LOCK_UNLOCK_KEY = "chat_touch_lock_unlock"
         const val SCHEME_STYLE_KEY = "theme_scheme_style"
         const val COMPOSER_GLOW_STYLE_KEY = "motion_composer_glow"
@@ -51,6 +53,8 @@ class ThemePreferenceStore(context: Context) {
             COLLAPSE_FINISHED_TURNS_KEY,
             HAPTICS_KEY,
             STATUS_HAPTICS_KEY,
+            RICH_HAPTICS_KEY,
+            STREAMING_HAPTICS_KEY,
             TOUCH_LOCK_UNLOCK_KEY,
             SCHEME_STYLE_KEY,
             COMPOSER_GLOW_STYLE_KEY,
@@ -134,6 +138,16 @@ class ThemePreferenceStore(context: Context) {
     fun setStatusHapticsEnabled(enabled: Boolean) {
         _state.value = _state.value.copy(statusHapticsEnabled = enabled)
         preferences.edit().putBoolean(STATUS_HAPTICS_KEY, enabled).apply()
+    }
+
+    fun setRichHapticsEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(richHapticsEnabled = enabled)
+        preferences.edit().putBoolean(RICH_HAPTICS_KEY, enabled).apply()
+    }
+
+    fun setStreamingHapticsEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(streamingHapticsEnabled = enabled)
+        preferences.edit().putBoolean(STREAMING_HAPTICS_KEY, enabled).apply()
     }
 
     fun setTouchLockUnlock(unlock: TouchLockUnlock) {
@@ -260,9 +274,11 @@ class ThemePreferenceStore(context: Context) {
         } else {
             true
         },
-        // 触感与状态提醒同样缺省开启。
+        // 触感、状态提醒、线性马达精细波形与流式打字感均缺省开启，支持逐项手动关闭。
         hapticsEnabled = !preferences.contains(HAPTICS_KEY) || preferences.getBoolean(HAPTICS_KEY, true),
         statusHapticsEnabled = !preferences.contains(STATUS_HAPTICS_KEY) || preferences.getBoolean(STATUS_HAPTICS_KEY, true),
+        richHapticsEnabled = !preferences.contains(RICH_HAPTICS_KEY) || preferences.getBoolean(RICH_HAPTICS_KEY, true),
+        streamingHapticsEnabled = !preferences.contains(STREAMING_HAPTICS_KEY) || preferences.getBoolean(STREAMING_HAPTICS_KEY, true),
         touchLockUnlock = TouchLockUnlock.fromPreferenceValue(preferences.getString(TOUCH_LOCK_UNLOCK_KEY, null)),
         schemeStyle = InfinitySchemeStyle.fromPreferenceValue(preferences.getString(SCHEME_STYLE_KEY, null)),
         motion = InfinityMotionStyles(

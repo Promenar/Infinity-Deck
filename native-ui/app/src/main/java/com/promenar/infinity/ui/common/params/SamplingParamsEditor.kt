@@ -63,7 +63,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +110,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityChipSpec
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 参数值来自哪一层：本层写入、沿用上一层（会话沿用助手），或不发送、由模型按默认处理。 */
@@ -744,13 +749,19 @@ private fun SamplingParamEditor(
 /** 快捷值按钮：等宽、内边距小，窄屏下五个值也能排在一行。 */
 @Composable
 private fun PresetOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
     val shape = InfinityShapeTokens.Small
+    val spec = resolveInfinityChipSpec(selected = selected, enabled = true)
     Box(
         modifier
             .heightIn(min = 36.dp)
             .clip(shape)
-            .then(if (selected) Modifier.background(colors.secondaryContainer, shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
+            .drawWithCache {
+                val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                onDrawBehind { drawRect(brush = bgBrush) }
+            }
+            .obsidianTopGlint(spec.topGlint, cornerRadius = 8.dp, strokeWidth = 0.7.dp)
+            .border(spec.borderWidth, spec.borderColor, shape)
+            .infinityPointerHand()
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
@@ -758,7 +769,7 @@ private fun PresetOption(label: String, selected: Boolean, onClick: () -> Unit, 
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            color = spec.content,
             maxLines = 1,
         )
     }

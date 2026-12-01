@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -207,8 +206,9 @@ private fun PetLayer(
         }
     }
     val latestMemory by rememberUpdatedState(memoryData)
-    // 外观里关闭触感反馈时，宠物也不振动。
-    val latestHaptics by rememberUpdatedState(hapticsEnabled && LocalInfinityHaptics.current.interaction)
+    // 外观里关闭触感反馈时，宠物也不振动；开启时经线性马达触感引擎分档反馈。
+    val latestInfinityHaptics by rememberUpdatedState(LocalInfinityHaptics.current)
+    val latestHaptics by rememberUpdatedState(hapticsEnabled && latestInfinityHaptics.interaction)
     // 下一个创建的运行时是否以“被摇出来”的方式入场。
     val summonByShake = remember { BooleanArray(1) }
     var shown by remember { mutableStateOf<InstalledPet?>(null) }
@@ -223,14 +223,13 @@ private fun PetLayer(
                 pxPerDp = density,
                 preferences = preferences,
                 haptic = { kind ->
-                    if (latestHaptics) runCatching {
-                        view.performHapticFeedback(
-                            when (kind) {
-                                "thud" -> HapticFeedbackConstants.CONTEXT_CLICK
-                                "buzz" -> HapticFeedbackConstants.LONG_PRESS
-                                else -> HapticFeedbackConstants.CLOCK_TICK
-                            },
-                        )
+                    if (latestHaptics) {
+                        val event = when (kind) {
+                            "thud" -> com.promenar.infinity.ui.common.InfinityHapticEvent.DESTRUCTIVE
+                            "buzz" -> com.promenar.infinity.ui.common.InfinityHapticEvent.ATTENTION
+                            else -> com.promenar.infinity.ui.common.InfinityHapticEvent.TAP
+                        }
+                        latestInfinityHaptics.perform(event)
                     }
                 },
                 summonByShake = shaken,

@@ -1,7 +1,9 @@
 package com.promenar.infinity.ui.chat.components
 
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AlarmOff
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -92,9 +97,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.HorizontalDivider
 import com.promenar.infinity.ui.chat.chatCardBorderColor
 import com.promenar.infinity.ui.chat.chatCardContainerColor
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.infinityPointerHand
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.common.resolveInfinityButtonSpec
+import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -788,16 +798,55 @@ private fun scheduledTaskRowMinHeight(): Dp = with(LocalDensity.current) {
 /** 精确闹钟授权标签：放在定时任务列表标题旁，点按打开系统授权页；可点区域不小于最小触控尺寸。 */
 @Composable
 private fun GrantExactChip(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    val spec = resolveInfinityButtonSpec(
+        variant = InfinityButtonVariant.AccentSurface,
+        enabled = true,
+        accentOverride = MaterialTheme.colorScheme.tertiary,
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .drawWithCache {
+                val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
+                onDrawBehind { drawRect(brush = bgBrush) }
+            }
+            .obsidianTopGlint(spec.topGlint, cornerRadius = 12.dp, strokeWidth = spec.topGlintWidth)
+            .then(
+                if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                    Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .infinityPointerHand()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = InfinityIndication,
+                role = Role.Button,
+                onClick = onClick,
+            ),
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AlarmOff, contentDescription = null, modifier = Modifier.size(12.dp))
-            Text(stringResource(R.string.agent_schedules_grant_exact), style = InfinityTypography.labelSmall, maxLines = 1,
-                modifier = Modifier.padding(start = 4.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.AlarmOff,
+                contentDescription = null,
+                tint = spec.content,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = stringResource(R.string.agent_schedules_grant_exact),
+                style = InfinityTypography.labelSmall,
+                color = spec.content,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(start = 4.dp),
+            )
         }
     }
 }
