@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.3-beta] - 2026-12-02
+
+- **修复发行 APK 敏感信息扫描在 DEX 纯索引表 `TYPE_LIST` 触发私网地址误报（[verify-release-apk.py](scripts/verify-release-apk.py)、[test_verify_release_apk.py](scripts/tests/test_verify_release_apk.py)）**：
+  - `classes*.dex` 的 `TYPE_LIST`（`0x1001`）仅存储连续 `uint16` 类型编号而非字符串或字节数组常量，在大型 R8 DEX 中可能巧合编码出如 ASCII `10.0.0.0` 字节序列导致发行验证失败；现新增严格的 DEX 头、`map_list` 与逐条 `type_list` 索引边界/零填充校验，仅在完整结构校验通过时跳过该纯索引段，同时保留 `STRING_DATA_ITEM`、`CODE_ITEM`、`ENCODED_ARRAY_ITEM`、`ANNOTATION_ITEM` 与异常 DEX 的全量 fail-closed 扫描，并补充 6 组正反回归单测。
+
 ## [0.89.2-beta] - 2026-12-02
 
 - **非会话域浮层与输入框回退熏黑前类 MD3 精修风格（[InfinitySurfaceMood.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)、[InfinityBottomSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt)、[InfinityConfirmDialog.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt)、[InfinityPopover.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityPopover.kt)、[InfinityDropdownMenu.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityDropdownMenu.kt)、[InfinityTextField.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTextField.kt)、[InfinityButtons.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)）**：

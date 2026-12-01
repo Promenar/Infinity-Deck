@@ -580,6 +580,129 @@ class TailnetBinaryTest(ApkFixtureTestCase):
                 with self.assertRaisesRegex(verify_release_apk.VerificationError, "敏感信息"):
                     verify_release_apk.scan_sensitive_content(self.make_apk(entries))
 
+    @staticmethod
+    def _build_minimal_dex(
+        *,
+        type_ids_size: int = 13_490,
+        type_lists: list[list[int]] | None = None,
+        code_payload: bytes = b"\x00" * 16,
+        string_payload: bytes = b"\x05hello\x00",
+        pad_last_odd_type_list: bool = True,
+        corrupt_padding: bool = False,
+        corrupt_file_size: bool = False,
+    ) -> bytes:
+        """构造最小合法 DEX（含 CODE_ITEM / TYPE_LIST / STRING_DATA_ITEM / MAP_LIST）用于结构扫描回归测试。"""
+        type_lists = type_lists if type_lists is not None else [[0x31DE, 0x2E30, 0x2E30, 0x2E30, 0x2E30]]
+        data_off = verify_release_apk.DEX_HEADER_SIZE
+        # CODE_ITEM 4 字节对齐
+        code_off = data_off
+        code_bytes = code_payload + b"\x00" * ((-len(code_payload)) % 4)
+        type_list_off = code_off + len(code_bytes)
+        type_list_chunks: list[bytes] = []
+        for idx, entries in enumerate(type_lists):
+            chunk = struct.pack("<I", len(entries)) + struct.pack(f"<{len(entries)}H", *entries)
+            if len(entries) & 1:
+                if idx + 1 < len(type_lists) or pad_last_odd_type_list:
+                    chunk += b"\x01\x00" if corrupt_padding else b"\x00\x00"
+            type_list_chunks.append(chunk)
+        type_list_bytes = b"".join(type_list_chunks)
+        string_data_off = type_list_off + len(type_list_bytes)
+        string_pad = b"\x00" * ((-(string_data_off + len(string_payload))) % 4)
+        map_off = string_data_off + len(string_payload) + len(string_pad)
+        map_entries = [
+            (verify_release_apk.DEX_TYPE_HEADER_ITEM, 0, 1, 0),
+            (0x2001, 0, 1, code_off),
+            (verify_release_apk.DEX_TYPE_TYPE_LIST, 0, len(type_lists), type_list_off),
+            (0x2002, 0, 1, string_data_off),
+            (verify_release_apk.DEX_TYPE_MAP_LIST, 0, 1, map_off),
+        ]
+        map_bytes = struct.pack("<I", len(map_entries)) + b"".join(
+            struct.pack("<HHII", *entry) for entry in map_entries
+        )
+        total_size = map_off + len(map_bytes)
+        data_size = total_size - data_off
+        header = bytearray(verify_release_apk.DEX_HEADER_SIZE)
+        header[:8] = b"dex\n039\x00"
+        struct.pack_into(
+            "<20I",
+            header,
+            32,
+            total_size + (4 if corrupt_file_size else 0),
+            verify_release_apk.DEX_HEADER_SIZE,
+            verify_release_apk.DEX_ENDIAN_CONSTANT,
+            0,
+            0,
+            map_off,
+            1,
+            0,
+            type_ids_size,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            data_size,
+            data_off,
+        )
+        return bytes(header) + code_bytes + type_list_bytes + string_payload + string_pad + map_bytes
+
+    def test_skips_validated_dex_type_list_index_table_without_weakening_payload_scan(self) -> None:
+        # 4 个连续 type_idx=0x2e30 紧跟 0x31de 在二进制中恰好拼出 ASCII "10.0.0.0"
+        coincidental_indices = [0x31DE, 0x2E30, 0x2E30, 0x2E30, 0x2E30]
+        clean_dex = self._build_minimal_dex(type_lists=[coincidental_indices])
+        self.assertIn(b"10.0.0.0", clean_dex)
+        verify_release_apk.scan_sensitive_content(self.make_apk({"classes2.dex": clean_dex}))
+
+        # 末尾奇数项不带尾随对齐填充的合法 TYPE_LIST 同样通过
+        unpadded_last_dex = self._build_minimal_dex(
+            type_lists=[coincidental_indices],
+            pad_last_odd_type_list=False,
+        )
+        verify_release_apk.scan_sensitive_content(self.make_apk({"classes2.dex": unpadded_last_dex}))
+
+        # 字符串段、代码段（如 byte[] 载荷）、越界索引、非法填充、头部大小篡改或伪装路径均须 fail-closed 拦截
+        reject_cases = {
+            "字符串段内真实私网地址": {
+                "classes2.dex": self._build_minimal_dex(
+                    type_lists=[coincidental_indices],
+                    string_payload=b"\x0810.0.0.0\x00",
+                )
+            },
+            "代码段内原始字节数组地址": {
+                "classes2.dex": self._build_minimal_dex(
+                    type_lists=[coincidental_indices],
+                    code_payload=b"100.101.8.12\x00\x00\x00\x00",
+                )
+            },
+            "TYPE_LIST 类型索引越界 fail-closed": {
+                "classes2.dex": self._build_minimal_dex(
+                    type_ids_size=1000,
+                    type_lists=[coincidental_indices],
+                )
+            },
+            "TYPE_LIST 对齐填充非零 fail-closed": {
+                "classes2.dex": self._build_minimal_dex(
+                    type_lists=[coincidental_indices],
+                    corrupt_padding=True,
+                )
+            },
+            "DEX file_size 失配 fail-closed": {
+                "classes2.dex": self._build_minimal_dex(
+                    type_lists=[coincidental_indices],
+                    corrupt_file_size=True,
+                )
+            },
+            "非应用 dex 路径伪装": {"assets/classes2.dex": clean_dex},
+        }
+        for label, entries in reject_cases.items():
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(verify_release_apk.VerificationError, "敏感信息"):
+                    verify_release_apk.scan_sensitive_content(self.make_apk(entries))
+
 
 class PackagedFfmpegTest(ApkFixtureTestCase):
     """内置精简 FFmpeg/ffprobe：含 arm64-v8a 打包 Python 时必须带齐 8 个 AArch64 ELF 共享库。"""

@@ -120,10 +120,18 @@ APP_PROXY_BYPASS_SETTING = b"localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,19
 
 # 应用 dex：视觉实验室的虚构 Tailscale 设备使用固定的 100.101.7.0/24 地址（ui/lab/tailnet/LabTailnet.kt）。
 # 只对 classes*.dex 放行这一网段；其它私网与 CGNAT 地址照常报警。
+# DEX 的 TYPE_LIST 段仅存连续 uint16 类型索引（不含任何字符串或字节数组常量），在大型 DEX 中可能巧合编码出
+# 如 "10.0.0.0" 的 ASCII 字节；仅在完整校验 DEX 头、map_list 与每条 type_list 结构合法后才跳过该纯索引段。
 APP_DEX_PATTERN = re.compile(r"classes\d*\.dex\Z")
 APP_DEX_ALLOWANCES: dict[str, re.Pattern[bytes]] = {
     "私网或 CGNAT 测试地址": re.compile(rb"100\.101\.7\.\d{1,3}"),
 }
+DEX_MAGIC_PATTERN = re.compile(rb"dex\n0[34]\d\x00")
+DEX_HEADER_SIZE = 0x70
+DEX_ENDIAN_CONSTANT = 0x12345678
+DEX_TYPE_HEADER_ITEM = 0x0000
+DEX_TYPE_MAP_LIST = 0x1000
+DEX_TYPE_TYPE_LIST = 0x1001
 # ELF e_machine：每个带打包 Python 的 ABI 都须有对应架构的 Go 可执行文件。
 ANDROID_ELF_MACHINES = {"arm64-v8a": 183, "x86_64": 62}
 
@@ -632,17 +640,124 @@ def scan_proxy_binary(stream, entry_name: str) -> list[tuple[str, str]]:
     return findings
 
 
-def scan_stream(
+class _PrefixedStream:
+    def __init__(self, prefix: bytes, remainder) -> None:
+        self._prefix = prefix
+        self._remainder = remainder
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            prefix, self._prefix = self._prefix, b""
+            return prefix + self._remainder.read()
+        if not self._prefix:
+            return self._remainder.read(size)
+        if size <= len(self._prefix):
+            chunk, self._prefix = self._prefix[:size], self._prefix[size:]
+            return chunk
+        prefix, self._prefix = self._prefix, b""
+        return prefix + self._remainder.read(size - len(prefix))
+
+
+def find_validated_dex_type_list_span(data: bytes) -> tuple[int, int] | None:
+    """仅当 DEX 头部、map_list 与每条 type_list 均通过结构校验时，返回 TYPE_LIST 字节区间；否则返回 None 走全量扫描。"""
+    if len(data) < DEX_HEADER_SIZE or DEX_MAGIC_PATTERN.fullmatch(data[:8]) is None:
+        return None
+    (
+        file_size,
+        header_size,
+        endian_tag,
+        _link_size,
+        _link_off,
+        map_off,
+        _string_ids_size,
+        _string_ids_off,
+        type_ids_size,
+        _type_ids_off,
+        _proto_ids_size,
+        _proto_ids_off,
+        _field_ids_size,
+        _field_ids_off,
+        _method_ids_size,
+        _method_ids_off,
+        _class_defs_size,
+        _class_defs_off,
+        data_size,
+        data_off,
+    ) = struct.unpack_from("<20I", data, 32)
+    if (
+        file_size != len(data)
+        or header_size != DEX_HEADER_SIZE
+        or endian_tag != DEX_ENDIAN_CONSTANT
+        or type_ids_size == 0
+        or data_off < DEX_HEADER_SIZE
+        or data_off + data_size > file_size
+        or map_off < DEX_HEADER_SIZE
+        or map_off % 4 != 0
+        or map_off + 4 > file_size
+    ):
+        return None
+    map_count = struct.unpack_from("<I", data, map_off)[0]
+    if map_count == 0 or map_count > 64 or map_off + 4 + map_count * 12 > file_size:
+        return None
+    items: list[tuple[int, int, int]] = []
+    seen_types: set[int] = set()
+    has_header = False
+    has_map = False
+    for index in range(map_count):
+        item_type, unused, item_size, item_off = struct.unpack_from("<HHII", data, map_off + 4 + index * 12)
+        if unused != 0 or item_size == 0 or item_off >= file_size or item_type in seen_types:
+            return None
+        seen_types.add(item_type)
+        if item_type == DEX_TYPE_HEADER_ITEM and item_size == 1 and item_off == 0:
+            has_header = True
+        if item_type == DEX_TYPE_MAP_LIST and item_size == 1 and item_off == map_off:
+            has_map = True
+        items.append((item_off, item_type, item_size))
+    if not has_header or not has_map:
+        return None
+    items.sort()
+    for index in range(1, len(items)):
+        if items[index][0] <= items[index - 1][0]:
+            return None
+    for index, (start, item_type, item_size) in enumerate(items):
+        if item_type != DEX_TYPE_TYPE_LIST:
+            continue
+        section_end = items[index + 1][0] if index + 1 < len(items) else file_size
+        if start % 4 != 0 or start < data_off or section_end > data_off + data_size:
+            return None
+        pos = start
+        for entry_index in range(item_size):
+            if pos % 4 != 0 or pos + 4 > section_end:
+                return None
+            list_size = struct.unpack_from("<I", data, pos)[0]
+            pos += 4
+            if list_size == 0 or pos + list_size * 2 > section_end:
+                return None
+            if any(tid >= type_ids_size for tid in struct.unpack_from(f"<{list_size}H", data, pos)):
+                return None
+            pos += list_size * 2
+            if list_size & 1:
+                if entry_index + 1 < item_size:
+                    if pos + 2 > section_end or data[pos : pos + 2] != b"\x00\x00":
+                        return None
+                    pos += 2
+                elif pos + 2 <= section_end and data[pos : pos + 2] == b"\x00\x00":
+                    pos += 2
+        if pos > section_end or section_end - pos >= 4 or any(data[pos:section_end]):
+            return None
+        return (start, section_end)
+    return None
+
+
+def _scan_bytes_stream(
     stream,
     entry_name: str,
     *,
-    chunk_bytes: int = READ_CHUNK_BYTES,
+    allowances: dict[str, re.Pattern[bytes]],
+    app_dex: bool,
+    chunk_bytes: int,
 ) -> list[tuple[str, str]]:
-    if PROXY_BINARY_PATTERN.fullmatch(entry_name):
-        return scan_proxy_binary(stream, entry_name)
     findings: list[tuple[str, str]] = []
-    allowances = upstream_allowances(entry_name)
-    app_dex = APP_DEX_PATTERN.fullmatch(entry_name) is not None
     tail = b""
     while True:
         chunk = stream.read(chunk_bytes)
@@ -659,6 +774,62 @@ def scan_stream(
                 findings.append((entry_name, label))
         tail = raw_candidate[-SCAN_OVERLAP_BYTES:]
     return findings
+
+
+def scan_stream(
+    stream,
+    entry_name: str,
+    *,
+    chunk_bytes: int = READ_CHUNK_BYTES,
+) -> list[tuple[str, str]]:
+    if PROXY_BINARY_PATTERN.fullmatch(entry_name):
+        return scan_proxy_binary(stream, entry_name)
+    allowances = upstream_allowances(entry_name)
+    app_dex = APP_DEX_PATTERN.fullmatch(entry_name) is not None
+    if app_dex:
+        prefix = stream.read(8)
+        if DEX_MAGIC_PATTERN.fullmatch(prefix):
+            rest = stream.read(MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES + 1 - len(prefix))
+            data = prefix + rest
+            if len(data) > MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES:
+                raise VerificationError("应用 DEX 条目超过 APK 单条目限制")
+            span = find_validated_dex_type_list_span(data)
+            if span is not None:
+                start, end = span
+                return _scan_bytes_stream(
+                    io.BytesIO(data[:start]),
+                    entry_name,
+                    allowances=allowances,
+                    app_dex=True,
+                    chunk_bytes=chunk_bytes,
+                ) + _scan_bytes_stream(
+                    io.BytesIO(data[end:]),
+                    entry_name,
+                    allowances=allowances,
+                    app_dex=True,
+                    chunk_bytes=chunk_bytes,
+                )
+            return _scan_bytes_stream(
+                io.BytesIO(data),
+                entry_name,
+                allowances=allowances,
+                app_dex=True,
+                chunk_bytes=chunk_bytes,
+            )
+        return _scan_bytes_stream(
+            _PrefixedStream(prefix, stream),
+            entry_name,
+            allowances=allowances,
+            app_dex=True,
+            chunk_bytes=chunk_bytes,
+        )
+    return _scan_bytes_stream(
+        stream,
+        entry_name,
+        allowances=allowances,
+        app_dex=False,
+        chunk_bytes=chunk_bytes,
+    )
 
 
 def scan_sensitive_content(apk: Path) -> None:
