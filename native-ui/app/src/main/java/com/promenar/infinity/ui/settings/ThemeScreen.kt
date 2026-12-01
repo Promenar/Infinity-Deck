@@ -369,8 +369,14 @@ fun ThemeScreenContent(
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     text = stringResource(
-                                        if (haptics.supportsRichMotor) R.string.haptics_sample_lra_ready
-                                        else R.string.haptics_sample_lra_fallback,
+                                        when (haptics.motorTier) {
+                                            com.promenar.infinity.ui.common.HapticMotorTier.COMPOSITION ->
+                                                R.string.haptics_sample_lra_ready
+                                            com.promenar.infinity.ui.common.HapticMotorTier.AMPLITUDE_WAVEFORM ->
+                                                R.string.haptics_sample_lra_waveform_ready
+                                            com.promenar.infinity.ui.common.HapticMotorTier.SYSTEM_FALLBACK ->
+                                                R.string.haptics_sample_lra_fallback
+                                        },
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = com.promenar.infinity.ui.theme.InfinityMonospace,

@@ -13,6 +13,8 @@ class InfinityHapticsTest {
     private class FakeHapticEngine(
         override val supportsRichPrimitives: Boolean = true,
         override val supportsStreamTick: Boolean = true,
+        override val motorTier: HapticMotorTier =
+            if (supportsRichPrimitives) HapticMotorTier.COMPOSITION else HapticMotorTier.SYSTEM_FALLBACK,
         var playResult: Boolean = true,
     ) : InfinityHapticEngine {
         val played = mutableListOf<List<HapticPrimitiveStep>>()
@@ -143,5 +145,84 @@ class InfinityHapticsTest {
 
         val empty = adaptHapticRecipe(infinityHapticRecipe(InfinityHapticEvent.CONFIRM), emptySet())
         assertThat(empty).isEmpty()
+    }
+
+    @Test
+    fun `马达能力分级准确识别多原语、旗舰振幅波形与普通转子回退`() {
+        val fullPrimitives = setOf(
+            VibrationEffect.Composition.PRIMITIVE_CLICK,
+            VibrationEffect.Composition.PRIMITIVE_TICK,
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+        )
+        assertThat(
+            resolveHapticMotorTier(
+                supportedPrimitives = fullPrimitives,
+                hasAmplitudeControl = true,
+                supportsCrispPredefinedEffects = true,
+            ),
+        ).isEqualTo(HapticMotorTier.COMPOSITION)
+
+        // ColorOS / OriginOS / HyperOS 等旗舰 X/Z 轴线性马达：supportedPrimitives 为空，但支持振幅控制与预置 CLICK/TICK
+        assertThat(
+            resolveHapticMotorTier(
+                supportedPrimitives = emptySet(),
+                hasAmplitudeControl = true,
+                supportsCrispPredefinedEffects = true,
+            ),
+        ).isEqualTo(HapticMotorTier.AMPLITUDE_WAVEFORM)
+
+        // 缺乏振幅控制或硬件预置短脉冲的普通机型必须安全回退
+        assertThat(
+            resolveHapticMotorTier(
+                supportedPrimitives = emptySet(),
+                hasAmplitudeControl = true,
+                supportsCrispPredefinedEffects = false,
+            ),
+        ).isEqualTo(HapticMotorTier.SYSTEM_FALLBACK)
+        assertThat(
+            resolveHapticMotorTier(
+                supportedPrimitives = emptySet(),
+                hasAmplitudeControl = false,
+                supportsCrispPredefinedEffects = true,
+            ),
+        ).isEqualTo(HapticMotorTier.SYSTEM_FALLBACK)
+    }
+
+    @Test
+    fun `振幅波形翻译器区分轻点、主操作、开关升降、审批三连与流式打字 4 击`() {
+        assertThat(buildAmplitudeWaveform(emptyList())).isNull()
+
+        val tap = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TAP))!!
+        assertThat(tap.timings.toList()).containsExactly(8L).inOrder()
+        assertThat(tap.amplitudes.single()).isIn(28..100)
+
+        val primary = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.PRIMARY_ACTION))!!
+        assertThat(primary.timings.toList()).containsExactly(18L, 24L, 11L).inOrder()
+        assertThat(primary.amplitudes[0]).isGreaterThan(primary.amplitudes[2])
+        assertThat(primary.amplitudes[1]).isEqualTo(0)
+
+        val toggleOn = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TOGGLE_ON))!!
+        val toggleOff = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TOGGLE_OFF))!!
+        // 开：轻起重落（8ms → 18ms）；关：脆起轻收（11ms → 8ms）
+        assertThat(toggleOn.timings.last()).isGreaterThan(toggleOn.timings.first())
+        assertThat(toggleOn.amplitudes.last()).isGreaterThan(toggleOn.amplitudes.first())
+        assertThat(toggleOff.timings.last()).isLessThan(toggleOff.timings.first())
+        assertThat(toggleOff.amplitudes.last()).isLessThan(toggleOff.amplitudes.first())
+
+        val attention = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.ATTENTION))!!
+        assertThat(attention.timings.toList()).containsExactly(12L, 36L, 18L, 56L, 18L).inOrder()
+        assertThat(attention.amplitudes[4]).isGreaterThan(attention.amplitudes[2])
+
+        val streamSubtle = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, accent = false))!!
+        val streamAccent = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, accent = true))!!
+        assertThat(streamSubtle.timings.toList()).containsExactly(8L)
+        assertThat(streamAccent.amplitudes.single()).isGreaterThan(streamSubtle.amplitudes.single())
+
+        val streamPreview = buildAmplitudeWaveform(
+            infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, previewBurst = true),
+        )!!
+        assertThat(streamPreview.timings.toList()).containsExactly(8L, 56L, 8L, 56L, 8L, 64L, 8L).inOrder()
+        assertThat(streamPreview.amplitudes.count { it > 0 }).isEqualTo(4)
+        assertThat(streamPreview.amplitudes.count { it == 0 }).isEqualTo(3)
     }
 }

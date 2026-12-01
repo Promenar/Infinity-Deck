@@ -11,6 +11,7 @@
     <string name="haptics_status_setting_summary">待审批、长回复完成、失败或悬浮提示时提醒</string>
     <string name="haptics_sample_title">试振不同手感</string>
     <string name="haptics_sample_lra_ready">LRA 多原语就绪</string>
+    <string name="haptics_sample_lra_waveform_ready">LRA 精细波形就绪</string>
     <string name="haptics_sample_lra_fallback">系统标准触感</string>
     <string name="haptics_sample_tap">轻点</string>
     <string name="haptics_sample_primary">主操作</string>

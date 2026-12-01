@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.1-beta] - 2026-12-01
+
+- **线性马达引擎新增旗舰振幅短脉冲档位，适配 ColorOS / OriginOS / HyperOS 等 X/Z 轴 LRA 机型（[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[ThemeScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ThemeScreen.kt)、[haptics_strings.xml](native-ui/app/src/main/res/values-zh-rCN/haptics_strings.xml)、[InfinityHapticsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/InfinityHapticsTest.kt)）**：
+  - 实机复核发现 OPPO Find N5（ColorOS O-Haptics）等国产旗舰虽搭载 X 轴线性马达并支持 `AMPLITUDE_CONTROL` 与硬件预置 `EFFECT_CLICK`/`EFFECT_TICK`，但 HAL 未开放 AIDL `Composition` 原语（`supportedPrimitives = []`）；新增 `HapticMotorTier` 三档自适应（多原语合成 → `buildAmplitudeWaveform` 8–24ms 振幅短脉冲波形 → 系统标准回退），实测 ColorOS O-Haptics 可将振幅短脉冲原生转码为差异化硬件段（`mWaveformId=7` 轻脆微振与 `mWaveformId=2` 扎实点击），使精细波形与流式打字触感在国产旗舰 X/Z 轴线性马达上完整生效，并在外观设置试振栏准确显示「LRA 精细波形就绪」。
+
 ## [0.89.0-beta] - 2026-12-01
 
 - **全站剩余手写扁平 MD3 按钮 30 处扫尾收口与旧芯片重载升级（[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[SshSettingsScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/SshSettingsScreen.kt)、[KeychainSshKeySheets.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/keychain/KeychainSshKeySheets.kt)、[ProviderModelsScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderModelsScreen.kt)、[InfinitySegmented.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySegmented.kt)、[RecordingContent.kt](native-ui/app/src/main/java/com/promenar/infinity/recording/RecordingContent.kt) 等 24 个 UI 与录屏文件）**：

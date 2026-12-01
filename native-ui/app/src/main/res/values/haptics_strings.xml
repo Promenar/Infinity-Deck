@@ -10,7 +10,8 @@
     <string name="haptics_status_setting_title">Status alerts</string>
     <string name="haptics_status_setting_summary">Vibrate for approvals, long replies, failures or notices</string>
     <string name="haptics_sample_title">Preview patterns</string>
-    <string name="haptics_sample_lra_ready">LRA ready</string>
+    <string name="haptics_sample_lra_ready">LRA primitives ready</string>
+    <string name="haptics_sample_lra_waveform_ready">LRA waveform ready</string>
     <string name="haptics_sample_lra_fallback">System fallback</string>
     <string name="haptics_sample_tap">Tap</string>
     <string name="haptics_sample_primary">Primary</string>

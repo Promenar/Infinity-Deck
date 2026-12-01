@@ -12,6 +12,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlin.math.roundToInt
 
 /**
  * 应用内的触感事件语义分类。
@@ -184,14 +185,83 @@ internal fun infinityHapticConstant(event: InfinityHapticEvent, sdkInt: Int): In
     InfinityHapticEvent.ATTENTION -> HapticFeedbackConstants.LONG_PRESS
 }
 
-/** 线性马达执行后端接口，便于单测注入验证原语组合与降级逻辑。 */
+/** 线性马达硬件能力分级：多原语合成（Pixel/Samsung 等）→ 振幅波形（ColorOS/OriginOS/HyperOS 等 X/Z 轴 LRA）→ 系统回退。 */
+enum class HapticMotorTier {
+    COMPOSITION,
+    AMPLITUDE_WAVEFORM,
+    SYSTEM_FALLBACK,
+}
+
+/** 振幅波形（`VibrationEffect.createWaveform`）脉冲时序与强度序列。 */
+internal data class HapticAmplitudeWaveform(
+    val timings: LongArray,
+    val amplitudes: IntArray,
+)
+
+/**
+ * 将多原语配方翻译为高精振幅短脉冲波形，服务于未开放 AIDL `Composition` 原语、
+ * 但具备 `AMPLITUDE_CONTROL` 与硬件预置 `EFFECT_CLICK`/`EFFECT_TICK` 的旗舰 X/Z 轴线性马达
+ * （如 ColorOS O-Haptics、OriginOS、HyperOS 等：8–12ms 对应清脆高精微振，18–24ms 对应扎实点按/沉振）。
+ */
+internal fun buildAmplitudeWaveform(steps: List<HapticPrimitiveStep>): HapticAmplitudeWaveform? {
+    if (steps.isEmpty()) return null
+    val timings = ArrayList<Long>(steps.size * 2)
+    val amplitudes = ArrayList<Int>(steps.size * 2)
+    steps.forEachIndexed { index, step ->
+        val gapMs = if (index == 0) {
+            step.delayMs.coerceAtLeast(0).toLong()
+        } else {
+            step.delayMs.coerceAtLeast(24).toLong()
+        }
+        if (gapMs > 0L) {
+            timings += gapMs
+            amplitudes += 0
+        }
+        val clampedScale = step.scale.coerceIn(0.05f, 1f)
+        val (pulseMs, amplitude) = when (step.primitiveId) {
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK ->
+                8L to (clampedScale * 220f).roundToInt().coerceIn(28, 220)
+            VibrationEffect.Composition.PRIMITIVE_TICK ->
+                11L to (clampedScale * 235f).roundToInt().coerceIn(45, 235)
+            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE ->
+                12L to (clampedScale * 240f).roundToInt().coerceIn(60, 240)
+            VibrationEffect.Composition.PRIMITIVE_CLICK ->
+                18L to (clampedScale * 255f).roundToInt().coerceIn(95, 255)
+            VibrationEffect.Composition.PRIMITIVE_THUD ->
+                24L to (clampedScale * 255f).roundToInt().coerceIn(120, 255)
+            else ->
+                16L to (clampedScale * 220f).roundToInt().coerceIn(70, 220)
+        }
+        timings += pulseMs
+        amplitudes += amplitude
+    }
+    return HapticAmplitudeWaveform(
+        timings = timings.toLongArray(),
+        amplitudes = amplitudes.toIntArray(),
+    )
+}
+
+/** 结合原语、振幅控制与硬件预置短脉冲支持情况，判定当前机型的线性马达驱动档位。 */
+internal fun resolveHapticMotorTier(
+    supportedPrimitives: Set<Int>,
+    hasAmplitudeControl: Boolean,
+    supportsCrispPredefinedEffects: Boolean,
+): HapticMotorTier = when {
+    VibrationEffect.Composition.PRIMITIVE_CLICK in supportedPrimitives &&
+        VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives -> HapticMotorTier.COMPOSITION
+    hasAmplitudeControl && supportsCrispPredefinedEffects -> HapticMotorTier.AMPLITUDE_WAVEFORM
+    else -> HapticMotorTier.SYSTEM_FALLBACK
+}
+
+/** 线性马达执行后端接口，便于单测注入验证原语组合、振幅波形与降级逻辑。 */
 internal interface InfinityHapticEngine {
+    val motorTier: HapticMotorTier
     val supportsRichPrimitives: Boolean
     val supportsStreamTick: Boolean
     fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean
 }
 
-/** Android 12+ 原生线性马达后端（自动探测原语能力并遵循系统触摸振动总开关）。 */
+/** Android 12+ 原生线性马达后端（自动探测多原语/振幅波形能力并遵循系统触摸振动总开关）。 */
 internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHapticEngine {
     private val appContext = context.applicationContext
     private val vibrator: Vibrator? = runCatching {
@@ -224,17 +294,49 @@ internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHaptic
         }
     }.getOrDefault(emptySet())
 
-    override val supportsRichPrimitives: Boolean =
-        VibrationEffect.Composition.PRIMITIVE_CLICK in supportedPrimitives &&
-            VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+    private val hasAmplitudeControl: Boolean = runCatching {
+        vibrator?.hasAmplitudeControl() == true
+    }.getOrDefault(false)
 
-    override val supportsStreamTick: Boolean =
-        VibrationEffect.Composition.PRIMITIVE_LOW_TICK in supportedPrimitives ||
-            VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+    private val supportsCrispPredefinedEffects: Boolean = runCatching {
+        val vib = vibrator ?: return@runCatching false
+        val flags = vib.areEffectsSupported(
+            VibrationEffect.EFFECT_CLICK,
+            VibrationEffect.EFFECT_TICK,
+        )
+        flags.size >= 2 &&
+            flags[0] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES &&
+            flags[1] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES
+    }.getOrDefault(false)
+
+    override val motorTier: HapticMotorTier = resolveHapticMotorTier(
+        supportedPrimitives = supportedPrimitives,
+        hasAmplitudeControl = hasAmplitudeControl,
+        supportsCrispPredefinedEffects = supportsCrispPredefinedEffects,
+    )
+
+    override val supportsRichPrimitives: Boolean =
+        motorTier != HapticMotorTier.SYSTEM_FALLBACK
+
+    override val supportsStreamTick: Boolean = when (motorTier) {
+        HapticMotorTier.COMPOSITION ->
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK in supportedPrimitives ||
+                VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+        HapticMotorTier.AMPLITUDE_WAVEFORM -> true
+        HapticMotorTier.SYSTEM_FALLBACK -> false
+    }
 
     override fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean {
         val vib = vibrator ?: return false
         if (!isSystemTouchHapticsEnabled()) return true // 系统关闭触摸振动时视为已静默处理，不再回退
+        return when (motorTier) {
+            HapticMotorTier.COMPOSITION -> playComposition(vib, steps)
+            HapticMotorTier.AMPLITUDE_WAVEFORM -> playAmplitudeWaveform(vib, steps)
+            HapticMotorTier.SYSTEM_FALLBACK -> false
+        }
+    }
+
+    private fun playComposition(vib: Vibrator, steps: List<HapticPrimitiveStep>): Boolean {
         val adapted = adaptHapticRecipe(steps, supportedPrimitives)
         if (adapted.isEmpty()) return false
         return runCatching {
@@ -246,23 +348,35 @@ internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHaptic
                     step.delayMs.coerceAtLeast(0),
                 )
             }
-            val effect = composition.compose()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val attrs = VibrationAttributes.Builder()
-                    .setUsage(VibrationAttributes.USAGE_TOUCH)
-                    .build()
-                vib.vibrate(effect, attrs)
-            } else {
-                @Suppress("DEPRECATION")
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                @Suppress("DEPRECATION")
-                vib.vibrate(effect, attrs)
-            }
+            dispatchEffect(vib, composition.compose())
             true
         }.getOrDefault(false)
+    }
+
+    private fun playAmplitudeWaveform(vib: Vibrator, steps: List<HapticPrimitiveStep>): Boolean {
+        val waveform = buildAmplitudeWaveform(steps) ?: return false
+        return runCatching {
+            val effect = VibrationEffect.createWaveform(waveform.timings, waveform.amplitudes, -1)
+            dispatchEffect(vib, effect)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun dispatchEffect(vib: Vibrator, effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                .build()
+            vib.vibrate(effect, attrs)
+        } else {
+            @Suppress("DEPRECATION")
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            @Suppress("DEPRECATION")
+            vib.vibrate(effect, attrs)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -296,7 +410,11 @@ class InfinityHaptics internal constructor(
     internal var dispatchSeq: Long = 0L
         private set
 
-    /** 设备线性马达是否支持多原语精细触感。 */
+    /** 当前设备实际命中的线性马达驱动档位。 */
+    val motorTier: HapticMotorTier
+        get() = engine?.motorTier ?: HapticMotorTier.SYSTEM_FALLBACK
+
+    /** 设备线性马达是否支持精细波形（多原语合成或振幅短脉冲波形）。 */
     val supportsRichMotor: Boolean
         get() = engine?.supportsRichPrimitives == true
 
