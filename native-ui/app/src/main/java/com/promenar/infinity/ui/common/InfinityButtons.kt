@@ -127,6 +127,7 @@ internal fun resolveInfinityButtonSpec(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val frosted = LocalFrostedChromeMaterial.current?.isFrosted == true
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian || frosted
 
     if (!enabled) {
         val disabledFill = if (dark) InfinityPureWhite.copy(alpha = 0.06f) else scheme.onSurface.copy(alpha = 0.07f)
@@ -172,14 +173,26 @@ internal fun resolveInfinityButtonSpec(
             topGlint = if (dark) accent.copy(alpha = 0.38f) else Color.Transparent,
         )
 
-        InfinityButtonVariant.Surface -> InfinityButtonVisualSpec(
-            topFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.10f) else InfinityObsidianDialogChip) else scheme.surfaceContainerLowest,
-            bottomFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.045f) else InfinityObsidianDialogContainer) else lerp(scheme.surfaceContainerLowest, scheme.onSurface, 0.03f),
-            content = accentOverride ?: scheme.onSurface,
-            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.72f),
-            borderWidth = 0.8.dp,
-            topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.20f) else Color.Transparent,
-        )
+        InfinityButtonVariant.Surface -> if (dark && !obsidian) {
+            val liftFill = scheme.onSurface.copy(alpha = 0.08f)
+            InfinityButtonVisualSpec(
+                topFill = liftFill,
+                bottomFill = liftFill,
+                content = accentOverride ?: scheme.onSurface,
+                borderColor = scheme.onSurface.copy(alpha = 0.12f),
+                borderWidth = 0.6.dp,
+                topGlint = Color.Transparent,
+            )
+        } else {
+            InfinityButtonVisualSpec(
+                topFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.10f) else InfinityObsidianDialogChip) else scheme.surfaceContainerLowest,
+                bottomFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.045f) else InfinityObsidianDialogContainer) else lerp(scheme.surfaceContainerLowest, scheme.onSurface, 0.03f),
+                content = accentOverride ?: scheme.onSurface,
+                borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.72f),
+                borderWidth = 0.8.dp,
+                topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.20f) else Color.Transparent,
+            )
+        }
 
         InfinityButtonVariant.Outline -> InfinityButtonVisualSpec(
             topFill = Color.Transparent,

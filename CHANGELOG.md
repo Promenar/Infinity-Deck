@@ -14,6 +14,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.2-beta] - 2026-12-02
+
+- **非会话域浮层与输入框回退熏黑前类 MD3 精修风格（[InfinitySurfaceMood.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)、[InfinityBottomSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt)、[InfinityConfirmDialog.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt)、[InfinityPopover.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityPopover.kt)、[InfinityDropdownMenu.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityDropdownMenu.kt)、[InfinityTextField.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTextField.kt)、[InfinityButtons.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)）**：
+  - 引入 `LocalInfinitySurfaceMood` 实现会话域（`Obsidian`）与非会话域（`Standard`，默认覆盖对话列表首页、资料库、设置与管理页）视觉分流：会话页保持完整熏黑毛玻璃与黑曜石浮层；非会话域的底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框回退至 `834267ab9` 熏黑前的类 MD3 精修表面（`surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` + `0.5dp` 轻描边 + 去顶缘白光弧与深黑凹槽渐变），非会话 `Surface` 次按钮改用轻盈半透提亮底消除黑洞感，同时保留方案 C 主行动/危险按钮、筛选芯片与首页 `+` 钮；同步新增 `InfinitySurfaceMoodContractTest`。
+- **修复设置首页行高参差与提供商配置页输入框底边贴合问题（[UniformRowHeight.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/UniformRowHeight.kt)、[InfinityFieldRow.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityFieldRow.kt)、[ProviderApiSourceSection.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderApiSourceSection.kt)）**：
+  - 恢复 `UniformRowHeight` 同组单双行 `64dp` 对齐（同时保持多行副标题 `76dp` 仅限自身不传染邻居），使设置页「语言」「提供商管理」「导出诊断日志」与全页其余条目保持统一行高节奏；
+  - 将 `InfinityFieldRow` 聚焦底线内缩 `10dp` 并增加行底留白，消除底边亮线与分组卡片 `20dp` 圆角底边重合问题；为 `ProviderAddressHint` 两个分支补足上下内边距，拉开「已识别为内网地址」与上方输入框距离并杜绝贴底溢出。
+- **触感设置精简为单一开关、收严硬件探测并确立视觉宪法防技术文案条款（[ThemeScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ThemeScreen.kt)、[Theme.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/theme/Theme.kt)、[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[haptics_strings.xml](native-ui/app/src/main/res/values-zh-rCN/haptics_strings.xml)、[DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md)）**：
+  - 外观页「触感」仅保留单一「触感反馈」开关（副标题「操作与回复时轻振」），彻底移除线性马达/流式/状态子开关、试振条与硬件状态技术文案；底层保留无振静默探测与三档自适应（并将 Tier-2 振幅波形门槛收严至同时核验 `CLICK / TICK / HEAVY_CLICK / DOUBLE_CLICK` 四项硬件预置效果，不支持线性马达时自动回退普通系统振动）；
+  - 在 `docs/design-system/DESIGN_SYSTEM.md` 正式增补第 5 条视觉宪法铁律「禁止前端 UI 文案塞入过度解释性文字与技术术语」，并刷新 351 张受影响截图基线与 96 条 Linux 覆盖。
+
 ## [0.89.1-beta] - 2026-12-01
 
 - **线性马达引擎新增旗舰振幅短脉冲档位，适配 ColorOS / OriginOS / HyperOS 等 X/Z 轴 LRA 机型（[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[ThemeScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ThemeScreen.kt)、[haptics_strings.xml](native-ui/app/src/main/res/values-zh-rCN/haptics_strings.xml)、[InfinityHapticsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/InfinityHapticsTest.kt)）**：

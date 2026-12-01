@@ -14,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -36,10 +34,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,10 +63,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
-import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -91,7 +83,6 @@ import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.roundToInt
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
@@ -118,9 +109,6 @@ fun ThemeScreen(
         onTextScaleChange = viewModel::setTextScale,
         onCollapseFinishedTurnsChange = viewModel::setCollapseFinishedTurns,
         onHapticsChange = viewModel::setHapticsEnabled,
-        onStatusHapticsChange = viewModel::setStatusHapticsEnabled,
-        onRichHapticsChange = viewModel::setRichHapticsEnabled,
-        onStreamingHapticsChange = viewModel::setStreamingHapticsEnabled,
         onTouchLockUnlockChange = viewModel::setTouchLockUnlock,
         onCustomColorApply = viewModel::applyCustomColor,
         onSchemeStyleSelect = viewModel::setSchemeStyle,
@@ -134,7 +122,6 @@ fun ThemeScreen(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeScreenContent(
     state: ThemeUiState,
@@ -148,9 +135,6 @@ fun ThemeScreenContent(
     onTextScaleChange: (Float) -> Unit = {},
     onCollapseFinishedTurnsChange: (Boolean) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
-    onStatusHapticsChange: (Boolean) -> Unit = {},
-    onRichHapticsChange: (Boolean) -> Unit = {},
-    onStreamingHapticsChange: (Boolean) -> Unit = {},
     onTouchLockUnlockChange: (com.promenar.infinity.ui.theme.TouchLockUnlock) -> Unit = {},
     onCustomColorApply: (Int) -> Unit = {},
     onSchemeStyleSelect: (InfinitySchemeStyle) -> Unit = {},
@@ -295,7 +279,6 @@ fun ThemeScreenContent(
             item("haptics") {
                 InfinitySettingsSection(
                     title = stringResource(R.string.haptics_settings_section),
-                    footer = stringResource(R.string.haptics_settings_footer),
                 ) {
                     val haptics = LocalInfinityHaptics.current
                     SettingsToggle(
@@ -306,116 +289,8 @@ fun ThemeScreenContent(
                             if (enabled) haptics.confirmEnabled()
                             onHapticsChange(enabled)
                         },
-                        descriptionMaxLines = 2,
                         modifier = Modifier.testTag("theme_haptics_switch"),
                     )
-                    SettingsToggle(
-                        title = stringResource(R.string.haptics_rich_setting_title),
-                        description = stringResource(R.string.haptics_rich_setting_summary),
-                        checked = preferences.hapticsEnabled && preferences.richHapticsEnabled,
-                        enabled = preferences.hapticsEnabled,
-                        onCheckedChange = onRichHapticsChange,
-                        descriptionMaxLines = 2,
-                        modifier = Modifier.testTag("theme_rich_haptics_switch"),
-                    )
-                    SettingsToggle(
-                        title = stringResource(R.string.haptics_streaming_setting_title),
-                        description = stringResource(R.string.haptics_streaming_setting_summary),
-                        checked = preferences.hapticsEnabled && preferences.streamingHapticsEnabled,
-                        enabled = preferences.hapticsEnabled,
-                        onCheckedChange = onStreamingHapticsChange,
-                        descriptionMaxLines = 2,
-                        modifier = Modifier.testTag("theme_streaming_haptics_switch"),
-                    )
-                    SettingsToggle(
-                        title = stringResource(R.string.haptics_status_setting_title),
-                        description = stringResource(R.string.haptics_status_setting_summary),
-                        checked = preferences.hapticsEnabled && preferences.statusHapticsEnabled,
-                        enabled = preferences.hapticsEnabled,
-                        onCheckedChange = onStatusHapticsChange,
-                        descriptionMaxLines = 2,
-                        modifier = Modifier.testTag("theme_status_haptics_switch"),
-                    )
-                    if (preferences.hapticsEnabled) {
-                        val scheme = MaterialTheme.colorScheme
-                        val dark = MaterialTheme.infinityDomainColors.isDark
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.55f),
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Vibration,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.haptics_sample_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    text = stringResource(
-                                        when (haptics.motorTier) {
-                                            com.promenar.infinity.ui.common.HapticMotorTier.COMPOSITION ->
-                                                R.string.haptics_sample_lra_ready
-                                            com.promenar.infinity.ui.common.HapticMotorTier.AMPLITUDE_WAVEFORM ->
-                                                R.string.haptics_sample_lra_waveform_ready
-                                            com.promenar.infinity.ui.common.HapticMotorTier.SYSTEM_FALLBACK ->
-                                                R.string.haptics_sample_lra_fallback
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = com.promenar.infinity.ui.theme.InfinityMonospace,
-                                    ),
-                                    color = if (haptics.supportsRichMotor) scheme.primary else scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                InfinityButton(
-                                    text = stringResource(R.string.haptics_sample_tap),
-                                    onClick = { haptics.previewSample(InfinityHapticEvent.TAP) },
-                                    variant = InfinityButtonVariant.Surface,
-                                    size = InfinityButtonSize.Compact,
-                                )
-                                InfinityButton(
-                                    text = stringResource(R.string.haptics_sample_primary),
-                                    onClick = { haptics.previewSample(InfinityHapticEvent.PRIMARY_ACTION) },
-                                    variant = InfinityButtonVariant.AccentSurface,
-                                    size = InfinityButtonSize.Compact,
-                                )
-                                InfinityButton(
-                                    text = stringResource(R.string.haptics_sample_attention),
-                                    onClick = { haptics.previewSample(InfinityHapticEvent.ATTENTION) },
-                                    variant = InfinityButtonVariant.Surface,
-                                    size = InfinityButtonSize.Compact,
-                                )
-                                InfinityButton(
-                                    text = stringResource(R.string.haptics_sample_stream),
-                                    onClick = { haptics.previewSample(InfinityHapticEvent.STREAM_TICK) },
-                                    variant = InfinityButtonVariant.Surface,
-                                    size = InfinityButtonSize.Compact,
-                                )
-                            }
-                        }
-                    }
                 }
             }
             item("bottom-space") { Spacer(modifier = Modifier.height(24.dp)) }

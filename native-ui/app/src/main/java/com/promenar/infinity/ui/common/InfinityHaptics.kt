@@ -303,10 +303,10 @@ internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHaptic
         val flags = vib.areEffectsSupported(
             VibrationEffect.EFFECT_CLICK,
             VibrationEffect.EFFECT_TICK,
+            VibrationEffect.EFFECT_HEAVY_CLICK,
+            VibrationEffect.EFFECT_DOUBLE_CLICK,
         )
-        flags.size >= 2 &&
-            flags[0] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES &&
-            flags[1] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES
+        flags.size >= 4 && flags.all { it == Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
     }.getOrDefault(false)
 
     override val motorTier: HapticMotorTier = resolveHapticMotorTier(

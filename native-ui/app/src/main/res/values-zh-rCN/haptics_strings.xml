@@ -2,20 +2,5 @@
 <resources>
     <string name="haptics_settings_section">触感</string>
     <string name="haptics_setting_title">触感反馈</string>
-    <string name="haptics_setting_summary">点按、切换、发送、审批与复制时振动</string>
-    <string name="haptics_rich_setting_title">线性马达精细波形</string>
-    <string name="haptics_rich_setting_summary">组合多段脉冲，区分轻点、主操作、删除与提醒手感</string>
-    <string name="haptics_streaming_setting_title">流式回复打字触感</string>
-    <string name="haptics_streaming_setting_summary">回复实时输出时轻柔高频微振，自动限频且长输出防疲劳</string>
-    <string name="haptics_status_setting_title">状态提醒</string>
-    <string name="haptics_status_setting_summary">待审批、长回复完成、失败或悬浮提示时提醒</string>
-    <string name="haptics_sample_title">试振不同手感</string>
-    <string name="haptics_sample_lra_ready">LRA 多原语就绪</string>
-    <string name="haptics_sample_lra_waveform_ready">LRA 精细波形就绪</string>
-    <string name="haptics_sample_lra_fallback">系统标准触感</string>
-    <string name="haptics_sample_tap">轻点</string>
-    <string name="haptics_sample_primary">主操作</string>
-    <string name="haptics_sample_attention">审批提醒</string>
-    <string name="haptics_sample_stream">流式打字</string>
-    <string name="haptics_settings_footer">跟随系统触摸振动开关；无线性马达硬件时自动回退系统标准触感。长回复指超过 10 秒。</string>
+    <string name="haptics_setting_summary">操作与回复时轻振</string>
 </resources>

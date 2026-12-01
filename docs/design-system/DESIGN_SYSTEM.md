@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.0 (2026-12-01)
+> Version: v1.1 (2026-12-02)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` · `native-ui/app/src/main/java/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -8,14 +8,15 @@
 
 ## 1. 品牌人格与视觉宪法总则
 
-Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optical Deck）」**：克制、高密、精确、低眩光，兼具工程仪器的锐度与光学玻璃的层次感。
+Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optical Deck）」**：会话域主打黑曜石毛玻璃沉浸感，非会话域（首页、资料、设置）采用同色阶克制的类 MD3 精修列表与轻描边浮层，以方案 C 品牌行动按钮贯穿全站。
 
-### 1.1 四条不可违背的宪法铁律
+### 1.1 五条不可违背的宪法铁律
 
 1. **禁止裸文字替代按钮**：全站任何界面与评审原型不得用无边界的裸文字承担操作。所有交互按钮必须具备可见填充、描边或明确控件边界，并复用 [InfinityButtons.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt) 体系。
 2. **禁止 Emoji 充当 UI 图标**：严禁使用 Emoji 符号充当图标、徽章、分类标识、状态指示或占位插画。所有图标统一使用 Material Rounded 矢量图标（`Icons.Rounded.*`）、项目内嵌矢量品牌图标（`res/drawable/ic_provider_*.xml` / `assets/model_brands`）或手绘矢量路径。
 3. **禁止实时模糊嵌套叠加**：实时高斯模糊（`FrostedBackdrop` / `RenderEffect`）仅用于窗口级悬浮外框与顶栏（`TOP_BAR`、`FLOATING_INSPECTOR`、`FLOATING_STRIP`、`FLOATING_DRAWER`、`PORTRAIT_DRAWER`、输入浮岛、通知胶囊）。承载于面板内部的所有按钮、卡片、输入控件与芯片必须严格遵守**零实时模糊契约**，通过半透膜底色与 1dp 光轨描边融入玻璃背景。
 4. **语义先于装饰，密度先于套盒**：界面以可扫读的信息层级和紧凑留白为核心；优先通过排版字重、色阶与间距建立分组，不为说明文本、单行提示或简单表单额外套嵌多层边框卡片。
+5. **禁止前端 UI 文案塞入过度解释性文字与技术术语**：面向用户的开关、标题、副标题、页脚与提示严禁暴露底层实现原理、硬件能力探测、自动降级/回退机制或工程黑话（例如「线性马达 / LRA / 多原语 / 振幅波形 / 自动限频 / 防疲劳 / 系统回退 / 软硬件渲染回退」等）；平台差异与硬件自适应能力一律在底层静默完成，前端只呈现面向用户意图的极简开关与结果。
 
 ### 1.2 品牌标识与命名规范
 
@@ -25,11 +26,14 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 ---
 
-## 2. 表面纵深与材质阶梯（Surface & Material Elevation）
+## 2. 表面纵深与双域材质分层（Surface & Material Elevation）
 
-暗色黑曜石体系不依赖传统投影建立层次，而依靠 **4 级黑曜石纵深基底 + 细描边 + 顶缘镜面高光（`obsidianTopGlint`）** 构成清晰的空间前后关系。
+通过 [InfinitySurfaceMood.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)（`LocalInfinitySurfaceMood`）自动区分两大视觉语境，避免熏黑强立体浮层在密集列表页制造视觉噪点：
 
-### 2.1 四级黑曜石纵深阶梯（暗色模式）
+- **会话域（`InfinitySurfaceMood.Obsidian`，由 `ChatRoute` / `ChatScreenContent` 根注入）**：聊天画布、毛玻璃浮岛、检视器、工具/审批卡及会话内弹层/对话框/弹出菜单使用 **4 级黑曜石纵深基底 + 细白描边 + `obsidianTopGlint` 顶缘镜面高光**。
+- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：连续列表使用无描边填色分组（`BettboxListGroup`）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框回退并保持熏黑前的类 MD3 精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` 柔灰阶底 + `0.5dp` 柔和描边 + 去顶缘白光弧与深黑凹槽渐变，次操作按钮使用轻盈半透提亮底 `onSurface @ 8%`），同时保留方案 C 主行动/危险按钮、筛选芯片与首页 `+` 钮作为全站品牌锚点。
+
+### 2.1 会话域四级黑曜石纵深阶梯（暗色模式）
 
 | 层级 | 语义角色 | 实底 Token（Kotlin） | Hex | 描边与顶缘高光 | 典型载体 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -157,7 +161,8 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 ### 5.3 高密度与零空腹布局铁律
 
 1. **去框化页脚优先**：`InfinitySettingsSection` 默认启用 `typographicFooter = true`，分组说明直接采用无边框排版注记（`InfinityTypographicFootnote`），不为辅助说明画灰色底盒。
-2. **禁止同组行高传染**：多行设置项不得通过 `UniformRowHeight` 拉高同组单行设置项，消除列表项内大块垂直空白。
+2. **同组单双行等高、多行不传染**：同分组内混有单行与标准双行副标题项时，经 `UniformRowHeight` 统一按 `64dp` 对齐（确保设置首页从「语言」到底部节奏一致）；仅超长多行副标题（`subtitleMaxLines > 1`）自身升至 `76dp`，不传染撑高相邻单行项。
+3. **无框输入行留白守卫**：分组内 `InfinityFieldRow` 的聚焦底线底部内缩 `10dp`，其下方紧跟的状态提示行（如 `ProviderAddressHint`）必须保有上下留白，禁止贴近或重合分组卡片 `20dp` 圆角底边。
 3. **禁止空腹单按钮卡与多层套盒**：不得出现大卡片内部仅放一行简短说明加右下角一颗孤立按钮的空腹布局；操作按钮应紧贴主信息右侧或紧凑底部操作行。
 4. **单页双栏最大阅读宽度**：设置页与表单页在大屏右侧栏约束阅读宽（常规 `560–720dp`），避免宽屏下输入框与开关横跨全屏失去视觉关联。
 
@@ -211,13 +216,13 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **系统减少动效铁律**：所有自定义动画（按压缩放、光晕、环境光浸润、LED 点阵）必须尊重 `rememberAnimationsEnabled()` 与系统移除动画设置；关闭时保持静默零帧循环。
 - **布局稳定性铁律**：交互中谨慎改变已渲染区域高度；测连中/同步中等状态优先复用按钮内加载态与顶部悬浮胶囊，杜绝整页抖动。
 
-### 7.2 线性马达精细触感与防疲劳契约（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）
+### 7.2 线性马达自适应触感与极简开关契约（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）
 
-触感分为 **交互类（立即反馈）**、**状态类（关键节点单次提醒）** 与 **流式打字类（可选高频微振）**，共 13 档语义事件：
+触感分为 **交互类（立即反馈）**、**状态类（关键节点单次提醒）** 与 **流式打字类（前台高频微振）**，共 13 档语义事件：
 - **交互类**：`TAP`（次级按钮/图标钮轻点）、`STEP`（滑块/步进刻度）、`SELECTION`（芯片/分段/选项离散切换，点已选不振）、`PRIMARY_ACTION`（发送/保存/录音启停双段机械感）、`TOGGLE_ON` / `TOGGLE_OFF`（开关升降双音）、`CONFIRM`（批准/复制上扬双点）、`REJECT`（拒绝下沉双点）、`DESTRUCTIVE`（删除/清空双沉振）。
 - **状态类**：`ATTENTION`（待审批/警告三连轻叩）、`COMPLETED`（超过 10 秒的长回复完成和弦）、`FAILED`（失败三重沉振）；同步接入 `InfinityNoticeHost` 状态悬浮胶囊。
-- **流式打字类**：`STREAM_TICK`（回复实时流式输出时的轻柔高频微振），严格限定在前台 `RESUMED`、未开启触摸锁、支持线性马达精细驱动（多原语或硬件振幅短脉冲）的机型上生效；最小间隔 `52ms`（句末标点与换行微幅加重），连续输出超 `15s` 自动静默防疲劳。
-- **三档硬件自适应与零重振纪律**：基于 Android 12+ 原生 `VibratorManager`（使用普通权限 `VIBRATE`，零运行时弹窗）并遵循系统触摸振动总开关，按硬件能力自动命中三档驱动：① **多原语合成**（`VibrationEffect.Composition`，如 Pixel/Samsung 等支持 `PRIMITIVE_CLICK`/`PRIMITIVE_TICK` 的机型）；② **高精振幅波形**（`VibrationEffect.createWaveform` 8–24ms 振幅短脉冲，适配 ColorOS O-Haptics / OriginOS / HyperOS 等未开放 AIDL 原语但具备 `AMPLITUDE_CONTROL` 与硬件预置 `EFFECT_CLICK`/`EFFECT_TICK` 的旗舰 X/Z 轴线性马达）；③ **系统标准回退**（不具备上述硬件能力的机型回退 `View.performHapticFeedback` 并静默忽略流式打字微振）。`InfinityButton` / `InfinityIconButton` / `InfinityPillButton` 内置变体默认触感并通过 `dispatchSeq` 自动去重，绝不同一次点按触发双重振动。外观设置页提供 4 项独立开关（总开关、线性马达精细波形、流式打字触感、状态提醒）及内嵌试振条。
+- **流式打字类**：`STREAM_TICK`（回复实时流式输出时的轻柔高频微振），仅在前台 `RESUMED`、未开启触摸锁且具备线性马达硬件能力时触发；最小间隔 `52ms`（句末标点与换行微幅加重），连续输出超 `15s` 自动静默防疲劳。
+- **单开关 + 三档硬件静默自适应**：外观设置仅暴露唯一开关 **「触感反馈」**（禁止堆砌线性马达、流式开关、试振条或硬件状态技术文案）。底层基于 Android 12+ `VibratorManager`（普通权限 `VIBRATE`，零运行时弹窗）在启动时无振静默探测并按三档自适应：① **多原语合成**（`VibrationEffect.Composition`）；② **旗舰振幅短脉冲**（`hasAmplitudeControl()` 且四项预置短效果 `EFFECT_CLICK / EFFECT_TICK / EFFECT_HEAVY_CLICK / EFFECT_DOUBLE_CLICK` 均受硬件支持，以 8–24ms 振幅短脉冲适配 ColorOS O-Haptics / OriginOS / HyperOS 等 X/Z 轴线性马达）；③ **系统标准回退**（不具备线性马达硬件时自动回退 `View.performHapticFeedback` 并静默忽略流式微振）。`InfinityButton` / `InfinityIconButton` / `InfinityPillButton` 内置变体触感并通过 `dispatchSeq` 去重，绝不双重振动。
 
 ### 7.3 多形态与折叠屏适配契约
 
@@ -233,7 +238,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 ## 8. 微文案与信息表达规范
 
-1. **说人话，清技术黑话**：面向用户的可见文本禁止直接暴露内部工具 ID、UUID、`sqlite3`/`pandoc`、原始字节数/毫秒时间戳、未格式化的枚举名或默认展开的长哈希（SHA-256 仅在校验/复制详情按需呈现）。
+1. **说人话，严禁过度解释性与技术性文案（宪法铁律）**：面向用户的可见文本禁止塞入实现原理、硬件能力探测、降级/回退机制、内部工具 ID、UUID、`sqlite3`/`pandoc`、原始字节数/毫秒时间戳、未格式化的枚举名或默认展开的长哈希；底层自动适配能力静默完成，前端只保留面向用户意图的极简文案与开关。
 2. **禁止同页重复与教学式赘述**：主标题与图标/状态徽章已清晰传达的语义，不再在副标题或底部页脚用整段话重复解释；一次说明只留在一处，优先用 1 行短句（≤ 24 汉字）说明后果或动作边界。
 3. **双语一致性**：中英文资源（`values/strings.xml` 与 `values-en/strings.xml`）同步维护，UI 源码禁止遗留未本地化的硬编码展示文案；错误提示遵循「发生了什么 + 可执行下一步」二段式结构。
 4. **跨端视觉协同（Android + 官网）**：官网 [website/src/styles/global.css](../../website/src/styles/global.css) 共享黑曜石底色阶梯（`#000000` / `#08090C` / `#0F1117` / `#191C26`）、冰蓝光轨强调色（`#87C6F8` / `#C5E6FF` / `#3979C8`）、胶囊按钮与毛玻璃表面质感，同时保持 Web 原生排版与悬浮交互习惯。

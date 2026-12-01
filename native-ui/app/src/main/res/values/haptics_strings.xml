@@ -2,20 +2,5 @@
 <resources>
     <string name="haptics_settings_section">Haptics</string>
     <string name="haptics_setting_title">Haptic feedback</string>
-    <string name="haptics_setting_summary">Vibrate on tap, switch, send, approve and copy</string>
-    <string name="haptics_rich_setting_title">Linear motor waveforms</string>
-    <string name="haptics_rich_setting_summary">Compose multi-pulse patterns to distinguish taps, primary actions, deletes and alerts</string>
-    <string name="haptics_streaming_setting_title">Streaming typing ticks</string>
-    <string name="haptics_streaming_setting_summary">Subtle high-frequency pulses during live output with rate limit and fatigue cutoff</string>
-    <string name="haptics_status_setting_title">Status alerts</string>
-    <string name="haptics_status_setting_summary">Vibrate for approvals, long replies, failures or notices</string>
-    <string name="haptics_sample_title">Preview patterns</string>
-    <string name="haptics_sample_lra_ready">LRA primitives ready</string>
-    <string name="haptics_sample_lra_waveform_ready">LRA waveform ready</string>
-    <string name="haptics_sample_lra_fallback">System fallback</string>
-    <string name="haptics_sample_tap">Tap</string>
-    <string name="haptics_sample_primary">Primary</string>
-    <string name="haptics_sample_attention">Approval</string>
-    <string name="haptics_sample_stream">Typing</string>
-    <string name="haptics_settings_footer">Follows system touch vibration; falls back automatically without linear motor hardware. Long reply: &gt;10s.</string>
+    <string name="haptics_setting_summary">Subtle feedback on actions and replies</string>
 </resources>

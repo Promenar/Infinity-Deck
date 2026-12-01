@@ -342,13 +342,14 @@ fun InfinityDropdownMenu(
             }
         }
         val colors = infinityMenuColors()
+        val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
         val shape = MenuShape
         CompositionLocalProvider(LocalInfinityMenuStagger provides stagger, LocalRowHeightGroup provides null) {
             Surface(
                 shape = shape,
                 color = colors.container,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(0.75.dp, colors.edge),
+                border = BorderStroke(if (obsidian) 0.75.dp else 0.5.dp, colors.edge),
                 shadowElevation = MenuKeyShadowElevation,
                 modifier = modifier
                     .infinityDismissOnEscape {
@@ -412,16 +413,23 @@ internal data class InfinityMenuColors(
 internal fun infinityMenuColors(): InfinityMenuColors {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    return if (dark) {
-        InfinityMenuColors(
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+    return when {
+        dark && obsidian -> InfinityMenuColors(
             container = InfinityObsidianMenuContainer,
             edge = InfinityPureWhite.copy(alpha = 0.14f),
             highlight = InfinityPureWhite.copy(alpha = 0.16f),
             shadow = scheme.scrim,
             selectedContainer = InfinityObsidianMenuSelected,
         )
-    } else {
-        InfinityMenuColors(
+        dark -> InfinityMenuColors(
+            container = scheme.surfaceContainerHighest,
+            edge = scheme.onSurface.copy(alpha = 0.08f),
+            highlight = scheme.onSurface.copy(alpha = 0.07f),
+            shadow = scheme.scrim,
+            selectedContainer = scheme.primaryContainer.copy(alpha = 0.30f),
+        )
+        else -> InfinityMenuColors(
             container = scheme.surfaceContainerLowest,
             edge = scheme.onSurface.copy(alpha = 0.10f),
             highlight = Color.Transparent,
@@ -570,13 +578,14 @@ fun InfinityMenuItem(
 fun InfinityMenuDivider() {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     Box(
         Modifier
             .infinityMenuStaggerEnter()
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 5.dp)
             .height(0.5.dp)
-            .background(if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.5f)),
+            .background(if (dark && obsidian) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.5f)),
     )
 }
 

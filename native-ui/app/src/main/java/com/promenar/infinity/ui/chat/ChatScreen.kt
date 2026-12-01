@@ -514,6 +514,31 @@ fun ChatScreenContent(
     /** 供三形态检视器大页签 [androidx.compose.foundation.pager.HorizontalPager] 按页签按需渲染的页面槽位。 */
     inspectorPageSlot: (@Composable (ChatPage, (() -> Unit)?) -> Unit)? = null,
 ) {
+    CompositionLocalProvider(
+        com.promenar.infinity.ui.common.LocalInfinitySurfaceMood provides com.promenar.infinity.ui.common.InfinitySurfaceMood.Obsidian,
+    ) {
+        ChatScreenContentBody(
+            state = state,
+            actions = actions,
+            snackbarHostState = snackbarHostState,
+            snackbarData = snackbarData,
+            attachmentMenuExpandedState = attachmentMenuExpandedState,
+            inspectorPageContent = inspectorPageContent,
+            inspectorPageSlot = inspectorPageSlot,
+        )
+    }
+}
+
+@Composable
+private fun ChatScreenContentBody(
+    state: ChatScreenState,
+    actions: ChatScreenActions,
+    snackbarHostState: SnackbarHostState,
+    snackbarData: InfinitySnackbarData?,
+    attachmentMenuExpandedState: MutableState<Boolean>,
+    inspectorPageContent: @Composable BoxScope.() -> Unit,
+    inspectorPageSlot: (@Composable (ChatPage, (() -> Unit)?) -> Unit)?,
+) {
     val uiState = state.uiState
     val inputText = state.inputText
     val tokenState = state.tokenState

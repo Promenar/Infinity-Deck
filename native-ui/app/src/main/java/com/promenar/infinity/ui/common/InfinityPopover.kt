@@ -283,15 +283,24 @@ fun InfinityPopover(
             ) {
                 val scheme = MaterialTheme.colorScheme
                 val dark = scheme.surface.luminance() < 0.5f
+                val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
                 Surface(
                     shape = PopoverShape,
-                    color = if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerLowest,
+                    color = when {
+                        dark && obsidian -> InfinityObsidianDialogContainer
+                        dark -> scheme.surfaceContainer
+                        else -> scheme.surfaceContainerLowest
+                    },
                     contentColor = scheme.onSurface,
                     border = BorderStroke(
                         1.dp,
-                        if (dark) InfinityPureWhite.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.55f),
+                        when {
+                            dark && obsidian -> InfinityPureWhite.copy(alpha = 0.13f)
+                            dark -> scheme.outlineVariant.copy(alpha = 0.50f)
+                            else -> scheme.outlineVariant.copy(alpha = 0.55f)
+                        },
                     ),
-                    shadowElevation = 12.dp,
+                    shadowElevation = if (obsidian) 12.dp else 8.dp,
                     modifier = modifier
                         .infinityDismissOnEscape(enabled = dismissible) {
                             anchor.markDismissed()
@@ -303,10 +312,14 @@ fun InfinityPopover(
                         .testTag(InfinityPopoverTags.POPOVER),
                 ) {
                     Column(
-                        modifier = Modifier.obsidianTopGlint(
-                            color = if (dark) InfinityPureWhite.copy(alpha = 0.15f) else Color.Transparent,
-                            cornerRadius = 16.dp,
-                        ),
+                        modifier = if (dark && obsidian) {
+                            Modifier.obsidianTopGlint(
+                                color = InfinityPureWhite.copy(alpha = 0.15f),
+                                cornerRadius = 16.dp,
+                            )
+                        } else {
+                            Modifier
+                        },
                         content = content,
                     )
                 }

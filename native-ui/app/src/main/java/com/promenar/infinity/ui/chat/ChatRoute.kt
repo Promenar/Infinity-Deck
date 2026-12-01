@@ -231,6 +231,33 @@ fun ChatRoute(
     /** 打开 Tailscale 设置（模型选择器的 Tailscale 灯、tailnet 失败提示的“Tailscale 设置”与“去登录”）。 */
     onOpenTailscaleSettings: (() -> Unit)? = null,
 ) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.promenar.infinity.ui.common.LocalInfinitySurfaceMood provides com.promenar.infinity.ui.common.InfinitySurfaceMood.Obsidian,
+    ) {
+        ChatRouteBody(
+            sessionId = sessionId,
+            onNavigateBack = onNavigateBack,
+            onNavigateToSession = onNavigateToSession,
+            dependencies = dependencies,
+            onOpenDefaultModels = onOpenDefaultModels,
+            onOpenKnowledgeGraph = onOpenKnowledgeGraph,
+            onOpenSubagent = onOpenSubagent,
+            onOpenTailscaleSettings = onOpenTailscaleSettings,
+        )
+    }
+}
+
+@Composable
+private fun ChatRouteBody(
+    sessionId: String,
+    onNavigateBack: () -> Unit,
+    onNavigateToSession: (String) -> Unit,
+    dependencies: ChatRouteDependencies?,
+    onOpenDefaultModels: () -> Unit,
+    onOpenKnowledgeGraph: ((String) -> Unit)?,
+    onOpenSubagent: ((sessionId: String, stepId: String, index: Int) -> Unit)?,
+    onOpenTailscaleSettings: (() -> Unit)?,
+) {
     val context = LocalContext.current
     val application = context.applicationContext as InfinityApplication
     var gitSummary by remember(sessionId) { mutableStateOf<com.promenar.infinity.ui.git.GitEntrySummary.Repository?>(null) }

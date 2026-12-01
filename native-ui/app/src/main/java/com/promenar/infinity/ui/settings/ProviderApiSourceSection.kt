@@ -338,7 +338,10 @@ internal fun ProviderAddressHint(
 ) {
     when (hint) {
         ProviderApiSourceHint.RECOGNIZED_TAILNET -> Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag(PROVIDER_ADDRESS_HINT_TAG),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)
+                .testTag(PROVIDER_ADDRESS_HINT_TAG),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -359,7 +362,7 @@ internal fun ProviderAddressHint(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp)
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)
                     .testTag(PROVIDER_ADDRESS_HINT_TAG)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically,
@@ -385,7 +388,7 @@ internal fun ProviderAddressHint(
                     ),
                     onClick = { onSourceSelected(if (toTailnet) ProviderApiSource.TAILNET else ProviderApiSource.PUBLIC) },
                     compact = true,
-                    modifier = Modifier.padding(end = 8.dp).testTag(PROVIDER_ADDRESS_HINT_FIX_TAG),
+                    modifier = Modifier.testTag(PROVIDER_ADDRESS_HINT_FIX_TAG),
                 )
             }
         }

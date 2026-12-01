@@ -82,11 +82,11 @@ fun uniformRowMinHeight(
         }
     }
     return Modifier.layout { measurable, constraints ->
-        // 仅自身为多行副标题时采用 76dp，自身带副标题或惰性列表显式 forced 时采用 64dp；
-        // 纯单行设置项保持紧凑 48–52dp，不再被相邻多行项传染拉高造成大面积无效留白。
+        // 仅自身为多行副标题时采用 76dp，不向单行邻项传染膨胀；
+        // 同组存在双行项时，单行项统一对齐 64dp，保持设置首页与同类分组节奏一致。
         val minDp = when {
             countMultiLine -> multiLineHeight
-            hasSubtitle || (group?.twoLine == true && group.forced) -> twoLine
+            hasSubtitle || group?.twoLine == true -> twoLine
             else -> singleLine
         }
         val min = minDp.roundToPx()

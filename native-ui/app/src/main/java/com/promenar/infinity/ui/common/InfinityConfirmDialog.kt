@@ -173,27 +173,43 @@ internal fun InfinityConfirmDialogCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     val accent = if (isDestructive) scheme.error else scheme.primary
     val badge = icon ?: Icons.Rounded.WarningAmber.takeIf { isDestructive }
-    val cardColor = if (dark) InfinityObsidianDialogContainer.copy(alpha = 0.96f) else scheme.surfaceContainerLowest
-    val borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.13f) else scheme.outlineVariant.copy(alpha = 0.56f)
+    val cardColor = when {
+        dark && obsidian -> InfinityObsidianDialogContainer.copy(alpha = 0.96f)
+        dark -> scheme.surfaceContainerHigh.copy(alpha = DIALOG_CARD_ALPHA)
+        else -> scheme.surfaceContainerLowest
+    }
+    val borderColor = when {
+        dark && obsidian -> InfinityPureWhite.copy(alpha = 0.13f)
+        dark -> scheme.outlineVariant
+        else -> scheme.outlineVariant.copy(alpha = 0.56f)
+    }
+    val borderWidth = if (dark && obsidian) 1.dp else 0.5.dp
     Surface(
         modifier = modifier
             .clip(InfinityShapes.extraLarge)
-            .border(1.dp, borderColor, InfinityShapes.extraLarge),
+            .border(borderWidth, borderColor, InfinityShapes.extraLarge),
         color = cardColor,
         // 半透明底色不是主题里的颜色，contentColorFor 推不出对应内容色，会沿用对话框窗口的默认黑色；
         // content 槽里的文字、图标都继承这里，必须显式给出。
         contentColor = scheme.onSurface,
         shape = InfinityShapes.extraLarge,
-        shadowElevation = 12.dp,
+        shadowElevation = if (obsidian) 12.dp else 4.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .obsidianTopGlint(
-                    color = if (dark) InfinityPureWhite.copy(alpha = 0.15f) else Color.Transparent,
-                    cornerRadius = 28.dp,
+                .then(
+                    if (dark && obsidian) {
+                        Modifier.obsidianTopGlint(
+                            color = InfinityPureWhite.copy(alpha = 0.15f),
+                            cornerRadius = 28.dp,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
         ) {
@@ -294,15 +310,18 @@ private fun DialogButtons(
         val widest = with(LocalDensity.current) {
             listOfNotNull(confirmText, cancelText).maxOf { measurer.measure(it, style, maxLines = 1).size.width }.toDp()
         }
+        val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+        val buttonHeight = if (obsidian) DIALOG_BUTTON_HEIGHT else DIALOG_STANDARD_BUTTON_HEIGHT
+        val buttonSize = if (obsidian) InfinityButtonSize.Large else InfinityButtonSize.Standard
         val stacked = cancelText != null && widest > half
         val confirm: @Composable (Modifier) -> Unit = { slot ->
             InfinityButton(
                 text = confirmText,
                 onClick = onConfirm,
                 variant = if (isDestructive) InfinityButtonVariant.Destructive else InfinityButtonVariant.Primary,
-                size = InfinityButtonSize.Large,
+                size = buttonSize,
                 enabled = confirmEnabled,
-                modifier = slot.height(DIALOG_BUTTON_HEIGHT).then(confirmButtonModifier),
+                modifier = slot.height(buttonHeight).then(confirmButtonModifier),
             )
         }
         val cancel: @Composable (Modifier) -> Unit = { slot ->
@@ -311,9 +330,9 @@ private fun DialogButtons(
                     text = cancelText,
                     onClick = onCancel,
                     variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Large,
+                    size = buttonSize,
                     enabled = cancelEnabled,
-                    modifier = slot.height(DIALOG_BUTTON_HEIGHT).then(cancelButtonModifier),
+                    modifier = slot.height(buttonHeight).then(cancelButtonModifier),
                 )
             }
         }
@@ -337,6 +356,7 @@ private const val DIALOG_DIM_AMOUNT = 0.56f
 private const val DIALOG_CARD_ALPHA = 0.94f
 private val DIALOG_BLUR_BEHIND: Dp = 16.dp
 private val DIALOG_BUTTON_HEIGHT: Dp = 46.dp
+private val DIALOG_STANDARD_BUTTON_HEIGHT: Dp = 42.dp
 private val DIALOG_BUTTON_GAP: Dp = 10.dp
 private val DIALOG_BUTTON_PADDING: Dp = 16.dp
 

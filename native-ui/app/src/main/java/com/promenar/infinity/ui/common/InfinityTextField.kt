@@ -76,6 +76,7 @@ internal fun resolveInfinityTextFieldSpec(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val frosted = LocalFrostedChromeMaterial.current?.isFrosted == true
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian || frosted
 
     if (!enabled) {
         val disabledFill = if (dark) InfinityPureWhite.copy(alpha = 0.04f) else scheme.onSurface.copy(alpha = 0.045f)
@@ -83,7 +84,7 @@ internal fun resolveInfinityTextFieldSpec(
         return InfinityTextFieldVisualSpec(
             topFill = disabledFill,
             bottomFill = disabledFill,
-            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.09f) else scheme.outlineVariant.copy(alpha = 0.42f),
+            borderColor = if (dark && obsidian) InfinityPureWhite.copy(alpha = 0.09f) else scheme.outlineVariant.copy(alpha = 0.42f),
             borderWidth = 0.8.dp,
             topGlint = Color.Transparent,
             labelColor = disabledText,
@@ -99,20 +100,22 @@ internal fun resolveInfinityTextFieldSpec(
     val topFill = when {
         dark && frosted && focused -> accent.copy(alpha = 0.12f)
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.06f)
-        dark && focused -> lerp(InfinityObsidianSolidContainer, accent, 0.08f)
-        dark -> InfinityObsidianSolidContainer
+        dark && obsidian && focused -> lerp(InfinityObsidianSolidContainer, accent, 0.08f)
+        dark && obsidian -> InfinityObsidianSolidContainer
+        dark -> scheme.surfaceContainerLow
         focused -> lerp(scheme.surfaceContainerLowest, accent, 0.04f)
         else -> scheme.surfaceContainerLow
     }
     val bottomFill = when {
         dark && frosted -> InfinityPureWhite.copy(alpha = 0.035f)
-        dark -> InfinityObsidianDialogChip
+        dark && obsidian -> InfinityObsidianDialogChip
+        dark -> scheme.surfaceContainerLow
         else -> scheme.surfaceContainerLowest
     }
     val targetBorderColor = when {
-        isError -> scheme.error.copy(alpha = 0.86f)
-        focused -> accent.copy(alpha = 0.86f)
-        dark -> InfinityPureWhite.copy(alpha = 0.16f)
+        isError -> scheme.error.copy(alpha = 0.88f)
+        focused -> accent.copy(alpha = if (obsidian) 0.86f else 0.90f)
+        dark && obsidian -> InfinityPureWhite.copy(alpha = 0.16f)
         else -> scheme.outlineVariant.copy(alpha = 0.72f)
     }
     val borderColor by animateColorAsState(
@@ -136,8 +139,8 @@ internal fun resolveInfinityTextFieldSpec(
         label = "infinityTextFieldLabelColor",
     )
     val topGlint = when {
-        dark && (focused || isError) -> lerp(accent, InfinityPureWhite, 0.40f).copy(alpha = 0.45f)
-        dark -> InfinityPureWhite.copy(alpha = 0.10f)
+        dark && obsidian && (focused || isError) -> lerp(accent, InfinityPureWhite, 0.40f).copy(alpha = 0.45f)
+        dark && obsidian -> InfinityPureWhite.copy(alpha = 0.10f)
         else -> Color.Transparent
     }
 

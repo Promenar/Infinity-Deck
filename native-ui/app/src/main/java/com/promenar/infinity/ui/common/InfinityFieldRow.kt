@@ -142,7 +142,7 @@ fun InfinityFieldRowTextField(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = FieldRowMinHeight)
-                    .padding(start = InfinitySpacing.RowHorizontal, end = FieldRowEndPadding, top = 10.dp, bottom = 10.dp),
+                    .padding(start = InfinitySpacing.RowHorizontal, end = FieldRowEndPadding, top = 10.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             ) {
@@ -189,13 +189,13 @@ fun InfinityFieldRowTextField(
                     CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) { trailing() }
                 }
             }
-            // 聚焦指示线：从中间向两侧展开。
+            // 聚焦指示线：从中间向两侧展开，底部内缩 10dp 避免贴近或重合分组卡片底边圆角。
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = InfinitySpacing.RowHorizontal)
+                    .padding(start = InfinitySpacing.RowHorizontal, end = InfinitySpacing.RowHorizontal, bottom = 10.dp)
                     .fillMaxWidth()
-                    .height(2.dp)
+                    .height(1.75.dp)
                     .graphicsLayer { scaleX = indicator; alpha = if (indicator > 0f) 1f else 0f }
                     .background(if (isError) scheme.error else scheme.primary, FieldIndicatorShape),
             )
@@ -206,7 +206,7 @@ fun InfinityFieldRowTextField(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isError) scheme.error else scheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(start = InfinitySpacing.RowHorizontal, end = InfinitySpacing.RowHorizontal, top = 6.dp, bottom = 10.dp)
+                    .padding(start = InfinitySpacing.RowHorizontal, end = InfinitySpacing.RowHorizontal, top = 2.dp, bottom = 12.dp)
                     .then(if (isError) Modifier.semantics { liveRegion = LiveRegionMode.Assertive } else Modifier),
             )
         }

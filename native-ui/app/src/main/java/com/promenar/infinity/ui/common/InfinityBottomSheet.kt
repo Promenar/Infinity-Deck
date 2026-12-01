@@ -96,11 +96,17 @@ internal fun infinityNarrowSheetContentHeight(
  * 点外部与返回按 [properties] 关闭，没有拖动关闭。
  * 给出 [popover] 且已量到触发控件位置时，宽窗口改为贴着控件的弹出层（[InfinityPopover]），窄窗口不受影响。
  */
-/** 弹出面板默认底色：深色采用黑曜石 L1 熏黑实底（[InfinityObsidianSolidContainer]），浅色采用通透冷白最低表面。 */
+/** 弹出面板默认底色：会话页深色采用黑曜石 L1 熏黑实底，非会话页深色采用类 MD3 `surfaceContainer`，浅色采用冷白最低表面。 */
 @Composable
 internal fun infinitySheetContainerColor(): Color {
     val scheme = MaterialTheme.colorScheme
-    return if (scheme.surface.luminance() < 0.5f) InfinityObsidianSolidContainer else scheme.surfaceContainerLowest
+    val dark = scheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+    return when {
+        dark && obsidian -> InfinityObsidianSolidContainer
+        dark -> scheme.surfaceContainer
+        else -> scheme.surfaceContainerLowest
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,6 +130,7 @@ fun InfinityModalSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     when (infinitySheetPresentation(rememberInfinityWideWindow(), popover?.anchor?.bounds != null)) {
         InfinitySheetPresentation.Popover -> {
             val spec = requireNotNull(popover)
@@ -167,24 +174,31 @@ fun InfinityModalSheet(
     }
     val bottomInsetDp = with(density) { BottomSheetDefaults.windowInsets.getBottom(this).toDp() }
     val narrowContentMaxHeight = infinityNarrowSheetContentHeight(windowHeightDp, bottomInsetDp)
+    val sheetTopCorner = if (obsidian) 24.dp else 28.dp
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
             .infinityDismissOnEscape(enabled = properties.shouldDismissOnBackPress, onDismiss = onDismissRequest),
         sheetState = sheetState,
         sheetGesturesEnabled = sheetGesturesEnabled,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = sheetTopCorner, topEnd = sheetTopCorner),
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = InfinityPureBlack.copy(alpha = if (dark) 0.60f else 0.32f),
+        scrimColor = InfinityPureBlack.copy(alpha = if (dark && obsidian) 0.60f else if (dark) 0.48f else 0.32f),
         properties = properties,
         dragHandle = {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .obsidianTopGlint(
-                        color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                        cornerRadius = 24.dp,
+                    .then(
+                        if (dark && obsidian) {
+                            Modifier.obsidianTopGlint(
+                                color = InfinityPureWhite.copy(alpha = 0.14f),
+                                cornerRadius = sheetTopCorner,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -276,15 +290,21 @@ private fun InfinityCenteredSheet(
                 ) {
                     val scheme = MaterialTheme.colorScheme
                     val dark = scheme.surface.luminance() < 0.5f
+                    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
+                    val centeredCorner = if (obsidian) 26.dp else 28.dp
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(centeredCorner),
                         color = containerColor,
                         contentColor = scheme.onSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (dark) InfinityPureWhite.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.56f),
-                        ),
-                        shadowElevation = 12.dp,
+                        border = if (obsidian && dark) {
+                            BorderStroke(1.dp, InfinityPureWhite.copy(alpha = 0.12f))
+                        } else {
+                            BorderStroke(
+                                0.5.dp,
+                                scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.56f),
+                            )
+                        },
+                        shadowElevation = if (obsidian) 12.dp else 4.dp,
                         modifier = modifier
                             .padding(horizontal = 32.dp)
                             .widthIn(max = centeredMaxWidth)
@@ -296,9 +316,15 @@ private fun InfinityCenteredSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (height == InfinitySheetHeight.Large) Modifier.fillMaxHeight() else Modifier)
-                                .obsidianTopGlint(
-                                    color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                                    cornerRadius = 26.dp,
+                                .then(
+                                    if (dark && obsidian) {
+                                        Modifier.obsidianTopGlint(
+                                            color = InfinityPureWhite.copy(alpha = 0.14f),
+                                            cornerRadius = centeredCorner,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                                 .padding(top = 20.dp),
                             content = content,
@@ -317,13 +343,14 @@ object InfinitySheetTags {
 @Composable
 private fun InfinitySheetDragHandle() {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian
     Box(
         modifier = Modifier
-            .padding(vertical = 14.dp)
-            .width(38.dp)
+            .padding(vertical = if (obsidian) 14.dp else 16.dp)
+            .width(if (obsidian) 38.dp else 40.dp)
             .height(4.dp)
             .background(
-                if (dark) InfinityPureWhite.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant,
+                if (dark && obsidian) InfinityPureWhite.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant,
                 CircleShape,
             )
     )
