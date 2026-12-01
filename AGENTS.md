@@ -13,7 +13,8 @@
 ## 2. 项目特定架构与文档注册表
 `.agent/`（交接、计划、注册表）与 `.pdec`（开发执行契约）是本地治理目录，不进入本仓库：`.agent/` 本身是私有仓库 `Promenar/Infinity-Workbench-governance` 的工作区，`.pdec` 是指向 `.agent/pdec` 的符号链接。新机器上在仓库根执行 `git clone https://github.com/Promenar/Infinity-Workbench-governance.git .agent && ln -s .agent/pdec .pdec`；写入 handover 后在 `.agent/` 内单独提交推送。
 
-本项目的完整文档治理体系和文档注册表已在以下文件中声明：
+本项目的完整文档治理体系、设计系统与文档注册表已在以下文件中声明：
+- **[视觉与交互宪法（Design System）]** — [docs/design-system/DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md)（总入口与交互式 VI 大卡、特效参考实现库见 [docs/design-system/README.md](docs/design-system/README.md)）
 - **[文档注册表]** — [.agent/registry.md](.agent/registry.md)
 - **[跨会话交接说明]** — [.agent/handover.md](.agent/handover.md)
 
@@ -80,4 +81,4 @@
   4. **治理闭环**：同步 `.agent/registry.md` 的最新公开发行版、Actions 运行号与官网部署链接，按 HLG 追加交接记录并在 `.agent/` 提交推送。完整构建与发布细节见 [docs/distribution-builds.md](docs/distribution-builds.md)。
 
 ---
-*规范更新于 2026-11-29。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*
+*规范更新于 2026-12-01。请每次开启新会话时首先阅读本文件，并检查 `.agent/handover.md` 的 Next Steps！*

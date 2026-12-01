@@ -95,4 +95,4 @@ adb shell dumpsys activity provider com.promenar.infinity/.startup.diagnostics.D
 | 安全与加密 | Android Keystore、AES-256-GCM、PBKDF2-HMAC-SHA256 |
 | 构建与发行 | Gradle Configuration Cache、R8、GitHub Actions、Astro |
 
-进一步架构参考：[docs/ARCHITECTURE.md](../ARCHITECTURE.md) · [docs/distribution-builds.md](../distribution-builds.md) · [docs/release-notes-style.md](../release-notes-style.md)
+进一步架构参考：[docs/ARCHITECTURE.md](../ARCHITECTURE.md) · [docs/design-system/README.md](../design-system/README.md) · [docs/distribution-builds.md](../distribution-builds.md) · [docs/release-notes-style.md](../release-notes-style.md)

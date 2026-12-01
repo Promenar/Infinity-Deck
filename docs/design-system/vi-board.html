@@ -1,0 +1,2077 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="ice">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Infinity Deck · 可视化 VI 系统大卡（Design System v1.0）</title>
+  <style>
+    /* ==========================================================================
+       Infinity Deck Design System — Interactive Visual Identity Board (v1.0)
+       零外部 CDN · 零 Emoji 图标 · 数值同源 Color.kt / Type.kt / FrostedBackdrop.kt
+       ========================================================================== */
+    @property --aurora-angle {
+      syntax: "<angle>";
+      initial-value: 0deg;
+      inherits: false;
+    }
+
+    :root {
+      /* 核心表面阶梯（暗色默认 · 黑曜石光学体系） */
+      --bg: #000000;
+      --bg-page: #05060a;
+      --obsidian-glass: rgba(5, 5, 8, 0.78);
+      --obsidian-topbar: rgba(5, 5, 8, 0.76);
+      --obsidian-l1: #070709;
+      --obsidian-l1-chip: #111217;
+      --obsidian-l2: #0a0b0f;
+      --obsidian-l2-chip: #13151c;
+      --obsidian-l3: #0e1016;
+      --obsidian-l3-sel: #191c26;
+
+      --ink: #e5e1e4;
+      --ink-strong: #f5f7fb;
+      --ink-muted: #a6aab8;
+      --ink-subtle: #6e7384;
+
+      --line: rgba(255, 255, 255, 0.10);
+      --line-strong: rgba(255, 255, 255, 0.18);
+      --glint: rgba(255, 255, 255, 0.16);
+      --glint-strong: rgba(255, 255, 255, 0.24);
+
+      /* 主色强调（默认：冰蓝种子 #3D9BE9 → 深色柔和态 #9FD3FF） */
+      --seed: #3d9be9;
+      --accent: #9fd3ff;
+      --accent-mid: #58aaf2;
+      --accent-ink: #e8f5ff;
+      --accent-border: rgba(159, 211, 255, 0.84);
+      --accent-soft-bg: rgba(159, 211, 255, 0.14);
+      --accent-soft-border: rgba(159, 211, 255, 0.42);
+      --accent-glow: rgba(159, 211, 255, 0.34);
+
+      /* 领域语义色（暗色） */
+      --success: #4ade80;
+      --warning: #ffb95f;
+      --info: #afc6ff;
+      --error: #ffb4ab;
+      --error-strong: #f87171;
+      --signal-on: #4ade80;
+      --signal-pending: #facc15;
+      --signal-down: #f87171;
+
+      /* 排版与圆角 */
+      --f-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --f-mono: "JetBrains Mono NL", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --r-xs: 4px;
+      --r-sm: 8px;
+      --r-md: 12px;
+      --r-lg: 16px;
+      --r-xl: 24px;
+      --r-pill: 999px;
+
+      --blur-px: 20px;
+      --glass-alpha: 0.78;
+      --glass-sat: 140%;
+    }
+
+    /* 云白浅色主题 */
+    [data-theme="light"] {
+      --bg: #fbf8fb;
+      --bg-page: #f5f2f5;
+      --obsidian-glass: rgba(255, 255, 255, 0.78);
+      --obsidian-topbar: rgba(255, 255, 255, 0.80);
+      --obsidian-l1: #ffffff;
+      --obsidian-l1-chip: #f5f2f5;
+      --obsidian-l2: #ffffff;
+      --obsidian-l2-chip: #efecef;
+      --obsidian-l3: #ffffff;
+      --obsidian-l3-sel: #e9e7e9;
+
+      --ink: #1b1b1e;
+      --ink-strong: #111114;
+      --ink-muted: #46464f;
+      --ink-subtle: #767680;
+
+      --line: rgba(70, 70, 79, 0.14);
+      --line-strong: rgba(70, 70, 79, 0.26);
+      --glint: rgba(255, 255, 255, 0.92);
+      --glint-strong: rgba(255, 255, 255, 1.0);
+
+      --accent: #1d6ec2;
+      --accent-mid: #287dd6;
+      --accent-ink: #ffffff;
+      --accent-border: rgba(29, 110, 194, 0.82);
+      --accent-soft-bg: rgba(29, 110, 194, 0.10);
+      --accent-soft-border: rgba(29, 110, 194, 0.34);
+      --accent-glow: rgba(29, 110, 194, 0.20);
+
+      --success: #146c2e;
+      --warning: #825500;
+      --info: #385d98;
+      --error: #ba1a1a;
+      --error-strong: #ba1a1a;
+      --signal-on: #22c55e;
+      --signal-pending: #f59e0b;
+      --signal-down: #ef4444;
+    }
+
+    /* 极夜壁纸透膜主题 */
+    [data-theme="wallpaper"] {
+      --bg: #060913;
+      --bg-page: #060913;
+      --obsidian-glass: rgba(5, 5, 8, 0.74);
+      --obsidian-topbar: rgba(5, 5, 8, 0.72);
+    }
+
+    /* 主题预设主色覆盖 */
+    [data-accent="emerald"] {
+      --seed: #10b981;
+      --accent: #34d399;
+      --accent-mid: #10b981;
+      --accent-ink: #e8fff5;
+      --accent-border: rgba(52, 211, 153, 0.84);
+      --accent-soft-bg: rgba(52, 211, 153, 0.15);
+      --accent-soft-border: rgba(52, 211, 153, 0.44);
+      --accent-glow: rgba(16, 185, 129, 0.34);
+    }
+    [data-theme="light"][data-accent="emerald"] {
+      --accent: #0c8a60;
+      --accent-ink: #ffffff;
+      --accent-border: rgba(12, 138, 96, 0.84);
+      --accent-soft-bg: rgba(12, 138, 96, 0.11);
+      --accent-soft-border: rgba(12, 138, 96, 0.36);
+    }
+    [data-accent="rose"] {
+      --seed: #f43f5e;
+      --accent: #fb7185;
+      --accent-mid: #f43f5e;
+      --accent-ink: #fff0f2;
+      --accent-border: rgba(251, 113, 133, 0.84);
+      --accent-soft-bg: rgba(251, 113, 133, 0.15);
+      --accent-soft-border: rgba(251, 113, 133, 0.44);
+      --accent-glow: rgba(244, 63, 94, 0.32);
+    }
+    [data-theme="light"][data-accent="rose"] {
+      --accent: #c81e45;
+      --accent-ink: #ffffff;
+      --accent-border: rgba(200, 30, 69, 0.84);
+      --accent-soft-bg: rgba(200, 30, 69, 0.10);
+      --accent-soft-border: rgba(200, 30, 69, 0.35);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--f-sans);
+      font-size: 15px;
+      line-height: 1.6;
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* 极夜流光背景仅在 wallpaper 主题态激活 */
+    .aurora-backdrop {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      transition: opacity 320ms ease;
+      background:
+        radial-gradient(62% 50% at 18% 16%, rgba(59, 130, 246, 0.34), transparent 68%),
+        radial-gradient(54% 48% at 84% 24%, rgba(45, 212, 191, 0.24), transparent 64%),
+        radial-gradient(56% 52% at 52% 86%, rgba(124, 58, 237, 0.28), transparent 66%),
+        #060913;
+    }
+    [data-theme="wallpaper"] .aurora-backdrop { opacity: 1; }
+
+    .ambient-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.26;
+      background-image: radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 0);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.15) 75%, transparent 100%);
+    }
+
+    /* ==================== 顶部毛玻璃导航栏 ==================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--obsidian-topbar);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: nowrap;
+    }
+    @media (max-width: 1180px) {
+      .topbar-inner { flex-wrap: wrap; padding: 10px 16px; }
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink-strong);
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(150deg, #171b27 0%, #07080d 100%);
+      border: 1px solid var(--accent-soft-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .brand-mark img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .brand-title {
+      font-size: 14.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-family: var(--f-mono);
+      font-size: 10px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+    }
+    .nav-links::-webkit-scrollbar { display: none; }
+    .nav-links a {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      text-decoration: none;
+      padding: 5px 8px;
+      border-radius: var(--r-pill);
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+    }
+    .nav-links a:hover {
+      color: var(--ink-strong);
+      background: var(--accent-soft-bg);
+      border-color: var(--accent-soft-border);
+    }
+
+    /* 主题切换胶囊组 */
+    .theme-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: var(--r-pill);
+      background: var(--obsidian-l2);
+      border: 1px solid var(--line);
+      max-width: 100%;
+      overflow-x: auto;
+      flex-shrink: 0;
+      scrollbar-width: none;
+    }
+    .theme-switcher::-webkit-scrollbar { display: none; }
+    .theme-pill {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font: 500 11.5px/1 var(--f-sans);
+      padding: 6px 9px;
+      border-radius: var(--r-pill);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 150ms ease;
+    }
+    .theme-pill:hover { color: var(--ink-strong); }
+    .theme-pill.active {
+      background: var(--obsidian-l3-sel);
+      color: var(--ink-strong);
+      border-color: var(--accent-soft-border);
+      box-shadow: inset 0 1px 0 var(--glint);
+    }
+    .swatch-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ==================== 主容器与分节 ==================== */
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 24px 88px;
+      display: flex;
+      flex-direction: column;
+      gap: 40px;
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      scroll-margin-top: 84px;
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 12px;
+    }
+    .section-kicker {
+      font-family: var(--f-mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .section-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--ink-strong);
+      line-height: 1.25;
+    }
+    .section-desc {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+      max-width: 560px;
+    }
+
+    /* ==================== 黑曜石标准卡片 ==================== */
+    .card {
+      position: relative;
+      background: var(--obsidian-l2);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      padding: 20px;
+      overflow: hidden;
+    }
+    .card::before {
+      content: "";
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--glint) 20%, var(--glint) 80%, transparent);
+      pointer-events: none;
+    }
+    [data-theme="wallpaper"] .card {
+      background: rgba(10, 11, 15, 0.72);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+    }
+    .card-title {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      line-height: 1.35;
+    }
+    .card-sub {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 980px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 680px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    /* ==================== Hero VI 主大卡 ==================== */
+    .hero-board {
+      position: relative;
+      border-radius: var(--r-xl);
+      border: 1px solid var(--accent-soft-border);
+      background:
+        radial-gradient(75% 90% at 90% 10%, var(--accent-glow), transparent 62%),
+        radial-gradient(60% 80% at 12% 95%, rgba(99, 102, 241, 0.16), transparent 60%),
+        var(--obsidian-l1);
+      padding: 32px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .hero-board::before {
+      content: "";
+      position: absolute;
+      left: 28px;
+      right: 28px;
+      top: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent-border) 22%, var(--accent-border) 78%, transparent);
+    }
+    @media (max-width: 900px) {
+      .hero-board { grid-template-columns: 1fr; padding: 24px; }
+    }
+    .hero-board > *,
+    .grid-2 > *,
+    .grid-3 > *,
+    .grid-4 > * {
+      min-width: 0;
+    }
+    @media (max-width: 680px) {
+      .wrap { padding: 20px 14px 64px; }
+      .hero-board { padding: 18px; }
+      .vi-kv-row { grid-template-columns: 1fr; }
+      .vi-logo-stage { padding: 14px; gap: 12px; }
+    }
+    .hero-badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--r-pill);
+      font-family: var(--f-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+    }
+    .meta-pill.accent {
+      color: var(--accent);
+      background: var(--accent-soft-bg);
+      border-color: var(--accent-soft-border);
+    }
+    .hero-h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4vw, 40px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      color: var(--ink-strong);
+    }
+    .hero-lead {
+      margin: 0 0 20px;
+      font-size: 14.5px;
+      color: var(--ink-muted);
+      max-width: 560px;
+      line-height: 1.65;
+    }
+    .tenet-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 600px) { .tenet-grid { grid-template-columns: 1fr; } }
+    .tenet-item {
+      padding: 12px 14px;
+      border-radius: var(--r-md);
+      background: var(--obsidian-l2);
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .tenet-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent-soft-bg);
+      border: 1px solid var(--accent-soft-border);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .tenet-item strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      margin-bottom: 2px;
+    }
+    .tenet-item span {
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.4;
+      display: block;
+    }
+
+    /* 品牌锁合标本卡 */
+    .vi-specimen {
+      background: var(--obsidian-l2);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--r-lg);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .vi-logo-stage {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 18px;
+      border-radius: var(--r-md);
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%),
+        var(--bg);
+      border: 1px solid var(--line);
+    }
+    .vi-app-tile {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      background: linear-gradient(160deg, #161b28 0%, #05060a 100%);
+      border: 1px solid var(--accent-soft-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 12px 28px -12px var(--accent-glow);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .vi-app-tile img { width: 100%; height: 100%; object-fit: cover; }
+    .vi-wordmark {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink-strong);
+      line-height: 1.1;
+    }
+    .vi-tagline {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+    .vi-kv-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    .vi-kv {
+      padding: 10px 12px;
+      border-radius: var(--r-sm);
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+    }
+    .vi-kv small {
+      display: block;
+      font-family: var(--f-mono);
+      font-size: 10.5px;
+      color: var(--ink-subtle);
+      margin-bottom: 2px;
+    }
+    .vi-kv span {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-strong);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==================== 表面阶梯 ==================== */
+    .surface-tile {
+      border-radius: var(--r-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 154px;
+      position: relative;
+      cursor: pointer;
+      transition: transform 140ms ease, border-color 140ms ease;
+    }
+    .surface-tile:hover { transform: translateY(-2px); }
+    .surface-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--f-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      width: fit-content;
+    }
+    .mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+
+    /* ==================== 色卡网格 ==================== */
+    .seed-strip {
+      display: grid;
+      grid-template-columns: repeat(11, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 1120px) { .seed-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .seed-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .seed-chip {
+      appearance: none;
+      text-align: left;
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      padding: 8px;
+      cursor: pointer;
+      color: var(--ink);
+      min-width: 0;
+      transition: transform 120ms ease, border-color 150ms ease;
+    }
+    .seed-chip:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+    .seed-chip.active { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-soft-border); }
+    .seed-swatch {
+      height: 34px;
+      border-radius: 8px;
+      margin-bottom: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      position: relative;
+    }
+    .seed-name { font-size: 12px; font-weight: 600; color: var(--ink-strong); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .seed-hex { font-family: var(--f-mono); font-size: 10.5px; color: var(--ink-muted); display: block; }
+
+    .swatch-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 520px) { .swatch-row { grid-template-columns: 1fr; } }
+    .swatch-card {
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 140ms ease;
+    }
+    .swatch-card:hover { border-color: var(--accent-soft-border); }
+    .swatch-pill {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .swatch-meta { min-width: 0; }
+    .swatch-meta strong { display: block; font-size: 12.5px; color: var(--ink-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .swatch-meta code { font-family: var(--f-mono); font-size: 11px; color: var(--ink-muted); }
+
+    /* 壁纸色卡 */
+    .wp-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 960px) { .wp-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 560px) { .wp-grid { grid-template-columns: repeat(2, 1fr); } }
+    .wp-card {
+      border-radius: var(--r-md);
+      height: 92px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      position: relative;
+      overflow: hidden;
+    }
+    .wp-card strong { font-size: 12.5px; font-weight: 600; position: relative; z-index: 1; }
+    .wp-card span { font-family: var(--f-mono); font-size: 10.5px; opacity: 0.78; position: relative; z-index: 1; }
+
+    /* ==================== 排版标尺与正反对比 ==================== */
+    .type-row {
+      display: grid;
+      grid-template-columns: 142px 118px 1fr;
+      gap: 12px;
+      align-items: baseline;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .type-row:last-child { border-bottom: none; }
+    @media (max-width: 720px) { .type-row { grid-template-columns: 1fr; gap: 4px; } }
+    .type-token { font-family: var(--f-mono); font-size: 12px; color: var(--accent); }
+    .type-spec { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-muted); }
+
+    .compare-box {
+      border-radius: var(--r-md);
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      background: var(--obsidian-l1);
+    }
+    .compare-box.good { border-color: rgba(74, 222, 128, 0.35); }
+    .compare-box.bad { border-color: rgba(248, 113, 113, 0.38); }
+    .badge-verdict {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: var(--r-pill);
+      margin-bottom: 10px;
+    }
+    .badge-verdict.good { background: rgba(74, 222, 128, 0.14); color: var(--success); border: 1px solid rgba(74, 222, 128, 0.34); }
+    .badge-verdict.bad { background: rgba(248, 113, 113, 0.14); color: var(--error-strong); border: 1px solid rgba(248, 113, 113, 0.34); }
+
+    /* ==================== 间距与圆角 ==================== */
+    .spacing-list { display: flex; flex-direction: column; gap: 10px; }
+    .spacing-row { display: grid; grid-template-columns: 140px 56px 1fr; gap: 12px; align-items: center; }
+    .spacing-bar-wrap { height: 22px; display: flex; align-items: center; }
+    .spacing-bar {
+      height: 12px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-soft-border));
+      border: 1px solid var(--accent-border);
+    }
+    .radius-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 900px) { .radius-grid { grid-template-columns: repeat(3, 1fr); } }
+    .radius-sample {
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+    .radius-box {
+      width: 54px;
+      height: 38px;
+      background: var(--accent-soft-bg);
+      border: 1.5px solid var(--accent-border);
+    }
+
+    /* ==================== 方案 C 按钮（真实复刻 InfinityButtons.kt） ==================== */
+    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .inf-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 42px;
+      padding: 6px 16px;
+      border-radius: var(--r-pill);
+      font: 500 14px/1.2 var(--f-sans);
+      white-space: nowrap;
+      cursor: pointer;
+      position: relative;
+      border: 1px solid transparent;
+      transition: transform 60ms cubic-bezier(0.05, 0.7, 0.1, 1), border-color 150ms ease, filter 150ms ease;
+    }
+    .inf-btn:active:not(:disabled) { transform: scale(0.975); }
+    .inf-btn:disabled {
+      cursor: not-allowed;
+      background: rgba(255, 255, 255, 0.06) !important;
+      border-color: rgba(255, 255, 255, 0.10) !important;
+      color: var(--ink-subtle) !important;
+      box-shadow: none !important;
+    }
+    [data-theme="light"] .inf-btn:disabled {
+      background: rgba(27, 27, 30, 0.07) !important;
+      border-color: rgba(27, 27, 30, 0.10) !important;
+    }
+    .inf-btn.compact { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+    .inf-btn.large { min-height: 46px; padding: 6px 18px; font-size: 14.5px; }
+
+    /* 7 变体（暗色黑曜石光轨） */
+    .inf-btn.primary {
+      background: linear-gradient(180deg, color-mix(in srgb, #191c26 64%, var(--accent) 36%), color-mix(in srgb, #0a0b0f 78%, var(--accent) 22%));
+      border-color: var(--accent-border);
+      color: var(--accent-ink);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 58%, #ffffff 42%);
+    }
+    [data-theme="light"] .inf-btn.primary {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 93%, #ffffff 7%), color-mix(in srgb, var(--accent) 90%, #000000 10%));
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
+    }
+    .inf-btn.accent-surface {
+      background: linear-gradient(180deg, color-mix(in srgb, #191c26 84%, var(--accent) 16%), color-mix(in srgb, #0a0b0f 91%, var(--accent) 9%));
+      border-color: var(--accent-soft-border);
+      color: color-mix(in srgb, var(--accent) 78%, #ffffff 22%);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 38%, transparent);
+    }
+    [data-theme="light"] .inf-btn.accent-surface {
+      background: var(--accent-soft-bg);
+      color: var(--accent);
+      box-shadow: none;
+    }
+    .inf-btn.surface {
+      background: linear-gradient(180deg, var(--obsidian-l2-chip), var(--obsidian-l2));
+      border-color: var(--line-strong);
+      color: var(--ink-strong);
+      box-shadow: inset 0 1px 0 var(--glint);
+    }
+    .inf-btn.outline {
+      background: transparent;
+      border-color: rgba(255, 255, 255, 0.22);
+      color: var(--ink-strong);
+    }
+    [data-theme="light"] .inf-btn.outline { border-color: rgba(70, 70, 79, 0.36); }
+    .inf-btn.subtle {
+      background: rgba(255, 255, 255, 0.045);
+      border-color: rgba(255, 255, 255, 0.10);
+      color: var(--ink);
+    }
+    [data-theme="light"] .inf-btn.subtle {
+      background: rgba(27, 27, 30, 0.045);
+      border-color: rgba(70, 70, 79, 0.22);
+    }
+    .inf-btn.destructive {
+      background: linear-gradient(180deg, color-mix(in srgb, #191c26 66%, var(--error-strong) 34%), color-mix(in srgb, #0a0b0f 80%, var(--error-strong) 20%));
+      border-color: color-mix(in srgb, var(--error-strong) 82%, transparent);
+      color: #ffecea;
+      box-shadow: inset 0 1px 0 rgba(255, 210, 204, 0.55);
+    }
+    [data-theme="light"] .inf-btn.destructive {
+      background: linear-gradient(180deg, #c62828, #a61515);
+      color: #ffffff;
+    }
+    .inf-btn.destructive-surface {
+      background: linear-gradient(180deg, color-mix(in srgb, #191c26 87%, var(--error-strong) 13%), color-mix(in srgb, #0a0b0f 92%, var(--error-strong) 8%));
+      border-color: color-mix(in srgb, var(--error-strong) 40%, transparent);
+      color: var(--error);
+    }
+    [data-theme="light"] .inf-btn.destructive-surface {
+      background: rgba(186, 26, 26, 0.08);
+      color: #ba1a1a;
+    }
+    .inf-icon-btn {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      min-height: 40px;
+      border-radius: 50%;
+    }
+
+    /* 分段控件 */
+    .segmented {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: var(--r-pill);
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .seg-item {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font: 500 13px/1 var(--f-sans);
+      padding: 8px 14px;
+      border-radius: var(--r-pill);
+      cursor: pointer;
+      transition: all 160ms ease;
+    }
+    .seg-item.active {
+      background: var(--obsidian-l3-sel);
+      color: var(--ink-strong);
+      border-color: var(--accent-soft-border);
+      box-shadow: inset 0 1px 0 var(--glint);
+    }
+
+    /* 通知胶囊与状态条 */
+    .notice-sample {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 16px 7px 10px;
+      min-height: 44px;
+      border-radius: 24px;
+      background: var(--obsidian-l1);
+      border: 1px solid var(--line-strong);
+      overflow: hidden;
+      box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.6);
+    }
+    .notice-sample::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(120px 64px at 26px 50%, var(--n-glow), transparent 72%);
+      pointer-events: none;
+    }
+    .notice-sample::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; top: 0; height: 18px;
+      background: linear-gradient(180deg, var(--glint), transparent);
+      pointer-events: none;
+    }
+    .notice-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+    }
+    .notice-text {
+      position: relative;
+      z-index: 1;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-strong);
+    }
+
+    /* Phase 2 候选控件对比 */
+    .field-md3 {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 4px;
+      border: 1.5px solid #6b6b78;
+      background: transparent;
+      color: var(--ink);
+      font: 400 14px/1.4 var(--f-sans);
+    }
+    .field-inf {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--line-strong);
+      background: linear-gradient(180deg, var(--obsidian-l1), var(--obsidian-l2-chip));
+      color: var(--ink-strong);
+      font: 400 14px/1.4 var(--f-sans);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+      outline: none;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .field-inf:focus {
+      border-color: var(--accent-border);
+      box-shadow: 0 0 0 3px var(--accent-soft-bg), inset 0 1px 0 var(--glint);
+    }
+
+    .inf-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      border: 1px solid var(--line-strong);
+      background: var(--obsidian-l2-chip);
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+    .inf-chip.selected {
+      background: linear-gradient(180deg, color-mix(in srgb, #191c26 74%, var(--accent) 26%), color-mix(in srgb, #0a0b0f 86%, var(--accent) 14%));
+      border-color: var(--accent-border);
+      color: var(--accent-ink);
+      box-shadow: inset 0 1px 0 var(--glint);
+    }
+    [data-theme="light"] .inf-chip.selected {
+      background: var(--accent-soft-bg);
+      color: var(--accent);
+    }
+    .inf-progress-track {
+      height: 6px;
+      border-radius: var(--r-pill);
+      background: var(--obsidian-l1-chip);
+      border: 0.5px solid var(--line);
+      overflow: hidden;
+    }
+    .inf-progress-fill {
+      height: 100%;
+      width: 68%;
+      border-radius: var(--r-pill);
+      background: linear-gradient(90deg, var(--accent-mid), var(--accent));
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* ==================== 特殊效果实时实验室 ==================== */
+    .lab-stage {
+      position: relative;
+      border-radius: var(--r-lg);
+      min-height: 290px;
+      border: 1px solid var(--line-strong);
+      overflow: hidden;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(45% 65% at 22% 30%, rgba(59, 130, 246, 0.52), transparent 68%),
+        radial-gradient(42% 60% at 78% 28%, rgba(45, 212, 191, 0.42), transparent 65%),
+        radial-gradient(50% 62% at 54% 88%, rgba(168, 85, 247, 0.42), transparent 65%),
+        #060913;
+    }
+    .lab-bg-content {
+      position: absolute;
+      inset: 14px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      opacity: 0.92;
+      pointer-events: none;
+    }
+    .lab-bg-bubble {
+      border-radius: 16px;
+      padding: 12px;
+      background: rgba(16, 22, 36, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #dce8ff;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .lab-glass-overlay {
+      position: relative;
+      z-index: 2;
+      border-radius: 20px;
+      padding: 18px 20px;
+      background: rgba(5, 5, 8, var(--glass-alpha));
+      backdrop-filter: blur(var(--blur-px)) saturate(var(--glass-sat));
+      -webkit-backdrop-filter: blur(var(--blur-px)) saturate(var(--glass-sat));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 18px 42px -18px rgba(0, 0, 0, 0.75);
+      color: #f3f6fc;
+      margin-top: auto;
+    }
+    .lab-glass-overlay.ambient {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background: #070709;
+    }
+    .slider-group { display: flex; flex-direction: column; gap: 12px; }
+    .slider-row { display: grid; grid-template-columns: 112px 1fr 56px; gap: 10px; align-items: center; font-size: 12.5px; }
+    .slider-row input[type="range"] { accent-color: var(--accent); width: 100%; }
+
+    /* 极光浮岛 + 环境光浸润舞台 */
+    .aurora-stage {
+      position: relative;
+      border-radius: var(--r-lg);
+      background: #030408;
+      border: 1px solid var(--line-strong);
+      min-height: 290px;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 1fr 180px;
+      gap: 16px;
+      align-items: end;
+      overflow: hidden;
+    }
+    @media (max-width: 680px) { .aurora-stage { grid-template-columns: 1fr; } }
+    .composer-island {
+      position: relative;
+      border-radius: 24px;
+      padding: 14px 16px;
+      background: rgba(7, 8, 12, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f2f5fa;
+      z-index: 2;
+    }
+    .composer-island::before {
+      content: "";
+      position: absolute;
+      inset: -1.5px;
+      border-radius: inherit;
+      padding: 1.5px;
+      background: conic-gradient(from var(--aurora-angle), transparent 0deg, var(--island-c1, var(--accent)) 70deg, var(--island-c2, #c5e6ff) 130deg, transparent 190deg, transparent 360deg);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      animation: spinAurora 5.5s linear infinite;
+      pointer-events: none;
+    }
+    .composer-island::after {
+      content: "";
+      position: absolute;
+      inset: -18px;
+      border-radius: 36px;
+      background: radial-gradient(60% 80% at 50% 50%, var(--island-halo, rgba(159, 211, 255, 0.24)), transparent 72%);
+      filter: blur(14px);
+      z-index: -1;
+      pointer-events: none;
+    }
+    .composer-island.idle::before,
+    .composer-island.idle::after { opacity: 0; animation: none; }
+    .composer-island.approval { --island-c1: #ffb95f; --island-c2: #fde68a; --island-halo: rgba(255, 185, 95, 0.26); }
+    .composer-island.error { --island-c1: #f87171; --island-c2: #ffb4ab; --island-halo: rgba(248, 113, 113, 0.34); }
+    @keyframes spinAurora { to { --aurora-angle: 360deg; } }
+
+    .inspector-receiver {
+      position: relative;
+      height: 100%;
+      min-height: 220px;
+      border-radius: 18px;
+      padding: 14px;
+      background: rgba(8, 10, 16, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #d9deea;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .inspector-receiver::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0; width: 100%;
+      background: radial-gradient(150px 140px at 0% 84%, var(--infil-color, rgba(159, 211, 255, 0.32)), transparent 74%);
+      opacity: var(--infil-opacity, 1);
+      transition: opacity 220ms ease;
+      pointer-events: none;
+    }
+    .inspector-receiver::after {
+      content: "";
+      position: absolute;
+      left: 0; top: 38%; bottom: 6%; width: 2px;
+      background: linear-gradient(180deg, transparent, var(--infil-rim, var(--accent)), transparent);
+      opacity: var(--infil-opacity, 1);
+      pointer-events: none;
+    }
+
+    /* ==================== 多形态页面原型 ==================== */
+    .device-frame {
+      border-radius: 26px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      padding: 14px;
+      box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.65);
+      transition: max-width 280ms cubic-bezier(0.05, 0.7, 0.1, 1);
+      margin: 0 auto;
+      width: 100%;
+    }
+    .device-frame.compact { max-width: 390px; }
+    .mock-shell {
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 200px 1fr 240px;
+      min-height: 410px;
+      background: var(--bg);
+      position: relative;
+    }
+    .device-frame.compact .mock-shell { grid-template-columns: 1fr; }
+    .device-frame.compact .mock-rail,
+    .device-frame.compact .mock-inspector { display: none; }
+    @media (max-width: 760px) {
+      .mock-shell { grid-template-columns: 1fr; }
+      .mock-rail, .mock-inspector { display: none; }
+      .lab-bg-content { grid-template-columns: 1fr; }
+      .card { padding: 14px; }
+    }
+    .mock-rail {
+      background: var(--obsidian-l1);
+      border-right: 1px solid var(--line);
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mock-chat {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      background:
+        radial-gradient(70% 50% at 30% 10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 65%),
+        var(--bg);
+    }
+    .mock-topbar {
+      padding: 10px 14px;
+      background: var(--obsidian-topbar);
+      backdrop-filter: blur(18px) saturate(140%);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mock-messages {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .bubble-user {
+      align-self: flex-end;
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 18px 18px 4px 18px;
+      background: var(--accent-soft-bg);
+      border: 1px solid var(--accent-soft-border);
+      color: var(--ink-strong);
+      font-size: 13px;
+    }
+    .tool-card {
+      border-radius: 16px;
+      padding: 12px 14px;
+      background: var(--obsidian-l2);
+      border: 1px solid var(--line);
+      font-size: 12.5px;
+    }
+    .mock-inspector {
+      background: var(--obsidian-l1);
+      border-left: 1px solid var(--line);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 顶部实时 Toast 通知 */
+    .toast-host {
+      position: fixed;
+      top: 74px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+    .toast-host.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .recipe-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    pre.code-block {
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: var(--r-md);
+      background: #06070b;
+      border: 1px solid var(--line);
+      color: #d7e3f7;
+      font: 400 12px/1.6 var(--f-mono);
+      overflow-x: auto;
+      white-space: pre;
+    }
+    [data-theme="light"] pre.code-block { background: #141720; color: #e2eaf8; }
+
+    .footer {
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--ink-subtle);
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- 实时复制与通知体验胶囊（复刻 InfinityNoticeCapsule） -->
+  <div id="toastHost" class="toast-host" role="status" aria-live="polite">
+    <div class="notice-sample" style="--n-glow: rgba(74, 222, 128, 0.24);">
+      <span class="notice-icon" style="background: rgba(74, 222, 128, 0.18); border: 0.5px solid rgba(74, 222, 128, 0.36); color: var(--success);">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </span>
+      <span id="toastText" class="notice-text">已复制设计令牌</span>
+    </div>
+  </div>
+
+  <!-- 顶部毛玻璃导航 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-lockup" href="#brand">
+        <div class="brand-mark">
+          <img src="../../website/public/icon.png" alt="Infinity Deck Icon" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+          <svg style="display:none;" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">Infinity Deck</div>
+          <div class="brand-sub">VISUAL IDENTITY &amp; DESIGN SYSTEM v1.0</div>
+        </div>
+      </a>
+
+      <nav class="nav-links" aria-label="设计系统分节导航">
+        <a href="#brand">品牌材质</a>
+        <a href="#colors">色彩令牌</a>
+        <a href="#typography">字体排版</a>
+        <a href="#layout">间距圆角</a>
+        <a href="#components">控件矩阵</a>
+        <a href="#optical-lab">特效实验</a>
+        <a href="#wireframes">页面原型</a>
+      </nav>
+
+      <div class="theme-switcher" role="group" aria-label="实时视觉主题切换">
+        <button class="theme-pill active" data-set-theme="dark" data-set-accent="ice"><span class="swatch-dot" style="background:#3d9be9"></span>黑曜石冰蓝</button>
+        <button class="theme-pill" data-set-theme="light" data-set-accent="ice"><span class="swatch-dot" style="background:#f5f2f5;border:1px solid #888"></span>云白浅色</button>
+        <button class="theme-pill" data-set-theme="dark" data-set-accent="emerald"><span class="swatch-dot" style="background:#10b981"></span>明亮翡翠</button>
+        <button class="theme-pill" data-set-theme="dark" data-set-accent="rose"><span class="swatch-dot" style="background:#f43f5e"></span>炽焰绯红</button>
+        <button class="theme-pill" data-set-theme="wallpaper" data-set-accent="ice"><span class="swatch-dot" style="background:linear-gradient(135deg,#3b82f6,#2dd4bf)"></span>极夜透膜</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- ==================== 01. 品牌与材质纵深 ==================== -->
+    <section id="brand" class="section">
+      <div class="hero-board">
+        <div>
+          <div class="hero-badge-row">
+            <span class="meta-pill accent">OBSIDIAN OPTICAL DECK</span>
+            <span class="meta-pill">Android Compose + Web Astro 同源</span>
+            <span class="meta-pill">v1.0 · 2026-12-01</span>
+          </div>
+          <h1 class="hero-h1">Infinity Deck<br />视觉与交互宪法大卡</h1>
+          <p class="hero-lead">
+            克制、高密、精确、低眩光的黑曜石光学工作台。以四级黑曜石纵深、冰蓝光轨边界、零实时模糊内嵌控件与严谨 CJK 排版为四大支柱，统一客户端与官网的长期视觉一致性。
+          </p>
+          <div class="tenet-grid">
+            <div class="tenet-item">
+              <div class="tenet-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="5"/></svg></div>
+              <div><strong>零裸文字按钮</strong><span>全部交互按钮具备可见底面或描边边界，统一归口方案 C 光轨体系。</span></div>
+            </div>
+            <div class="tenet-item">
+              <div class="tenet-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7l-8-4Z"/></svg></div>
+              <div><strong>零 Emoji 图标</strong><span>全站图标严禁用 Emoji 替代，统一使用圆角线性/品牌矢量图标。</span></div>
+            </div>
+            <div class="tenet-item">
+              <div class="tenet-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg></div>
+              <div><strong>零实时模糊嵌套</strong><span>仅窗口级外框执行 20dp 高斯折射，内部控件采用零模糊透膜自适应。</span></div>
+            </div>
+            <div class="tenet-item">
+              <div class="tenet-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h12M4 18h8"/></svg></div>
+              <div><strong>高密去套盒排版</strong><span>页脚去框化、行高不传染、禁止主弱次强的字号层级倒挂。</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="vi-specimen">
+          <div class="vi-logo-stage">
+            <div class="vi-app-tile">
+              <img src="../../website/public/icon.png" alt="Infinity Deck App Icon" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+              <svg style="display:none;color:var(--accent);" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/></svg>
+            </div>
+            <div>
+              <div class="vi-wordmark">Infinity Deck</div>
+              <div class="vi-tagline">移动与折叠屏多智能体工作台</div>
+            </div>
+          </div>
+          <div class="vi-kv-row">
+            <div class="vi-kv"><small>DEFAULT SEED</small><span>#3D9BE9 冰蓝</span></div>
+            <div class="vi-kv"><small>DEFAULT SURFACE</small><span>FROSTED 20dp · 1.4×</span></div>
+            <div class="vi-kv"><small>MONO TYPEFACE</small><span>JetBrains Mono NL</span></div>
+            <div class="vi-kv"><small>TOUCH TARGET</small><span>≥ 48dp / 4dp Grid</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">01 · SURFACE ELEVATION LADDER</div>
+          <h2 class="section-title">四级黑曜石纵深阶梯（点击色块复制 Token）</h2>
+        </div>
+        <p class="section-desc">暗色模式摒弃厚重投影，依靠纯黑基底到 L3 悬浮层的精确色阶 + 1dp 边框 + 0.75dp 顶缘镜面高光（obsidianTopGlint）构建层次。</p>
+      </div>
+
+      <div class="grid-4">
+        <div class="surface-tile" data-copy="Color.Black / #000000" style="background:#000000;border:1px solid rgba(255,255,255,0.12);color:#e5e1e4;">
+          <span class="surface-tag" style="background:rgba(255,255,255,0.08);color:#c7c4d7;">L0 · 纯黑画布</span>
+          <div>
+            <div class="mono" style="font-size:15px;font-weight:650;color:#fff;">#000000 / #131315</div>
+            <div style="font-size:12px;color:#9a9ea8;margin-top:4px;">OLED 纯黑背景 · 页面最底层画布</div>
+          </div>
+        </div>
+        <div class="surface-tile" data-copy="InfinityObsidianSolidContainer (#070709)" style="background:#070709;border:1px solid rgba(255,255,255,0.13);box-shadow:inset 0 1px 0 rgba(255,255,255,0.14);color:#e5e1e4;">
+          <span class="surface-tag" style="background:#111217;color:#9fd3ff;border:1px solid rgba(255,255,255,0.08);">L1 · 固定面板</span>
+          <div>
+            <div class="mono" style="font-size:15px;font-weight:650;color:#fff;">#070709 <span style="font-size:11px;color:#8c93a6;">chip #111217</span></div>
+            <div style="font-size:12px;color:#9a9ea8;margin-top:4px;">固定分栏检视器 · 底部弹层 · 省电实底</div>
+          </div>
+        </div>
+        <div class="surface-tile" data-copy="InfinityObsidianDialogContainer (#0A0B0F)" style="background:#0a0b0f;border:1px solid rgba(255,255,255,0.15);box-shadow:inset 0 1px 0 rgba(255,255,255,0.18);color:#e5e1e4;">
+          <span class="surface-tag" style="background:#13151c;color:#9fd3ff;border:1px solid rgba(255,255,255,0.10);">L2 · 对话与内联卡</span>
+          <div>
+            <div class="mono" style="font-size:15px;font-weight:650;color:#fff;">#0A0B0F <span style="font-size:11px;color:#8c93a6;">chip #13151C</span></div>
+            <div style="font-size:12px;color:#9a9ea8;margin-top:4px;">确认弹窗 · Popover · 工具与审批卡</div>
+          </div>
+        </div>
+        <div class="surface-tile" data-copy="InfinityObsidianMenuContainer (#0E1016)" style="background:#0e1016;border:1px solid rgba(255,255,255,0.18);box-shadow:inset 0 1px 0 rgba(255,255,255,0.22);color:#e5e1e4;">
+          <span class="surface-tag" style="background:#191c26;color:#9fd3ff;border:1px solid rgba(159,211,255,0.34);">L3 · 悬浮菜单</span>
+          <div>
+            <div class="mono" style="font-size:15px;font-weight:650;color:#fff;">#0E1016 <span style="font-size:11px;color:#8c93a6;">sel #191C26</span></div>
+            <div style="font-size:12px;color:#9a9ea8;margin-top:4px;">下拉菜单 · 附件弹层 · 按钮渐变顶端</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 02. 色彩与设计令牌 ==================== -->
+    <section id="colors" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">02 · COLOR SYSTEM &amp; SEEDS</div>
+          <h2 class="section-title">主色种子、语义色板与程序化壁纸</h2>
+        </div>
+        <p class="section-desc">业务代码零裸色硬编码。点击下方任意预设种子可实时预览全页强调色并复制色值。</p>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">11 枚预设主色种子（InfinityPresetColors · 点击即时预览并复制）</h3>
+        <p class="card-sub" style="margin-bottom:14px;">支持柔和（TONAL_SPOT 默认）、标准（FIDELITY）与明亮（BRIGHT 锁定色相）三档 HCT 算法。</p>
+        <div class="seed-strip" id="seedStrip"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title">领域语义色 &amp; 信号三灯（InfinityDomainColors）</h3>
+          <p class="card-sub" style="margin-bottom:14px;">信号灯三色（signalOn / Pending / Down）永不随系统动态取色偏移。</p>
+          <div class="swatch-row">
+            <div class="swatch-card" data-copy="#4ADE80 / domain.success"><div class="swatch-pill" style="background:#4ade80"></div><div class="swatch-meta"><strong>Success / RAG Ready</strong><code>#4ADE80 · L:#146C2E</code></div></div>
+            <div class="swatch-card" data-copy="#FFB95F / domain.warning"><div class="swatch-pill" style="background:#ffb95f"></div><div class="swatch-meta"><strong>Warning / Proxy</strong><code>#FFB95F · L:#825500</code></div></div>
+            <div class="swatch-card" data-copy="#AFC6FF / domain.info"><div class="swatch-pill" style="background:#afc6ff"></div><div class="swatch-meta"><strong>Info / Indexing</strong><code>#AFC6FF · L:#385D98</code></div></div>
+            <div class="swatch-card" data-copy="#F87171 / domain.ragError"><div class="swatch-pill" style="background:#f87171"></div><div class="swatch-meta"><strong>Error / Destructive</strong><code>#F87171 · L:#BA1A1A</code></div></div>
+            <div class="swatch-card" data-copy="#4ADE80 / signalOn"><div class="swatch-pill" style="background:#4ade80;border-radius:50%"></div><div class="swatch-meta"><strong>Signal On（固定）</strong><code>#4ADE80 · L:#22C55E</code></div></div>
+            <div class="swatch-card" data-copy="#FACC15 / signalPending"><div class="swatch-pill" style="background:#facc15;border-radius:50%"></div><div class="swatch-meta"><strong>Signal Pending（固定）</strong><code>#FACC15 · L:#F59E0B</code></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">语法高亮 6 色 &amp; 知识图谱 8 实体色</h3>
+          <p class="card-sub" style="margin-bottom:14px;">代码块与原生 Canvas 知识图谱实体节点的深色基准色表。</p>
+          <div class="swatch-row">
+            <div class="swatch-card" data-copy="#D8B4FE / codeKeyword"><div class="swatch-pill" style="background:#d8b4fe"></div><div class="swatch-meta"><strong>Keyword</strong><code>#D8B4FE</code></div></div>
+            <div class="swatch-card" data-copy="#93C5FD / codeDeclaration"><div class="swatch-pill" style="background:#93c5fd"></div><div class="swatch-meta"><strong>Declaration</strong><code>#93C5FD</code></div></div>
+            <div class="swatch-card" data-copy="#6EE7B7 / codeFunction"><div class="swatch-pill" style="background:#6ee7b7"></div><div class="swatch-meta"><strong>Function</strong><code>#6EE7B7</code></div></div>
+            <div class="swatch-card" data-copy="#FDE68A / codeLiteral"><div class="swatch-pill" style="background:#fde68a"></div><div class="swatch-meta"><strong>Literal</strong><code>#FDE68A</code></div></div>
+            <div class="swatch-card" data-copy="#F6A08F / KG Person"><div class="swatch-pill" style="background:#f6a08f;border-radius:50%"></div><div class="swatch-meta"><strong>KG · 人物 / 组织</strong><code>#F6A08F · #81C995</code></div></div>
+            <div class="swatch-card" data-copy="#5CC8C8 / KG Place"><div class="swatch-pill" style="background:#5cc8c8;border-radius:50%"></div><div class="swatch-meta"><strong>KG · 地点 / 概念</strong><code>#5CC8C8 · #C58AF9</code></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">6 套零体积程序化聊天壁纸预设（Color.kt / ChatWallpaperCanvas.kt）</h3>
+        <p class="card-sub" style="margin-bottom:14px;">Canvas 实时绘制，零包体增量，支持暗/浅双色与折叠屏内外屏独立构图。</p>
+        <div class="wp-grid">
+          <div class="wp-card" style="background:radial-gradient(circle at 20% 20%,rgba(59,130,246,.7),transparent 65%),radial-gradient(circle at 80% 35%,rgba(45,212,191,.55),transparent 60%),radial-gradient(circle at 50% 90%,rgba(124,58,237,.5),transparent 60%),#060913;color:#f2f6ff;"><strong>极夜流光</strong><span>Aurora</span></div>
+          <div class="wp-card" style="background:repeating-radial-gradient(circle at 70% 30%,rgba(148,163,184,.16) 0 1px,transparent 1px 14px),linear-gradient(155deg,#0b0d14,#111522,#090b10);color:#e2e8f0;"><strong>等高地形</strong><span>Topography</span></div>
+          <div class="wp-card" style="background:radial-gradient(circle at 30% 25%,rgba(20,184,166,.55),transparent 62%),radial-gradient(circle at 80% 80%,rgba(15,118,110,.55),transparent 60%),#071316;color:#e6fffa;"><strong>深松静谧</strong><span>Pine</span></div>
+          <div class="wp-card" style="background:radial-gradient(circle at 25% 25%,rgba(217,119,6,.62),transparent 62%),radial-gradient(circle at 80% 80%,rgba(190,24,93,.48),transparent 60%),#120b08;color:#fff4e6;"><strong>琥珀暖光</strong><span>Amber</span></div>
+          <div class="wp-card" style="background:radial-gradient(circle at 60% 20%,rgba(59,130,246,.45),transparent 65%),linear-gradient(180deg,#060e21,#0c1c3d,#050a18);color:#e6f0ff;"><strong>深海微浪</strong><span>Abyss</span></div>
+          <div class="wp-card" style="background:radial-gradient(circle at 25% 25%,rgba(231,201,169,.55),transparent 65%),linear-gradient(155deg,#f7f2ea,#efe7dc,#f6f1ea);color:#3a2e25;border-color:rgba(156,126,99,.35);"><strong>素笺暖纸</strong><span>Paper</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 03. 字体层级与 CJK 排版 ==================== -->
+    <section id="typography" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">03 · TYPOGRAPHY &amp; CJK CONTRACT</div>
+          <h2 class="section-title">字体层级标尺与防倒挂铁律</h2>
+        </div>
+        <p class="section-desc">系统 Sans + 内置 JetBrains Mono NL；界面文本默认严格避头尾换行，实时数字强制 tnum 等宽对齐。</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title">InfinityTypography 字号阶梯</h3>
+          <div class="type-row"><span class="type-token">headlineLarge</span><span class="type-spec">24sp / 36sp · 700</span><span style="font-size:24px;font-weight:700;color:var(--ink-strong);line-height:1.25;">连接你的智能工作台</span></div>
+          <div class="type-row"><span class="type-token">headlineMedium</span><span class="type-spec">20sp / 32sp · 600</span><span style="font-size:20px;font-weight:600;color:var(--ink-strong);line-height:1.3;">远程存储与传输管理</span></div>
+          <div class="type-row"><span class="type-token">titleMedium</span><span class="type-spec">16sp / 24sp · 500</span><span style="font-size:16px;font-weight:500;color:var(--ink-strong);">外观与聊天壁纸工作室</span></div>
+          <div class="type-row"><span class="type-token">titleSmall</span><span class="type-spec">14sp / 20sp · 500</span><span style="font-size:14px;font-weight:500;color:var(--ink-strong);">海外服务建议配合代理</span></div>
+          <div class="type-row"><span class="type-token">bodyMedium</span><span class="type-spec">14sp / 20sp · 400</span><span style="font-size:14px;color:var(--ink);">标准对话与卡片说明正文，排满行宽且严格避头尾。</span></div>
+          <div class="type-row"><span class="type-token">bodySmall</span><span class="type-spec">13sp / 18sp · 400</span><span style="font-size:13px;color:var(--ink-muted);">将自动走内置或系统代理 · 列表副标题与页脚注记</span></div>
+          <div class="type-row"><span class="type-token">labelMedium / Small</span><span class="type-spec">12sp · 11sp · 500</span><span style="font-size:12px;font-weight:500;color:var(--accent);">状态徽章 · 仅限短标签，严禁作卡片主标题</span></div>
+          <div class="type-row"><span class="type-token">InfinityMonospace</span><span class="type-spec">JetBrains Mono NL</span><span class="mono" style="font-size:13px;color:var(--ink-strong);">sha256: 5aa2981a… · 0/13 · 951 ms</span></div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="card">
+            <h3 class="card-title">层级防倒挂铁律（正反对比）</h3>
+            <p class="card-sub" style="margin-bottom:12px;">卡片内副标题/说明字号严禁大于上方主标题字号。</p>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div class="compare-box good">
+                <span class="badge-verdict good">推荐 · titleSmall 14sp + bodySmall 13sp</span>
+                <div style="font-size:14px;font-weight:600;color:var(--ink-strong);">海外服务建议配合代理</div>
+                <div style="font-size:13px;color:var(--ink-muted);margin-top:3px;">将自动走内置或系统代理</div>
+              </div>
+              <div class="compare-box bad">
+                <span class="badge-verdict bad">禁止 · labelMedium 12sp 标题 &lt; bodySmall 13sp 说明</span>
+                <div style="font-size:12px;font-weight:500;color:var(--ink-muted);">海外服务建议配合代理（标题偏小，视觉层级倒挂）</div>
+                <div style="font-size:13.5px;color:var(--ink-strong);margin-top:3px;">将自动走内置或系统代理（副标题反而抢占视觉重心）</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">CJK 三策略与防孤字保护</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
+              <div class="vi-kv"><small>keepCjkTailTogether()</small><span>951&nbsp;ms 单位不拆行<br/>句尾双汉字防单字孤行</span></div>
+              <div class="vi-kv"><small>breakableIdentifier()</small><span class="mono" style="font-size:11.5px;">/mnt/fnos/docs/v0.87.3<br/>仅在分隔符后断行</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 04. 间距网格与圆角家族 ==================== -->
+    <section id="layout" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">04 · SPACING GRID &amp; SEMANTIC RADII</div>
+          <h2 class="section-title">4dp 间距标尺与语义圆角家族</h2>
+        </div>
+        <p class="section-desc">消除双重 SectionGap（48dp 断层）与散落圆角，所有触控热区下限严格 ≥ 48dp。</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title">InfinitySpacing 核心标尺</h3>
+          <div class="spacing-list" style="margin-top:14px;">
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">XSmall</span><span class="mono" style="font-size:12px;">4dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:16px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">Small</span><span class="mono" style="font-size:12px;">8dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:32px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">Medium</span><span class="mono" style="font-size:12px;">12dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:48px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">Large / Horizontal</span><span class="mono" style="font-size:12px;">16dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:64px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">ChatHorizontal</span><span class="mono" style="font-size:12px;">20dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:80px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">SectionGap</span><span class="mono" style="font-size:12px;">24dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:96px"></div></div></div>
+            <div class="spacing-row"><span class="mono" style="font-size:12px;color:var(--accent);">XXLarge</span><span class="mono" style="font-size:12px;">32dp</span><div class="spacing-bar-wrap"><div class="spacing-bar" style="width:128px"></div></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">语义圆角家族（InfinityShapeTokens）</h3>
+          <p class="card-sub" style="margin-bottom:14px;">由内到外逐级放大，形成“外圆润、内利落”的光学包裹节奏。</p>
+          <div class="radius-grid">
+            <div class="radius-sample"><div class="radius-box" style="border-radius:4px"></div><strong class="mono" style="font-size:12px;">4dp</strong><span style="font-size:11px;color:var(--ink-muted);">XSmall<br/>徽章/轨道</span></div>
+            <div class="radius-sample"><div class="radius-box" style="border-radius:8px"></div><strong class="mono" style="font-size:12px;">8dp</strong><span style="font-size:11px;color:var(--ink-muted);">Small<br/>芯片/方砖</span></div>
+            <div class="radius-sample"><div class="radius-box" style="border-radius:12px"></div><strong class="mono" style="font-size:12px;">12dp</strong><span style="font-size:11px;color:var(--ink-muted);">Medium<br/>输入/状态条</span></div>
+            <div class="radius-sample"><div class="radius-box" style="border-radius:16px"></div><strong class="mono" style="font-size:12px;">16dp</strong><span style="font-size:11px;color:var(--ink-muted);">Large<br/>卡片/气泡</span></div>
+            <div class="radius-sample"><div class="radius-box" style="border-radius:24px"></div><strong class="mono" style="font-size:12px;">24dp</strong><span style="font-size:11px;color:var(--ink-muted);">XLarge<br/>弹窗/胶囊</span></div>
+            <div class="radius-sample"><div class="radius-box" style="border-radius:999px"></div><strong class="mono" style="font-size:12px;">Pill</strong><span style="font-size:11px;color:var(--ink-muted);">Circle<br/>全部按钮</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 05. 按钮与核心组件矩阵 ==================== -->
+    <section id="components" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">05 · COMPONENT SYSTEM &amp; PLAN C BUTTONS</div>
+          <h2 class="section-title">方案 C 微光光轨按钮、通知胶囊与 Phase 2 候选控件</h2>
+        </div>
+        <p class="section-desc">所有按钮均为零实时模糊、可点按缩放 0.975×、内嵌毛玻璃面板自动透膜。</p>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">InfinityButton 7 大语义变体 × 尺寸矩阵（可实际点按测试回弹）</h3>
+        <p class="card-sub" style="margin-bottom:16px;">彻底替代原生 MD3 按钮；<code class="mono">Subtle</code> 替代裸文字 <code class="mono">TextButton</code>，满足全站可见边界门禁。</p>
+        <div class="btn-row" style="margin-bottom:14px;">
+          <button class="inf-btn primary" onclick="showToast('触发主行动按钮 · Primary')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            Primary 主行动
+          </button>
+          <button class="inf-btn accent-surface" onclick="showToast('触发强调次按钮 · AccentSurface')">AccentSurface 强调</button>
+          <button class="inf-btn surface" onclick="showToast('触发中性次按钮 · Surface')">Surface 中性</button>
+          <button class="inf-btn outline" onclick="showToast('触发描边次按钮 · Outline')">Outline 描边</button>
+          <button class="inf-btn subtle" onclick="showToast('触发轻量有界按钮 · Subtle')">Subtle 有界轻钮</button>
+          <button class="inf-btn destructive" onclick="showToast('触发破坏性主按钮 · Destructive')">Destructive 删除</button>
+          <button class="inf-btn destructive-surface" onclick="showToast('触发破坏性次按钮 · DestructiveSurface')">DestructiveSurface</button>
+          <button class="inf-btn primary" disabled>Disabled 禁用</button>
+        </div>
+        <div class="btn-row">
+          <button class="inf-btn primary compact">Compact 32dp</button>
+          <button class="inf-btn primary">Standard 42dp</button>
+          <button class="inf-btn primary large">Large 46dp</button>
+          <button class="inf-btn surface inf-icon-btn" aria-label="刷新" onclick="showToast('InfinityIconButton · Surface')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5"/></svg>
+          </button>
+          <button class="inf-btn primary inf-icon-btn" aria-label="新建" onclick="showToast('InfinityIconButton · Primary')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <div class="segmented" role="tablist" aria-label="分段滑块示例">
+            <button class="seg-item active" onclick="selectSeg(this)">全部 441</button>
+            <button class="seg-item" onclick="selectSeg(this)">推理 334</button>
+            <button class="seg-item" onclick="selectSeg(this)">对话 107</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title">顶部悬浮通知胶囊（InfinityNoticeCapsule · 4 语义分级）</h3>
+          <p class="card-sub" style="margin-bottom:14px;">独立铺底径向微光 + 18dp 顶缘镜面高光，一次性结果全部走悬浮胶囊不抖动页面。</p>
+          <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;">
+            <div class="notice-sample" style="--n-glow:rgba(74,222,128,0.22);cursor:pointer;" onclick="showToast('连接正常 · 951 ms 延迟')">
+              <span class="notice-icon" style="background:rgba(74,222,128,0.18);border:0.5px solid rgba(74,222,128,0.34);color:var(--success);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="notice-text">连接正常 · 951 ms 延迟</span>
+            </div>
+            <div class="notice-sample" style="--n-glow:rgba(159,211,255,0.22);cursor:pointer;" onclick="showToast('模型目录已是最新')">
+              <span class="notice-icon" style="background:var(--accent-soft-bg);border:0.5px solid var(--accent-soft-border);color:var(--accent);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>
+              <span class="notice-text">模型目录已是最新</span>
+            </div>
+            <div class="notice-sample" style="--n-glow:rgba(255,185,95,0.22);cursor:pointer;" onclick="showToast('已切换至离线缓存预览')">
+              <span class="notice-icon" style="background:rgba(255,185,95,0.18);border:0.5px solid rgba(255,185,95,0.34);color:var(--warning);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+              <span class="notice-text">已切换至离线缓存预览</span>
+            </div>
+            <div class="notice-sample" style="--n-glow:rgba(248,113,113,0.24);cursor:pointer;" onclick="showToast('无法连接 openrouter.ai')">
+              <span class="notice-icon" style="background:rgba(248,113,113,0.18);border:0.5px solid rgba(248,113,113,0.34);color:var(--error-strong);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg></span>
+              <span class="notice-text">无法连接 openrouter.ai</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <h3 class="card-title" style="margin:0;">Phase 2 候选风格化控件（与方案 C 同源）</h3>
+            <span class="meta-pill accent">待 Compose 原型确认</span>
+          </div>
+          <p class="card-sub" style="margin-bottom:14px;">拟替换全站残留 69 处原生 MD3 OutlinedTextField、FilterChip 与 127 处原生进度条。</p>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:5px;">现状 MD3 线框输入（割裂感） vs 候选 Infinity 黑曜石微光凹槽（点击聚焦体验）</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <input class="field-md3" value="sk-or-v1-49a2…" aria-label="MD3 现状输入框" />
+                <input class="field-inf" value="sk-or-v1-49a2…" aria-label="Infinity 候选输入框" />
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:6px;">候选 InfinityChip（光轨选中态，点击切换）</div>
+              <div class="btn-row">
+                <button class="inf-chip selected" onclick="this.classList.toggle('selected')">支持推理</button>
+                <button class="inf-chip selected" onclick="this.classList.toggle('selected')">视觉理解</button>
+                <button class="inf-chip" onclick="this.classList.toggle('selected')">免费模型</button>
+                <button class="inf-chip" onclick="this.classList.toggle('selected')">长上下文</button>
+              </div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
+                <span style="color:var(--ink-muted);">候选微光进度轨（InfinityProgressBar）</span>
+                <span class="mono" style="color:var(--accent);">68% · 441 项</span>
+              </div>
+              <div class="inf-progress-track"><div class="inf-progress-fill"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 06. 特殊视觉效果实时实验室 ==================== -->
+    <section id="optical-lab" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">06 · INTERACTIVE OPTICAL RECIPES LAB</div>
+          <h2 class="section-title">特殊视觉效果实时调参台与代码归档</h2>
+        </div>
+        <p class="section-desc">完整参考实现已按技术栈归档于 docs/design-system/recipes/，支持现场实测高斯模糊与光学浸润参数。</p>
+      </div>
+
+      <div class="grid-2">
+        <!-- 实验室 A：高斯模糊毛玻璃 -->
+        <div class="card" style="display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <h3 class="card-title">01 · 实时高斯模糊毛玻璃（FrostedBackdrop）</h3>
+              <p class="card-sub">默认 20dp 高斯模糊 + 1.4× 饱和度 + #050508 @ 78% 遮罩。</p>
+            </div>
+            <div class="segmented">
+              <button class="seg-item active" onclick="setGlassMode(this, false)">FROSTED 实时折射</button>
+              <button class="seg-item" onclick="setGlassMode(this, true)">AMBIENT 零模糊省电</button>
+            </div>
+          </div>
+
+          <div class="lab-stage">
+            <div class="lab-bg-content">
+              <div class="lab-bg-bubble"><strong>Chat Thread</strong><br/>正在分析本机 Linux 挂载目录并生成 SHA-256 校验报告…</div>
+              <div class="lab-bg-bubble" style="background:rgba(59,130,246,0.30);"><strong>Aurora Preset</strong><br/>冰蓝与青碧流光在背后实时折射</div>
+              <div class="lab-bg-bubble" style="background:rgba(124,58,237,0.30);"><strong>Canvas KG</strong><br/>节点 128 · 关系 314 · 60fps</div>
+            </div>
+            <div id="labGlassPanel" class="lab-glass-overlay">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:14px;">FLOATING_INSPECTOR / 输入浮岛材质层</strong>
+                <span id="labGlassBadge" class="meta-pill accent">blur 20px · alpha 0.78</span>
+              </div>
+              <div style="font-size:12.5px;color:#b8c2d8;">内部所有按钮读取 LocalFrostedChromeMaterial 切为透膜底，零二次模糊。</div>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <label class="slider-row"><span>模糊半径</span><input id="blurSlider" type="range" min="0" max="32" value="20" oninput="updateGlassLab()" /><span id="blurVal" class="mono">20px</span></label>
+            <label class="slider-row"><span>熏黑遮罩</span><input id="alphaSlider" type="range" min="40" max="95" value="78" oninput="updateGlassLab()" /><span id="alphaVal" class="mono">78%</span></label>
+            <label class="slider-row"><span>饱和度补偿</span><input id="satSlider" type="range" min="100" max="180" value="140" oninput="updateGlassLab()" /><span id="satVal" class="mono">140%</span></label>
+          </div>
+        </div>
+
+        <!-- 实验室 B：AGSL 极光环行 + 厚玻璃环境光浸润 -->
+        <div class="card" style="display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <h3 class="card-title">02–03 · 极光环行光晕 × 235dp 环境光浸润</h3>
+              <p class="card-sub">AGSL 弧段光晕照亮 235dp 内相邻毛玻璃切面；空闲态严格零重绘。</p>
+            </div>
+            <div class="segmented">
+              <button class="seg-item active" onclick="setIslandState(this, 'stream')">流式</button>
+              <button class="seg-item" onclick="setIslandState(this, 'approval')">待审批</button>
+              <button class="seg-item" onclick="setIslandState(this, 'error')">出错</button>
+              <button class="seg-item" onclick="setIslandState(this, 'idle')">空闲</button>
+            </div>
+          </div>
+
+          <div class="aurora-stage">
+            <div id="composerIsland" class="composer-island">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span class="mono" style="font-size:11px;color:var(--accent);" id="islandPhaseLabel">STREAM · 42 tok/s · AGSL Halo</span>
+                <span class="mono" style="font-size:11px;color:#8e98ad;">reach ≤ 235dp</span>
+              </div>
+              <div style="font-size:13px;color:#d6dce8;">输入消息或拖拽附件到会话工作区…</div>
+            </div>
+            <div id="inspectorReceiver" class="inspector-receiver">
+              <div style="position:relative;z-index:1;">
+                <div class="mono" style="font-size:10.5px;color:#93a0b8;">本次运行 · 检视器</div>
+                <div style="font-size:12.5px;font-weight:600;color:#fff;margin-top:4px;">厚玻璃受光切面</div>
+                <div style="font-size:11.5px;color:#9ea9be;margin-top:4px;">次表面漫射 + 2dp 切面全内反射亮边</div>
+              </div>
+              <div class="mono" style="font-size:11px;color:var(--accent);position:relative;z-index:1;" id="infilStatus">falloff = 0.84 · 活跃</div>
+            </div>
+          </div>
+
+          <div style="font-size:12px;color:var(--ink-muted);display:flex;gap:12px;flex-wrap:wrap;">
+            <span>归档配方：</span>
+            <a href="recipes/frosted-glass.md" style="color:var(--accent);">frosted-glass.md</a>
+            <a href="recipes/ambient-light-infiltration.md" style="color:var(--accent);">ambient-light-infiltration.md</a>
+            <a href="recipes/aurora-halo-agsl.md" style="color:var(--accent);">aurora-halo-agsl.md</a>
+            <a href="recipes/obsidian-rail-buttons.md" style="color:var(--accent);">obsidian-rail-buttons.md</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 跨技术栈代码速览卡 -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <h3 class="card-title" style="margin:0;">核心特效跨栈代码速览（完整版见 recipes/）</h3>
+          <div class="recipe-tabs">
+            <button class="inf-btn compact surface" onclick="showRecipe('compose', this)">Android Compose 毛玻璃</button>
+            <button class="inf-btn compact outline" onclick="showRecipe('agsl', this)">Android 13 AGSL 光晕</button>
+            <button class="inf-btn compact outline" onclick="showRecipe('css', this)">Web CSS 同源样式</button>
+          </div>
+        </div>
+        <pre id="recipeCode" class="code-block"></pre>
+      </div>
+    </section>
+
+    <!-- ==================== 07. 多形态页面原型 ==================== -->
+    <section id="wireframes" class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">07 · MULTI-FORM-FACTOR PAGE PROTOTYPE</div>
+          <h2 class="section-title">折叠屏内屏展开 vs 外屏竖屏窄栏页面框架</h2>
+        </div>
+        <div class="segmented">
+          <button class="seg-item active" onclick="setFormFactor(this, false)">折叠屏内屏三栏</button>
+          <button class="seg-item" onclick="setFormFactor(this, true)">外屏竖屏窄栏 (360dp)</button>
+        </div>
+      </div>
+
+      <div id="deviceFrame" class="device-frame">
+        <div class="mock-shell">
+          <aside class="mock-rail">
+            <div style="font-size:12px;font-weight:600;color:var(--ink-strong);padding:4px 6px;">会话工作区</div>
+            <div style="padding:9px 10px;border-radius:12px;background:var(--obsidian-l3-sel);border:1px solid var(--accent-soft-border);font-size:12.5px;color:var(--ink-strong);">Infinity 设计系统宪章</div>
+            <div style="padding:9px 10px;border-radius:12px;font-size:12.5px;color:var(--ink-muted);">远程 SFTP 资产归档</div>
+            <div style="padding:9px 10px;border-radius:12px;font-size:12.5px;color:var(--ink-muted);">OpenRouter OAuth 排查</div>
+          </aside>
+
+          <div class="mock-chat">
+            <div class="mock-topbar">
+              <div>
+                <div style="font-size:14px;font-weight:600;color:var(--ink-strong);line-height:1.25;">Infinity 设计系统</div>
+                <div class="mono" style="font-size:11px;color:var(--ink-muted);">Gemini · 128K · 已挂载</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <span class="meta-pill accent">0/13</span>
+                <button class="inf-btn compact surface" style="min-height:30px;padding:0 10px;font-size:12px;">检视</button>
+              </div>
+            </div>
+
+            <div class="mock-messages">
+              <div class="bubble-user">帮我核验全站按钮与毛玻璃表面是否符合视觉宪法。</div>
+              <div class="tool-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <strong style="color:var(--ink-strong);">读取设计令牌与组件清单</strong>
+                  <span class="mono" style="font-size:11px;color:var(--success);">已完成 0:03</span>
+                </div>
+                <div style="color:var(--ink-muted);font-size:12px;">已核验 765 个 UI 文件 · 零内联裸色 · 方案 C 胶囊全覆盖。</div>
+                <div style="margin-top:10px;display:flex;gap:8px;">
+                  <button class="inf-btn compact outline" onclick="showToast('展开完整结果')">完整结果</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="padding:12px 14px;">
+              <div style="border-radius:20px;padding:10px 14px;background:var(--obsidian-glass);backdrop-filter:blur(18px);border:1px solid var(--line-strong);display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:13px;color:var(--ink-muted);">发送指令给智能体…</span>
+                <button class="inf-btn compact primary" onclick="showToast('已模拟发送')">发送</button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="mock-inspector">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:13px;color:var(--ink-strong);">本次运行</strong>
+              <span class="mono" style="font-size:11px;color:var(--accent);">FROSTED 78%</span>
+            </div>
+            <div style="padding:10px;border-radius:12px;background:var(--obsidian-l2-chip);border:1px solid var(--line);font-size:12px;">
+              <div style="color:var(--ink-strong);font-weight:600;margin-bottom:4px;">执行步骤（2）</div>
+              <div style="color:var(--ink-muted);">1. 扫描 ui/theme 令牌<br/>2. 渲染活体组件陈列馆</div>
+            </div>
+            <div style="margin-top:auto;padding:10px;border-radius:12px;background:var(--accent-soft-bg);border:1px solid var(--accent-soft-border);font-size:12px;color:var(--ink-strong);">
+              无框注记 · 悬浮胶囊自动避让左侧栏与检视器居中显示
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div>Infinity Deck Design System v1.0 · 权威正文见 <code class="mono">docs/design-system/DESIGN_SYSTEM.md</code> · 机器令牌见 <code class="mono">tokens.json</code></div>
+      <div class="mono">Android Compose Preview Catalog: DesignSystemCatalogPrototype.kt</div>
+    </footer>
+  </main>
+
+  <script>
+    const PRESET_SEEDS = [
+      { name: "冰蓝（默认）", hex: "#3D9BE9", accent: "#9FD3FF", light: "#1D6EC2" },
+      { name: "靛紫", hex: "#6366F1", accent: "#C0C1FF", light: "#4548C7" },
+      { name: "绯红", hex: "#F43F5E", accent: "#FB7185", light: "#C81E45" },
+      { name: "翡翠", hex: "#10B981", accent: "#34D399", light: "#0C8A60" },
+      { name: "琥珀", hex: "#F59E0B", accent: "#FBBF24", light: "#B45309" },
+      { name: "青碧", hex: "#06B6D4", accent: "#22D3EE", light: "#0E7490" },
+      { name: "星紫", hex: "#8B5CF6", accent: "#C4B5FD", light: "#6D28D9" },
+      { name: "烈橙", hex: "#F97316", accent: "#FB923C", light: "#C2410C" },
+      { name: "松绿", hex: "#14B8A6", accent: "#2DD4BF", light: "#0F766E" },
+      { name: "品红", hex: "#D946EF", accent: "#E879F9", light: "#A21CAF" },
+      { name: "晴空", hex: "#0EA5E9", accent: "#38BDF8", light: "#0369A1" }
+    ];
+
+    const RECIPES = {
+      compose: `// FrostedBackdrop.kt — 20dp 高斯模糊 + 1.4x 饱和度 + 防边缘发白扩采样
+private fun frostedRenderEffect(radiusPx: Float): RenderEffect {
+    val saturate = ColorMatrix().apply { setSaturation(1.4f) }
+    return android.graphics.RenderEffect.createChainEffect(
+        android.graphics.RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(saturate)),
+        android.graphics.RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP),
+    ).asComposeRenderEffect()
+}
+// 写入背景版本必包 Snapshot.withoutReadObservation，避免绘制订阅环路`,
+      agsl: `// ComposerIsland.kt — Android 13+ AGSL 圆角外距离场 + 圆周无接缝 FBM + 8-bit 抖动
+float d = max(roundedBox(p, halfSize / density, radius / density), 0.0);
+float2 ring = float2(cos(an - time * 0.23), sin(an - time * 0.23)) * 1.6;
+float tx = fbm(ring + float2(d * 0.06 - time * 0.35, time * 0.11));
+float fade = 1.0 - smoothstep(16.0, 44.0, d);
+a = clamp(a + (hash(coord) - 0.5) / 255.0 * step(0.002, a), 0.0, 1.0);`,
+      css: `/* website/src/styles/global.css — 熏黑毛玻璃与方案 C 光轨胶囊 */
+.infinity-frosted-panel {
+  background: rgba(5, 5, 8, 0.78);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.infinity-btn--primary {
+  background: linear-gradient(180deg, rgba(135,198,248,.34), rgba(57,121,200,.20)), #0a0b0f;
+  border: 1px solid rgba(135, 198, 248, 0.84);
+}`
+    };
+
+    let toastTimer = null;
+    function showToast(text) {
+      const host = document.getElementById("toastHost");
+      document.getElementById("toastText").textContent = text;
+      host.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => host.classList.remove("show"), 2200);
+    }
+
+    function copyText(val) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).catch(() => {});
+      }
+      showToast("已复制：" + val);
+    }
+
+    // 初始化 11 预设种子卡
+    const seedStrip = document.getElementById("seedStrip");
+    PRESET_SEEDS.forEach((s, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "seed-chip" + (idx === 0 ? " active" : "");
+      btn.innerHTML = `<div class="seed-swatch" style="background:linear-gradient(135deg,${s.hex},${s.accent})"></div><span class="seed-name">${s.name}</span><span class="seed-hex">${s.hex}</span>`;
+      btn.onclick = () => {
+        document.querySelectorAll(".seed-chip").forEach(el => el.classList.remove("active"));
+        btn.classList.add("active");
+        const isLight = document.documentElement.getAttribute("data-theme") === "light";
+        const root = document.documentElement.style;
+        root.setProperty("--seed", s.hex);
+        root.setProperty("--accent", isLight ? s.light : s.accent);
+        root.setProperty("--accent-mid", s.hex);
+        root.setProperty("--accent-border", isLight ? s.light : s.accent);
+        root.setProperty("--accent-soft-bg", s.hex + (isLight ? "1c" : "24"));
+        root.setProperty("--accent-soft-border", s.hex + "6b");
+        root.setProperty("--accent-glow", s.hex + "55");
+        copyText(`${s.name} ${s.hex}`);
+      };
+      seedStrip.appendChild(btn);
+    });
+
+    // 绑定所有静态色卡点击复制
+    document.querySelectorAll("[data-copy]").forEach(el => {
+      el.addEventListener("click", () => copyText(el.getAttribute("data-copy")));
+    });
+
+    // 顶部 5 态主题切换
+    document.querySelectorAll("[data-set-theme]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-set-theme]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        // 清除临时内联种子覆盖，让主题预设干净生效
+        ["--seed","--accent","--accent-mid","--accent-border","--accent-soft-bg","--accent-soft-border","--accent-glow"]
+          .forEach(k => document.documentElement.style.removeProperty(k));
+        document.documentElement.setAttribute("data-theme", btn.getAttribute("data-set-theme"));
+        document.documentElement.setAttribute("data-accent", btn.getAttribute("data-set-accent"));
+        showToast("已切换主题：" + btn.textContent.trim());
+      });
+    });
+
+    function selectSeg(el) {
+      el.parentElement.querySelectorAll(".seg-item").forEach(b => b.classList.remove("active"));
+      el.classList.add("active");
+    }
+
+    function updateGlassLab() {
+      const b = document.getElementById("blurSlider").value;
+      const a = document.getElementById("alphaSlider").value;
+      const s = document.getElementById("satSlider").value;
+      document.getElementById("blurVal").textContent = b + "px";
+      document.getElementById("alphaVal").textContent = a + "%";
+      document.getElementById("satVal").textContent = s + "%";
+      document.documentElement.style.setProperty("--blur-px", b + "px");
+      document.documentElement.style.setProperty("--glass-alpha", (a / 100).toFixed(2));
+      document.documentElement.style.setProperty("--glass-sat", s + "%");
+      document.getElementById("labGlassBadge").textContent = `blur ${b}px · alpha ${(a / 100).toFixed(2)}`;
+    }
+
+    function setGlassMode(btn, ambient) {
+      selectSeg(btn);
+      const panel = document.getElementById("labGlassPanel");
+      panel.classList.toggle("ambient", ambient);
+      document.getElementById("labGlassBadge").textContent = ambient ? "AMBIENT · 零模糊实底 #070709" : `blur ${document.getElementById("blurSlider").value}px · alpha ${(document.getElementById("alphaSlider").value / 100).toFixed(2)}`;
+    }
+
+    function setIslandState(btn, mode) {
+      selectSeg(btn);
+      const island = document.getElementById("composerIsland");
+      const recv = document.getElementById("inspectorReceiver");
+      const label = document.getElementById("islandPhaseLabel");
+      const infil = document.getElementById("infilStatus");
+      island.className = "composer-island" + (mode === "stream" ? "" : " " + mode);
+      if (mode === "idle") {
+        recv.style.setProperty("--infil-opacity", "0");
+        label.textContent = "IDLE · 零逐帧重绘";
+        infil.textContent = "energy = 0.000 · 已跳过绘制";
+      } else if (mode === "approval") {
+        recv.style.setProperty("--infil-opacity", "1");
+        recv.style.setProperty("--infil-color", "rgba(255, 185, 95, 0.34)");
+        recv.style.setProperty("--infil-rim", "#ffb95f");
+        label.textContent = "APPROVAL · 等待确认慢闪";
+        infil.textContent = "falloff = 0.84 · 琥珀漫射";
+      } else if (mode === "error") {
+        recv.style.setProperty("--infil-opacity", "1");
+        recv.style.setProperty("--infil-color", "rgba(248, 113, 113, 0.36)");
+        recv.style.setProperty("--infil-rim", "#f87171");
+        label.textContent = "ERROR · 警示红晕";
+        infil.textContent = "falloff = 0.90 · 红色警示浸润";
+      } else {
+        recv.style.setProperty("--infil-opacity", "1");
+        recv.style.removeProperty("--infil-color");
+        recv.style.removeProperty("--infil-rim");
+        label.textContent = "STREAM · 42 tok/s · AGSL Halo";
+        infil.textContent = "falloff = 0.84 · 活跃";
+      }
+    }
+
+    function setFormFactor(btn, compact) {
+      selectSeg(btn);
+      document.getElementById("deviceFrame").classList.toggle("compact", compact);
+    }
+
+    function showRecipe(key, btn) {
+      document.querySelectorAll(".recipe-tabs button").forEach(b => {
+        b.classList.remove("surface");
+        b.classList.add("outline");
+      });
+      if (btn) {
+        btn.classList.remove("outline");
+        btn.classList.add("surface");
+      }
+      document.getElementById("recipeCode").textContent = RECIPES[key];
+    }
+    showRecipe("compose", document.querySelector(".recipe-tabs button"));
+  </script>
+</body>
+</html>

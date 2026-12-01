@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **建立 Infinity Deck 正式设计系统与可视化 VI 资产归档（[docs/design-system/](docs/design-system/README.md)、[DesignSystemCatalogPrototype.kt](native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/DesignSystemCatalogPrototype.kt)）**：
+  - 落地《视觉与交互宪法》（`docs/design-system/DESIGN_SYSTEM.md`）与 W3C 三层机器可读令牌清单（`docs/design-system/tokens.json`），明确黑曜石四级纵深、默认冰蓝光轨人格、零裸文字按钮、零 Emoji 图标、零实时模糊嵌套、字体防倒挂与 CJK 三策略换行规范，并接入 `AGENTS.md` 与开发指南索引；
+  - 交付零依赖交互式可视化 VI 系统大卡（`docs/design-system/vi-board.html`，支持 5 态主题实时切换、毛玻璃模糊/遮罩/饱和度调参、一键复制令牌与多形态页面框架体验）及 6 份跨技术栈特殊视觉效果代码参考实现（`docs/design-system/recipes/`：高斯模糊毛玻璃、235dp 厚玻璃环境光浸润、AGSL 极光环行光晕、方案 C 零模糊光轨按钮与顶缘高光、离线纯整数 StackBlur 壁纸管线、CJK 排版与动效）；
+  - 在 `src/debug` 新增原生 Compose 活体组件陈列馆与页面原型（`DesignSystemCatalogPrototype.kt`），涵盖基础令牌、生产组件矩阵、折叠屏/外屏大字号页面拼板以及 Phase 2 表单输入框/筛选芯片/进度条风格化候选对比原型。
+
 ## [0.87.5-beta] - 2026-11-30
 
 - **修复内置浏览器截图在「智能体操作中」横幅滑入动画期间触发可见区域变化误报（[BrowserScreenshotCapture.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/browser/BrowserScreenshotCapture.kt)、[AgentBrowserTabScreenshotTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/browser/AgentBrowserTabScreenshotTest.kt)）**：
