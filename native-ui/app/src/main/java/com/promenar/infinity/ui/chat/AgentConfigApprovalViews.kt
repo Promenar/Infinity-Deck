@@ -44,6 +44,7 @@ import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.chat.diff.FieldChange
 import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * `agents_write` 审批卡正文：标题写明操作与对象，其下依次是智能体给出的理由、字段表（旧值 → 新值）、
@@ -126,7 +127,7 @@ internal fun AgentConfigReason(reason: String) {
 private fun AgentConfigFieldTable(fields: List<FieldChange>, op: AgentConfigOp) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("CHAT_APPROVAL_AGENT_FIELDS"),
-        shape = RoundedCornerShape(8.dp),
+        shape = InfinityShapeTokens.Small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column {

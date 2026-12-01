@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private const val MESSAGE_COLLAPSED_LINES = 4
 private const val DETAILS_COLLAPSED_LINES = 6
@@ -49,7 +50,7 @@ internal fun ToolErrorBlock(content: String) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth()
-            .background(colors.error.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+            .background(colors.error.copy(alpha = 0.08f), InfinityShapeTokens.Small)
             .padding(10.dp)
             .testTag("CHAT_TOOL_ERROR"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -68,7 +69,7 @@ internal fun ToolErrorBlock(content: String) {
                     color = colors.error,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.background(colors.error.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                    modifier = Modifier.background(colors.error.copy(alpha = 0.14f), InfinityShapeTokens.XSmall)
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                 )
             }

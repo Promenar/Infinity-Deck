@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -60,6 +59,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 审批卡中 schedule_create 的结构化预览；与工具执行共用参数解析和渠道能力判断。 */
 data class ScheduleApprovalPreview(
@@ -195,7 +195,7 @@ private fun SftpPathLine(label: String, path: String) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, InfinityShapeTokens.Chip)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
@@ -269,7 +269,7 @@ internal fun RemoteMountApprovalBlock(preview: RemoteMountApprovalPreview) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = InfinityShapeTokens.Field,
             color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -412,7 +412,7 @@ internal fun ScheduleApprovalBlock(preview: ScheduleApprovalPreview) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, InfinityShapeTokens.Medium)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
         if (preview.upcoming.isNotEmpty()) {

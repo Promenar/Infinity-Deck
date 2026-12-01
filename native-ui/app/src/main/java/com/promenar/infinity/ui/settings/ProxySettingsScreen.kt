@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -49,10 +48,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -111,6 +108,7 @@ import com.promenar.infinity.data.proxy.ProxyNodeItem
 import com.promenar.infinity.data.proxy.ProxySubscription
 import com.promenar.infinity.data.proxy.ProxyYamlValidation
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityGroupDivider
@@ -127,6 +125,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.UnifiedPromptEditor
@@ -141,6 +140,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal enum class ProxyImportTab { SUBSCRIPTION, URI }
 
@@ -679,7 +679,7 @@ private fun ProxyStatusCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = modifier
@@ -817,7 +817,7 @@ private fun ProxySubscriptionRow(
                     contentDescription = stringResource(R.string.proxy_subscription_refresh_cd),
                 ) {
                     if (refreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -985,7 +985,7 @@ private fun ProxyNodeRow(
     val moveDownLabel = stringResource(R.string.proxy_node_move_down_cd)
     val dragHandleLabel = stringResource(R.string.proxy_node_drag_handle_cd)
     val dragBg = if (domain.isDark) InfinityObsidianDialogChip else scheme.surfaceContainerHighest
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = InfinityShapeTokens.Field
     val canUp = index > 0
     val canDown = index < totalCount - 1
 
@@ -1188,7 +1188,7 @@ private fun ProxyNodeRow(
                 Box(
                     modifier = Modifier
                         .size(width = 34.dp, height = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(InfinityShapeTokens.Chip)
                         .background(
                             if (isDragging) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHighest.copy(alpha = 0f),
                         )
@@ -1343,7 +1343,7 @@ private fun ProxyImportSheet(
             )
 
             if (tab == ProxyImportTab.SUBSCRIPTION) {
-                OutlinedTextField(
+                InfinityTextField(
                     value = subName,
                     onValueChange = {
                         subName = it
@@ -1356,7 +1356,7 @@ private fun ProxyImportSheet(
                     enabled = !importing,
                     modifier = Modifier.fillMaxWidth().testTag(ProxyTags.IMPORT_SUB_NAME),
                 )
-                OutlinedTextField(
+                InfinityTextField(
                     value = subUrl,
                     onValueChange = {
                         subUrl = it
@@ -1370,7 +1370,7 @@ private fun ProxyImportSheet(
                     modifier = Modifier.fillMaxWidth().testTag(ProxyTags.IMPORT_SUB_URL),
                 )
             } else {
-                OutlinedTextField(
+                InfinityTextField(
                     value = uriContent,
                     onValueChange = {
                         uriContent = it

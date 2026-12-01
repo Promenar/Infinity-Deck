@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -195,7 +195,7 @@ internal fun LinuxPackagesContent(state: LinuxPackagesUiState, actions: LinuxPac
                 when {
                     state.searching -> item(key = "searching") {
                         Box(Modifier.fillMaxWidth().padding(InfinitySpacing.Large), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp))
+                            InfinityCircularProgressIndicator(Modifier.size(24.dp))
                         }
                     }
                     searchOnly.isNullOrEmpty() && installed.isEmpty() -> item(key = "search-empty") {
@@ -255,9 +255,9 @@ private fun LinuxPackagesProgress(operation: LinuxPackageOperation?) {
         val step = operation.step
         val total = operation.totalSteps
         if (step != null && total != null && total > 0) {
-            LinearProgressIndicator(progress = { step.toFloat() / total }, modifier = Modifier.fillMaxSize(), drawStopIndicator = {})
+            InfinityLinearProgressIndicator(progress = { step.toFloat() / total }, modifier = Modifier.fillMaxSize())
         } else {
-            LinearProgressIndicator(Modifier.fillMaxSize())
+            InfinityLinearProgressIndicator(Modifier.fillMaxSize())
         }
     }
 }
@@ -309,7 +309,7 @@ private fun LinuxPackageRow(
         // 操作位固定最小宽度，按钮文字切换时行内文字不跟着挤动。
         Box(Modifier.widthIn(min = 96.dp), contentAlignment = Alignment.CenterEnd) { when {
             busyHere -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
                     stringResource(packageBusyLabel(operation!!.action)),
                     style = MaterialTheme.typography.labelLarge,

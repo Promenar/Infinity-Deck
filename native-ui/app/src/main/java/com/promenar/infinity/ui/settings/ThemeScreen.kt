@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -85,6 +84,7 @@ import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.InfinitySchemeStyle
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 fun ThemeScreen(
@@ -362,11 +362,11 @@ private fun ThemeWallpaperEntryRow(
         Box(
             modifier = Modifier
                 .size(width = 40.dp, height = 52.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(InfinityShapeTokens.Chip)
                 .border(
                     width = 0.8.dp,
                     color = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = InfinityShapeTokens.Chip,
                 )
                 .background(if (dark) InfinityObsidianDialogContainer else scheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.components.ExternalFoldersPanel
 import com.promenar.infinity.ui.chat.components.ResourceExplorerViewModel
 import com.promenar.infinity.ui.chat.components.ResourceExplorerWorkspaceMode
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySearchTopBar
 import com.promenar.infinity.ui.common.inspectorTopGap
@@ -234,7 +234,7 @@ private fun ResourceExplorerSessionState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (isLoading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(InfinitySpacing.Medium))
         }
         Text(

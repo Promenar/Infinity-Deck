@@ -39,11 +39,9 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -98,6 +96,8 @@ import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.normalizeLatexDelimiters
 import com.promenar.infinity.ui.common.splitRichSegments
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -108,6 +108,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlin.math.max
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private val StandaloneSeekLineRegex = Regex("""^\s*(?:\[([^\]\n]+)\]\(recording://seek/(\d+)\)\s*)+$""")
 private val SingleSeekLinkRegex = Regex("""\[([^\]\n]+)\]\(recording://seek/(\d+)\)""")
@@ -292,7 +293,7 @@ private fun RecordingRichCardShell(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
@@ -430,7 +431,7 @@ private fun RecordingMermaidPreviewCard(code: String) {
         ) {
             nodes.forEachIndexed { idx, nodeLabel ->
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = InfinityShapeTokens.Chip,
                     color = if (idx == 0) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                     } else {
@@ -470,7 +471,7 @@ private fun RecordingLatexPreviewCard(formula: String) {
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = InfinityShapeTokens.Chip,
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
         ) {
             Text(
@@ -489,7 +490,7 @@ private fun RecordingLatexPreviewCard(formula: String) {
 @Composable
 private fun RecordingInlineLatexPreview(formula: String) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = InfinityShapeTokens.Small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Text(
@@ -611,18 +612,18 @@ internal fun RecordingRichInlineEditor(
         val contentBoxModifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
 
         if (tab == RecordingEditorTab.EDIT) {
-            OutlinedTextField(
+            InfinityTextField(
                 value = draft,
                 onValueChange = onDraftChange,
                 textStyle = InfinityTypography.bodyMedium.copy(fontFamily = InfinityMonospace).forInput(),
                 minLines = 6,
                 maxLines = if (fillHeight) Int.MAX_VALUE else 14,
-                shape = RoundedCornerShape(16.dp),
+                shape = InfinityShapeTokens.Large,
                 modifier = contentBoxModifier,
             )
         } else {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = InfinityShapeTokens.Large,
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = contentBoxModifier,
@@ -808,7 +809,7 @@ internal fun RecordingExportSheetContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(InfinityShapeTokens.Field)
                     .background(MaterialTheme.colorScheme.errorContainer)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -897,7 +898,7 @@ private fun RecordingExportEstimateBox(state: RecordingExportSheetState) {
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -933,7 +934,7 @@ private fun RecordingExportFooterActions(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(
                 text = stringResource(R.string.session_export_running, recordingExportFormatLongLabel(format)),
                 style = InfinityTypography.bodyMedium,
@@ -1138,7 +1139,7 @@ internal fun ProtoRichSummaryWideLightPreview() {
                     )
                     transcripts.forEachIndexed { idx, (time, speaker, text) ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = InfinityShapeTokens.Field,
                             color = if (idx == 1) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                             } else {

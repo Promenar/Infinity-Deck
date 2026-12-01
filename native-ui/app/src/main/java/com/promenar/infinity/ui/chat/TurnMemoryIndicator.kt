@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.chat
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +50,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlinx.coroutines.CancellationException
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal const val TURN_MEMORY_STATUS_TAG = "CHAT_TURN_MEMORY_STATUS"
 internal const val TURN_MEMORY_SHEET_TAG = "CHAT_TURN_MEMORY_SHEET"
@@ -222,7 +222,7 @@ internal fun TurnGraphSheetContent(
             SubsectionTitle(stringResource(R.string.turn_graph_entities_title))
             InfinityTagScrollRow(spacing = 6.dp) {
                 entities.forEach { entity ->
-                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(shape = InfinityShapeTokens.Small, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(
                             entity.name,
                             style = MaterialTheme.typography.bodySmall,

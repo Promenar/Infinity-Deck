@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +63,6 @@ import com.promenar.infinity.domain.storage.ExternalFolderEntry
 import com.promenar.infinity.ui.chat.components.ExternalTextPreview
 import com.promenar.infinity.ui.chat.components.FileTextPreviewPanel
 import com.promenar.infinity.ui.chat.components.decodeExternalTextPreview
-import com.promenar.infinity.ui.common.ConfirmDialog
 import com.promenar.infinity.ui.common.FolderBreadcrumbsBar
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderEntriesList
@@ -72,8 +70,10 @@ import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -258,9 +258,10 @@ private fun KnowledgeWorkspacesSheet(
         )
     }
     deleting?.let { target ->
-        ConfirmDialog(
-            show = true,
-            onDismiss = { deleting = null },
+        InfinityConfirmDialog(
+            title = stringResource(R.string.workspace_kb_delete_title),
+            message = stringResource(R.string.workspace_kb_delete_message, target.displayName),
+            confirmText = stringResource(R.string.workspace_kb_delete),
             onConfirm = {
                 deleting = null
                 scope.launch {
@@ -278,9 +279,9 @@ private fun KnowledgeWorkspacesSheet(
                     }
                 }
             },
-            title = stringResource(R.string.workspace_kb_delete_title),
-            description = stringResource(R.string.workspace_kb_delete_message, target.displayName),
-            confirmLabel = stringResource(R.string.workspace_kb_delete),
+            onCancel = { deleting = null },
+            onDismissRequest = { deleting = null },
+            isDestructive = true,
         )
     }
 }
@@ -553,7 +554,7 @@ internal fun KnowledgeWorkspaceFileContent(
         modifier = Modifier.padding(top = InfinitySpacing.XSmall),
     )
     AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))
+        InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))
     }
     AnimatedContent(
         targetState = notice,

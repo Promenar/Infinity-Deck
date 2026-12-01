@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -34,6 +33,7 @@ import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.ui.common.network.ModelNetworkBadge
 import com.promenar.infinity.ui.common.network.ModelNetworkLightBadge
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 private fun ModelCapability.selectionLabel(): String? = when (this) {
@@ -86,7 +86,7 @@ fun ModelSelectionListItem(
         modifier = modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(InfinityShapeTokens.Field)
             .background(
                 if (selected) {
                     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)

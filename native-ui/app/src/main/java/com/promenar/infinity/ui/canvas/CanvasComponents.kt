@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -82,6 +81,8 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.common.infinityMenuTouch
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 本轮产物区的画布卡：上方灰底预览区里放一张按手机宽度排版后缩小的缩略图，下方一行标题与版本路径。
@@ -106,7 +107,7 @@ fun CanvasCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
     val hasMenu = onOpenLatest != null || onCopySource != null || onRevealInWorkspace != null
-    val shape = RoundedCornerShape(16.dp)
+    val shape = InfinityShapeTokens.Large
     val newer = metadata.currentVersion > version
     Box(modifier = modifier.widthIn(max = 420.dp).fillMaxWidth()) {
         Surface(
@@ -223,7 +224,7 @@ fun CanvasInlineCard(
     previewContent: (@Composable () -> Unit)? = null,
     previewFailed: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = InfinityShapeTokens.Field
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -246,7 +247,7 @@ fun CanvasInlineCard(
                 html = html,
                 previewContent = previewContent,
                 previewFailed = previewFailed,
-                shape = RoundedCornerShape(8.dp),
+                shape = InfinityShapeTokens.Small,
                 compact = true,
                 modifier = Modifier
                     .size(width = 76.dp, height = 52.dp)
@@ -550,7 +551,7 @@ internal fun CanvasLoading() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+        InfinityCircularProgressIndicator(modifier = Modifier.size(28.dp))
         Text(
             text = stringResource(R.string.canvas_loading),
             style = InfinityTypography.bodyMedium,

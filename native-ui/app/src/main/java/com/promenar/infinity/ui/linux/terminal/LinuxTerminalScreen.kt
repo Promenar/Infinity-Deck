@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -65,9 +64,10 @@ import com.promenar.infinity.domain.jobs.BackgroundJobState
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxTerminalLocation
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
-import com.promenar.infinity.ui.common.ConfirmDialog
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -268,17 +268,20 @@ fun LinuxTerminalContent(
         }
     }
 
-    ConfirmDialog(
-        show = confirmClose != null,
-        onDismiss = { confirmClose = null },
-        onConfirm = {
-            confirmClose?.let { onClose(it.key) }
-            confirmClose = null
-        },
-        title = stringResource(R.string.linux_terminal_close_title, confirmClose?.info?.ordinal ?: 0),
-        description = stringResource(R.string.linux_terminal_close_message),
-        confirmLabel = stringResource(R.string.linux_terminal_close_confirm),
-    )
+    confirmClose?.let { target ->
+        InfinityConfirmDialog(
+            title = stringResource(R.string.linux_terminal_close_title, target.info.ordinal),
+            message = stringResource(R.string.linux_terminal_close_message),
+            confirmText = stringResource(R.string.linux_terminal_close_confirm),
+            onConfirm = {
+                onClose(target.key)
+                confirmClose = null
+            },
+            onCancel = { confirmClose = null },
+            onDismissRequest = { confirmClose = null },
+            isDestructive = true,
+        )
+    }
 }
 
 @Composable
@@ -349,7 +352,7 @@ private fun OpeningOrFailed(opening: Boolean, failed: Boolean, onRetry: () -> Un
                 modifier = Modifier.testTag(UiTags.LINUX_TERMINAL_RETRY),
             )
         } else {
-            CircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
+            InfinityCircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
             Text(stringResource(R.string.linux_terminal_opening), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

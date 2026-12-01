@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +57,7 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.linux.settings.linuxBytes
@@ -426,8 +426,8 @@ fun RunModeCheckpointContent(
             is RunModeCheckpointStage.Working -> {
                 Heading(workingTitle(stage), stage.step?.let { stringResource(it) }.orEmpty())
                 val fraction = stage.fraction
-                if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                if (fraction != null) InfinityLinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                else InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             is RunModeCheckpointStage.RepairFailed -> {
                 val repairBody = when {

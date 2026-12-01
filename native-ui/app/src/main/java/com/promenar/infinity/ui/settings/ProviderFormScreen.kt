@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,6 +60,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.infinityPointerHand
@@ -74,7 +74,6 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.testing.UiTags
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -142,6 +141,7 @@ import com.promenar.infinity.ui.common.openExternalBrowserUrl
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberOpenRouterOAuthController
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 预设分组：主流官方云、订阅与聚合网关、本地与自定义。 */
 enum class ProviderPresetCategory(@param:StringRes val titleRes: Int) {
@@ -1250,12 +1250,12 @@ internal fun ProviderFormContent(
                         val scheme = MaterialTheme.colorScheme
                         val deleteLabel = stringResource(R.string.provider_form_delete)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = InfinityShapeTokens.Large,
                             color = scheme.errorContainer.copy(alpha = 0.42f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp, bottom = InfinitySpacing.Large)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(InfinityShapeTokens.Large)
                                 .clickable(role = Role.Button, onClickLabel = deleteLabel, onClick = actions.onDelete)
                                 .infinityPointerHand()
                                 .semantics {
@@ -1561,9 +1561,9 @@ internal fun ProviderPresetIcon(preset: ProviderPreset, selected: Boolean, tileS
     Box(
         modifier = Modifier
             .size(tileSize)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(InfinityShapeTokens.Chip)
             .background(bg)
-            .border(0.5.dp, rim, RoundedCornerShape(10.dp)),
+            .border(0.5.dp, rim, InfinityShapeTokens.Chip),
         contentAlignment = Alignment.Center,
     ) {
         val iconRes = preset.iconRes
@@ -1788,9 +1788,9 @@ private fun ProviderFormOpenRouterOAuthBanner(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(InfinityShapeTokens.Field)
                         .background(scheme.primary.copy(alpha = 0.11f))
-                        .border(0.8.dp, scheme.primary.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .border(0.8.dp, scheme.primary.copy(alpha = 0.28f), InfinityShapeTokens.Field)
                         .padding(12.dp)
                         .testTag("provider_form_openrouter_oauth_card"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1829,9 +1829,9 @@ private fun ProviderFormOpenRouterOAuthBanner(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(InfinityShapeTokens.Field)
                         .background(scheme.surfaceContainerHigh)
-                        .border(0.8.dp, scheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .border(0.8.dp, scheme.primary.copy(alpha = 0.35f), InfinityShapeTokens.Field)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1839,7 +1839,7 @@ private fun ProviderFormOpenRouterOAuthBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = stringResource(
@@ -1892,9 +1892,9 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(InfinityShapeTokens.Field)
                             .background(tint.copy(alpha = 0.10f))
-                            .border(0.8.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .border(0.8.dp, tint.copy(alpha = 0.35f), InfinityShapeTokens.Field)
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1925,9 +1925,9 @@ private fun ProviderFormOpenRouterOAuthBanner(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(InfinityShapeTokens.Field)
                             .background(tint.copy(alpha = 0.10f))
-                            .border(0.8.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .border(0.8.dp, tint.copy(alpha = 0.35f), InfinityShapeTokens.Field)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -2037,7 +2037,7 @@ private fun ProviderFormActionsSection(
                     },
             ) {
                 if (testing) {
-                    CircularProgressIndicator(
+                    InfinityCircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = LocalContentColor.current,
                         strokeWidth = 2.dp,
@@ -2064,7 +2064,7 @@ private fun ProviderFormActionsSection(
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 if (state.isSaving) {
-                    CircularProgressIndicator(
+                    InfinityCircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = LocalContentColor.current,
                         strokeWidth = 2.dp,

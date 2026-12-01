@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.workspace.FolderNameError
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
@@ -49,7 +49,7 @@ internal fun WorkspaceNameDialog(
         confirmButtonModifier = Modifier.testTag("workspace_name_confirm"),
         content = {
             Column {
-                OutlinedTextField(
+                InfinityTextField(
                     value = value,
                     onValueChange = {
                         value = it

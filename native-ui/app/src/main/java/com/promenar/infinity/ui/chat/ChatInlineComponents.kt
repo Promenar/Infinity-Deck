@@ -87,6 +87,7 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * Summary Indicator: A pulsing pill for high-level status (e.g., "Analyzing document structure...")
@@ -100,7 +101,7 @@ fun SummaryIndicator(
         modifier = modifier
             .wrapContentWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
@@ -159,9 +160,9 @@ fun RagOmniIndicator(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(InfinityShapeTokens.Large)
             .clickable(enabled = (!references.isNullOrEmpty() || !kgPaths.isNullOrEmpty())) { showDetailsSheet = true },
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
@@ -194,7 +195,7 @@ fun RagOmniIndicator(
                 if (showProgress) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(4.dp),
+                        shape = InfinityShapeTokens.XSmall,
                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
                     ) {
                         Text(
@@ -266,7 +267,7 @@ fun RagOmniIndicator(
                     items(references) { ref ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = InfinityShapeTokens.Small,
                             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                         ) {
                             Row(
@@ -396,7 +397,7 @@ fun ToolExecutionTimeline(
         modifier = Modifier
             .fillMaxWidth(0.85f)
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
@@ -409,9 +410,9 @@ fun ToolExecutionTimeline(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(InfinityShapeTokens.Chip)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(10.dp)),
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), InfinityShapeTokens.Chip),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -844,7 +845,7 @@ internal fun ApprovalTag(text: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.infinityDomainColors.onWarningContainer,
         maxLines = 1,
         modifier = modifier
-            .background(MaterialTheme.infinityDomainColors.warningContainer, RoundedCornerShape(10.dp))
+            .background(MaterialTheme.infinityDomainColors.warningContainer, InfinityShapeTokens.Chip)
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
@@ -1171,7 +1172,7 @@ internal fun ApprovalTextBlock(text: String, initiallyExpanded: Boolean = false,
     val dark = MaterialTheme.infinityDomainColors.isDark
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = InfinityShapeTokens.Chip,
         color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             0.5.dp,
@@ -1257,7 +1258,7 @@ fun ApprovalCard(
             .padding(vertical = InfinitySpacing.Small)
             .animateContentSize()
             .testTag(UiTags.CHAT_APPROVAL_CARD),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = if (dark) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
@@ -1362,7 +1363,7 @@ private fun ApprovalQueuedCallsSection(
     val dark = MaterialTheme.infinityDomainColors.isDark
     Surface(
         modifier = Modifier.fillMaxWidth().testTag(UiTags.CHAT_APPROVAL_QUEUE_SECTION),
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
@@ -1455,9 +1456,9 @@ private fun ApprovalQueuedCallsSection(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(InfinityShapeTokens.Medium)
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), InfinityShapeTokens.Medium),
                         ) {
                             ApprovalKindBand(call.name, approvalCallWhere(call), call.riskLabel, executionTarget = call.executionTarget)
                             Box(Modifier.padding(12.dp)) { ApprovalCallBody(call, "", pending = false) }

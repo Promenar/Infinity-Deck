@@ -28,10 +28,8 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
@@ -71,6 +71,7 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal enum class RecordingOrganizeTone { Neutral, Running, Warning, Error }
 
@@ -467,7 +468,7 @@ internal fun RecordingOrganizeStatusCard(
     }
     val inlinePrimaryAction = model.footerStatus == null && model.secondaryAction == null && model.primaryAction != null
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = container,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -511,13 +512,11 @@ internal fun RecordingOrganizeStatusCard(
                 }
             }
             model.progress?.let { value ->
-                LinearProgressIndicator(
+                InfinityLinearProgressIndicator(
                     progress = { value },
                     modifier = Modifier.fillMaxWidth().height(4.dp),
                     color = accent,
                     trackColor = scheme.surfaceContainerHighest,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
                 )
             }
             model.note?.let {
@@ -587,7 +586,7 @@ private fun RecordingOrganizeStatusBadge(
         val brandModel = model.engine?.model?.takeIf { it.isNotBlank() }
         when {
             model.spinning -> {
-                CircularProgressIndicator(Modifier.size(36.dp), color = accent, strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.size(36.dp), color = accent, strokeWidth = 2.dp)
                 if (brandModel != null) ModelBrandIcon(brandModel, Modifier.size(18.dp))
             }
             model.icon != null -> Box(

@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -71,6 +70,7 @@ import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.InfinitySnackbarHost
 import com.promenar.infinity.ui.common.SnackbarType
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -242,7 +242,7 @@ private fun OutputPlaceholder(phase: CommandOutputPhase, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
-        if (phase == CommandOutputPhase.LOADING) CircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
+        if (phase == CommandOutputPhase.LOADING) InfinityCircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
         Text(
             text = stringResource(
                 when (phase) {

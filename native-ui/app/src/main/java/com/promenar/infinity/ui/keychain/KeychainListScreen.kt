@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Source
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.keychain.KeychainCategory
 import com.promenar.infinity.domain.keychain.KeychainItem
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityPageSearch
@@ -260,7 +260,7 @@ private fun KeychainFilterRow(
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
         item(key = "all") {
-            FilterChip(
+            InfinityFilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },
                 label = { Text(stringResource(R.string.keychain_filter_chip, stringResource(R.string.keychain_filter_all), total), maxLines = 1) },
@@ -268,7 +268,7 @@ private fun KeychainFilterRow(
             )
         }
         items(categories, key = { it.name }) { category ->
-            FilterChip(
+            InfinityFilterChip(
                 selected = selected == category,
                 onClick = { onSelect(category) },
                 label = { Text(stringResource(R.string.keychain_filter_chip, keychainCategoryShortName(category), counts[category] ?: 0), maxLines = 1) },

@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -294,7 +293,7 @@ fun SecretField(
                 trailingIcon = trailingActions,
             )
         } else {
-            OutlinedTextField(
+            InfinityTextField(
                 value = displayValue,
                 onValueChange = onEdit,
                 modifier = fieldModifier,

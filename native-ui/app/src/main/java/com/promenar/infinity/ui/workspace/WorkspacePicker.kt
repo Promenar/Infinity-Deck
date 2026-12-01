@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,6 +91,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -470,7 +470,7 @@ fun WorkspacePickerContent(
         visible = page != WorkspacePickerPage.Home && (state.loading || state.busy),
         enter = InfinityMotion.expandIn,
         exit = InfinityMotion.shrinkOut,
-    ) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+    ) { InfinityLinearProgressIndicator(Modifier.fillMaxWidth()) }
     // 进入子目录与返回上级按层级方向横向切换；离场页保留自己的列表快照。
     AnimatedContent(
         targetState = state,

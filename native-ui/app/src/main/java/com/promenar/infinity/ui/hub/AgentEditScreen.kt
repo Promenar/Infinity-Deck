@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -45,6 +44,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.rememberLastNonNull
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -211,21 +211,22 @@ fun AgentEditScreen(
         onDismiss = { showPromptHistory = false },
     )
 
-    ConfirmDialog(
-        show = showDeleteConfirm,
-        onDismiss = { showDeleteConfirm = false },
-        onConfirm = {
-            viewModel.deleteAgent(agentId) {
-                showDeleteConfirm = false
-                onNavigateBack()
-            }
-        },
-        title = stringResource(R.string.agent_edit_delete_title),
-        description = agentDeleteMessage(sessionCount),
-        confirmLabel = stringResource(R.string.agent_edit_delete_confirm),
-        confirmColor = MaterialTheme.colorScheme.error,
-        destructive = true
-    )
+    if (showDeleteConfirm) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.agent_edit_delete_title),
+            message = agentDeleteMessage(sessionCount),
+            confirmText = stringResource(R.string.agent_edit_delete_confirm),
+            onConfirm = {
+                viewModel.deleteAgent(agentId) {
+                    showDeleteConfirm = false
+                    onNavigateBack()
+                }
+            },
+            onCancel = { showDeleteConfirm = false },
+            onDismissRequest = { showDeleteConfirm = false },
+            isDestructive = true,
+        )
+    }
 
     com.promenar.infinity.ui.common.InfinityBottomSheet(show = showDefaultParams, onDismiss = { showDefaultParams = false }) {
         AgentDefaultParamsContent(
@@ -329,7 +330,7 @@ fun AgentEditScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(InfinityShapeTokens.Medium)
                                     .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f))
                                     .padding(12.dp),
                             ) {

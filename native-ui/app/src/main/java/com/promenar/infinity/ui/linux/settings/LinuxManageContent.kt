@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,9 +48,11 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 internal fun LinuxManageContent(
@@ -113,7 +114,7 @@ internal fun LinuxManageContent(
                 enabled = state.busy == null,
                 onClick = actions.onRunDiagnostics,
                 trailingContent = if (state.busy == LinuxBusyAction.DIAGNOSTICS) {
-                    { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                    { InfinityCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
                 } else null,
                 modifier = Modifier.testTag(UiTags.LINUX_DIAGNOSTICS),
             )
@@ -132,7 +133,7 @@ internal fun LinuxManageContent(
 private fun LinuxQuickAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.heightIn(min = 72.dp),
     ) {
@@ -190,7 +191,7 @@ private fun LinuxStorageSection(usage: LinuxStorageUsage?, busy: LinuxBusyAction
                 enabled = busy == null && (usage?.cacheBytes ?: 0) > 0,
                 modifier = Modifier.heightIn(min = 40.dp).testTag(UiTags.LINUX_CLEAR_CACHE),
             ) {
-                if (busy == LinuxBusyAction.CLEAR_CACHE) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                if (busy == LinuxBusyAction.CLEAR_CACHE) InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Text(stringResource(R.string.linux_storage_clear_cache), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }

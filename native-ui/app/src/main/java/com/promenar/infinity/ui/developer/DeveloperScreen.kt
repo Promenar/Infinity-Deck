@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
@@ -76,6 +75,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 导航入口：装载最近会话轨迹清单，处理 ADB 调试桥开关与诊断/轨迹分享。 */
 @Composable
@@ -383,10 +383,10 @@ internal fun TraceSessionPickerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(InfinityShapeTokens.Medium)
                             .semantics { this.selected = selected }
                             .clickable(role = Role.RadioButton) { onSelect(summary.sessionId) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = InfinityShapeTokens.Medium,
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent,
                     ) {
                         Column(

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -46,7 +46,7 @@ internal fun FileTextPreviewPanel(
         ) { current ->
             when (current) {
                 ExternalTextPreview.Loading -> Box(Modifier.fillMaxWidth()) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                    InfinityLinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
                 ExternalTextPreview.Failed -> FilePreviewMessage(failedText, error = true)
                 ExternalTextPreview.Binary -> FilePreviewMessage(binaryText)

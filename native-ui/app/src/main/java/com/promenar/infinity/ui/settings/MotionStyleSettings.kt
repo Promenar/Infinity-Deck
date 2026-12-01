@@ -72,6 +72,7 @@ import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.InfinityMotionStyles
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 一个可选样式的名称，以及可选的一句交互提示。 */
 internal data class MotionStyleLabel(@StringRes val name: Int, @StringRes val description: Int? = null)
@@ -195,14 +196,14 @@ private fun <T : Enum<T>> MotionStylePicker(
                 val isSelected = option == selected
                 val text = label(option)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = InfinityShapeTokens.Large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(
                         if (isSelected) 2.dp else 1.dp,
                         if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                     ),
                     modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(InfinityShapeTokens.Large)
                         .selectable(selected = isSelected, role = Role.RadioButton) {
                             haptics.select(isSelected)
                             onSelect(option)
@@ -405,7 +406,7 @@ private fun IndicatorPreview(style: GenerationIndicatorStyle) {
 @Composable
 private fun EmptyChatPreview(style: EmptyChatStyle) {
     Box(
-        Modifier.fillMaxWidth().height(156.dp).padding(8.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().height(156.dp).padding(8.dp).clip(InfinityShapeTokens.Medium)
             .background(MaterialTheme.colorScheme.surface),
     ) {
         if (style == EmptyChatStyle.FLOW) {

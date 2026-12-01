@@ -51,7 +51,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -120,6 +119,7 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 
 private const val OUTCOME_VISIBLE_MS = 4_000L
 /** 读取超过这个时长才显示进度条，常见的毫秒级读取不闪烁。 */
@@ -319,7 +319,7 @@ internal fun LinuxFilesContent(
             LinuxFilesMessages(state, actions, allowGlobalNotice = picker == null)
             LinuxEntriesList(state, actions, Modifier.weight(1f))
             AnimatedVisibility(visible = state.operating, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large))
+                InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large))
             }
             if (picker != null) LinuxPickerBar(state, picker, actions) else LinuxBottomBar(state, actions)
         }
@@ -601,7 +601,7 @@ private fun LinuxEntriesList(state: LinuxFilesUiState, actions: LinuxFilesAction
             exit = fadeOut(tween(InfinityMotion.DurationShort)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small))
+            InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Small))
         }
     }
 }

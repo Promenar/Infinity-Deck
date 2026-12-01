@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,7 +77,7 @@ fun FolderEntriesList(
     dividers: Boolean = false,
 ) = Column(modifier.fillMaxWidth()) {
     AnimatedVisibility(visible = loading, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-        LinearProgressIndicator(
+        InfinityLinearProgressIndicator(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.XSmall),

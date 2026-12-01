@@ -93,6 +93,7 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 fun ProviderListScreen(
@@ -622,7 +623,7 @@ private fun ProviderCard(
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(InfinityShapeTokens.XSmall)
                     .background(scheme.surfaceContainerHighest.copy(alpha = 0.75f))
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             )
@@ -723,9 +724,9 @@ private fun ProviderAvatar(
     Box(
         modifier = Modifier
             .size(ProviderAvatarSize)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .background(bg)
-            .border(0.5.dp, rim, RoundedCornerShape(12.dp)),
+            .border(0.5.dp, rim, InfinityShapeTokens.Medium),
         contentAlignment = Alignment.Center,
     ) {
         if (brand != null) {

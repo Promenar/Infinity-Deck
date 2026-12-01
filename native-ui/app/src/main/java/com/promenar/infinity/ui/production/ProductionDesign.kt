@@ -18,14 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -39,6 +37,7 @@ import kotlin.math.roundToInt
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
 import com.promenar.infinity.ui.common.InfinityPanePresentation
@@ -213,14 +212,11 @@ internal fun ProductionMutedRow(text: String, modifier: Modifier = Modifier) {
 internal fun ProductionProgressBar(progress: Float?, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     if (progress == null) {
-        LinearProgressIndicator(modifier.fillMaxWidth().height(5.dp), strokeCap = StrokeCap.Round, gapSize = 0.dp, trackColor = track)
+        InfinityLinearProgressIndicator(modifier.fillMaxWidth().height(5.dp), trackColor = track)
     } else {
-        LinearProgressIndicator(
+        InfinityLinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
             modifier = modifier.fillMaxWidth().height(5.dp),
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
             trackColor = track,
         )
     }

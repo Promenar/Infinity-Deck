@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal const val PET_LAYER_TAG = "pet_layer"
 
@@ -601,7 +601,7 @@ private fun PetBubble(runtime: PetRuntime) {
     Surface(
         color = MaterialTheme.colorScheme.inverseSurface,
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         shadowElevation = 3.dp,
         modifier = Modifier.petFollow(runtime) { measurable, constraints ->
             val placeable = measurable.measure(Constraints(maxWidth = min(maxWidth, constraints.maxWidth)))

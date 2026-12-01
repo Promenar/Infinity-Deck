@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -88,12 +87,14 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 卡片所处位置：正文中的块级卡片，或工具步骤中沿用缩略图视觉的卡片。 */
 enum class MediaCardStyle { MARKDOWN, TOOL }
 
-private val CardShape = RoundedCornerShape(12.dp)
-private val ToolThumbnailShape = RoundedCornerShape(8.dp)
+private val CardShape = InfinityShapeTokens.Medium
+private val ToolThumbnailShape = InfinityShapeTokens.Small
 private const val DEFAULT_IMAGE_RATIO = 4f / 3f
 private const val DEFAULT_VIDEO_RATIO = 16f / 9f
 
@@ -482,7 +483,7 @@ fun InlineAudioPlayerCard(
     val activePrefix = listOfNotNull(typeLabel, sizeLabel).joinToString(" · ")  // wrap-check: allow 单行显示
     Surface(
         modifier = modifier.widthIn(max = 560.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(
             width = 1.dp,
@@ -685,7 +686,7 @@ fun WorkspaceFileCard(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, InfinityShapeTokens.Small),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -837,7 +838,7 @@ fun WorkspaceMediaLoading(hint: MediaRef?, style: MediaCardStyle, modifier: Modi
             .semantics { contentDescription = loadingText },
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
     }
 }
 

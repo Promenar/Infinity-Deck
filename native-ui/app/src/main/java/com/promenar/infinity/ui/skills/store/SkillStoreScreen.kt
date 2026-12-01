@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -74,6 +73,7 @@ import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.bettboxListGroupItem
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.workspace.WorkspaceTagChip
 import com.promenar.infinity.ui.workspace.WorkspaceTagTone
@@ -274,7 +274,7 @@ fun SkillStoreListContent(state: SkillStoreUiState, actions: SkillStoreListActio
             when {
                 state.items.isEmpty() && state.refreshing -> item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(vertical = InfinitySpacing.XXLarge), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        InfinityCircularProgressIndicator(modifier = Modifier.size(28.dp))
                     }
                 }
                 state.items.isEmpty() -> item(key = "empty") {
@@ -465,10 +465,10 @@ internal fun StoreProgress(operation: StoreOperation, onCancel: () -> Unit) {
                 val progress = if (operation.totalBytes > 0) {
                     (operation.downloadedBytes.toFloat() / operation.totalBytes).coerceIn(0f, 1f)
                 } else 0f
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                InfinityCircularProgressIndicator(progress = { progress }, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
                 Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp))
             }
-            StoreOperation.Installing -> CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+            StoreOperation.Installing -> InfinityCircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
         }
     }
 }

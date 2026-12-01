@@ -37,7 +37,7 @@ class IndexingProgressBarStateTest {
     fun `进度状态不依赖自绘动画或固定微字号`() {
         assertThat(source).doesNotContain("animateFloatAsState")
         assertThat(source).doesNotContain("fontSize = 11.sp")
-        assertThat(source).contains("LinearProgressIndicator(")
+        assertThat(source).contains("InfinityLinearProgressIndicator(")
         assertThat(source).contains("MaterialTheme.colorScheme")
         assertThat(source).contains("MaterialTheme.typography")
         assertThat(source).contains("stateDescription = statusText")

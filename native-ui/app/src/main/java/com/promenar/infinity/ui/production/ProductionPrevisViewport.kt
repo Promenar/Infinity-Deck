@@ -89,6 +89,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal enum class PrevisViewMode(val wireValue: String) {
     CAMERA("camera"),
@@ -490,7 +491,7 @@ internal fun UnifiedCutMonitorCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = scheme.surfaceContainerHigh,
         border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = modifier.fillMaxWidth(),

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +51,7 @@ import com.promenar.infinity.ui.chat.LocalComposerGlow
 import com.promenar.infinity.ui.chat.ScopeScreenSpec
 import com.promenar.infinity.ui.chat.drawScopeFrame
 import com.promenar.infinity.ui.chat.drawScopeGrid
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
@@ -178,9 +178,9 @@ private val RunDockEndPadding = 10.dp
 @Composable
 private fun RunDockJobsRing(count: Int, spinning: Boolean) {
     if (spinning) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        InfinityCircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
     } else {
-        CircularProgressIndicator(
+        InfinityCircularProgressIndicator(
             progress = { 1f },
             modifier = Modifier.size(24.dp),
             strokeWidth = 2.dp,

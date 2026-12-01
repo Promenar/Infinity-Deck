@@ -25,13 +25,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import com.promenar.infinity.data.storage.REMOTE_PREVIEW_CACHE_MAX_BYTES
 import com.promenar.infinity.domain.storage.RemoteTransferDirection
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
@@ -78,7 +75,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -124,6 +120,8 @@ import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.keepsFocusOnTap
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.IndexingIndicator
 import com.promenar.infinity.domain.library.DocumentGraphState
 import com.promenar.infinity.domain.library.GraphStopReason
@@ -159,6 +157,7 @@ import com.promenar.infinity.ui.common.InfinityPropertyDivider
 import com.promenar.infinity.ui.common.InfinityPropertyRow
 import com.promenar.infinity.ui.common.InfinityPropertySheet
 import com.promenar.infinity.ui.common.InfinityPropertyValueAligned
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 内容宽度达到这个值时使用宽版（文档正文 + 检视器、概览两列卡片）。 */
 private val WideContentWidth = 600.dp
@@ -480,7 +479,7 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                     Box(
                         Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(InfinityShapeTokens.Chip)
                             .background(domain.infoContainer),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -507,16 +506,13 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                             }
                         }
                         if (progress != null) {
-                            LinearProgressIndicator(
+                            InfinityLinearProgressIndicator(
                                 progress = { progress },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                                strokeCap = StrokeCap.Round,
-                                drawStopIndicator = {},
                             )
                         } else {
-                            LinearProgressIndicator(
+                            InfinityLinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                                strokeCap = StrokeCap.Round,
                             )
                         }
                         val dirHost = stringResource(
@@ -1656,7 +1652,7 @@ private fun LibraryMemoryPage(
     ) { padding ->
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(visible = searching, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                OutlinedTextField(
+                InfinityTextField(
                     value = query,
                     onValueChange = memory::setQuery,
                     singleLine = true,
@@ -1669,7 +1665,7 @@ private fun LibraryMemoryPage(
             AnimatedVisibility(visible = !enabled, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                 val domain = MaterialTheme.infinityDomainColors
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = domain.info.copy(alpha = 0.12f),
                     contentColor = domain.info,
                     border = BorderStroke(0.8.dp, domain.info.copy(alpha = 0.25f)),

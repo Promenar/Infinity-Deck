@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,12 +56,14 @@ import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ── 展示逻辑（纯函数，界面与测试共用）──
 
@@ -241,7 +241,7 @@ internal fun SecretInputCard(
             .padding(vertical = 8.dp)
             .animateContentSize()
             .testTag(UiTags.CHAT_SECRET_INPUT_CARD),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
@@ -292,7 +292,7 @@ internal fun SecretInputCard(
                 SecretWarningNote(stringResource(R.string.secret_input_command_readable), Modifier.padding(top = 12.dp))
             }
             if (pending.needsUsername) {
-                OutlinedTextField(
+                InfinityTextField(
                     value = username,
                     textStyle = LocalTextStyle.current.forInput(),
                     onValueChange = { username = it },
@@ -407,7 +407,7 @@ internal fun SecretWarningNote(text: String, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.infinityDomainColors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = colors.warningContainer,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
@@ -452,7 +452,7 @@ internal fun SecretInputReceiptCard(receipt: SecretInputReceipt, modifier: Modif
 private fun SecretInputReceiptRow(icon: ImageVector, tint: Color, title: String, detail: String?, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_INPUT_RECEIPT),
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, chatCardBorderColor()),

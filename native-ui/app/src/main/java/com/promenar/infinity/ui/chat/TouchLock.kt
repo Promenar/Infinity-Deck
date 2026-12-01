@@ -21,13 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import androidx.compose.material3.LinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -185,14 +184,11 @@ internal fun TouchLockContent(
                 overflow = TextOverflow.Ellipsis,
             )
             state.progress?.let { progress ->
-                LinearProgressIndicator(
+                InfinityLinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.width(160.dp).height(2.dp),
                     color = InfinityTouchLockAccent,
                     trackColor = InfinityTouchLockContent.copy(alpha = 0.18f),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
                 )
             }
             Spacer(Modifier.height(40.dp))
@@ -244,14 +240,12 @@ private fun HoldToUnlock(onUnlock: () -> Unit) {
                 })
             }
     ) {
-        CircularProgressIndicator(
+        InfinityCircularProgressIndicator(
             progress = { progress.value },
             modifier = Modifier.matchParentSize(),
             color = InfinityTouchLockAccent,
             trackColor = InfinityTouchLockContent.copy(alpha = 0.18f),
             strokeWidth = 3.dp,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
         )
         Icon(Icons.Rounded.Lock, contentDescription = null, tint = InfinityTouchLockContent, modifier = Modifier.size(28.dp))
     }

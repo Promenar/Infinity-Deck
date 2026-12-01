@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -61,6 +60,7 @@ import com.promenar.infinity.ui.files.state.FileTargetPickerState
 import com.promenar.infinity.ui.files.state.FileTransferMode
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /*
  * “复制到 / 移动到”目标选择：位置切换换行排列，面包屑逐级可点，下面是当前目标的子文件夹。
@@ -228,7 +228,7 @@ private fun TargetFolderRow(folder: FileItem, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(InfinityShapeTokens.Large)
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 56.dp)
             .padding(horizontal = InfinitySpacing.XSmall)

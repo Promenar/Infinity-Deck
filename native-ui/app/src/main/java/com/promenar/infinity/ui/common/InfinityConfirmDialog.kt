@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -64,6 +63,7 @@ import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 全站唯一的对话框：确认、提示与单字段输入都用它，自带窗口，不再外包 `Dialog`。
@@ -201,7 +201,7 @@ internal fun InfinityConfirmDialogCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                        .background(accent.copy(alpha = 0.14f), InfinityShapeTokens.Field),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(badge, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))

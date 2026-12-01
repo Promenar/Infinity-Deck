@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -16,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 enum class GfmAlertType(val label: String, val emoji: String) {
     NOTE("NOTE", "\uD83D\uDCDD"),
@@ -56,7 +56,7 @@ fun GfmAlertBlock(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .background(accentColor.copy(alpha = 0.08f))
             .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
     ) {

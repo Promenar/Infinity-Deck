@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
@@ -47,7 +46,6 @@ import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,12 +87,14 @@ import com.promenar.infinity.domain.secret.SshSecretField
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 显示原文后自动隐藏的秒数。 */
 internal const val SECRET_OUTPUT_REVEAL_SECONDS = 30
@@ -370,7 +370,7 @@ internal fun SecretOutputCardContent(
             .padding(vertical = 8.dp)
             .animateContentSize()
             .testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
@@ -408,7 +408,7 @@ internal fun SecretOutputCardContent(
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = InfinityShapeTokens.Medium,
                 color = chatCardWellColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(0.5.dp, chatCardBorderColor(darkAlpha = 0.35f, lightAlpha = 0.45f)),
@@ -514,7 +514,7 @@ internal fun SecretOutputSpentRow(card: SecretOutputCard, state: SecretSlotState
     )
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_SECRET_OUTPUT_CARD),
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, chatCardBorderColor()),
@@ -645,7 +645,7 @@ internal fun SecretSaveAsContent(
         )
         when (kind) {
             SecretSaveAsKind.GIT -> {
-                OutlinedTextField(
+                InfinityTextField(
                     value = gitHost,
                     textStyle = LocalTextStyle.current.forInput(),
                     onValueChange = { gitHost = it },
@@ -655,7 +655,7 @@ internal fun SecretSaveAsContent(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
-                OutlinedTextField(
+                InfinityTextField(
                     value = gitUsername,
                     textStyle = LocalTextStyle.current.forInput(),
                     onValueChange = { gitUsername = it },

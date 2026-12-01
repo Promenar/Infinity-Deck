@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,11 +66,13 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /* 回合制审核的界面构件：页头“发送”、结论标签、结构化反馈、快捷批准与原地展开内联审批槽。 */
 
@@ -215,7 +215,7 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             lastRejectReason?.let { text ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = scheme.errorContainer.copy(alpha = 0.24f),
                     border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.28f)),
                     modifier = Modifier.fillMaxWidth(),
@@ -233,7 +233,7 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
             }
             lastApproveNote?.let { text ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = domain.successContainer.copy(alpha = 0.28f),
                     border = BorderStroke(0.5.dp, domain.success.copy(alpha = 0.30f)),
                     modifier = Modifier.fillMaxWidth(),
@@ -251,7 +251,7 @@ internal fun ProductionReviewNotes(production: Production, target: ReviewTarget,
             }
             if (lastSuggestions.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = scheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -393,7 +393,7 @@ internal fun ProductionInlineReviewSlot(
         val canSave = !saving && (selectedKind != ReviewKind.SUGGEST || noteText.isNotBlank())
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = InfinityShapeTokens.Field,
             color = scheme.surfaceContainerHigh,
             border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
             modifier = Modifier.fillMaxWidth().testTag(ProductionUiTags.REVIEW_DIALOG),
@@ -434,7 +434,7 @@ internal fun ProductionInlineReviewSlot(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                OutlinedTextField(
+                InfinityTextField(
                     value = noteText,
                     onValueChange = {
                         noteText = it.take(PRODUCTION_NOTE_MAX)
@@ -447,7 +447,7 @@ internal fun ProductionInlineReviewSlot(
                     minLines = 2,
                     maxLines = 4,
                     textStyle = MaterialTheme.typography.bodySmall.forInput(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     modifier = Modifier.fillMaxWidth().testTag(ProductionUiTags.REASON_FIELD),
                 )
                 Row(
@@ -796,7 +796,7 @@ internal fun ProductionUnifiedReviewDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                OutlinedTextField(
+                InfinityTextField(
                     value = noteText,
                     onValueChange = {
                         noteText = it.take(PRODUCTION_NOTE_MAX)
@@ -887,7 +887,7 @@ internal fun ProductionReviewCard(
     val scheme = MaterialTheme.colorScheme
     val chip = production.reviewChipSpec(target, settled)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = scheme.surfaceContainerLow,
         modifier = modifier.fillMaxWidth(),
     ) {

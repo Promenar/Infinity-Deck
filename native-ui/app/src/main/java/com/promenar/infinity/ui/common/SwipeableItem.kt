@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 fun SwipeableItem(
@@ -42,7 +42,7 @@ fun SwipeableItem(
     onDelete: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     isPinned: Boolean = false,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = InfinityShapeTokens.Medium,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -74,7 +74,7 @@ fun SwipeableItem(
                 Box(
                     modifier = Modifier
                         .size(width = 80.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(InfinityShapeTokens.Chip)
                         .background(MaterialTheme.colorScheme.error),
                     contentAlignment = Alignment.Center
                 ) {
@@ -104,7 +104,7 @@ fun SwipeableItem(
                     Box(
                         modifier = Modifier
                             .size(width = 80.dp, height = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(InfinityShapeTokens.Chip)
                             .background(
                                 if (isPinned) MaterialTheme.colorScheme.tertiary
                                 else MaterialTheme.colorScheme.primary
@@ -129,7 +129,7 @@ fun SwipeableItem(
                     Box(
                         modifier = Modifier
                             .size(width = 80.dp, height = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(InfinityShapeTokens.Chip)
                             .background(MaterialTheme.colorScheme.secondary),
                         contentAlignment = Alignment.Center
                     ) {

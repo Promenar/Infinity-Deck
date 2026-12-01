@@ -62,7 +62,6 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -92,6 +91,7 @@ import com.promenar.infinity.ui.common.UnavailableReasons
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -677,7 +677,7 @@ internal fun TailscaleControlUrlEditor(
     onCancel: () -> Unit = {},
 ) {
     var draft by remember(state.settings.controlUrl) { mutableStateOf(state.settings.controlUrl) }
-    OutlinedTextField(
+    InfinityTextField(
         value = draft,
         onValueChange = {
             draft = it

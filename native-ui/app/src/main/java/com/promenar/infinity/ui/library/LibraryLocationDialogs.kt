@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
@@ -50,6 +49,7 @@ import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 资料页位置三域归类结果：
@@ -412,7 +412,7 @@ internal fun LocationPathChip(path: String) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Surface(
         color = if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHighest,
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(

@@ -63,6 +63,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private const val MenuAnimationDurationMillis = 180
 
@@ -245,7 +246,7 @@ private fun AttachmentAction(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .infinityPointerHand(enabled)
             .clickable(enabled = enabled, role = Role.Button) {
                 haptics.perform(InfinityHapticEvent.SELECTION)

@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,6 +62,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 面板二级页签的一项。[count] 以弱化的等宽数字跟在名称后（如“6”“2/4”“99+”）；
@@ -82,7 +82,7 @@ private val PanelTabPadding = 12.dp
 private val PanelTabCompactPadding = 9.dp
 private val PanelTabIndicatorHeight = 3.dp
 private val PanelTabFadeWidth = 32.dp
-private val PanelTabPressShape = RoundedCornerShape(10.dp)
+private val PanelTabPressShape = InfinityShapeTokens.Chip
 
 /** 页签达到 6 项及以上时适度收紧单边内边距，让窄分屏展示更多页签同时不改动 2–5 项既有间距。 */
 internal fun panelTabHorizontalPadding(tabCount: Int): Dp =

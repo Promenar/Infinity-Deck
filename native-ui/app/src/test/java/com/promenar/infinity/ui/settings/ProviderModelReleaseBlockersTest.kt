@@ -88,7 +88,7 @@ class ProviderModelReleaseBlockersTest {
     fun `shared settings fields and protocol choices use standard Material 3 controls`() {
         val input = source("ui/common/SettingsInput.kt")
 
-        assertThat(input).contains("OutlinedTextField(")
+        assertThat(input).contains("InfinityTextField(")
         assertThat(input).contains("MaterialTheme.typography")
         assertThat(input).doesNotContain("InfinityGlassCard")
         assertThat(input).doesNotContain("InfinityColors.")

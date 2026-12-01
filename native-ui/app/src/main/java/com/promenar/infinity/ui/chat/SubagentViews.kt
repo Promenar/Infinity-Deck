@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -84,6 +83,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -118,6 +118,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.contentDescription
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 当前会话的子代理记录与查看入口；预览与测试中为空，此时不显示分组卡。 */
 class SubagentRunsAccess(
@@ -264,7 +265,7 @@ private fun SubagentRunRow(run: SubagentRun, now: Long, modelName: String, onCli
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(InfinityMotion.contentSizeSpec())
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .toolCardSurface()
             .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
@@ -395,7 +396,7 @@ private fun SubagentModelTag(label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun SubagentStatusIcon(status: SubagentStatus) {
     when (status) {
-        SubagentStatus.RUNNING, SubagentStatus.WAITING_APPROVAL, SubagentStatus.WRAPPING_UP -> CircularProgressIndicator(
+        SubagentStatus.RUNNING, SubagentStatus.WAITING_APPROVAL, SubagentStatus.WRAPPING_UP -> InfinityCircularProgressIndicator(
             modifier = Modifier.size(16.dp),
             strokeWidth = 2.dp,
             color = MaterialTheme.colorScheme.primary,
@@ -496,7 +497,7 @@ internal fun SubagentApprovalContent(
                 .fillMaxWidth()
                 .background(
                     if (dark) InfinityObsidianDialogChip else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    RoundedCornerShape(12.dp),
+                    InfinityShapeTokens.Medium,
                 )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -506,11 +507,11 @@ internal fun SubagentApprovalContent(
         }
         Column(
             Modifier
-                .clip(RoundedCornerShape(14.dp))
+                .clip(InfinityShapeTokens.Field)
                 .border(
                     1.dp,
                     if (dark) InfinityPureWhite.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    RoundedCornerShape(14.dp),
+                    InfinityShapeTokens.Field,
                 ),
         ) {
             SubagentApprovalBand(request)
@@ -568,7 +569,7 @@ internal fun SubagentApprovalGroup(
     val head = requests.firstOrNull() ?: return
     val name = subagentName(head.subagentPreset, head.subagentIndex)
     val dark = MaterialTheme.infinityDomainColors.isDark
-    val groupShape = RoundedCornerShape(20.dp)
+    val groupShape = InfinityShapeTokens.ListGroup
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -626,7 +627,7 @@ private fun SubagentApprovalCard(request: SubagentApproval, onResolve: (String, 
     val risk = approvalRiskLabel(request.risk.name.lowercase())
     val dark = MaterialTheme.infinityDomainColors.isDark
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = if (dark) InfinityObsidianDialogContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
@@ -821,7 +822,7 @@ private fun SubagentToolStep(step: SubagentTimelineItem.Tool, running: Boolean) 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             when {
                 waiting && step.approval != null -> Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
-                waiting -> CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                waiting -> InfinityCircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 failed -> Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                 step.result == null -> Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)

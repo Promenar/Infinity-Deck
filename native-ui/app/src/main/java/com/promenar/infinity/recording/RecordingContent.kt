@@ -69,8 +69,6 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.InputChip
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -146,6 +144,7 @@ import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 内容区达到这个宽度与高度时用内屏版式：通栏录音卡加逐字稿、整理稿双栏。 */
 private val RecordingWideWidth = 600.dp
@@ -1480,7 +1479,7 @@ private fun RecordingBatchDeleteDialog(
         },
     ) {
         Text(stringResource(R.string.recording_ui_delete_detail), style = InfinityTypography.bodyMedium)
-        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(shape = InfinityShapeTokens.Medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 confirmed.take(3).forEach { Text(it.title, style = InfinityTypography.bodySmall, maxLines = 1,
@@ -1704,7 +1703,7 @@ internal fun RecordingEditorContent(
                     }
                 }
             }
-            OutlinedTextField(
+            InfinityTextField(
                 value = input,
                 onValueChange = { input = it },
                 textStyle = InfinityTypography.bodyLarge.forInput(),

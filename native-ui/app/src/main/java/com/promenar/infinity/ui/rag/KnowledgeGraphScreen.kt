@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -70,6 +69,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 
 @Composable
 fun KnowledgeGraphScreen(
@@ -374,7 +374,7 @@ fun KnowledgeGraphScreen(
                             )
                         }
                         KgCanvasPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            InfinityCircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                         KgCanvasPhase.DocumentRequired -> KnowledgeGraphCanvasMessage(
                             text = stringResource(R.string.kg_document_required),

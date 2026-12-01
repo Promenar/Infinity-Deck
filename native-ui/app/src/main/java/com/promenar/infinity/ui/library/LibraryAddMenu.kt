@@ -11,7 +11,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +26,7 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 
@@ -78,7 +78,7 @@ internal fun LibraryNoteDialog(onDismiss: () -> Unit, onSave: (String, String) -
         onCancel = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
-            OutlinedTextField(
+            InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.library_note_name)) },
@@ -86,7 +86,7 @@ internal fun LibraryNoteDialog(onDismiss: () -> Unit, onSave: (String, String) -
                 textStyle = MaterialTheme.typography.bodyLarge.forInput(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            InfinityTextField(
                 value = text,
                 onValueChange = { text = it },
                 label = { Text(stringResource(R.string.library_note_body)) },

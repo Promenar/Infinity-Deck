@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
@@ -93,6 +92,7 @@ import com.promenar.infinity.BuildConfig
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.developer.DeveloperModeStore
 import com.promenar.infinity.ui.developer.DeveloperUnlockCounter
 import com.promenar.infinity.ui.developer.DeveloperUnlockResult
@@ -955,7 +955,7 @@ private fun NameEditDialog(
         onConfirm = { onSave(name) },
         onCancel = onDismiss,
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
                 modifier = Modifier.fillMaxWidth(),

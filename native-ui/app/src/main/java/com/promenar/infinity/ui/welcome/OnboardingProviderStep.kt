@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -58,7 +57,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,6 +108,7 @@ import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySearchBar
@@ -137,6 +136,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private const val PRESET_CUSTOM = "Custom"
 private const val PRESET_LOCAL = "Local"
@@ -290,7 +290,7 @@ internal fun OnboardingProviderStep(state: OnboardingUiState, actions: Onboardin
                         modifier = Modifier.testTag(OnboardingTags.PROVIDER_CONNECT),
                     ) {
                         if (connecting) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                            InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                             Spacer(Modifier.width(InfinitySpacing.Small))
                         } else {
                             Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -470,7 +470,7 @@ private fun OnboardingPresetDropdownTrigger(
         OnboardingCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(InfinityShapeTokens.Large)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .testTag(OnboardingTags.SERVICE_MORE),
         ) {
@@ -552,7 +552,7 @@ private fun OnboardingOpenRouterOAuthCard(
                             .testTag("onboarding_openrouter_oauth_btn"),
                     ) {
                         if (connecting) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                            InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                             Spacer(Modifier.width(8.dp))
                         } else {
                             Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -593,7 +593,7 @@ private fun OnboardingOpenRouterOAuthCard(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             WireEnd { Icon(Icons.Rounded.PhoneAndroid, null, tint = scheme.onSurface, modifier = Modifier.size(18.dp)) }
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.2.dp)
+                            InfinityCircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.2.dp)
                             WireEnd { Icon(Icons.Rounded.Cloud, null, tint = scheme.primary, modifier = Modifier.size(18.dp)) }
                         }
                         Text(
@@ -709,7 +709,7 @@ private fun OnboardingOpenRouterOAuthCard(
             if (showChinaProxyHint || (oauthState as? OpenRouterOAuthUiState.Failed)?.kind == OpenRouterOAuthFailureKind.NETWORK_OR_BLOCKED) {
                 val proxyAccent = if (builtInProxyRunning) domain.success else domain.warning
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = proxyAccent.copy(alpha = 0.10f),
                     border = BorderStroke(0.8.dp, proxyAccent.copy(alpha = 0.30f)),
                     modifier = Modifier.fillMaxWidth(),
@@ -840,7 +840,7 @@ private fun OnboardingApiKeyBeginnerCard(
             // 前台剪贴板 API 密钥智能识别条（脱敏展示，一键填入）
             if (clipboardCandidate != null && secret.isBlank() && !vertex) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = scheme.primary.copy(alpha = 0.12f),
                     border = BorderStroke(0.8.dp, scheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth().testTag("onboarding_clipboard_banner"),

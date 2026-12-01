@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -82,6 +79,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityPaneHeaderTitle
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
@@ -108,6 +106,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /*
  * 文件预览：双栏布局的右栏与单列布局推入的预览页共用同一份内容。
@@ -115,8 +114,8 @@ import kotlinx.coroutines.launch
  * 正文区直接阅读或针对不可内联文件在占位卡内置入“打开方式”，底部保留完整信息卡。
  */
 
-private val CardShape = RoundedCornerShape(20.dp)
-private val KnowledgeStripShape = RoundedCornerShape(14.dp)
+private val CardShape = InfinityShapeTokens.ListGroup
+private val KnowledgeStripShape = InfinityShapeTokens.Field
 private const val ArchiveEntryLimit = 100
 private const val REMOTE_AUTO_PREVIEW_THRESHOLD_BYTES = 8L * 1024L * 1024L
 
@@ -594,7 +593,7 @@ private fun RemoteLargeFileDetailSection(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(InfinityShapeTokens.Field)
                         .background(domain.infoContainer),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -649,16 +648,13 @@ private fun RemoteLargeFileDetailSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (progress != null) {
-                        LinearProgressIndicator(
+                        InfinityLinearProgressIndicator(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                            strokeCap = StrokeCap.Round,
-                            drawStopIndicator = {},
                         )
                     } else {
-                        LinearProgressIndicator(
+                        InfinityLinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                            strokeCap = StrokeCap.Round,
                         )
                     }
                     actions.host.onOpenTransfers?.let { openTransfers ->
@@ -750,7 +746,7 @@ private fun RemoteLargeFileDetailSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(InfinityShapeTokens.Chip)
                 .clickable(role = Role.Button, enabled = app != null && shaState !is RemoteShaCheckState.Checking) {
                     val ready = shaState as? RemoteShaCheckState.Verified
                     if (ready != null) {
@@ -1007,7 +1003,7 @@ private fun FolderSummary(state: FileManagerUiState, actions: FileManagerUiActio
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(InfinityShapeTokens.Medium)
                             .clickable(role = Role.Button) { actions.controller.showPreview(file) }
                             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
                             .padding(vertical = InfinitySpacing.XSmall),

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 运行中命令的实时输出存储；预览与测试中为空，此时不显示终端区。 */
 val LocalToolLiveOutput = staticCompositionLocalOf<ToolLiveOutputStore?> { null }
@@ -107,7 +107,7 @@ internal fun EmbeddedToolLiveOutput(
     modifier: Modifier = Modifier,
 ) {
     val tail = remember(snapshot.text) { liveOutputTail(snapshot.text) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = InfinityShapeTokens.Chip
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -203,7 +203,7 @@ internal fun ToolLiveOutputPanel(
     onMoveToBackground: (() -> Unit)? = null,
 ) {
     val tail = remember(snapshot.text) { liveOutputTail(snapshot.text) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = InfinityShapeTokens.Chip
     Column(
         modifier = modifier
             .fillMaxWidth()

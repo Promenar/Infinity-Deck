@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -71,6 +70,7 @@ import com.promenar.infinity.ui.common.UnifiedPromptEditor
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 调试与高级：分块改动后的重建提示（A2）、索引数据（向量统计、全部重新向量化 A4、清除向量），
@@ -273,7 +273,7 @@ private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = InfinitySpacing.SectionGap)
-                .background(colors.warningContainer, RoundedCornerShape(16.dp))
+                .background(colors.warningContainer, InfinityShapeTokens.Large)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .testTag("kb_debug_chunk_notice"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -308,7 +308,7 @@ private fun ChunkChangedNotice(vectorCount: Int, onReindex: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = InfinitySpacing.SectionGap)
-                .background(colors.warningContainer, RoundedCornerShape(16.dp))
+                .background(colors.warningContainer, InfinityShapeTokens.Large)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .testTag("kb_debug_chunk_notice"),
             verticalAlignment = Alignment.CenterVertically,

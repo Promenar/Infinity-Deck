@@ -15,10 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -56,6 +54,8 @@ import com.promenar.infinity.ui.common.InfinitySnackbar
 import com.promenar.infinity.ui.common.InfinitySnackbarData
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.SnackbarType
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.launch
@@ -202,7 +202,7 @@ private fun SourceRow(source: SkillStoreSource, onRemove: () -> Unit) {
         modifier = Modifier.testTag("skill_store_source:${source.host}"),
         trailingContent = {
             when {
-                source.status == SourceStatus.Loading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                source.status == SourceStatus.Loading -> InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 source.official -> Text(
                     stringResource(R.string.skill_store_source_builtin),
                     style = MaterialTheme.typography.bodyMedium,
@@ -234,7 +234,7 @@ private fun AddSourceDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) 
         confirmEnabled = trimmed.isNotEmpty(),
         confirmButtonModifier = Modifier.testTag("skill_store_source_add_confirm"),
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 value = text,
                 onValueChange = { text = it.take(2048) },
                 textStyle = LocalTextStyle.current.forInput(),

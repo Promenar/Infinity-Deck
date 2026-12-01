@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -28,6 +27,7 @@ import com.promenar.infinity.ui.common.excludeFromAutofill
 import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.ssh.SshUserPrompt
 import com.promenar.infinity.data.ssh.SshUserPromptBroker
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -71,7 +71,7 @@ internal fun SshPasswordPromptDialog(prompt: SshUserPrompt.Password) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 SecretTextInput {
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text(stringResource(R.string.ssh_password)) },

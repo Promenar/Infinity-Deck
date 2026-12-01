@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -345,8 +345,8 @@ private fun RecordingModelPackageCard(
             enter = InfinityMotion.expandIn,
             exit = InfinityMotion.shrinkOut,
         ) {
-            if (progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            if (progress == null) InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            else InfinityLinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -378,7 +378,7 @@ internal fun RecordingWorkProgress(label: Int, progress: Float?, onCancel: () ->
                 compact = true,
             )
         }
-        if (progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        if (progress == null) InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        else InfinityLinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
     }
 }

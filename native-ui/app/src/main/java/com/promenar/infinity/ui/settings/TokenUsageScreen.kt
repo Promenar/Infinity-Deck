@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,10 +39,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.repository.DailyTokenStats
 import com.promenar.infinity.domain.repository.SessionTokenUsage
-import com.promenar.infinity.ui.common.ConfirmDialog
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -63,6 +62,7 @@ import androidx.compose.ui.res.pluralStringResource
 import com.promenar.infinity.ui.common.CacheSegmentBar
 import com.promenar.infinity.ui.common.formatCacheHitRate
 import com.promenar.infinity.domain.repository.CacheUsageAggregate
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 fun TokenUsageScreen(
@@ -72,15 +72,17 @@ fun TokenUsageScreen(
     val viewModel: TokenUsageViewModel = viewModel(factory = TokenUsageViewModel.factory(context.applicationContext as android.app.Application))
     val state by viewModel.state.collectAsState()
 
-    ConfirmDialog(
-        show = state.showClearConfirm,
-        onDismiss = { viewModel.dismissClearConfirm() },
-        onConfirm = { viewModel.clearStats() },
-        title = stringResource(R.string.token_clear_confirm_title),
-        description = stringResource(R.string.token_clear_confirm_desc),
-        confirmLabel = stringResource(R.string.token_clear_history),
-        destructive = true
-    )
+    if (state.showClearConfirm) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.token_clear_confirm_title),
+            message = stringResource(R.string.token_clear_confirm_desc),
+            confirmText = stringResource(R.string.token_clear_history),
+            onConfirm = { viewModel.clearStats() },
+            onCancel = { viewModel.dismissClearConfirm() },
+            onDismissRequest = { viewModel.dismissClearConfirm() },
+            isDestructive = true,
+        )
+    }
 
     TokenUsageScreenContent(
         state = state,
@@ -134,7 +136,7 @@ internal fun TokenUsageScreenContent(
                     .padding(vertical = 32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(
+                InfinityCircularProgressIndicator(
                     color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 2.dp
                 )
@@ -215,7 +217,7 @@ internal fun TokenUsageScreenContent(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = InfinityShapeTokens.Medium
                 ) {
                     Text(
                         text = stringResource(R.string.token_no_data),
@@ -258,7 +260,7 @@ private fun TokenUsageErrorBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .background(scheme.error.copy(alpha = 0.08f))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

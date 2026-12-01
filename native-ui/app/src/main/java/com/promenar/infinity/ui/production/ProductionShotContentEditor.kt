@@ -13,6 +13,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.production.*
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -155,7 +156,7 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
 
 @Composable
 private fun ContentField(label: String, value: String, enabled: Boolean, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
+    InfinityTextField(
         value,
         onValueChange = { onValueChange(it.take(PRODUCTION_PROMPT_MAX)) },
         label = { Text(label) },

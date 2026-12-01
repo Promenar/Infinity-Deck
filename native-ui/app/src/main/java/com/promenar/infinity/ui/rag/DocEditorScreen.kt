@@ -59,7 +59,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -107,6 +106,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
@@ -420,7 +420,7 @@ fun DocEditorScreenContent(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(
+                                InfinityCircularProgressIndicator(
                                     modifier = Modifier.size(InfinitySpacing.XLarge),
                                     strokeWidth = 2.dp,
                                 )
@@ -1125,7 +1125,7 @@ private fun LoadingState(modifier: Modifier = Modifier) {
         tag = UiTags.DOC_EDITOR_STATE_LOADING,
         modifier = modifier,
     ) {
-        CircularProgressIndicator(Modifier.size(InfinitySpacing.XXLarge), strokeWidth = 3.dp)
+        InfinityCircularProgressIndicator(Modifier.size(InfinitySpacing.XXLarge), strokeWidth = 3.dp)
     }
 }
 

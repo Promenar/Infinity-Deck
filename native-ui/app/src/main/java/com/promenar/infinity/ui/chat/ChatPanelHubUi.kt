@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.browser.BrowserMode
 import com.promenar.infinity.data.browser.BrowserUiState
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
@@ -135,7 +135,7 @@ internal fun PanelHubIcon(entry: PanelHubEntry, tint: Color, showPending: Boolea
         content = {
             if (spinning) {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.primary)
+                    InfinityCircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.primary)
                 }
             } else {
                 Icon(entry.page.hubIcon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))

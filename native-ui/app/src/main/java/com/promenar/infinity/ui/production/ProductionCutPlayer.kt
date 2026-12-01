@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -39,6 +38,7 @@ import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.media.*
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 沿用会话媒体播放会话与后台暂停规则，播放完成后进入下一个镜头。 */
 @Composable
@@ -185,7 +185,7 @@ private fun CutPlaceholderMonitor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (totalClips > 0) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = scheme.surfaceContainerHighest.copy(alpha = 0.88f)) {
+                    Surface(shape = InfinityShapeTokens.Small, color = scheme.surfaceContainerHighest.copy(alpha = 0.88f)) {
                         Text(
                             text = stringResource(R.string.production_cut_shot_position, clipIndex + 1, totalClips),
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
@@ -198,7 +198,7 @@ private fun CutPlaceholderMonitor(
                     Spacer(Modifier.width(1.dp))
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = InfinityShapeTokens.Small,
                     color = if (playing) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.88f),
                 ) {
                     val statusTint = if (playing) scheme.onPrimaryContainer else scheme.onSurfaceVariant
@@ -317,7 +317,7 @@ private fun CutPlaceholderMonitor(
         }
     } else {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = InfinityShapeTokens.Large,
             color = scheme.surfaceContainerHigh,
             border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),

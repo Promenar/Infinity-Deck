@@ -26,6 +26,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.theme.InfinityTypography
 import java.text.NumberFormat
 import java.util.Locale
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 输入缓存命中率，保留一位小数的本地化百分比。 */
 fun formatCacheHitRate(rate: Double, locale: Locale): String =
@@ -71,7 +72,7 @@ fun CacheSegmentBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(InfinityShapeTokens.XSmall)
                 .background(colors.surfaceContainerHighest),
         ) {
             if (total > 0) {

@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
@@ -68,7 +67,6 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -104,6 +102,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.InfinityNumericSetting
 import com.promenar.infinity.ui.common.InfinityValueRow
@@ -120,6 +119,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 技能编辑器的输入；name 为 null 表示新建。 */
 private data class AgentSkillEditorState(
@@ -290,7 +290,7 @@ fun SkillsScreen(
             ) {
                 Text(stringResource(R.string.skills_add_mcp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
 
-                OutlinedTextField(
+                InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = mcpName,
                     onValueChange = { mcpName = it },
@@ -299,7 +299,7 @@ fun SkillsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = mcpUrl,
                     onValueChange = { mcpUrl = it },
@@ -310,7 +310,7 @@ fun SkillsScreen(
                 )
 
                 com.promenar.infinity.ui.common.SecretTextInput {
-                    OutlinedTextField(
+                    InfinityTextField(
                         textStyle = LocalTextStyle.current.forInput(),
                         value = mcpBearer,
                         onValueChange = { mcpBearer = it },
@@ -514,7 +514,7 @@ internal fun SkillIconTile(icon: ImageVector) {
     Box(
         modifier = Modifier
             .size(SkillIconSize)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, InfinityShapeTokens.Medium),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -667,7 +667,7 @@ internal fun SearchConfigContent(
                 enter = InfinityMotion.expandIn,
                 exit = InfinityMotion.shrinkOut,
             ) {
-                OutlinedTextField(
+                InfinityTextField(
                     label = { Text(stringResource(R.string.search_instance_url)) },
                     value = searchState.searXngUrl,
                     onValueChange = { onSearXngUrlChange(it) },
@@ -730,7 +730,7 @@ private fun DomainListDialog(title: String, initial: List<String>, onSave: (Stri
         onCancel = onDismiss,
         modifier = Modifier.testTag("search_domains_dialog"),
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 value = text,
                 onValueChange = { text = it },
                 textStyle = TextStyle(fontFamily = InfinityMonospace).forInput(),

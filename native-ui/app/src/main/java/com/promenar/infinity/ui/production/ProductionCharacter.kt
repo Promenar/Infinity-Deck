@@ -79,6 +79,7 @@ import com.promenar.infinity.ui.media.WorkspaceImageItem
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.UUID
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 全视觉资产双模详情页：
@@ -332,7 +333,7 @@ private fun CanonSummaryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -380,7 +381,7 @@ private fun CharacterDualModeLookCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -596,7 +597,7 @@ private fun VisualAssetDualModeCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = scheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -744,7 +745,7 @@ private fun VersionReviewCard(
             subtitle = it.note,
         )
     }
-    Surface(shape = RoundedCornerShape(20.dp), color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.ListGroup, color = scheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.production_panel_section_versions), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
@@ -808,7 +809,7 @@ private fun SecondaryVersionsCard(
     val version = selectedVersion ?: return
     val versionLabels = sortedVersions.map { it.number to stringResource(R.string.production_panel_version, it.number) }
     val galleryItems = sortedVersions.map { WorkspaceImageItem(path = it.path, title = asset.name, subtitle = it.note) }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetCompactCard(
                 path = version.path,
@@ -911,7 +912,7 @@ private fun SheetFeaturedCard(
             )
         }
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = InfinityShapeTokens.Field,
             color = scheme.surfaceContainer,
             border = if (active) BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.45f)) else null,
             onClick = onOpen,
@@ -922,7 +923,7 @@ private fun SheetFeaturedCard(
                     VersionChipsRow(versions, selectedVersion, onSelectVersion)
                 }
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(10.dp)),
+                    Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(InfinityShapeTokens.Chip),
                     contentAlignment = Alignment.Center,
                 ) {
                     val overlayContent = MaterialTheme.infinityDomainColors.overlayContent
@@ -1010,7 +1011,7 @@ private fun SheetCompactCard(
             )
         }
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = InfinityShapeTokens.Field,
             color = scheme.surfaceContainer,
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth(),
@@ -1025,7 +1026,7 @@ private fun SheetCompactCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
-                        Modifier.width(104.dp).aspectRatio(16f / 10f).clip(RoundedCornerShape(10.dp)),
+                        Modifier.width(104.dp).aspectRatio(16f / 10f).clip(InfinityShapeTokens.Chip),
                         contentAlignment = Alignment.Center,
                     ) {
                         key(path) {
@@ -1111,7 +1112,7 @@ private fun EmptyModeCollapseBar(
     active
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = scheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1218,7 +1219,7 @@ private fun ViewSlotCard(
     val hasImage = !slot.path.isNullOrBlank()
     val name = slot.displayName()
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = scheme.surfaceContainer,
         onClick = onOpen,
         enabled = hasImage,
@@ -1226,7 +1227,7 @@ private fun ViewSlotCard(
     ) {
         Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp))
+                Modifier.fillMaxWidth().aspectRatio(0.75f).clip(InfinityShapeTokens.Chip)
                     .background(scheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1313,7 +1314,7 @@ private fun AddViewCard(
     val scheme = MaterialTheme.colorScheme
     val outline = scheme.outlineVariant
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = scheme.surfaceContainer,
         onClick = onClick,
         enabled = enabled,

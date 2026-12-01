@@ -115,7 +115,7 @@ fun InfinityValuePickerContent(
             InfinitySettingsItem(title = stringResource(R.string.numeric_custom), horizontalPadding = 0.dp,
                 onClick = { customExpanded = true }, modifier = Modifier.testTag("numeric_custom"))
             if (customExpanded) {
-                OutlinedTextField(value = customInput, onValueChange = { customInput = it; attempted = true },
+                InfinityTextField(value = customInput, onValueChange = { customInput = it; attempted = true },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum").forInput(),
                     label = { Text(title) }, suffix = if (spec.unit.isBlank()) null else ({ Text(spec.unit) }),
                     isError = invalid, singleLine = true,

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +46,7 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.bettboxListGroupItem
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -266,7 +266,7 @@ private fun StoreDetailButtons(
                 variant = InfinityButtonVariant.Outline,
                 modifier = Modifier.testTag("skill_store_cancel"),
             ) {
-                CircularProgressIndicator(
+                InfinityCircularProgressIndicator(
                     progress = {
                         if (operation.totalBytes > 0) (operation.downloadedBytes.toFloat() / operation.totalBytes).coerceIn(0f, 1f) else 0f
                     },
@@ -284,7 +284,7 @@ private fun StoreDetailButtons(
                 variant = InfinityButtonVariant.Outline,
                 enabled = false,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.skill_store_installing), maxLines = 1, modifier = Modifier.padding(start = InfinitySpacing.Small))
             }
             item.requiresAppUpdate -> Unit
@@ -338,7 +338,7 @@ private fun SkillMarkdownSheet(key: String, load: suspend () -> Result<String>, 
         ) { shown ->
             when (shown) {
                 0 -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    InfinityCircularProgressIndicator(modifier = Modifier.size(24.dp))
                 }
                 1 -> Text(
                     stringResource(R.string.skill_store_document_unavailable),

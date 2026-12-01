@@ -177,7 +177,7 @@ class SecureSecretUiContractTest {
         assertThat(field).doesNotContain("remember(hasStoredSecret)")
         assertThat(field).doesNotContain("everFocused")
         assertThat(field).contains("focusGeneration")
-        assertThat(field).contains("OutlinedTextField(")
+        assertThat(field).contains("InfinityTextField(")
         assertThat(field).contains("SECRET_REVEAL_TIMEOUT_MILLIS")
         assertThat(field).contains("revealTimeoutJob")
         assertThat(field).contains("delay(revealTimeoutMillis)")

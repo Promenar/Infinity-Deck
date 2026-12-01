@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.linux.settings
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +17,7 @@ import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxUnavailableReason
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 工具页“本机与远端”中的 Linux 环境入口；渠道不提供时灰显并说明原因，状态未知时不显示。
@@ -62,7 +62,7 @@ internal fun LinuxEntryRow(state: LinuxRuntimeState?, defaultModeLinux: Boolean,
 @Composable
 private fun LinuxNewBadge() {
     Row {
-        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        Surface(shape = InfinityShapeTokens.Chip, color = MaterialTheme.colorScheme.primaryContainer) {
             Text(
                 stringResource(R.string.linux_entry_badge_new),
                 style = MaterialTheme.typography.labelSmall,

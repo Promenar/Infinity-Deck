@@ -29,9 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -64,8 +62,10 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -74,6 +74,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private const val AgentNameMaxLength = 40
 
@@ -93,7 +94,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                     modifier = Modifier.testTag(OnboardingTags.MODEL_USE),
                 ) {
                     if (checking) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                        InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                         Box(Modifier.size(InfinitySpacing.Small))
                     }
                     Text(stringResource(R.string.onboarding_model_use), style = OnboardingType.button())
@@ -137,7 +138,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                             style = OnboardingType.body(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -195,13 +196,13 @@ private fun ModelCard(model: ModelInfo, selected: Boolean, tag: ModelTag, enable
         label = "model_border",
     )
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else onboardingCardColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, border),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(InfinityShapeTokens.Field)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .testTag(OnboardingTags.MODEL_OPTION),
     ) {
@@ -267,7 +268,7 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
                 modifier = Modifier.testTag(OnboardingTags.AGENT_CREATE),
             ) {
                 if (state.busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                    InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                     Box(Modifier.size(InfinitySpacing.Small))
                 }
                 Text(

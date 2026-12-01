@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Update
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -105,6 +104,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFieldRow
@@ -146,6 +146,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal data class ProviderModelsScreenState(
     val providerName: String,
@@ -791,7 +792,7 @@ internal fun AddCustomModelForm(
                         },
                     )
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = InfinityShapeTokens.Field,
                         color = scheme.primaryContainer.copy(alpha = 0.36f),
                         border = BorderStroke(0.5.dp, scheme.primary.copy(alpha = 0.25f)),
                         modifier = Modifier
@@ -947,7 +948,7 @@ internal fun ModelSpecLibraryMenuItem(specLibrary: SpecLibraryUi, onUpdate: () -
     InfinityMenuItem(
         leadingIcon = {
             if (updating) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
                 Icon(Icons.Rounded.Update, contentDescription = null, modifier = Modifier.size(20.dp))
             }
@@ -1031,7 +1032,7 @@ internal fun ProviderModelsSyncBar(
                 label = "provider_models_sync_icon",
             ) { fetching ->
                 if (fetching) {
-                    CircularProgressIndicator(
+                    InfinityCircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                         color = LocalContentColor.current,
@@ -1164,7 +1165,7 @@ internal fun ModelSpecLibraryFailureNotice(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .background(scheme.error.copy(alpha = 0.08f))
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
@@ -1241,14 +1242,14 @@ private fun ProviderModelsSkeleton() {
                     Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(ModelTileSize).background(block, RoundedCornerShape(10.dp)))
+                    Box(Modifier.size(ModelTileSize).background(block, InfinityShapeTokens.Chip))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.fillMaxWidth(if (index % 2 == 0) 0.55f else 0.4f).height(12.dp).background(block, RoundedCornerShape(4.dp)))
-                        Box(Modifier.fillMaxWidth(0.7f).height(10.dp).background(block, RoundedCornerShape(4.dp)))
+                        Box(Modifier.fillMaxWidth(if (index % 2 == 0) 0.55f else 0.4f).height(12.dp).background(block, InfinityShapeTokens.XSmall))
+                        Box(Modifier.fillMaxWidth(0.7f).height(10.dp).background(block, InfinityShapeTokens.XSmall))
                     }
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.size(width = 40.dp, height = 24.dp).background(block, RoundedCornerShape(12.dp)))
+                    Box(Modifier.size(width = 40.dp, height = 24.dp).background(block, InfinityShapeTokens.Medium))
                 }
                 if (index < 4) InfinityGroupDivider(startInset = InfinitySpacing.RowHorizontal + ModelTileSize + 12.dp)
             }
@@ -1352,9 +1353,9 @@ private fun ProviderModelsHeaderIcon(
     Box(
         modifier = Modifier
             .size(28.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .background(bg)
-            .border(0.5.dp, rim, RoundedCornerShape(8.dp))
+            .border(0.5.dp, rim, InfinityShapeTokens.Small)
             .testTag("provider_models_header_icon"),
         contentAlignment = Alignment.Center,
     ) {

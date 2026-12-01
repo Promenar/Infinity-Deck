@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.RateReview
@@ -38,6 +37,7 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 方案 A 动态「后处理」页签（匹配已确认 v1.3 原型）：
@@ -194,7 +194,7 @@ private fun PostProcessShotItemCard(
         }
         if (sourceSegments.isNotEmpty() || derivedSegments != null || row.derivedTake != null) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = InfinityShapeTokens.Chip,
                 color = scheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {

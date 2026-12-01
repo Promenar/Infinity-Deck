@@ -56,8 +56,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,8 +103,10 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityBackButton
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityRetryButton
 import com.promenar.infinity.ui.common.InfinityPanelTab
@@ -122,6 +122,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 object GitPanelTags {
     const val ROOT = "git_panel_root"
@@ -473,7 +474,7 @@ private fun RefreshButton(refreshing: Boolean, onClick: () -> Unit) {
     ) {
         Crossfade(targetState = refreshing, animationSpec = tween(InfinityMotion.DurationShort), label = "git_panel_refresh") { busy ->
             if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -851,7 +852,7 @@ private fun ChangeRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = changeRowMinHeight(twoLine || change.hasSecondaryLine()))
-            .clip(RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
             .clickable(role = Role.Button, onClickLabel = change.path, onClick = onClick)
             .semantics { contentDescription = listOfNotNull(kindLabel, change.path, linesA11y).joinToString(" ") }
             .padding(horizontal = InfinitySpacing.XSmall, vertical = InfinitySpacing.Small),
@@ -1281,7 +1282,7 @@ private fun GitPanelStateMessage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (loading) {
-                LinearProgressIndicator(modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth())
+                InfinityLinearProgressIndicator(modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth())
                 Spacer(modifier = Modifier.height(InfinitySpacing.Medium))
             }
             Text(

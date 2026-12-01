@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -82,6 +81,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 顶部悬浮通知默认距离状态栏底部的偏移（常规 64dp 顶栏 + 8dp 呼吸间距）。 */
 internal val DEFAULT_NOTICE_TOP_OFFSET: Dp = 72.dp
@@ -528,7 +528,7 @@ private fun InfinityNoticeCapsule(
     } else {
         InfinityPureWhite.copy(alpha = 0.92f)
     }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = InfinityShapeTokens.XLarge
     val dismissThresholdPx = with(density) { 28.dp.toPx() }
 
     Surface(

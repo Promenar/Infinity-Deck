@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,6 +54,7 @@ import com.promenar.infinity.ui.lab.timeline.SUPPORTED_LAB_SPEEDS
 import com.promenar.infinity.ui.lab.timeline.rememberLabPlayer
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 版本的整页舞台：场景铺满全屏，底部浮一条控制条。控制条 3 秒无操作自动隐藏，双指轻点唤出。
@@ -169,7 +169,7 @@ private fun LabControlBar(
     onTouch: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = InfinityShapeTokens.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("lab_control_bar"),

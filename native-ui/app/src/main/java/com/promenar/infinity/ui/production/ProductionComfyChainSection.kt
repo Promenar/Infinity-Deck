@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -57,6 +56,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 镜头详情页 ComfyUI 工作流检视区（匹配已确认 v1.3 只读检视原型）：
@@ -251,7 +251,7 @@ private fun ReadOnlyChainSegmentRow(
                 modifier = Modifier
                     .width(76.dp)
                     .height(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(InfinityShapeTokens.Small),
                 contentAlignment = Alignment.Center,
             ) {
                 ProductionThumbnail(

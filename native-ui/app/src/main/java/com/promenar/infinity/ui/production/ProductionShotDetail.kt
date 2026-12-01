@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -64,6 +63,7 @@ import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
 import com.promenar.infinity.ui.media.MediaCardStyle
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 提示词与批注的长度上限，与后端校验一致。 */
 internal const val PRODUCTION_PROMPT_MAX = 7000
@@ -117,7 +117,7 @@ internal fun TakeThumb(take: Take, index: Int, viewing: Boolean, selected: Boole
 
 @Composable
 internal fun NoteBlock(title: String, text: String) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.Medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(InfinitySpacing.Medium), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
             ProductionSectionTitle(title)
             Text(text, style = MaterialTheme.typography.bodyMedium)

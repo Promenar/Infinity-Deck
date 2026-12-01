@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +74,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -306,11 +306,11 @@ private fun AnswerBody(state: AskUiState, actions: LibraryAskActions) {
             when (currentStage) {
                 AskBodyStage.RETRIEVING -> {
                     Text(stringResource(R.string.library_ask_retrieving), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Medium))
+                    InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Medium))
                 }
                 AskBodyStage.STARTING -> {
                     Text(stringResource(R.string.library_ask_answering), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Medium))
+                    InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Medium))
                 }
                 AskBodyStage.STREAMING -> {
                     AnswerText(state.answer + " ▍", state.hits.size, actions.onSelect)

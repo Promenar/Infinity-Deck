@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,6 +84,7 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -96,6 +95,7 @@ import com.promenar.infinity.ui.theme.hierarchicalTransition
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 添加或编辑资料库 SFTP 远程目录的底部全高表单面板。 */
 @Composable
@@ -456,7 +456,7 @@ private fun SftpMountFormBody(
                         modifier = Modifier.testTag("sftp_mount_browse_remote"),
                     )
                 }
-                OutlinedTextField(
+                InfinityTextField(
                     value = remotePath,
                     onValueChange = onRemotePathChange,
                     label = { Text(stringResource(R.string.sftp_mount_remote_path_label)) },
@@ -466,7 +466,7 @@ private fun SftpMountFormBody(
                     isError = remotePath.isNotBlank() && !validPath,
                     modifier = Modifier.fillMaxWidth().testTag("sftp_mount_remote_path"),
                 )
-                OutlinedTextField(
+                InfinityTextField(
                     value = mountAlias,
                     onValueChange = onAliasChange,
                     label = { Text(stringResource(R.string.sftp_mount_alias_label)) },
@@ -517,7 +517,7 @@ private fun SftpMountFormBody(
                     stringResource(if (probeResult.writable) R.string.sftp_mount_probe_caps_writable else R.string.sftp_mount_probe_caps_readonly),
                 )
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = InfinityShapeTokens.Large,
                     color = domain.successContainer.copy(alpha = 0.35f),
                     border = BorderStroke(0.75.dp, domain.success.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth().testTag("sftp_mount_probe_success"),
@@ -545,7 +545,7 @@ private fun SftpMountFormBody(
                 }
             } else if (!errorMessage.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = InfinityShapeTokens.Large,
                     color = scheme.errorContainer.copy(alpha = 0.4f),
                     border = BorderStroke(0.75.dp, scheme.error.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth().testTag("sftp_mount_probe_error"),
@@ -570,12 +570,12 @@ private fun SftpMountFormBody(
             if (editing && onRequestRemove != null) {
                 val removeLabel = stringResource(R.string.library_location_action_remove_list)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = InfinityShapeTokens.Large,
                     color = scheme.errorContainer.copy(alpha = 0.42f),
                     border = BorderStroke(0.5.dp, scheme.error.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(InfinityShapeTokens.Large)
                         .clickable(enabled = !busy, role = Role.Button, onClickLabel = removeLabel, onClick = onRequestRemove)
                         .semantics {
                             role = Role.Button

@@ -18,9 +18,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +40,9 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.state.*
 import com.promenar.infinity.ui.chat.progress
 import com.promenar.infinity.ui.chat.stateValueText
@@ -57,6 +57,7 @@ import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import androidx.compose.material3.LocalTextStyle
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 运行详情“状态”页：面板标题与更新时间、按字段类型排版的卡片（数值与进度两两并排，文本与列表占整行），
@@ -263,11 +264,11 @@ private fun StateFieldCard(
     )
     val editLabel = stringResource(R.string.state_edit, field.label)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = container,
         border = if (recent) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.28f)) else null,
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(InfinityShapeTokens.Large)
             .clickable(role = Role.Button, onClickLabel = editLabel, onClick = onEdit)
             .testTag(UiTags.stateField(field.key)),
     ) {
@@ -300,7 +301,7 @@ private fun StateFieldCard(
 
 @Composable
 private fun StateFieldTag(text: String, container: Color, content: Color) {
-    Surface(shape = RoundedCornerShape(8.dp), color = container, contentColor = content) {
+    Surface(shape = InfinityShapeTokens.Small, color = container, contentColor = content) {
         Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp))
     }
 }
@@ -320,12 +321,9 @@ private fun StateFieldValue(field: StateField) {
                 if (suffix.isNotBlank()) Text(suffix, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
             }
             if (field.type == "meter") {
-                LinearProgressIndicator(
+                InfinityLinearProgressIndicator(
                     progress = { field.progress() },
                     modifier = Modifier.fillMaxWidth().height(6.dp),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
                     trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
                 )
             }
@@ -389,7 +387,7 @@ private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, on
                 if (field.type == "list") {
                     items.forEachIndexed { index, value ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value, { new -> items = items.toMutableList().also { it[index] = new.take(StateBoardEngine.MAX_ITEM_TEXT) } },
+                            InfinityTextField(value, { new -> items = items.toMutableList().also { it[index] = new.take(StateBoardEngine.MAX_ITEM_TEXT) } },
                                 modifier = Modifier.weight(1f), label = { Text(stringResource(R.string.state_item, index + 1)) }, enabled = !saving,
                                 textStyle = LocalTextStyle.current.forInput())
                             InfinityIconButton(
@@ -411,12 +409,12 @@ private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, on
                         icon = Icons.Rounded.Add,
                     )
                 } else {
-                    OutlinedTextField(text, { text = it.take(StateBoardEngine.MAX_TEXT) }, modifier = Modifier.testTag(UiTags.CHAT_STATE_VALUE), enabled = !saving,
+                    InfinityTextField(text, { text = it.take(StateBoardEngine.MAX_TEXT) }, modifier = Modifier.testTag(UiTags.CHAT_STATE_VALUE), enabled = !saving,
                         label = { Text(stringResource(if (field.type == "meter") R.string.state_current else R.string.state_value)) },
                         keyboardOptions = KeyboardOptions(keyboardType = if (field.type == "text") KeyboardType.Text else KeyboardType.Decimal),
                         singleLine = field.type != "text", minLines = if (field.type == "text") 3 else 1,
                         textStyle = LocalTextStyle.current.forInput())
-                    if (field.type == "meter") OutlinedTextField(max, { max = it.take(40) }, enabled = !saving,
+                    if (field.type == "meter") InfinityTextField(max, { max = it.take(40) }, enabled = !saving,
                         modifier = Modifier.testTag(UiTags.CHAT_STATE_MAX), label = { Text(stringResource(R.string.state_max)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
                         textStyle = LocalTextStyle.current.forInput())

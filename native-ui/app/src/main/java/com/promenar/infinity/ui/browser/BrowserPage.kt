@@ -60,7 +60,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -69,7 +68,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,9 +108,11 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.InfinityPanePresentation
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 会话的 Agent 浏览器页：窄窗口整页、宽窗口在检视器“浏览器”页签。 */
 @Composable
@@ -189,7 +189,7 @@ fun BrowserPageContent(
             state == null -> BrowserEmpty()
             else -> {
                 Box(Modifier.fillMaxWidth().height(2.dp)) {
-                    if (state.loading) LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    if (state.loading) InfinityLinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                 }
                 val lastActive = remember { LastActiveState() }
                 val barState = browserStatusBarState(state, lastActive.value).also { lastActive.value = it }
@@ -244,7 +244,7 @@ private fun BrowserUrlBar(
             )
         }
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = InfinityShapeTokens.ListGroup,
             color = scheme.surfaceContainerHigh,
             border = if (editing) BorderStroke(1.5.dp, scheme.primary) else null,
             modifier = Modifier.weight(1f).height(40.dp),
@@ -372,7 +372,7 @@ private fun BrowserStatusBar(state: BrowserUiState, onTakeOver: () -> Unit, onHa
     }
     Surface(
         color = container,
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = InfinitySpacing.Small, vertical = 4.dp)
@@ -510,7 +510,7 @@ private fun BrowserTabStrip(state: BrowserUiState, actions: BrowserTabActions) {
                         modifier = Modifier
                             .widthIn(max = 160.dp)
                             .height(32.dp)
-                            .background(if (current) scheme.surfaceContainerHigh else Color.Transparent, RoundedCornerShape(8.dp))
+                            .background(if (current) scheme.surfaceContainerHigh else Color.Transparent, InfinityShapeTokens.Small)
                             .clickable(role = Role.Tab) { if (!current) actions.onSelect(tab.id) }
                             .padding(start = 10.dp, end = if (current && state.tabs.size > 1) 2.dp else 10.dp)
                             .testTag(BrowserTags.TAB),

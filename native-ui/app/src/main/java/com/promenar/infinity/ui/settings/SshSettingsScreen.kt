@@ -68,10 +68,8 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -104,7 +102,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.security.SshCredential
 import com.promenar.infinity.data.ssh.SshAuthType
 import com.promenar.infinity.data.ssh.SshAgentPreferences
@@ -565,7 +565,7 @@ internal fun SshSettingsContent(
                                 horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
+                                InfinityCircularProgressIndicator(modifier = Modifier.size(InfinitySpacing.XLarge))
                                 Text(stringResource(R.string.ssh_visual_working), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -1175,7 +1175,7 @@ internal fun SshHostEditorForm(
                         exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
+                            InfinityCircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                                 color = saveContent,
@@ -1209,7 +1209,7 @@ private fun SshEditorField(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val field = @Composable {
-        OutlinedTextField(
+        InfinityTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(stringResource(label)) },

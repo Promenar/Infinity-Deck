@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +30,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** ComfyUI 工作流/提交器脚本管理审批正文（必经一次性审批，严格匹配已确认 v3 原型）。 */
 @Composable
@@ -89,7 +89,7 @@ internal fun ComfyFixedOverrideApprovalBody(
         }
         ComfyApprovalDetailTable(rows)
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = InfinityShapeTokens.Small,
             color = scheme.surfaceContainer,
             border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
@@ -132,7 +132,7 @@ private fun ComfyApprovalDetailTable(rows: List<Pair<String, AnnotatedString>>) 
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = InfinityShapeTokens.Chip,
         color = scheme.surfaceContainerHigh,
     ) {
         Column {

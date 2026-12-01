@@ -66,12 +66,22 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.promenar.infinity.ui.chat.ChatInputBar
+import com.promenar.infinity.ui.chat.ChatViewModel
+import com.promenar.infinity.ui.chat.components.RunDockLabel
+import com.promenar.infinity.ui.chat.components.RunDockRow
+import com.promenar.infinity.ui.chat.components.RunDockTone
+import com.promenar.infinity.ui.chat.components.RunDockUiState
+import com.promenar.infinity.ui.common.ExecutionMode
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityChip
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -83,6 +93,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.common.InfinityStatusKind
 import com.promenar.infinity.ui.common.InfinityStatusStrip
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LoadingSize
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.obsidianTopGlint
@@ -803,36 +814,29 @@ private fun PageShellBoard(wide: Boolean) {
                     )
                 }
 
-                // 底部熏黑输入浮岛
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(InfinityShapeTokens.XLarge)
-                            .background(InfinityObsidianSolidContainer)
-                            .obsidianTopGlint(InfinityPureWhite.copy(alpha = 0.16f), cornerRadius = 24.dp)
-                            .border(1.dp, scheme.primary.copy(alpha = 0.55f), InfinityShapeTokens.XLarge)
-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "继续微调设计令牌或审阅 Phase 2 原型…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        InfinityIconButton(
-                            onClick = {},
-                            variant = InfinityButtonVariant.Primary.let { InfinityIconButtonVariant.Primary },
-                            size = InfinityIconButtonSize.Standard,
-                            contentDescription = "发送",
-                        ) {
-                            Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                    }
+                // 底部真实生产双层熏黑输入浮岛（RunDockRow + ChatInputBar）
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    ChatInputBar(
+                        text = "",
+                        placeholder = "向智能体发送指令或追问细节…",
+                        onTextChange = {},
+                        onSend = {},
+                        modelName = "Gemini 3.5 Flash",
+                        tokenState = ChatViewModel.TokenIndicatorState(used = 24_800, max = 128_000),
+                        executionMode = ExecutionMode.WORKSPACE,
+                        runDockVisible = true,
+                        runDock = {
+                            RunDockRow(
+                                state = RunDockUiState(
+                                    tone = RunDockTone.DONE,
+                                    label = RunDockLabel.PlanCompleted,
+                                    planDone = 2,
+                                    planTotal = 5,
+                                ),
+                                onOpen = {},
+                            )
+                        },
+                    )
                 }
             }
 
@@ -887,15 +891,15 @@ private fun PageShellBoard(wide: Boolean) {
 private fun Phase2ControlsCandidateBoard(dark: Boolean) {
     CatalogCanvas(
         dark = dark,
-        title = if (dark) "Phase 2 候选风格化对照 · 暗夜" else "Phase 2 候选风格化对照 · 浅色",
-        subtitle = "现状原生 MD3 控件 vs 与方案 C 光轨同源的 Infinity 风格候选原语（待视觉确认后进入 Phase 2 替换）",
+        title = if (dark) "输入、芯片与进度原语 · 暗夜" else "输入、芯片与进度原语 · 浅色",
+        subtitle = "全站已切换至与方案 C 光轨同源的 InfinityTextField / InfinityChip / InfinityProgressIndicator",
     ) {
         val scheme = MaterialTheme.colorScheme
         val domain = MaterialTheme.infinityDomainColors
 
         // 1. 表单输入框对比
-        CatalogBlock("01 · 表单输入框（拟替换全站 69 处裸 OutlinedTextField）") {
-            Text("现状：原生 MD3 线框（直角偏硬、暗色下与光轨按钮割裂）", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        CatalogBlock("01 · 表单输入框（已落地 InfinityTextField）") {
+            Text("原生 MD3 线框（参照对比）", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             OutlinedTextField(
                 value = "https://openrouter.ai/api/v1",
                 onValueChange = {},
@@ -904,54 +908,52 @@ private fun Phase2ControlsCandidateBoard(dark: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             )
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-            Text("候选：InfinityTextField（14dp 柔润凹槽 + 聚焦 1.2dp 主色光轨 + 顶缘微高光）", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
-            ProtoInfinityTextField(
-                label = "接口地址（常规态）",
+            Text("生产原语：InfinityTextField（14dp 柔润凹槽 + 聚焦 1.2dp 主色光轨 + 顶缘微高光）", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+            InfinityTextField(
                 value = "https://openrouter.ai/api/v1",
-                leadingIcon = Icons.Rounded.Key,
-                focused = false,
-                isError = false,
+                onValueChange = {},
+                label = { Text("接口地址（常规态）") },
+                leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
+                modifier = Modifier.fillMaxWidth(),
             )
-            ProtoInfinityTextField(
-                label = "API 密钥（聚焦光轨态）",
-                value = "sk-or-v1-49a2••••••••8f1c",
-                leadingIcon = Icons.Rounded.Key,
-                focused = true,
-                isError = false,
-            )
-            ProtoInfinityTextField(
-                label = "模型标识（校验失败态）",
+            InfinityTextField(
                 value = "invalid/model-id",
-                leadingIcon = Icons.Rounded.ErrorOutline,
-                focused = false,
+                onValueChange = {},
+                label = { Text("模型标识（校验失败态）") },
+                leadingIcon = { Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                supportingText = { Text("未在当前提供商目录中找到该模型") },
                 isError = true,
-                supportingText = "未在当前提供商目录中找到该模型",
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
         // 2. 筛选芯片对比
-        CatalogBlock("02 · 筛选芯片（拟统一散落原生 FilterChip）") {
-            Text("现状：原生 MD3 FilterChip", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        CatalogBlock("02 · 筛选芯片（已落地 InfinityChip / InfinityFilterChip）") {
+            Text("原生 MD3 FilterChip（参照对比）", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = true, onClick = {}, label = { Text("支持推理") })
                 FilterChip(selected = false, onClick = {}, label = { Text("免费模型") })
             }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-            Text("候选：InfinityChip（10dp 胶囊化小圆角 + 选中态方案 C 光轨底面）", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+            Text("生产原语：InfinityChip（10dp 柔润圆角 + 选中态方案 C 光轨底面）", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ProtoInfinityChip(label = "支持推理 · 334", selected = true)
-                ProtoInfinityChip(label = "视觉理解 · 128", selected = true)
-                ProtoInfinityChip(label = "免费模型 · 42", selected = false)
-                ProtoInfinityChip(label = "长上下文", selected = false)
+                InfinityChip(label = "支持推理 · 334", selected = true, onClick = {})
+                InfinityChip(label = "视觉理解 · 128", selected = true, onClick = {})
+                InfinityChip(label = "免费模型 · 42", selected = false, onClick = {})
+                InfinityChip(label = "长上下文", selected = false, onClick = {})
             }
         }
 
         // 3. 进度指示器对比
-        CatalogBlock("03 · 进度与加载指示器（拟统一 127 处原生进度条）") {
-            Text("现状：原生 MD3 Linear / CircularProgressIndicator", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        CatalogBlock("03 · 进度与加载指示器（已落地 InfinityLinear / CircularProgressIndicator）") {
+            Text("原生 MD3 Linear / CircularProgressIndicator（参照对比）", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -961,13 +963,13 @@ private fun Phase2ControlsCandidateBoard(dark: Boolean) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-            Text("候选：InfinityProgressBar（6dp 黑曜石微轨 + 主色渐变填充）与微光点阵", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+            Text("生产原语：InfinityLinearProgressIndicator + InfinityCircularProgressIndicator", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                ProtoInfinityProgressBar(progress = 0.68f, modifier = Modifier.weight(1f))
+                InfinityLinearProgressIndicator(progress = { 0.68f }, modifier = Modifier.weight(1f))
                 Text(
                     "68%",
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -976,191 +978,17 @@ private fun Phase2ControlsCandidateBoard(dark: Boolean) {
                     ),
                     color = scheme.primary,
                 )
-                InfinityLoadingIndicator(size = LoadingSize.SMALL)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ProtoInfinityProgressBar(progress = 1f, accent = domain.success, modifier = Modifier.weight(1f))
+                InfinityLinearProgressIndicator(progress = { 1f }, color = domain.success, modifier = Modifier.weight(1f))
                 Text("同步完成", style = MaterialTheme.typography.labelSmall, color = domain.success)
             }
         }
-    }
-}
-
-@Composable
-private fun ProtoInfinityTextField(
-    label: String,
-    value: String,
-    leadingIcon: ImageVector,
-    focused: Boolean,
-    isError: Boolean,
-    supportingText: String? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val shape = RoundedCornerShape(14.dp)
-    val accent = if (isError) scheme.error else scheme.primary
-    val topFill = when {
-        dark && focused -> lerp(InfinityObsidianSolidContainer, accent, 0.08f)
-        dark -> InfinityObsidianSolidContainer
-        focused -> lerp(scheme.surfaceContainerLowest, accent, 0.04f)
-        else -> scheme.surfaceContainerLow
-    }
-    val bottomFill = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerLowest
-    val borderColor = when {
-        isError -> scheme.error.copy(alpha = 0.85f)
-        focused -> accent.copy(alpha = 0.86f)
-        dark -> InfinityPureWhite.copy(alpha = 0.16f)
-        else -> scheme.outlineVariant.copy(alpha = 0.72f)
-    }
-    val borderWidth: Dp = if (focused || isError) 1.2.dp else 0.8.dp
-    val glint = if (dark && focused) lerp(accent, InfinityPureWhite, 0.4f).copy(alpha = 0.45f)
-    else if (dark) InfinityPureWhite.copy(alpha = 0.10f)
-    else Color.Transparent
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = when {
-                isError -> scheme.error
-                focused -> accent
-                else -> scheme.onSurfaceVariant
-            },
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(shape)
-                .drawWithCache {
-                    val bg = Brush.verticalGradient(listOf(topFill, bottomFill))
-                    onDrawBehind { drawRect(brush = bg) }
-                }
-                .obsidianTopGlint(glint, cornerRadius = 14.dp, strokeWidth = 0.75.dp)
-                .border(borderWidth, borderColor, shape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                leadingIcon,
-                contentDescription = null,
-                tint = if (focused || isError) accent else scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (supportingText != null) {
-            Text(
-                text = supportingText,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = if (isError) scheme.error else scheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProtoInfinityChip(label: String, selected: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val shape = RoundedCornerShape(10.dp)
-    val topFill = when {
-        selected && dark -> lerp(InfinityObsidianMenuSelected, scheme.primary, 0.28f)
-        selected -> scheme.primary.copy(alpha = 0.14f)
-        dark -> InfinityObsidianDialogChip
-        else -> scheme.surfaceContainerLowest
-    }
-    val bottomFill = when {
-        selected && dark -> lerp(InfinityObsidianDialogContainer, scheme.primary, 0.15f)
-        selected -> scheme.primary.copy(alpha = 0.08f)
-        dark -> InfinityObsidianDialogContainer
-        else -> scheme.surfaceContainerLow
-    }
-    val borderColor = when {
-        selected -> scheme.primary.copy(alpha = if (dark) 0.78f else 0.56f)
-        dark -> InfinityPureWhite.copy(alpha = 0.14f)
-        else -> scheme.outlineVariant.copy(alpha = 0.65f)
-    }
-    val contentColor = when {
-        selected && dark -> lerp(scheme.primary, InfinityPureWhite, 0.45f)
-        selected -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }
-
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .drawWithCache {
-                val bg = Brush.verticalGradient(listOf(topFill, bottomFill))
-                onDrawBehind { drawRect(bg) }
-            }
-            .obsidianTopGlint(
-                if (selected && dark) scheme.primary.copy(alpha = 0.48f) else Color.Transparent,
-                cornerRadius = 10.dp,
-                strokeWidth = 0.7.dp,
-            )
-            .border(if (selected) 0.9.dp else 0.7.dp, borderColor, shape)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = contentColor, modifier = Modifier.size(14.dp))
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun ProtoInfinityProgressBar(
-    progress: Float,
-    modifier: Modifier = Modifier,
-    accent: Color = MaterialTheme.colorScheme.primary,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = MaterialTheme.infinityDomainColors.isDark
-    val track = if (dark) InfinityObsidianSolidChip else scheme.surfaceContainerHigh
-    val border = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.45f)
-    val clamped = progress.coerceIn(0f, 1f)
-
-    Box(
-        modifier = modifier
-            .height(7.dp)
-            .clip(CircleShape)
-            .background(track)
-            .border(0.5.dp, border, CircleShape),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(clamped)
-                .clip(CircleShape)
-                .drawWithCache {
-                    val brush = Brush.horizontalGradient(
-                        listOf(
-                            accent.copy(alpha = 0.72f),
-                            if (dark) lerp(accent, InfinityPureWhite, 0.28f) else accent,
-                        ),
-                    )
-                    onDrawBehind { drawRect(brush) }
-                },
-        )
     }
 }
 
@@ -1184,20 +1012,20 @@ fun DesignSystemComponentsBoardPreview() {
     ComponentsBoard(dark = dark)
 }
 
-@Preview(name = "03-PageShell-FoldWide", widthDp = 840, heightDp = 640, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Preview(name = "03-PageShell-FoldWide", widthDp = 920, heightDp = 700, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
 fun DesignSystemPageShellWidePreview() {
     PageShellBoard(wide = true)
 }
 
-@Preview(name = "03-PageShell-OuterCompactLargeFont", widthDp = 360, heightDp = 760, fontScale = 1.25f, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Preview(name = "03-PageShell-OuterCompactLargeFont", widthDp = 360, heightDp = 780, fontScale = 1.25f, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
 fun DesignSystemPageShellCompactPreview() {
     PageShellBoard(wide = false)
 }
 
-@Preview(name = "04-Phase2Candidates-Dark", widthDp = 412, heightDp = 1220, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
-@Preview(name = "04-Phase2Candidates-Light", widthDp = 412, heightDp = 1220, uiMode = Configuration.UI_MODE_NIGHT_NO, showBackground = true)
+@Preview(name = "04-Phase2Candidates-Dark", widthDp = 412, heightDp = 1100, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Preview(name = "04-Phase2Candidates-Light", widthDp = 412, heightDp = 1100, uiMode = Configuration.UI_MODE_NIGHT_NO, showBackground = true)
 @Composable
 fun DesignSystemPhase2CandidatesPreview() {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()

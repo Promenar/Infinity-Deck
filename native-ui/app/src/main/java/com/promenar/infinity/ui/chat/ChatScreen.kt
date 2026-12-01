@@ -137,13 +137,11 @@ import com.promenar.infinity.data.generation.ContextCompactionFailureReason
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -230,7 +228,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LocalTextStyle
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageDocumentAttachment
 import com.promenar.infinity.data.model.MessageRole
@@ -267,6 +267,7 @@ import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.Compress
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 未配置嵌入模型或无检索范围的历史轨迹表示检索未执行，不单独构成检索步骤。 */
 internal fun Message.hasRagArtifacts(): Boolean =
@@ -2396,7 +2397,7 @@ private fun ComposerStatusRow(
             val description = if (generating) stringResource(R.string.chat_task_generating)
                 else stringResource(R.string.chat_task_pending_accessibility, it.pendingCount)
             Row(
-                modifier = Modifier.height(28.dp).clip(RoundedCornerShape(14.dp))
+                modifier = Modifier.height(28.dp).clip(InfinityShapeTokens.Field)
                     .clickable(role = Role.Button, onClick = onTaskClick)
                     .padding(horizontal = 8.dp)
                     .semantics { contentDescription = description }
@@ -2671,7 +2672,7 @@ private fun ContextSectionHeader(section: ContextSection, expanded: Boolean, onT
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .clickable(enabled = section.leaves.isNotEmpty(), role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = state }
             .testTag("context_section_${section.id}"),
@@ -3401,7 +3402,7 @@ fun RenameDialog(
         onCancel = onDismiss,
         confirmEnabled = text.isNotBlank(),
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 textStyle = LocalTextStyle.current.forInput(),
                 value = text,
                 onValueChange = { text = it },
@@ -3452,7 +3453,7 @@ internal fun ChatComposerAttachments(
                     model = imageUris[index],
                     contentDescription = stringResource(R.string.chat_cd_selected_image),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                    modifier = Modifier.fillMaxSize().clip(InfinityShapeTokens.Medium)
                         .then(if (onEditImage != null) Modifier.clickable(role = Role.Button, onClickLabel = editDescription) { onEditImage(index) } else Modifier),
                 )
                 if (annotationKind != null) {
@@ -3491,9 +3492,9 @@ internal fun ChatComposerAttachments(
             val flagged = budgetNotice?.flaggedDocumentIds?.contains(document.id) == true
             val inWorkspace = document.workspaceReference != null
             Box(
-                modifier = Modifier.animateItem().size(56.dp).clip(RoundedCornerShape(12.dp))
+                modifier = Modifier.animateItem().size(56.dp).clip(InfinityShapeTokens.Medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .then(if (flagged) Modifier.border(1.5.dp, domainColors.warning, RoundedCornerShape(12.dp)) else Modifier)
+                    .then(if (flagged) Modifier.border(1.5.dp, domainColors.warning, InfinityShapeTokens.Medium) else Modifier)
                     .clickable(role = Role.Button, onClickLabel = removeDescription) { onRemoveDocument(document.id) }
                     .testTag(UiTags.chatDocumentChip(document.id)),
             ) {
@@ -3505,7 +3506,7 @@ internal fun ChatComposerAttachments(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp)
-                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer, InfinityShapeTokens.XSmall)
                             .padding(horizontal = 4.dp)
                             .testTag(UiTags.chatDocumentWorkspaceBadge(document.id)),
                     )
@@ -3535,7 +3536,7 @@ internal fun ChatComposerAttachments(
         if (isImporting) {
             item(key = "document_importing") {
                 Box(Modifier.animateItem().size(56.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
             }
         }
@@ -3585,7 +3586,7 @@ private fun DraftBudgetNoticeBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .background(containerColor, RoundedCornerShape(14.dp))
+            .background(containerColor, InfinityShapeTokens.Field)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(UiTags.CHAT_DRAFT_BUDGET_NOTICE),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -3656,7 +3657,7 @@ private fun DraftBudgetNoticeBar(
                         modifier = Modifier.testTag(UiTags.CHAT_DRAFT_BUDGET_SAVE),
                     ) {
                         if (saving) {
-                            CircularProgressIndicator(
+                            InfinityCircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
                                 color = LocalContentColor.current,
@@ -3985,7 +3986,7 @@ fun ChatInputBar(
                         .testTag(UiTags.CHAT_ADD_ATTACHMENT),
                     enabled = !isImportingDocument,
                 ) {
-                    if (isImportingDocument) CircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
+                    if (isImportingDocument) InfinityCircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
                     else Icon(Icons.Rounded.Add, contentDescription = null,
                         tint = if (hasImages || hasDocuments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(ComposerAddIconSize).rotate(attachmentIconRotation))
@@ -4145,7 +4146,7 @@ private fun GenerationStatusButton(
         enter = fadeIn(tween(InfinityMotion.DurationMedium)) + scaleIn(tween(InfinityMotion.DurationMedium), initialScale = 0.85f),
         exit = fadeOut(tween(InfinityMotion.DurationShort)),
     ) {
-        CircularProgressIndicator(
+        InfinityCircularProgressIndicator(
             modifier = Modifier.requiredSize(46.dp).testTag(UiTags.CHAT_QUEUE_RING),
             color = MaterialTheme.colorScheme.primary,
             trackColor = ringTrack,

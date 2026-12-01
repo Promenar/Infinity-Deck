@@ -54,6 +54,7 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.SettingsInput
 import com.promenar.infinity.ui.common.rememberInfinityWideWindow
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -781,7 +782,7 @@ private fun RecordingSessionHotwords(item: RecordingSession, dismiss: () -> Unit
         RecordingDialogGroup {
             RecordingDialogRow(stringResource(R.string.recording_hotword_use_library), { useLibrary = !useLibrary }, checked = useLibrary)
         }
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 6,
+        InfinityTextField(words, { words = it }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 6,
             label = { Text(stringResource(R.string.recording_hotword_words)) }, textStyle = MaterialTheme.typography.bodyMedium.forInput())
         RecordingDialogNote(stringResource(R.string.recording_dialog_hotword_scope))
     }

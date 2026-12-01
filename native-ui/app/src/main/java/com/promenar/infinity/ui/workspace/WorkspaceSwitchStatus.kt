@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -40,6 +39,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 会话中打开工作区选择器时的会话状态：运行模式与权限模式两个只读标签、通往“智能体可达范围”的链接，
@@ -123,7 +123,7 @@ private fun WorkspaceSwitchHintStrip(hint: SwitchHint, onStop: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(container.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .background(container.copy(alpha = 0.45f), InfinityShapeTokens.Medium)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .padding(start = 12.dp, end = if (hint.showStop && onStop != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp)
             .semantics { liveRegion = if (failed) LiveRegionMode.Assertive else LiveRegionMode.Polite }

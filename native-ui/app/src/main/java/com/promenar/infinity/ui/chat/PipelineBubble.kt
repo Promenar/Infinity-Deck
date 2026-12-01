@@ -32,16 +32,15 @@ import com.promenar.infinity.ui.common.infinityImeSafeKeyEvent
 import com.promenar.infinity.ui.common.resolveInlineEditorKeyAction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -133,6 +132,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Settings
 import com.promenar.infinity.ui.common.InfinityPillTone
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ─────────────────────────────────────────────────────────────────
 //  Pipeline 数据结构
@@ -667,7 +667,7 @@ fun PipelineBubble(
     }
     if (useReadingCard) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = InfinityShapeTokens.ListGroup,
             color = if (darkSurface) InfinityObsidianDialogContainer.copy(alpha = 0.78f)
             else InfinityPureWhite.copy(alpha = 0.82f),
             border = BorderStroke(
@@ -780,7 +780,7 @@ private fun ErrorMessageSegment(
 
     Box(modifier = Modifier.padding(top = InfinitySpacing.Small)) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = InfinityShapeTokens.Large,
             color = cardBg,
             contentColor = scheme.onSurface,
             border = BorderStroke(1.dp, borderColor),
@@ -817,7 +817,7 @@ private fun ErrorMessageSegment(
                         modifier = Modifier
                             .padding(top = if (detail == null) 0.dp else 1.dp)
                             .size(28.dp)
-                            .background(iconTileBg, RoundedCornerShape(8.dp)),
+                            .background(iconTileBg, InfinityShapeTokens.Small),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -866,7 +866,7 @@ private fun ErrorMessageSegment(
                     ) {
                         Surface(
                             onClick = { rawExpanded = !rawExpanded },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = InfinityShapeTokens.Field,
                             color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurfaceVariant,
                             border = BorderStroke(
@@ -926,7 +926,7 @@ private fun ErrorMessageSegment(
                     ) {
                         val payload = diagnosticBody.orEmpty()
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = InfinityShapeTokens.Chip,
                             color = if (dark) InfinityObsidianSolidContainer else scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurfaceVariant,
                             border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.4f else 0.65f)),
@@ -996,7 +996,7 @@ private fun ErrorMessageSegment(
                                             copyToClipboard(context, "$diagnosticCopyHeader\n$payload")
                                             copiedRaw = true
                                         },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = InfinityShapeTokens.Medium,
                                         color = if (dark) InfinityObsidianDialogChip else scheme.surfaceContainerLowest,
                                         contentColor = scheme.onSurface,
                                         border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
@@ -1682,7 +1682,7 @@ internal fun AssistantActionRow(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp),
                                     )
-                                    ReadAloudPhase.LOADING -> CircularProgressIndicator(
+                                    ReadAloudPhase.LOADING -> InfinityCircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
                                         color = MaterialTheme.colorScheme.primary,
@@ -2429,7 +2429,7 @@ private fun LinuxRuntimeChip() {
         color = MaterialTheme.colorScheme.onPrimaryContainer,
         maxLines = 1,
         modifier = Modifier
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer, InfinityShapeTokens.Small)
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
@@ -2442,7 +2442,7 @@ internal fun RuntimeChangesNotice(changes: List<String>, modifier: Modifier = Mo
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f), InfinityShapeTokens.Chip)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(UiTags.CHAT_RUNTIME_CHANGES),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2496,7 +2496,7 @@ internal fun ExpandableToolText(
         text.lineSequence().take(collapsedLines + 1).count() > collapsedLines
     }
     var overflows by remember(text, collapsedLines) { mutableStateOf(explicitLineOverflow) }
-    val codeShape = RoundedCornerShape(8.dp)
+    val codeShape = InfinityShapeTokens.Small
     Column(
         modifier = if (code) Modifier.fillMaxWidth()
             .background(chatCardWellColor(), codeShape)
@@ -2741,7 +2741,7 @@ fun UserMessageBubble(
                                     ChatImageThumbnail(
                                         imageModel = dataUrl,
                                         contentDescription = stringResource(R.string.chat_cd_attached_image),
-                                        modifier = Modifier.size(160.dp).clip(RoundedCornerShape(12.dp))
+                                        modifier = Modifier.size(160.dp).clip(InfinityShapeTokens.Medium)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                         contentScale = ContentScale.Crop,
                                         onOpen = if (userImages.size > 1) ({ viewerStart = idx }) else null,
@@ -2782,7 +2782,7 @@ fun UserMessageBubble(
                                 null
                             }
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = InfinityShapeTokens.ListGroup,
                                 color = bubbleColor,
                                 border = bubbleBorder,
                                 modifier = Modifier.widthIn(max = bubbleMaxWidth).testTag("CHAT_USER_BUBBLE"),
@@ -2854,7 +2854,7 @@ private fun UserMessageInlineEditorCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = scheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.42f)),
         modifier = Modifier
@@ -2896,9 +2896,9 @@ private fun UserMessageInlineEditorCard(
                         Box(
                             modifier = Modifier
                                 .size(width = 92.dp, height = 64.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(InfinityShapeTokens.Medium)
                                 .background(scheme.surfaceContainerHighest)
-                                .border(0.5.dp, scheme.outlineVariant, RoundedCornerShape(12.dp)),
+                                .border(0.5.dp, scheme.outlineVariant, InfinityShapeTokens.Medium),
                         ) {
                             ChatImageThumbnail(
                                 imageModel = dataUrl,
@@ -2958,7 +2958,7 @@ private fun UserMessageInlineEditorCard(
             }
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = InfinityShapeTokens.Field,
                 color = scheme.surfaceContainerLowest,
                 border = BorderStroke(0.5.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
@@ -3010,7 +3010,7 @@ private fun UserMessageInlineEditorCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(InfinityShapeTokens.Medium)
                         .background(scheme.surfaceContainer)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3075,7 +3075,7 @@ private fun EditableUserDocumentChip(
     val scheme = MaterialTheme.colorScheme
     val reference = document.workspaceReference
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = scheme.surfaceContainerLowest,
         border = BorderStroke(0.5.dp, scheme.outlineVariant),
     ) {
@@ -3133,7 +3133,7 @@ private fun EditableUserQuoteCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = scheme.surfaceContainer,
         border = BorderStroke(0.5.dp, scheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
@@ -3291,7 +3291,7 @@ private fun MessageDocumentSummary(documents: List<MessageDocumentAttachment>) {
     ) {
         documents.forEach { document ->
             Row(
-                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp)).padding(10.dp),
+                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, InfinityShapeTokens.Medium).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

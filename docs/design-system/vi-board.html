@@ -1681,20 +1681,20 @@
 
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-            <h3 class="card-title" style="margin:0;">Phase 2 候选风格化控件（与方案 C 同源）</h3>
-            <span class="meta-pill accent">待 Compose 原型确认</span>
+            <h3 class="card-title" style="margin:0;">表单输入、筛选芯片与进度条（方案 C 同源原语）</h3>
+            <span class="meta-pill accent">全站统一原语</span>
           </div>
-          <p class="card-sub" style="margin-bottom:14px;">拟替换全站残留 69 处原生 MD3 OutlinedTextField、FilterChip 与 127 处原生进度条。</p>
+          <p class="card-sub" style="margin-bottom:14px;">由 <code class="mono">InfinityTextField</code>、<code class="mono">InfinityFilterChip</code> 与 <code class="mono">InfinityLinearProgressIndicator</code> 统一承接，并受 CI 静态护栏守卫。</p>
           <div style="display:flex;flex-direction:column;gap:12px;">
             <div>
-              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:5px;">现状 MD3 线框输入（割裂感） vs 候选 Infinity 黑曜石微光凹槽（点击聚焦体验）</div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:5px;">原生 MD3 线框参照 vs Infinity 黑曜石微光凹槽（点击聚焦体验）</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <input class="field-md3" value="sk-or-v1-49a2…" aria-label="MD3 现状输入框" />
-                <input class="field-inf" value="sk-or-v1-49a2…" aria-label="Infinity 候选输入框" />
+                <input class="field-md3" value="sk-or-v1-49a2…" aria-label="MD3 参照输入框" />
+                <input class="field-inf" value="sk-or-v1-49a2…" aria-label="InfinityTextField 输入框" />
               </div>
             </div>
             <div>
-              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:6px;">候选 InfinityChip（光轨选中态，点击切换）</div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);margin-bottom:6px;">InfinityChip（10dp 柔润圆角 + 光轨选中态，点击切换）</div>
               <div class="btn-row">
                 <button class="inf-chip selected" onclick="this.classList.toggle('selected')">支持推理</button>
                 <button class="inf-chip selected" onclick="this.classList.toggle('selected')">视觉理解</button>
@@ -1704,7 +1704,7 @@
             </div>
             <div>
               <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
-                <span style="color:var(--ink-muted);">候选微光进度轨（InfinityProgressBar）</span>
+                <span style="color:var(--ink-muted);">InfinityLinearProgressIndicator（6dp 黑曜石微光渐变轨）</span>
                 <span class="mono" style="color:var(--accent);">68% · 441 项</span>
               </div>
               <div class="inf-progress-track"><div class="inf-progress-fill"></div></div>
@@ -1865,10 +1865,40 @@
               </div>
             </div>
 
-            <div style="padding:12px 14px;">
-              <div style="border-radius:20px;padding:10px 14px;background:var(--obsidian-glass);backdrop-filter:blur(18px);border:1px solid var(--line-strong);display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:13px;color:var(--ink-muted);">发送指令给智能体…</span>
-                <button class="inf-btn compact primary" onclick="showToast('已模拟发送')">发送</button>
+            <div style="padding:10px 12px 12px;">
+              <!-- 真实双层熏黑输入浮岛（运行坞 RunDock + 文本输入区 + 底部工具行） -->
+              <div style="border-radius:24px;background:var(--obsidian-glass);backdrop-filter:blur(20px) saturate(140%);border:1px solid var(--line-strong);box-shadow:inset 0 1px 0 var(--glint);overflow:hidden;">
+                <!-- 顶层：运行坞 RunDock -->
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:11.5px;">
+                  <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+                    <span style="width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 8px var(--success);flex-shrink:0;"></span>
+                    <span style="color:var(--ink-strong);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">本轮已完成</span>
+                    <span class="mono" style="color:var(--ink-muted);">2/5 · 0:03</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:2px;opacity:0.75;" aria-hidden="true">
+                    <span style="width:3px;height:6px;border-radius:1px;background:var(--accent);"></span>
+                    <span style="width:3px;height:10px;border-radius:1px;background:var(--accent);"></span>
+                    <span style="width:3px;height:7px;border-radius:1px;background:var(--accent);"></span>
+                    <span style="width:3px;height:12px;border-radius:1px;background:var(--accent);"></span>
+                    <span style="width:3px;height:5px;border-radius:1px;background:var(--accent);"></span>
+                  </div>
+                </div>
+                <!-- 中层：多行输入区 -->
+                <div style="padding:12px 16px 8px;font-size:13.5px;color:var(--ink-muted);">向智能体发送指令或追问细节…</div>
+                <!-- 底层：功能工具行（+ 附件 / 模型与上下文 / 思考 / 执行盾牌 / 发送） -->
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 10px 10px;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <button class="inf-btn surface inf-icon-btn" style="width:32px;height:32px;min-height:32px;" aria-label="添加附件" onclick="showToast('展开附件与工作区菜单')">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
+                    <span class="meta-pill" style="padding:4px 9px;font-size:11px;color:var(--ink-strong);">Gemini 3.5 · 19%</span>
+                    <span class="meta-pill accent" style="padding:4px 8px;font-size:11px;">深度思考</span>
+                    <span class="meta-pill" style="padding:4px 8px;font-size:11px;">监督模式</span>
+                  </div>
+                  <button class="inf-btn primary inf-icon-btn" style="width:34px;height:34px;min-height:34px;" aria-label="发送" onclick="showToast('已模拟发送指令')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

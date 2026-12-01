@@ -27,6 +27,7 @@ import com.promenar.infinity.data.mediagen.cloud.BillingUnit
 import com.promenar.infinity.data.mediagen.comfy.ComfyAuthKind
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -112,7 +113,7 @@ internal fun MediaOperationState(state: MediaSettingsUiState, onRetry: () -> Uni
             enter = fadeIn(tween(InfinityMotion.DurationShort)),
             exit = fadeOut(tween(InfinityMotion.DurationShort)),
         ) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+            InfinityLinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
         }
     }
     AnimatedVisibility(

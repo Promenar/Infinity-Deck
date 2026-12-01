@@ -54,6 +54,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 分段滑块中的一段；[count] 以弱化数字跟在名称后，[leading] 是名称前的小图标或状态点。
@@ -269,7 +270,7 @@ fun InfinityChip(
     }
 }
 
-private val SegmentTrackShape = RoundedCornerShape(12.dp)
+private val SegmentTrackShape = InfinityShapeTokens.Medium
 
 /** 标准分段控件的轨道在控件高度内上下各内缩这么多，可见轨道比控件本身矮。 */
 val InfinitySegmentTrackInset = 4.dp

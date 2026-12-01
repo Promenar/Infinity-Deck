@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 路径行的起点片段，例如 Linux 的 `~` 与 `/`、工作区的主页图标。 */
 data class FilePathRoot(
@@ -92,7 +92,7 @@ fun FilePathRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(InfinityShapeTokens.Small)
                         .then(
                             if (!current && enabled) Modifier.clickable(interactionSource = null, indication = null, role = Role.Button) {
                                 haptics.perform(InfinityHapticEvent.SELECTION)
@@ -131,7 +131,7 @@ private fun FilePathRootSegments(roots: List<FilePathRoot>, enabled: Boolean) {
                 Modifier
                     .matchParentSize()
                     .padding(vertical = 8.dp)
-                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(16.dp)),
+                    .border(1.dp, colors.outlineVariant, InfinityShapeTokens.Large),
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,7 +165,7 @@ private fun FilePathRootSegments(roots: List<FilePathRoot>, enabled: Boolean) {
                         modifier = Modifier
                             .heightIn(min = 32.dp)
                             .widthIn(min = 44.dp)
-                            .background(fill, RoundedCornerShape(16.dp))
+                            .background(fill, InfinityShapeTokens.Large)
                             .padding(horizontal = InfinitySpacing.Medium),
                     ) {
                         when {

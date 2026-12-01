@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,9 +25,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,6 +78,9 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 环境页的全部用户操作；预览与截图测试传入空实现。 */
 internal data class LinuxEnvironmentActions(
@@ -254,7 +254,7 @@ private fun LinuxUnavailableContent(reason: LinuxUnavailableReason, actions: Lin
 @Composable
 private fun LinuxHeroCard(title: String, body: String) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -264,7 +264,7 @@ private fun LinuxHeroCard(title: String, body: String) {
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
             Box(
-                Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
+                Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, InfinityShapeTokens.Medium),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -368,7 +368,7 @@ private fun LinuxInstallGuideContent(
 @Composable
 internal fun LinuxCallout(text: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.infinityDomainColors.warningContainer,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -456,13 +456,13 @@ private fun LinuxInstallingContent(
                 }
                 val label = stringResource(R.string.linux_progress_label)
                 val barModifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
-                progress.fraction?.let { LinearProgressIndicator(progress = { it }, modifier = barModifier) }
-                    ?: LinearProgressIndicator(modifier = barModifier)
+                progress.fraction?.let { InfinityLinearProgressIndicator(progress = { it }, modifier = barModifier) }
+                    ?: InfinityLinearProgressIndicator(modifier = barModifier)
             }
         }
         if (failure != null) LinuxFailureCard(failure)
         else if (!running) LinuxCallout(stringResource(R.string.linux_install_paused_note))
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = InfinityShapeTokens.ListGroup, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 progress.steps.forEach { LinuxInstallStepRow(it) }
             }
@@ -483,7 +483,7 @@ private fun LinuxInstallingContent(
 
 @Composable
 internal fun LinuxOutputBox(text: String, modifier: Modifier = Modifier) {
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.Small, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         SelectionContainer {
             Text(
                 text,
@@ -498,7 +498,7 @@ internal fun LinuxOutputBox(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun LinuxFailureCard(failure: LinuxFailure) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Medium)) {
             Text(
                 stringResource(linuxFailureText(failure.code)),
@@ -537,7 +537,7 @@ internal fun LinuxInstallStepRow(step: LinuxInstallStepState) {
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             when (step.status) {
                 LinuxStepStatus.DONE -> Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.infinityDomainColors.success)
-                LinuxStepStatus.RUNNING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                LinuxStepStatus.RUNNING -> InfinityCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 LinuxStepStatus.FAILED -> Icon(Icons.Rounded.Close, null, tint = MaterialTheme.colorScheme.error)
                 LinuxStepStatus.SKIPPED -> Icon(Icons.Rounded.Remove, null, tint = MaterialTheme.colorScheme.outline)
                 LinuxStepStatus.PENDING -> Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = MaterialTheme.colorScheme.outline)
@@ -599,7 +599,7 @@ private fun LinuxMaintainingContent(operation: LinuxMaintenance, modifier: Modif
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Large),
     ) {
-        CircularProgressIndicator()
+        InfinityCircularProgressIndicator()
         Text(
             stringResource(
                 when (operation) {

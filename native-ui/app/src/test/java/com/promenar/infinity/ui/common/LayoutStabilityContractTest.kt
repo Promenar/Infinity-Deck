@@ -45,7 +45,7 @@ class LayoutStabilityContractTest {
         val controls = source("recording/RecordingAsrControls.kt")
         assertThat(controls).contains("AnimatedContent(")
         assertThat(controls).contains("InfinityPillButton(")
-        assertThat(controls).contains("LinearProgressIndicator(modifier = Modifier.fillMaxWidth())")
+        assertThat(controls).contains("InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth())")
 
         val recordingContent = source("recording/RecordingContent.kt")
         assertThat(recordingContent).contains("private val PaneHeaderHeight = 48.dp")
@@ -65,7 +65,7 @@ class LayoutStabilityContractTest {
         assertThat(fileItems).contains("Crossfade(")
 
         val filePane = source("ui/files/FileManagerPane.kt")
-        assertThat(filePane).contains("LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))")
+        assertThat(filePane).contains("InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))")
         assertThat(filePane).doesNotContain("item(key = \"running\")")
     }
 

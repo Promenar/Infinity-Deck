@@ -22,6 +22,7 @@ import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.rememberLastNonNull
@@ -200,7 +201,7 @@ private fun MediaTariffEditor(draft: MediaTariffDraft, enabled: Boolean, onChang
 
 @Composable
 internal fun MediaFormField(label: String, value: String, onChange: (String) -> Unit, enabled: Boolean, keyboardType: KeyboardType = KeyboardType.Text) {
-    OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, enabled = enabled,
+    InfinityTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, enabled = enabled,
         textStyle = LocalTextStyle.current.forInput(),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp))
 }

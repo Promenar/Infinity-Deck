@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,9 +54,11 @@ import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityTextField
 import kotlin.math.max
 import kotlin.math.min
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 取色器里的颜色：色相 0..360，饱和度与明度 0..1。 */
 internal data class HsvColor(val hue: Float, val saturation: Float, val value: Float) {
@@ -119,11 +119,11 @@ internal fun ThemeColorPickerSheet(
             HueBar(hsv.hue, onChange = { hsv = hsv.copy(hue = it) })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(argb))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                    Modifier.size(48.dp).clip(InfinityShapeTokens.Medium).background(Color(argb))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Medium),
                 )
                 Spacer(Modifier.width(12.dp))
-                OutlinedTextField(
+                InfinityTextField(
                     value = hexText,
                     onValueChange = { text ->
                         hexText = text.take(7)
@@ -178,7 +178,7 @@ private fun SaturationValuePlane(hsv: HsvColor, onChange: (HsvColor) -> Unit) {
     val latest = remember { mutableStateOf(hsv) }
     latest.value = hsv
     Canvas(
-        Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().height(180.dp).clip(InfinityShapeTokens.Medium)
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 fun pick(position: Offset) {

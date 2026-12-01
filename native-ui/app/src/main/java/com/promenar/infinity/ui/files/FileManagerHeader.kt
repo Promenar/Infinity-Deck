@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +96,7 @@ import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileTypeFilter
 import com.promenar.infinity.ui.common.InfinityBackButton
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.LocalInfinitySettingsPaneRoot
 import com.promenar.infinity.ui.common.InfinityTagScrollRow
@@ -119,6 +119,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.rememberLastNonNull
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /*
  * 资源管理器页头：浏览、选择模式上下文栏与搜索三种形态，同一时刻只显示一种。
@@ -478,7 +479,7 @@ private fun FileHeaderTitle(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(InfinityShapeTokens.Small)
                         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_switch_location)) { open = true }
                         .testTag(UiTags.FM_TITLE),
                 ) {
@@ -515,7 +516,7 @@ private fun FileHeaderTitle(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(InfinityShapeTokens.Chip)
                     .then(
                         when {
                             hasGitHeader -> Modifier
@@ -660,7 +661,7 @@ private fun HostBadge(badge: FileHeaderBadge) {
     Box(
         modifier = Modifier
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(InfinityShapeTokens.Large)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(role = Role.Button, onClickLabel = badge.onClickLabel, onClick = onClick)
@@ -674,7 +675,7 @@ private fun HostBadge(badge: FileHeaderBadge) {
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(InfinityShapeTokens.Large)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1026,7 +1027,7 @@ private fun FileSearchBar(state: FileManagerUiState, search: FileSearchState, ac
                 modifier = Modifier.testTag(UiTags.FM_SEARCH_CLOSE),
             )
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = InfinityShapeTokens.XLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.weight(1f).padding(end = InfinitySpacing.XSmall),
@@ -1127,7 +1128,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
         contentPadding = PaddingValues(horizontal = InfinitySpacing.Medium),
     ) {
         Box {
-            FilterChip(
+            InfinityFilterChip(
                 selected = search.withinCurrentFolder,
                 onClick = { scopeOpen = true },
                 label = {
@@ -1157,7 +1158,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
             }
         }
         Box {
-            FilterChip(
+            InfinityFilterChip(
                 selected = search.types.isNotEmpty(),
                 onClick = { typeOpen = true },
                 label = {
@@ -1198,7 +1199,7 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
             }
         }
         Box {
-            FilterChip(
+            InfinityFilterChip(
                 selected = activeBucket != 0,
                 onClick = { timeOpen = true },
                 label = {

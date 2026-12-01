@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,6 +82,7 @@ import com.promenar.infinity.ui.common.FolderStatusMessage
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -105,6 +104,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /*
  * 全站统一资源管理器。组件只看自身宽度：小于 560dp 单列（点文件在组件内推入预览页），
@@ -395,13 +395,13 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
     val colors = MaterialTheme.infinityDomainColors
     val changes = state.location?.gitChangeCount
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = colors.successContainer,
         contentColor = colors.onSuccessContainer,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.XSmall)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(InfinityShapeTokens.Field)
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
             .testTag(UiTags.FM_GIT_STRIP),
     ) {
@@ -694,7 +694,7 @@ private fun SearchResults(state: FileManagerUiState, search: FileSearchState, ac
                 exit = fadeOut(tween(InfinityMotion.DurationShort)),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
+                InfinityLinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
             }
         }
     }

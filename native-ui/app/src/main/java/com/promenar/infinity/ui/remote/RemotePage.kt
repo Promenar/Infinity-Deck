@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import java.net.URLDecoder
 import java.net.URLEncoder
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -72,6 +71,7 @@ import com.promenar.infinity.ui.settings.TailscaleSettingsScreen
 import com.promenar.infinity.ui.ssh.SshTerminalScreen
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** “远程”面板的分段，顺序即显示顺序。 */
 internal enum class RemoteSegment(val token: String) { SSH("ssh"), GIT("git"), TAILSCALE("tailscale"), NETWORK("network") }
@@ -303,7 +303,7 @@ private fun RemoteHint(text: String) {
                 end = InfinitySpacing.ScreenHorizontal,
                 bottom = InfinitySpacing.XSmall,
             )
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Medium)
             .padding(InfinitySpacing.Medium)
             .testTag(RemoteTags.LINUX_HINT),
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),

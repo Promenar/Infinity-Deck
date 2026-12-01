@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,6 +37,7 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 冲突提示条：琥珀色底，说明在上，操作按钮在下；按钮文字单行，放不下时整组竖排。 */
 @Composable
@@ -49,7 +49,7 @@ internal fun AgentConflictBanner(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = MaterialTheme.infinityDomainColors.warningContainer,
     ) {
         Column(
@@ -217,7 +217,7 @@ internal fun AgentEditNoticeLine(notice: AgentEditNotice, onShown: () -> Unit, m
     }
     Surface(
         modifier = modifier.fillMaxWidth().testTag("agent_edit_notice"),
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         Text(

@@ -14,9 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +51,8 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.CancellationException
@@ -195,7 +195,7 @@ internal fun LinuxMirrorsContent(
                         Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
                         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                     ) {
-                        OutlinedTextField(
+                        InfinityTextField(
                             value = customDraft,
                             onValueChange = { customDraft = it },
                             label = { Text(stringResource(R.string.linux_mirror_custom_label)) },
@@ -240,7 +240,7 @@ internal fun LinuxMirrorsContent(
 private fun LinuxMirrorLatency(state: LinuxMirrorsUiState, id: LinuxMirrorId) {
     Box(Modifier.heightIn(min = 24.dp)) {
         when {
-            state.testing && id !in state.latencies -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            state.testing && id !in state.latencies -> InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             id !in state.latencies -> Text(
                 stringResource(R.string.linux_mirror_latency_unknown),
                 style = MaterialTheme.typography.bodySmall,

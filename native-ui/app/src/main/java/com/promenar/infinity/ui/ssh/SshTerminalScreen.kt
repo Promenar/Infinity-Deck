@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +52,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.linux.terminal.ExtraKeys
 import com.promenar.infinity.ui.linux.terminal.JobOutputPane
 import com.promenar.infinity.ui.linux.terminal.TerminalExtraKey
@@ -214,7 +214,7 @@ internal fun SshTerminalContent(
                     shellPane(Modifier.fillMaxSize().heightIn(min = InfinitySpacing.MinimumTouchTarget))
                 }
             } else if (state.connecting) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(InfinitySpacing.XLarge))
+                InfinityCircularProgressIndicator(modifier = Modifier.align(Alignment.Center).size(InfinitySpacing.XLarge))
             }
             val showBottom = if (readOnly != null) !readOnlyFollow else state.buffer != null && !atBottom
             if (showBottom) {

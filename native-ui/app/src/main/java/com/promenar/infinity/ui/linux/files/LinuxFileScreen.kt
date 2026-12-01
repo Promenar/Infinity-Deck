@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -94,6 +92,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 超过此长度的文本只为开头部分上色，其余保持纯文本，避免大文件卡顿。 */
 private const val HIGHLIGHT_MAX_CHARS = 64 * 1024
@@ -205,7 +205,7 @@ internal fun LinuxFileContent(state: LinuxFileUiState, actions: LinuxFileActions
                         .testTag(UiTags.LINUX_FILE_TABS),
                 )
                 AnimatedVisibility(visible = state.loading, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall))
+                    InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall))
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val error = state.error
@@ -432,7 +432,7 @@ private fun LinuxCodeView(text: LinuxTextPreview, modifier: Modifier) {
     }
 }
 
-private fun Modifier.clip12() = clip(RoundedCornerShape(12.dp))
+private fun Modifier.clip12() = clip(InfinityShapeTokens.Medium)
 
 /** 预览与截图中同步上色；运行时在 Default 线程计算，完成前先显示纯文本。 */
 @Composable
@@ -472,7 +472,7 @@ private fun LinuxHexTab(state: LinuxFileUiState, actions: LinuxFileActions) {
     val hex = state.hex
     Column(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = state.hexLoading, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall))
+            InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall))
         }
         val hexError = state.hexError
         when {

@@ -405,7 +405,7 @@ private fun AddAgentDialog(
         confirmEnabled = name.isNotBlank(),
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = name,
                     onValueChange = { name = it },
@@ -754,17 +754,19 @@ internal fun AgentHubScreenContent(
             }
         },
     ) { paddingValues ->
-        ConfirmDialog(
-            show = state.pendingDeleteAgentId != null,
-            onDismiss = actions.onCancelDelete,
-            onConfirm = {
-                state.pendingDeleteAgentId?.let(actions.onConfirmDelete)
-            },
-            title = stringResource(R.string.agent_edit_delete_title),
-            description = agentDeleteMessage(state.sessionsByAgent[state.pendingDeleteAgentId].orEmpty().size),
-            confirmLabel = stringResource(R.string.agent_edit_delete_confirm),
-            destructive = true
-        )
+        if (state.pendingDeleteAgentId != null) {
+            InfinityConfirmDialog(
+                title = stringResource(R.string.agent_edit_delete_title),
+                message = agentDeleteMessage(state.sessionsByAgent[state.pendingDeleteAgentId].orEmpty().size),
+                confirmText = stringResource(R.string.agent_edit_delete_confirm),
+                onConfirm = {
+                    state.pendingDeleteAgentId?.let(actions.onConfirmDelete)
+                },
+                onCancel = actions.onCancelDelete,
+                onDismissRequest = actions.onCancelDelete,
+                isDestructive = true,
+            )
+        }
         state.pendingDeleteSessionId?.let { sessionId ->
             com.promenar.infinity.ui.workspace.DeleteSessionDialog(
                 sessionId = sessionId,

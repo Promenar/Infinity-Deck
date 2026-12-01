@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ import com.promenar.infinity.data.tailnet.TailnetState
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** Tailscale 指示灯的状态；null 表示整盏灯不显示。 */
 enum class TailscaleLightStatus { CONNECTED, CONNECTING, NEEDS_LOGIN, FAILED, OFF }
@@ -325,7 +325,7 @@ fun NetworkLightsRow(
                 modifier = Modifier
                     .testTag(NETWORK_LIGHT_TAILSCALE_TAG)
                     .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(InfinityShapeTokens.Small)
                     .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                     .clearAndSetSemantics {
                         contentDescription = description

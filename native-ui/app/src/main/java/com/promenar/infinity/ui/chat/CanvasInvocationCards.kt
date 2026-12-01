@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Icon
@@ -55,6 +54,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal data class CanvasInvocation(val id: String, val title: String, val version: Int)
 
@@ -118,7 +118,7 @@ internal fun CanvasInvocationCards(
 private fun FileArtifactCard(file: ArtifactInvocation, onOpen: () -> Unit) {
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth().testTag(UiTags.artifactItem(file.id)),
@@ -147,8 +147,8 @@ private fun TurnCandidatesHint(count: Int, onView: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clip(InfinityShapeTokens.Medium)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Medium)
             .clickable(role = Role.Button, onClick = onView)
             .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp)

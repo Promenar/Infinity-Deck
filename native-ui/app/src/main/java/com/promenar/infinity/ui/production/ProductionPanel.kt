@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -109,6 +108,7 @@ import com.promenar.infinity.data.production.AssetKind
 import com.promenar.infinity.data.production.AssetStatus
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 面板加载状态。 */
 private sealed interface ProductionLoad {
@@ -505,7 +505,7 @@ fun ProductionPanelEmpty(
                         ) {
                             val domain = MaterialTheme.infinityDomainColors
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = InfinityShapeTokens.Medium,
                                 color = domain.infoContainer.copy(alpha = 0.35f),
                                 border = BorderStroke(0.5.dp, domain.info.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),

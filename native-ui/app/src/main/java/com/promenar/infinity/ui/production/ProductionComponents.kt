@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import com.promenar.infinity.data.production.StageStatus
 import com.promenar.infinity.domain.media.MediaKind
 import com.promenar.infinity.domain.media.MediaResolution
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.media.LocalWorkspaceMedia
 import com.promenar.infinity.ui.media.WorkspaceMediaEnvironment
 import com.promenar.infinity.ui.media.WorkspaceMediaModel
@@ -64,6 +64,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 制作面板的测试标签。 */
 object ProductionUiTags {
@@ -105,7 +106,7 @@ object ProductionUiTags {
     const val TASK_CANCEL = "production_task_cancel"
 }
 
-internal val ProductionThumbShape = RoundedCornerShape(8.dp)
+internal val ProductionThumbShape = InfinityShapeTokens.Small
 
 /** 制作相对路径映射为会话解析路径的进度；映射中不显示任何卡片，避免先闪出“不可用”。 */
 internal sealed interface ProductionPathState {
@@ -441,7 +442,7 @@ internal fun ProductionTextDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(top = 4.dp, bottom = 6.dp),
             ) {
-                OutlinedTextField(
+                InfinityTextField(
                     value = text,
                     onValueChange = { text = it.take(maxLength) },
                     label = { Text(label) },

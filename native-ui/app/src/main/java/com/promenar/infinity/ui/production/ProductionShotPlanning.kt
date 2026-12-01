@@ -59,6 +59,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private enum class PlanningSheet { MODE, CHANNEL, LOOK }
 private enum class PlanningDialog { PROMPT, RECOMPILE, CONTENT }
@@ -631,7 +632,7 @@ internal fun ProductionShotDetail(
                                     )
                                 },
                             )
-                            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = InfinityShapeTokens.Large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     preview?.prompt ?: shot.prompt.ifBlank { stringResource(R.string.production_panel_no_prompt) },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -774,7 +775,7 @@ private fun ShotFieldGrid(shot: Shot, production: Production) {
         if (cast.isNotEmpty()) field(stringResource(R.string.p2_cast)) {
             Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 cast.forEach { name ->
-                    Surface(shape = RoundedCornerShape(8.dp), color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Surface(shape = InfinityShapeTokens.Small, color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                         Text(name, style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
@@ -868,10 +869,10 @@ private fun CharacterReferenceCard(
 private fun CharacterRefThumb(path: String?, name: String) {
     val scheme = MaterialTheme.colorScheme
     if (path != null) {
-        ProductionThumbnail(path, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)), contentDescription = name)
+        ProductionThumbnail(path, Modifier.size(34.dp).clip(InfinityShapeTokens.Small), contentDescription = name)
     } else {
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(scheme.primaryContainer),
+            Modifier.size(34.dp).clip(InfinityShapeTokens.Small).background(scheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.Person, contentDescription = name, modifier = Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
@@ -906,7 +907,7 @@ private fun ChannelMismatchGuideCard(
     val openModels = services.onOpenMediaModels
     val actionCount = (if (openModels != null) 1 else 0) + (if (alternativeMode != null) 1 else 0)
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = domain.infoContainer.copy(alpha = 0.6f),
         border = BorderStroke(0.5.dp, domain.onInfoContainer.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 6.dp),
@@ -968,7 +969,7 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
     var expanded by remember(warnings) { mutableStateOf(false) }
     val domain = MaterialTheme.infinityDomainColors
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = domain.warning.copy(alpha = 0.14f),
         contentColor = domain.warning,
         border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.25f)),
@@ -1027,7 +1028,7 @@ private fun ConsolidatedWarningStrip(warnings: List<String>) {
 private fun ReviewWarningBanner(warning: String, onReview: () -> Unit) {
     val domain = MaterialTheme.infinityDomainColors
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = domain.warningContainer,
         border = BorderStroke(0.8.dp, domain.onWarningContainer.copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth(),
@@ -1087,7 +1088,7 @@ internal fun ShotSpecsInlineEditor(
     val dark = scheme.surface.luminance() < 0.5f
     val isComfy = channel.id.startsWith("comfy:")
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.72f) else scheme.surfaceContainer,
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier
@@ -1274,7 +1275,7 @@ private fun InlinePixelSlot(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = InfinityShapeTokens.Chip,
         color = scheme.surfaceContainerHighest.copy(alpha = 0.7f),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = modifier,
@@ -1314,12 +1315,12 @@ private fun InlineResolutionOptionButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = InfinityShapeTokens.Chip,
         color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.65f),
         border = if (selected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.5f)) else null,
         modifier = modifier
             .heightIn(min = 38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(InfinityShapeTokens.Chip)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
     ) {
         Row(
@@ -1385,7 +1386,7 @@ internal fun PlannedInputRow(input: PlannedInput, fps: Double? = null) {
                 input.compositeOf.take(4).forEach { ProductionThumbnail(it, Modifier.weight(1f).height(48.dp)) }
             }
             input.kind == InputKind.AUDIO -> Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(scheme.tertiaryContainer),
+                Modifier.size(48.dp).clip(InfinityShapeTokens.Chip).background(scheme.tertiaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.GraphicEq, null, Modifier.size(22.dp), scheme.onTertiaryContainer)

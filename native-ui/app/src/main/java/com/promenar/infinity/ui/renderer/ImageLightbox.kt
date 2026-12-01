@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -105,6 +104,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.hypot
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 查看器底部操作；提供时替代按地址重新下载图片的旧保存与分享。 */
 data class ImageLightboxActions(
@@ -698,7 +698,7 @@ private fun LightboxBottomBar(
         }
 
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = InfinityShapeTokens.XLarge,
             color = toolbarSurface,
             border = BorderStroke(0.5.dp, overlayTint.copy(alpha = 0.16f)),
             modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
@@ -711,7 +711,7 @@ private fun LightboxBottomBar(
                 actions.forEach { item ->
                     val tint = if (item.enabled) overlayTint else overlayTint.copy(alpha = 0.38f)
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = InfinityShapeTokens.Large,
                         color = Color.Transparent,
                         onClick = item.onClick,
                         enabled = item.enabled,

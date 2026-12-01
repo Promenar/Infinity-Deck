@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -87,6 +85,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.inspectorTopGap
@@ -117,6 +116,7 @@ import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 enum class RunDetailTab { PLAN, BACKGROUND, STATE }
 
@@ -447,11 +447,8 @@ private fun RunCardMetaRow(
                 }
             }
             progress?.let { value ->
-                LinearProgressIndicator(
+                InfinityLinearProgressIndicator(
                     progress = { value },
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                 )
             }
@@ -629,7 +626,7 @@ private fun RunPlanTab(
                             }
                             if (visibleSteps.isNotEmpty()) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = InfinityShapeTokens.Field,
                                     color = chatCardContainerColor(),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(0.5.dp, chatCardBorderColor()),
@@ -667,7 +664,7 @@ private fun RunPlanTab(
 private fun RunPlanCollapsedGroupCard(title: String, group: RunPlanGroup) {
     val domain = MaterialTheme.infinityDomainColors
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, chatCardBorderColor()),

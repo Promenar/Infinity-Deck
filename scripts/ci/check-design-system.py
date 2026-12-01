@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Infinity Deck 设计系统静态护栏门禁。
+
+规则（扫描 native-ui/app/src/main/java/com/promenar/infinity/{ui,recording}）：
+1. 主题目录（ui/theme/）之外禁止硬编码 `Color(0x...)`。
+2. 除登记的底座实现文件外，禁止直接调用已由 Infinity* 原语接管的原生 Material 3 控件：
+   - 按钮：Button / OutlinedButton / TextButton / FilledTonalButton / ElevatedButton /
+           IconButton / FilledIconButton / FilledTonalIconButton / OutlinedIconButton /
+           FloatingActionButton / SmallFloatingActionButton / ExtendedFloatingActionButton
+   - 表单输入框：OutlinedTextField
+   - 筛选芯片：FilterChip
+   - 进度指示器：LinearProgressIndicator / CircularProgressIndicator
+   - 确认弹窗：AlertDialog
+3. 禁止使用已退役旧组件：ConfirmDialog / CollapsibleSection。
+4. 禁止在设计系统归档与 Infinity* 公共原语中引入 Emoji 符号充当图标。
+5. 校验 docs/design-system/ 核心资产完整、tokens.json 合法且 vi-board.html 零外部 CDN。
+
+极特殊场景需豁免时，在同一行注释 `design-system-check: allow <原因>`。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ALLOW_MARKER = "design-system-check: allow"
+
+RAW_COLOR_RE = re.compile(r"(?<![A-Za-z_])Color\s*\(\s*0x[0-9A-Fa-f_]+")
+
+FORBIDDEN_MD3_CONTROLS = (
+    "Button",
+    "OutlinedButton",
+    "TextButton",
+    "FilledTonalButton",
+    "ElevatedButton",
+    "IconButton",
+    "FilledIconButton",
+    "FilledTonalIconButton",
+    "OutlinedIconButton",
+    "FloatingActionButton",
+    "SmallFloatingActionButton",
+    "ExtendedFloatingActionButton",
+    "OutlinedTextField",
+    "FilterChip",
+    "LinearProgressIndicator",
+    "CircularProgressIndicator",
+    "AlertDialog",
+)
+FORBIDDEN_MD3_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(" + "|".join(FORBIDDEN_MD3_CONTROLS) + r")\s*\("
+)
+
+RETIRED_COMPONENTS = (
+    "ConfirmDialog",
+    "CollapsibleSection",
+)
+RETIRED_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(" + "|".join(RETIRED_COMPONENTS) + r")\s*\("
+)
+
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF]")
+EXT_URL_RE = re.compile(r"https?://[^\s\"'<>]+")
+
+# 允许直接调用特定底座能力的文件白名单（如有需要仅限 ui/common/ 基础封装层）
+MD3_ALLOWLIST_BY_CONTROL: dict[str, set[str]] = {
+    # 目前全部列举控件均已由自绘或 BasicTextField 原语实现，白名单为空。
+}
+
+REPLACEMENT_HINTS = {
+    "Button": "InfinityButton",
+    "OutlinedButton": "InfinityButton(variant = InfinityButtonVariant.Outline)",
+    "TextButton": "InfinityButton(variant = InfinityButtonVariant.Subtle)",
+    "FilledTonalButton": "InfinityButton(variant = InfinityButtonVariant.AccentSurface)",
+    "ElevatedButton": "InfinityButton(variant = InfinityButtonVariant.Surface)",
+    "IconButton": "InfinityIconButton",
+    "FilledIconButton": "InfinityIconButton(variant = InfinityIconButtonVariant.Primary)",
+    "FilledTonalIconButton": "InfinityIconButton(variant = InfinityIconButtonVariant.Surface)",
+    "OutlinedIconButton": "InfinityIconButton(variant = InfinityIconButtonVariant.Outline)",
+    "FloatingActionButton": "InfinityFloatingActionButton",
+    "SmallFloatingActionButton": "InfinityFloatingActionButton",
+    "ExtendedFloatingActionButton": "InfinityButton",
+    "OutlinedTextField": "InfinityTextField",
+    "FilterChip": "InfinityFilterChip / InfinityChip",
+    "LinearProgressIndicator": "InfinityLinearProgressIndicator",
+    "CircularProgressIndicator": "InfinityCircularProgressIndicator",
+    "AlertDialog": "InfinityConfirmDialog",
+    "ConfirmDialog": "InfinityConfirmDialog",
+    "CollapsibleSection": "InfinityCollapsibleSection",
+}
+
+
+def strip_kotlin_comments(text: str) -> list[tuple[int, str]]:
+    """逐行剥离行注释与块注释，返回 (1-based line_no, code_without_comments)。"""
+    result: list[tuple[int, str]] = []
+    in_block = False
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        if ALLOW_MARKER in raw:
+            result.append((line_no, ""))
+            continue
+        out: list[str] = []
+        i = 0
+        n = len(raw)
+        in_str = False
+        while i < n:
+            ch = raw[i]
+            nxt = raw[i + 1] if i + 1 < n else ""
+            if in_block:
+                if ch == "*" and nxt == "/":
+                    in_block = False
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if in_str:
+                out.append(ch)
+                if ch == "\\" and i + 1 < n:
+                    out.append(nxt)
+                    i += 2
+                    continue
+                if ch == '"':
+                    in_str = False
+                i += 1
+                continue
+            if ch == "/" and nxt == "/":
+                break
+            if ch == "/" and nxt == "*":
+                in_block = True
+                i += 2
+                continue
+            if ch == '"':
+                in_str = True
+            out.append(ch)
+            i += 1
+        result.append((line_no, "".join(out)))
+    return result
+
+
+def check_kotlin_file(path: Path, relative: str) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    problems: list[str] = []
+    in_theme = "/ui/theme/" in f"/{relative}"
+    filename = path.name
+
+    for line_no, code in strip_kotlin_comments(text):
+        stripped = code.strip()
+        if not stripped or stripped.startswith("import ") or stripped.startswith("package "):
+            continue
+
+        if not in_theme and RAW_COLOR_RE.search(code):
+            problems.append(
+                f"{relative}:{line_no}: 主题目录外禁止硬编码 Color(0x...)，请使用 MaterialTheme.colorScheme 或 ui/theme 语义令牌"
+            )
+
+        if not stripped.startswith(("fun ", "internal fun ", "private fun ", "@Composable fun ")):
+            for m in FORBIDDEN_MD3_RE.finditer(code):
+                ctrl = m.group(1)
+                # 排除类似 "fun Button(" 的声明前缀
+                before = code[: m.start()].rstrip()
+                if before.endswith("fun"):
+                    continue
+                if relative in MD3_ALLOWLIST_BY_CONTROL.get(ctrl, set()):
+                    continue
+                hint = REPLACEMENT_HINTS.get(ctrl, "Infinity* 原语")
+                problems.append(
+                    f"{relative}:{line_no}: 禁止直接调用原生 MD3 控件 {ctrl}(...)，请改用 {hint}"
+                )
+
+            for m in RETIRED_RE.finditer(code):
+                comp = m.group(1)
+                before = code[: m.start()].rstrip()
+                if before.endswith("fun"):
+                    continue
+                hint = REPLACEMENT_HINTS.get(comp, "对应 Infinity* 原语")
+                problems.append(
+                    f"{relative}:{line_no}: 禁止使用已退役组件 {comp}(...)，请改用 {hint}"
+                )
+
+        if "/ui/common/" in f"/{relative}" and filename.startswith("Infinity"):
+            if EMOJI_RE.search(code):
+                problems.append(
+                    f"{relative}:{line_no}: Infinity* 公共原语禁止使用 Emoji 充当图标或标识"
+                )
+
+    return problems
+
+
+def check_design_system_docs(root: Path) -> list[str]:
+    problems: list[str] = []
+    ds_root = root / "docs/design-system"
+    if not ds_root.is_dir():
+        return [f"docs/design-system: 缺少设计系统归档目录"]
+
+    required = ["README.md", "DESIGN_SYSTEM.md", "tokens.json", "vi-board.html", "recipes/README.md"]
+    for rel in required:
+        if not (ds_root / rel).is_file():
+            problems.append(f"docs/design-system/{rel}: 缺少必要设计系统文件")
+
+    tokens_path = ds_root / "tokens.json"
+    if tokens_path.is_file():
+        try:
+            data = json.loads(tokens_path.read_text(encoding="utf-8"))
+            for key in ("primitive", "semantic", "component"):
+                if key not in data:
+                    problems.append(f"docs/design-system/tokens.json: 缺少顶层令牌分层 '{key}'")
+        except json.JSONDecodeError as exc:
+            problems.append(f"docs/design-system/tokens.json: JSON 解析失败: {exc}")
+
+    vi_path = ds_root / "vi-board.html"
+    if vi_path.is_file():
+        html = vi_path.read_text(encoding="utf-8")
+        ext = EXT_URL_RE.findall(html)
+        if ext:
+            problems.append(f"docs/design-system/vi-board.html: 检测到外部链接/CDN {ext[:3]}，须保持零外链自包含")
+
+    for doc_file in sorted(ds_root.rglob("*")):
+        if doc_file.suffix in (".md", ".html") and doc_file.is_file():
+            content = doc_file.read_text(encoding="utf-8")
+            if EMOJI_RE.search(content):
+                rel = doc_file.relative_to(root).as_posix()
+                problems.append(f"{rel}: 设计系统文档/VI大卡禁止包含 Emoji 符号")
+
+    return problems
+
+
+def run(root: Path) -> list[str]:
+    problems: list[str] = []
+    base = root / "native-ui/app/src/main/java/com/promenar/infinity"
+    scan_dirs = [base / "ui", base / "recording"]
+    for scan_dir in scan_dirs:
+        if not scan_dir.is_dir():
+            continue
+        for path in sorted(scan_dir.rglob("*.kt")):
+            if ".mimosa" in path.parts:
+                continue
+            relative = path.relative_to(root).as_posix()
+            problems.extend(check_kotlin_file(path, relative))
+
+    problems.extend(check_design_system_docs(root))
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="检查 Infinity Deck 设计系统静态规范")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    args = parser.parse_args()
+    problems = run(args.root)
+    if problems:
+        for item in problems:
+            print(item, file=sys.stderr)
+        print(f"设计系统静态门禁失败：共 {len(problems)} 处违例。", file=sys.stderr)
+        return 1
+    print("设计系统静态门禁通过")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

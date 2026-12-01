@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +79,7 @@ import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 选择器的三个页签。 */
 enum class AvatarPickerTab { SYMBOLS, GENERATED, PHOTO }
@@ -416,7 +416,7 @@ private fun SymbolPane(
                         .aspectRatio(1f)
                         .heightIn(min = 48.dp)
                         .padding(2.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(InfinityShapeTokens.Field)
                         .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f))
                         .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(symbol) })
                         .semantics { contentDescription = label }

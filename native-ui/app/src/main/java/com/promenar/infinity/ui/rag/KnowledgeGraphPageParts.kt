@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.CircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +96,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 
 /** 实体头像：与画布节点同一语言，类型色描边、淡色底、类型图标。 */
 @Composable
@@ -416,7 +416,7 @@ internal fun KnowledgeGraphEntityPanel(
             KgPanelSectionLabel(R.string.kg_entity_sources)
             val sources = detail.sources
             when {
-                detail.isLoading -> CircularProgressIndicator(
+                detail.isLoading -> InfinityCircularProgressIndicator(
                     modifier = Modifier
                         .padding(vertical = InfinitySpacing.Small)
                         .size(20.dp),

@@ -27,12 +27,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
@@ -155,6 +153,7 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private fun ASTNode.findLinkDestination(): ASTNode? {
     children.forEach { child ->
@@ -864,7 +863,7 @@ private fun ReadingCodeBlock(
     val blockDescription = pluralStringResource(R.plurals.code_block_description, lineCount, languageName, lineCount)
     LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+        Modifier.fillMaxWidth().clip(InfinityShapeTokens.Medium).background(MaterialTheme.colorScheme.surfaceContainerLow)
             .semantics { contentDescription = blockDescription },
     ) {
         Box(Modifier.fillMaxWidth().height(36.dp).testTag("CHAT_MARKDOWN_CODE_HEADER")) {
@@ -912,7 +911,7 @@ private fun ReadingCodeBlock(
         }
         }
         if (editing) {
-            OutlinedTextField(
+            InfinityTextField(
                 value = editedCode,
                 onValueChange = { editedCode = it },
                 textStyle = LocalMarkdownTypography.current.code.forInput(),
@@ -1466,7 +1465,7 @@ private fun MarkdownSafe(
                                             modifier = Modifier
                                                 .background(
                                                     MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    RoundedCornerShape(4.dp),
+                                                    InfinityShapeTokens.XSmall,
                                                 )
                                                 .padding(horizontal = 4.dp),
                                             style = codeStyle,

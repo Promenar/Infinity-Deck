@@ -14,6 +14,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **完成设计系统 Phase 2 全站风格化控件统一与 Phase 3 CI 静态护栏落地（[InfinityTextField.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTextField.kt)、[InfinityChip.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityChip.kt)、[InfinityProgressIndicator.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityProgressIndicator.kt)、[Shape.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/theme/Shape.kt)、[check-design-system.py](scripts/ci/check-design-system.py)）**：
+  - 落地与方案 C 光轨按钮同源的三大风格化生产原语（14dp 黑曜石微光凹槽输入框 `InfinityTextField`、10dp 光轨筛选芯片 `InfinityFilterChip` / `InfinityChip`、6dp 微光渐变胶囊线性进度条 `InfinityLinearProgressIndicator` 与圆端细环 `InfinityCircularProgressIndicator`），同步扩展 `InfinityShapeTokens` 语义圆角别名（`Chip`、`Field`、`ListGroup`、`SheetTop`、`Capsule`）；
+  - 全站 115 个 UI 与录屏文件完成原生 MD3 `OutlinedTextField`、`FilterChip`、`LinearProgressIndicator`、`CircularProgressIndicator` 全量迁移与 333 处散落圆角收口，删除退役旧组件 `ConfirmDialog.kt` 与 `CollapsibleSection.kt`，同步升级设计系统三栏/外屏原型嵌入真实生产 `ChatInputBar` + `RunDockRow` 双层输入浮岛，并刷新 147 张受影响截图基线与 37 条 Linux 覆盖；
+  - 新增并接入 `scripts/ci/check-design-system.py`（含 4 项单测 `check-design-system-test.py`）至 `scripts/ci/android-static-checks.sh`，自动化拦截主题目录外裸色 `Color(0x...)`、原生 MD3 按钮/输入/筛选芯片/进度条/旧弹窗直调、退役组件复活及设计系统文档 Emoji 与外链。
 - **建立 Infinity Deck 正式设计系统与可视化 VI 资产归档（[docs/design-system/](docs/design-system/README.md)、[DesignSystemCatalogPrototype.kt](native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/DesignSystemCatalogPrototype.kt)）**：
   - 落地《视觉与交互宪法》（`docs/design-system/DESIGN_SYSTEM.md`）与 W3C 三层机器可读令牌清单（`docs/design-system/tokens.json`），明确黑曜石四级纵深、默认冰蓝光轨人格、零裸文字按钮、零 Emoji 图标、零实时模糊嵌套、字体防倒挂与 CJK 三策略换行规范，并接入 `AGENTS.md` 与开发指南索引；
   - 交付零依赖交互式可视化 VI 系统大卡（`docs/design-system/vi-board.html`，支持 5 态主题实时切换、毛玻璃模糊/遮罩/饱和度调参、一键复制令牌与多形态页面框架体验）及 6 份跨技术栈特殊视觉效果代码参考实现（`docs/design-system/recipes/`：高斯模糊毛玻璃、235dp 厚玻璃环境光浸润、AGSL 极光环行光晕、方案 C 零模糊光轨按钮与顶缘高光、离线纯整数 StackBlur 壁纸管线、CJK 排版与动效）；

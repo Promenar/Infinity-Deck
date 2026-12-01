@@ -51,13 +51,14 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 工具卡左上角状态点与状态文字的色调。 */
 internal enum class ToolStepTone { RUNNING, SUCCESS, FAILED, NEUTRAL }
 
-private val ToolCardShape = RoundedCornerShape(12.dp)
+private val ToolCardShape = InfinityShapeTokens.Medium
 private val ToolChipShape = RoundedCornerShape(6.dp)
-private val ToolLinkShape = RoundedCornerShape(8.dp)
+private val ToolLinkShape = InfinityShapeTokens.Small
 
 /** 工具与命令卡片共用的底色与描边；会话内其它嵌入卡片也用它对齐。 */
 @Composable

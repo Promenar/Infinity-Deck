@@ -44,9 +44,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,6 +82,7 @@ import com.promenar.infinity.data.termux.TermuxAvailability
 import com.promenar.infinity.data.termux.TermuxCommandResult
 import com.promenar.infinity.data.termux.TermuxPreferences
 import com.promenar.infinity.ui.common.InfinityCommandBlock
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -370,7 +369,7 @@ internal fun TermuxSettingsContent(
                         enter = InfinityMotion.expandIn,
                         exit = InfinityMotion.shrinkOut,
                     ) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     InfinityCommandBlock(command = stringResource(R.string.termux_command_diagnostic), enabled = !state.busy, onCopy = actions.onCopyCommand)
                     InfinityPillRow(Modifier.fillMaxWidth()) {

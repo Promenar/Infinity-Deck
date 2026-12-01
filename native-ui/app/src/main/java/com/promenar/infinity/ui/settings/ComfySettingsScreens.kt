@@ -38,6 +38,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.mediagen.comfy.*
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -51,6 +52,7 @@ import com.promenar.infinity.ui.theme.rememberLastNonNull
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private enum class ComfyHostDetailTab { WORKFLOWS, SUBMITTERS, HOST_CONFIG }
 
@@ -427,7 +429,7 @@ internal fun ComfyHostScreenContent(
                                         Box(
                                             modifier = Modifier
                                                 .size(36.dp)
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .clip(InfinityShapeTokens.Chip)
                                                 .background(if (chained) scheme.primaryContainer else scheme.surfaceContainerHigh),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -858,7 +860,7 @@ private fun ComfySubmitterEditorDialog(
                     AnimatedVisibility(visible = errorMsg != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                         errorMsg?.let { MediaNotice(it, error = true) }
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = scriptId,
                         onValueChange = { if (draft.isNew) { scriptId = it; errorMsg = null } },
                         enabled = draft.isNew && !busy,
@@ -867,7 +869,7 @@ private fun ComfySubmitterEditorDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = fileName,
                         onValueChange = { fileName = it; errorMsg = null },
                         enabled = !busy,
@@ -876,7 +878,7 @@ private fun ComfySubmitterEditorDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = description,
                         onValueChange = { description = it },
                         enabled = !busy,
@@ -895,7 +897,7 @@ private fun ComfySubmitterEditorDialog(
                         onSelect = { protocol = it },
                         fillWidth = true,
                     )
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = sourceText,
                         onValueChange = { sourceText = it; errorMsg = null },
                         enabled = !busy,
@@ -1147,7 +1149,7 @@ internal fun ComfyHostFormScreenContent(
                     ) {
                         MediaFormField(stringResource(R.string.media_settings_username), username, { username = it }, !state.busy)
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = if (draft.authKind == ComfyAuthKind.BEARER) token else password,
                         onValueChange = { if (draft.authKind == ComfyAuthKind.BEARER) token = it else password = it },
                         label = { Text(stringResource(if (draft.authKind == ComfyAuthKind.BEARER) R.string.media_settings_token else R.string.media_settings_password)) },

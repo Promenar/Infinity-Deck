@@ -32,11 +32,13 @@ import com.promenar.infinity.data.local.inference.RecordingModelPackage
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import androidx.compose.ui.draw.alpha
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.rememberLastNonNull
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private data class SetupModel(
     val title: Int,
@@ -235,7 +237,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                         modifier = Modifier.padding(top = 12.dp),
                     ) {
                         lastStatus?.let { shownStatus ->
-                            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Surface(shape = InfinityShapeTokens.Field, color = MaterialTheme.colorScheme.surfaceContainer) {
                                 Column(
                                     Modifier
                                         .fillMaxWidth()
@@ -250,7 +252,7 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                         exit = InfinityMotion.shrinkOut,
                                     ) {
                                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                            InfinityLinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                                             Text(stringResource(R.string.recording_setup_percent, (progress * 100).toInt()), style = InfinityTypography.bodySmall)
                                         }
                                     }

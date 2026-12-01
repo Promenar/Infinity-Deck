@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +41,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.bettboxListGroup
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -163,7 +163,7 @@ fun RagDebugScreen(
                                 color = if (stats.redundancyRate > 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
                         }
-                        LinearProgressIndicator(
+                        InfinityLinearProgressIndicator(
                             progress = { stats.redundancyRate.coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -267,7 +267,7 @@ private fun DistributionRow(
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text("%,d".format(count), style = MaterialTheme.typography.bodySmall, color = color)
         }
-        LinearProgressIndicator(
+        InfinityLinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier
                 .fillMaxWidth()

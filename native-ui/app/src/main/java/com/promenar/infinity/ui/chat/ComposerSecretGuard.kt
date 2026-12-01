@@ -7,10 +7,8 @@ import com.promenar.infinity.ui.theme.forInput
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,9 +28,11 @@ import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ── 输入框密钥提醒：检测器（纯函数，界面与测试共用）──
 
@@ -209,7 +209,7 @@ internal fun ComposerSecretGuardContent(
         )
         Surface(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = InfinityShapeTokens.Medium,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
         ) {
             Text(
@@ -219,7 +219,7 @@ internal fun ComposerSecretGuardContent(
             )
         }
         if (offersGit && savingForm) {
-            OutlinedTextField(
+            InfinityTextField(
                 value = host,
                 textStyle = LocalTextStyle.current.forInput(),
                 onValueChange = { host = it },
@@ -229,7 +229,7 @@ internal fun ComposerSecretGuardContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
-            OutlinedTextField(
+            InfinityTextField(
                 value = username,
                 textStyle = LocalTextStyle.current.forInput(),
                 onValueChange = { username = it },

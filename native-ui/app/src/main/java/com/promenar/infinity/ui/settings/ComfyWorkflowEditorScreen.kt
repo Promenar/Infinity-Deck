@@ -27,6 +27,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.mediagen.comfy.ComfyHost
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.ui.common.*
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -304,7 +305,7 @@ internal fun ComfyWorkflowEditorScreenContent(
                         monospace = true,
                     )
                     InfinityGroupDivider()
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = rawJsonText,
                         onValueChange = { rawJsonText = it; buildError = null },
                         label = { Text(stringResource(R.string.media_settings_wf_raw_json)) },
@@ -602,7 +603,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                     AnimatedVisibility(visible = errorMsg != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                         errorMsg?.let { MediaNotice(it, error = true) }
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = key,
                         onValueChange = { key = it; errorMsg = null },
                         label = { Text(stringResource(R.string.media_settings_field_key)) },
@@ -610,7 +611,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = label,
                         onValueChange = { label = it; errorMsg = null },
                         label = { Text(stringResource(R.string.media_settings_field_label)) },
@@ -635,7 +636,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                         }
                     }
                     if (valueType == FieldValueType.ENUM) {
-                        OutlinedTextField(
+                        InfinityTextField(
                             value = optionsText,
                             onValueChange = { optionsText = it },
                             label = { Text(stringResource(R.string.media_settings_field_options)) },
@@ -643,7 +644,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = defaultText,
                         onValueChange = { defaultText = it },
                         label = { Text(stringResource(R.string.media_settings_field_default)) },
@@ -660,7 +661,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                             InfinityChip(label = fieldSemanticRoleLabel(role), selected = semanticRole == role, onClick = { semanticRole = role })
                         }
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = cliFlag,
                         onValueChange = { cliFlag = it },
                         label = { Text(stringResource(R.string.media_settings_field_cli_flag)) },
@@ -674,7 +675,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                             InfinityChip(label = cliArgModeLabel(mode), selected = cliMode == mode, onClick = { cliMode = mode })
                         }
                     }
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = nodeId,
                         onValueChange = { nodeId = it },
                         label = { Text(stringResource(R.string.media_settings_field_node_id)) },
@@ -682,7 +683,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = inputKey,
                         onValueChange = { inputKey = it },
                         label = { Text(stringResource(R.string.media_settings_field_input_key)) },

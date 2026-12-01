@@ -23,7 +23,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,9 +54,11 @@ import com.promenar.infinity.domain.media.MediaRef
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.MarkdownMediaReference
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 矩阵最多显示的格子数；更多的项以“+N”叠加在最后一格。 */
 internal const val MEDIA_GALLERY_MAX_CELLS = 4
@@ -80,8 +81,8 @@ internal fun mediaGroupImageViewerStart(items: List<MarkdownMediaReference>, ite
     return items.take(itemIndex).count { mediaKindForFileName(mediaDisplayName(it.path)) == MediaKind.IMAGE }
 }
 
-private val GalleryCellShape = RoundedCornerShape(8.dp)
-private val CarouselFrameShape = RoundedCornerShape(12.dp)
+private val GalleryCellShape = InfinityShapeTokens.Small
+private val CarouselFrameShape = InfinityShapeTokens.Medium
 private val GallerySpacing = 4.dp
 private val GroupMaxWidth = 560.dp
 
@@ -318,7 +319,7 @@ private fun MediaGroupCell(
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         } else if (available != null && model != null) {
             AvailableCellContent(ref = available.ref, model = model, contentScale = contentScale, showPlayBadge = showPlayBadge)
         } else {

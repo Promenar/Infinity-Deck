@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -88,8 +86,10 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinitySlider
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlin.math.abs
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 裁剪圆直径占方形取景区边长的比例。 */
 private const val CROP_FRACTION = 0.84f
@@ -192,7 +192,7 @@ private fun EditorTopBar(saving: Boolean, doneEnabled: Boolean, onClose: () -> U
             modifier = if (saving) Modifier.semantics { stateDescription = savingDescription } else Modifier,
         ) {
             if (saving) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
             }
             Text(stringResource(R.string.avatar_editor_done), maxLines = 1, softWrap = false)
@@ -280,7 +280,7 @@ private fun CropViewport(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .semantics { contentDescription = description }
             .then(gestures),
         contentAlignment = Alignment.Center,
@@ -310,7 +310,7 @@ private fun CropViewport(
                 }
             }
         }
-        if (image == null) CircularProgressIndicator()
+        if (image == null) InfinityCircularProgressIndicator()
     }
 }
 
@@ -460,7 +460,7 @@ private fun ToolButton(tool: EditorTool, enabled: Boolean, stacked: Boolean, mod
     val content = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val buttonModifier = modifier
         .heightIn(min = if (stacked) 64.dp else 52.dp)
-        .clip(RoundedCornerShape(16.dp))
+        .clip(InfinityShapeTokens.Large)
         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .clickable(enabled = enabled, onClick = tool.onClick)
         .semantics(mergeDescendants = true) {

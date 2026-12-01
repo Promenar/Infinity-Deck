@@ -33,7 +33,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +68,7 @@ import com.promenar.infinity.domain.linux.LinuxOptionalPackage
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.domain.linux.LinuxStepStatus
 import com.promenar.infinity.onboarding.OnboardingStep
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -86,6 +86,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 选中语言后等字标压暗再推进；语言切换可能重建 Activity。 */
 private const val LanguageDisperseMillis = 420L
@@ -423,7 +424,7 @@ internal fun OnboardingLinuxSheetContent(
                 )
                 val label = stringResource(R.string.linux_progress_label)
                 val bar = Modifier.fillMaxWidth().semantics { contentDescription = label }
-                if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = bar) else LinearProgressIndicator(modifier = bar)
+                if (fraction != null) InfinityLinearProgressIndicator(progress = { fraction }, modifier = bar) else InfinityLinearProgressIndicator(modifier = bar)
             }
             is LinuxRuntimeState.InstallInterrupted -> {
                 Text(
@@ -443,7 +444,7 @@ internal fun OnboardingLinuxSheetContent(
             else -> Unit
         }
         if (progress != null) {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = InfinityShapeTokens.ListGroup, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 6.dp)) { progress.steps.forEach { LinuxInstallStepRow(it) } }
             }
             if (progress.outputTail.isNotBlank()) {

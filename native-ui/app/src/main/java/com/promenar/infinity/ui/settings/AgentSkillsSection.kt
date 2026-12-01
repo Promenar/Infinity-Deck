@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +37,7 @@ import com.promenar.infinity.data.skills.SkillScope
 import com.promenar.infinity.data.skills.SkillSourceGroup
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityTextField
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -218,7 +218,7 @@ fun AgentSkillEditorSheet(
                     enabled = canSave,
                 )
             }
-            OutlinedTextField(
+            InfinityTextField(
                 textStyle = LocalTextStyle.current.forInput(),
                 value = name,
                 onValueChange = { name = it.trim().lowercase() },
@@ -228,14 +228,14 @@ fun AgentSkillEditorSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            InfinityTextField(
                 textStyle = LocalTextStyle.current.forInput(),
                 value = description,
                 onValueChange = { description = it.take(SkillMarkdownParser.MAX_DESCRIPTION_LENGTH) },
                 label = { Text(stringResource(R.string.agent_skills_description_hint)) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            InfinityTextField(
                 value = body,
                 onValueChange = { body = it },
                 label = { Text(stringResource(R.string.agent_skills_body_hint)) },

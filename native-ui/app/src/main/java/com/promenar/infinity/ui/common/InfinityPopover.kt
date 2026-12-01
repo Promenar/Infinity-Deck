@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 弹出层优先出现在锚点的哪一侧；放不下时换到另一侧。 */
 enum class InfinityPopoverSide { Above, Below }
@@ -321,7 +321,7 @@ internal fun infinityPopoverTransformOrigin(side: InfinityPopoverSide, align: In
     return TransformOrigin(if (right) 1f else 0f, if (side == InfinityPopoverSide.Above) 1f else 0f)
 }
 
-private val PopoverShape = RoundedCornerShape(16.dp)
+private val PopoverShape = InfinityShapeTokens.Large
 private const val PopoverExitMillis = 100
 
 object InfinityPopoverTags {

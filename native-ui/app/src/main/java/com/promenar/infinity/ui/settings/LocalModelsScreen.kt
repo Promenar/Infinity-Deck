@@ -40,10 +40,8 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.rounded.VerticalAlignTop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,9 +76,11 @@ import com.promenar.infinity.data.local.inference.SlotType
 import com.promenar.infinity.data.local.inference.StoredModel
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityOptionItem
 import com.promenar.infinity.ui.common.InfinityOptionSectionHeader
@@ -269,7 +269,7 @@ internal fun LocalModelsScreenContent(
                             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
                         ) {
                             if (isImporting) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
                                 Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
                             }
@@ -568,7 +568,7 @@ private fun RecordingModelDownloadRow(
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LinearProgressIndicator(
+                    InfinityLinearProgressIndicator(
                         progress = { shownProgress.coerceIn(0, 100) / 100f },
                         modifier = Modifier.weight(1f),
                     )
@@ -629,7 +629,7 @@ private fun AssignmentSheet(
                         role = Role.Button,
                     )
                 } else if (phase == 1) {
-                    LinearProgressIndicator(progress = { state.loadProgress }, modifier = Modifier.fillMaxWidth())
+                    InfinityLinearProgressIndicator(progress = { state.loadProgress }, modifier = Modifier.fillMaxWidth())
                     SheetHint(stringResource(R.string.shared_loading))
                 } else {
             if (state.error != null) SheetHint(stringResource(R.string.local_models_load_failed), error = true)

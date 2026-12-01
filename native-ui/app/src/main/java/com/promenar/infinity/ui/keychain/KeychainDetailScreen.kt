@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -77,6 +76,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 验证后显示的值保留的秒数。 */
 internal const val KEYCHAIN_REVEAL_SECONDS = 30
@@ -363,7 +363,7 @@ private fun KeychainGitRejectedBanner(item: KeychainItem, actions: KeychainDetai
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = InfinitySpacing.SectionGap)
-            .background(warning.warningContainer, RoundedCornerShape(16.dp))
+            .background(warning.warningContainer, InfinityShapeTokens.Large)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
@@ -391,7 +391,7 @@ private fun KeychainValueBox(value: KeychainValueState, secondsLeft: Int, action
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Large)
             .padding(InfinitySpacing.Large)
             .testTag("keychain_value_${value.valueRef}"),
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),

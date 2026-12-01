@@ -45,7 +45,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -108,6 +107,8 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 参数值来自哪一层：本层写入、沿用上一层（会话沿用助手），或不发送、由模型按默认处理。 */
 enum class ParamSource { OWN, INHERITED, DEFAULT }
@@ -480,7 +481,7 @@ private fun SchemeNameDialog(initial: String, onDismiss: () -> Unit, onConfirm: 
         confirmEnabled = text.isNotBlank(),
         confirmButtonModifier = Modifier.testTag("params_scheme_name_confirm"),
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 value = text,
                 onValueChange = { text = it.take(SCHEME_NAME_MAX_LENGTH) },
                 textStyle = LocalTextStyle.current.forInput(),
@@ -744,7 +745,7 @@ private fun SamplingParamEditor(
 @Composable
 private fun PresetOption(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = InfinityShapeTokens.Small
     Box(
         modifier
             .heightIn(min = 36.dp)
@@ -801,7 +802,7 @@ private fun SamplingNumberField(
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxSize()
-                    .border(if (focused || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                    .border(if (focused || isError) 2.dp else 1.dp, borderColor, InfinityShapeTokens.Medium)
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

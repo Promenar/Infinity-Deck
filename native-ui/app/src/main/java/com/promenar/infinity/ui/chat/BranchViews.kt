@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +74,7 @@ import com.promenar.infinity.domain.model.ExecutionMode
 import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityDisclosureRow
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -89,6 +89,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.text.DateFormat
 import java.util.Date
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 当前会话的分支服务与跳转入口；预览与测试中为空，此时分支卡片只显示方案标题。 */
 class BranchAccess(
@@ -224,7 +225,7 @@ internal fun BranchPlanCard(
             .padding(vertical = 8.dp)
             .animateContentSize()
             .testTag("CHAT_BRANCH_PLAN_CARD"),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
@@ -267,7 +268,7 @@ internal fun BranchPlanCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = chatCardWellColor(),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(0.5.dp, chatCardBorderColor()),
@@ -310,7 +311,7 @@ internal fun BranchPlanCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(chatCardWellColor(), RoundedCornerShape(10.dp))
+                            .background(chatCardWellColor(), InfinityShapeTokens.Chip)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -434,7 +435,7 @@ private fun BranchPlanDetails(plan: BranchPlan) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Chip)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("CHAT_BRANCH_PLAN_DETAILS"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -526,7 +527,7 @@ internal fun BranchCardContent(
     onOpen: (() -> Unit)? = null,
 ) {
     val openLabel = stringResource(R.string.branch_open_cd)
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = InfinityShapeTokens.Field
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -596,7 +597,7 @@ internal fun BranchWorktreeTag(branch: String, modifier: Modifier = Modifier) {
 private fun BranchActivityIcon(activity: BranchActivity?) {
     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
         when (activity) {
-            BranchActivity.GENERATING -> CircularProgressIndicator(
+            BranchActivity.GENERATING -> InfinityCircularProgressIndicator(
                 modifier = Modifier.size(14.dp),
                 strokeWidth = 2.dp,
                 color = MaterialTheme.colorScheme.primary,
@@ -631,7 +632,7 @@ internal fun SessionMessageRow(entry: SessionMessageEntry, modifier: Modifier = 
             modifier = modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Medium)
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("CHAT_SESSION_MESSAGE_SENT"),
@@ -682,7 +683,7 @@ internal fun SessionMessageRow(entry: SessionMessageEntry, modifier: Modifier = 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer, InfinityShapeTokens.Field)
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = if (onOpenPeer != null) 2.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -736,7 +737,7 @@ internal fun BranchAutoWakePausedNotice(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .background(MaterialTheme.infinityDomainColors.warningContainer.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .background(MaterialTheme.infinityDomainColors.warningContainer.copy(alpha = 0.45f), InfinityShapeTokens.Medium)
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("CHAT_BRANCH_WAKE_PAUSED"),
@@ -759,7 +760,7 @@ internal fun BranchOriginCard(parentTitle: String?, goal: String, modifier: Modi
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(InfinityShapeTokens.Field)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(if (onOpenParent != null) Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpenParent) else Modifier)
             .heightIn(min = InfinitySpacing.MinimumTouchTarget)

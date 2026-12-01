@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityTheme
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 enum class SnackbarType(val icon: ImageVector, val iconColor: Color) {
     SUCCESS(Icons.Rounded.CheckCircle, Color.Unspecified),
@@ -76,7 +76,7 @@ fun InfinitySnackbar(
     Snackbar(
         modifier = modifier.padding(16.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         action = {
             if (data.actionLabel != null) {
                 InfinityButton(

@@ -89,6 +89,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 画板上一屏的外框尺寸；网页按 [CanvasThumbnailVirtualWidth] 排版后缩进外框。 */
 private val ScreenFrameWidth = 240.dp
@@ -350,9 +351,9 @@ private fun PrototypeScreenFrame(number: Int, screen: CanvasScreenSource, onClic
         Box(
             modifier = Modifier
                 .size(ScreenFrameWidth, ScreenFrameHeight)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(InfinityShapeTokens.XLarge)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.XLarge)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = label }
                 .testTag(UiTags.prototypeScreen(screen.id)),

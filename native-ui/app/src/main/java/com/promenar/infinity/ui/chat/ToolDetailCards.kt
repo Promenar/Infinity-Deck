@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -66,6 +65,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 会话级计划回放结果：调用步骤 id（`消息id::步骤id`）→ 调用前后的计划树；由会话页按消息列表提供。 */
 internal val LocalPlanCallSnapshots = compositionLocalOf<Map<String, PlanCallSnapshot>> { emptyMap() }
@@ -76,8 +76,8 @@ private const val JOB_STOP_TAG = "CHAT_TOOL_JOB_STOP"
 private const val FIELDS_ARGUMENTS_TAG = "CHAT_TOOL_FIELDS_ARGUMENTS"
 private const val FIELDS_RESULT_TAG = "CHAT_TOOL_FIELDS_RESULT"
 
-private val InnerShape = RoundedCornerShape(8.dp)
-private val TagShape = RoundedCornerShape(8.dp)
+private val InnerShape = InfinityShapeTokens.Small
+private val TagShape = InfinityShapeTokens.Small
 
 @Composable
 internal fun toolTextString(text: ToolText): String {

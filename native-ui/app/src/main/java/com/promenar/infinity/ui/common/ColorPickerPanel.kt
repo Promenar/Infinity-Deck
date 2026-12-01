@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Palette
@@ -50,6 +49,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.theme.InfinityPresetColors
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 val defaultPresetColors = InfinityPresetColors
 
@@ -213,9 +213,9 @@ fun ColorPickerPanel(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(InfinityShapeTokens.Medium)
                         .background(selectedColor)
-                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
+                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), InfinityShapeTokens.Medium),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

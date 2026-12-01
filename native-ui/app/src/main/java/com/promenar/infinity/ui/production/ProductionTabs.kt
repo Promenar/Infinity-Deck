@@ -132,6 +132,7 @@ import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 internal fun episodeName(episode: Episode): List<String> {
@@ -562,7 +563,7 @@ private fun ScriptInlineReadingCard(
                 }
             }
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = InfinityShapeTokens.Field,
                 color = readingBg,
                 border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.40f)),
                 modifier = Modifier.fillMaxWidth(),
@@ -825,7 +826,7 @@ private fun StoryboardShotRow(shot: Shot, production: Production, services: Prod
     val scheme = MaterialTheme.colorScheme
     val muted = scheme.onSurfaceVariant
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = scheme.surfaceContainerLow,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().testTag(ProductionUiTags.SHOT_ROW),
@@ -866,7 +867,7 @@ private fun StoryboardShotRow(shot: Shot, production: Production, services: Prod
 
             if (shot.dialogue.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = InfinityShapeTokens.Chip,
                     color = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1069,11 +1070,11 @@ internal fun EpisodeFilterPicker(
     val scheme = MaterialTheme.colorScheme
     Box(modifier.fillMaxWidth()) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = InfinityShapeTokens.Medium,
             color = scheme.surfaceContainerLow,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(InfinityShapeTokens.Medium)
                 .clickable(role = Role.DropdownList) { menu = true },
         ) {
             Row(
@@ -1288,13 +1289,13 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
         else -> null
     } ?: ProductionChipSpec(asset.status.label(), asset.status.tone())
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.fillMaxWidth().testTag(ProductionUiTags.ASSET_CARD),
         onClick = onClick,
     ) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.35f).clip(RoundedCornerShape(12.dp))) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.35f).clip(InfinityShapeTokens.Medium)) {
                 val path = asset.coverPreviewPath()
                 if (asset.kind == AssetKind.SOUND && (path == null || !isImagePreviewPath(path))) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.tertiaryContainer), contentAlignment = Alignment.Center) {

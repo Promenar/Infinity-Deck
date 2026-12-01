@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +31,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.domain.model.Document
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 
 internal object RagSearchContract {
     const val DEBOUNCE_MILLIS = 250L
@@ -101,7 +101,7 @@ internal fun RagSearchResults(
         RagSearchUiState.Idle -> Unit
         is RagSearchUiState.Loading -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                InfinityCircularProgressIndicator()
             }
         }
         is RagSearchUiState.Results -> {

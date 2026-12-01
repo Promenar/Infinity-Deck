@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
@@ -60,6 +59,7 @@ import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 工具卡片标题：单个文件时为“文件名 +N −M”，多个文件时为“N 个文件 +X −Y”。
@@ -129,7 +129,7 @@ internal fun FileChangeRow(change: FileChangeSummary, onClick: () -> Unit, modif
         modifier = modifier
             .fillMaxWidth()
             .then(uniformRowMinHeight(hasSubtitle = change.fromPath != null, singleLine = 40.dp, twoLine = twoLineHeight))
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.file_change_open_diff_action),

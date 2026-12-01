@@ -51,6 +51,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 由定时任务或后台任务结束触发的一轮，起始消息不是用户亲自发送。 */
 internal val Message.systemTrigger: SystemTriggerMessage.Parsed?
@@ -139,7 +140,7 @@ internal fun SystemTriggerRow(trigger: SystemTriggerMessage.Parsed, modifier: Mo
             exit = fadeOut() + shrinkVertically(),
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = InfinityShapeTokens.Medium,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag(UiTags.SYSTEM_TRIGGER_BODY),
             ) {

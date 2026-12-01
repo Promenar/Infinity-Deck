@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
@@ -48,13 +47,10 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.SdStorage
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +101,6 @@ import com.promenar.infinity.ui.workspace.SharedFolderPicker
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.domain.storage.IExternalFolderManager
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
-import com.promenar.infinity.ui.common.ConfirmDialog
 import com.promenar.infinity.ui.common.FolderBreadcrumbsBar
 import com.promenar.infinity.ui.common.FolderCrumb
 import com.promenar.infinity.ui.common.FolderEntriesList
@@ -114,15 +109,19 @@ import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -145,6 +144,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.document.external.excludingOwnViewer
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 挂载状态按当前会话隔离；管理、添加与浏览在同一个全高面板内逐页切换。 */
 @Composable
@@ -382,7 +382,7 @@ private fun ExternalFoldersPanelContent(
         leadingContent = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         trailingContent = {
-            if (loading) CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            if (loading) InfinityCircularProgressIndicator(modifier = Modifier.size(24.dp))
             else Icon(Icons.Rounded.ChevronRight, contentDescription = null)
         },
     )
@@ -548,18 +548,20 @@ private fun ExternalFoldersPanelContent(
         val referencesNote = if (removeReferences > 0) {
             pluralStringResource(R.plurals.library_mounts_remove_references, removeReferences, removeReferences)
         } else null
-        ConfirmDialog(
-            show = true,
-            onDismiss = { if (!busy) removeMountId = null },
+        val dismissRemove: () -> Unit = { if (!busy) removeMountId = null }
+        InfinityConfirmDialog(
+            title = stringResource(R.string.mount_remove_title),
+            message = listOfNotNull(removeMessage, referencesNote).joinToString("\n\n"),
+            confirmText = stringResource(R.string.mount_remove),
             onConfirm = {
                 perform {
                     manager.remove(mountId)
                     removeMountId = null
                 }
             },
-            title = stringResource(R.string.mount_remove_title),
-            description = listOfNotNull(removeMessage, referencesNote).joinToString("\n\n"),
-            confirmLabel = stringResource(R.string.mount_remove),
+            onCancel = dismissRemove,
+            onDismissRequest = dismissRemove,
+            isDestructive = true,
         )
     }
 }
@@ -751,7 +753,7 @@ private fun MountRefreshAction(refreshing: Boolean, onRefresh: () -> Unit) {
             label = "mount_refresh_action",
         ) { active ->
             if (active) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
                 InfinityIconButton(
                     onClick = onRefresh,
@@ -983,7 +985,7 @@ internal fun ExternalMountFormContent(
                 Modifier.padding(start = InfinitySpacing.Large, end = InfinitySpacing.Large, top = InfinitySpacing.Large),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             ) {
-                OutlinedTextField(
+                InfinityTextField(
                     value = alias,
                     onValueChange = onAliasChanged,
                     label = { Text(stringResource(R.string.mount_alias)) },
@@ -1016,7 +1018,7 @@ internal fun ExternalMountFormContent(
             )
             if (!isSaf) {
                 if (manualPath) {
-                    OutlinedTextField(
+                    InfinityTextField(
                         value = sourcePath,
                         onValueChange = onPathChanged,
                         label = { Text(stringResource(R.string.mount_path)) },
@@ -1056,7 +1058,7 @@ internal fun ExternalMountFormContent(
 
     }
     AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small))
+        InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.Small))
     }
     InfinityButton(
         text = stringResource(R.string.mount_confirm),
@@ -1309,7 +1311,7 @@ private fun ExternalMountBrowserPage(
                 )
             }
             AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))
+                InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))
             }
             MountNoticeBanner(notice, error = notice != R.string.mount_imported)
             FileTextPreviewPanel(
@@ -1342,7 +1344,7 @@ private fun MountNoticeBanner(resourceId: Int?, error: Boolean = true) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = InfinitySpacing.XSmall)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(InfinityShapeTokens.Medium)
                 .background(
                     if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
                 )

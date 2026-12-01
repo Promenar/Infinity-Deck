@@ -71,6 +71,7 @@ import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 产物页正文：A 档纯吸顶分类页签（[InfinityPanelTabs] + [HorizontalPager]，与远程/Git/任务/制作完全同款同坐标），
@@ -159,7 +160,7 @@ internal fun ArtifactsContent(
                     item(key = "section-${section.kind}") {
                         SectionHeader(stringResource(section.kind.sectionRes), section.items.size.toString())
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = InfinityShapeTokens.Large,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.Large),
@@ -234,7 +235,7 @@ internal fun ArtifactKind.tint(): Pair<Color, Color> {
 internal fun ArtifactKindIcon(kind: ArtifactKind, size: androidx.compose.ui.unit.Dp = 44.dp) {
     val (background, foreground) = kind.tint()
     Box(
-        modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(background),
+        modifier = Modifier.size(size).clip(InfinityShapeTokens.Medium).background(background),
         contentAlignment = Alignment.Center,
     ) {
         Icon(kind.icon, contentDescription = null, tint = foreground, modifier = Modifier.size(size * 0.5f))
@@ -278,7 +279,7 @@ private fun SectionHeader(title: String, detail: String) {
 private fun PrototypeCard(prototype: ArtifactSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.testTag(UiTags.artifactItem(prototype.id)),
@@ -379,8 +380,8 @@ private fun CandidatesSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = InfinitySpacing.Large)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
+                .clip(InfinityShapeTokens.Large)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Large),
         ) {
             candidates.forEach { candidate ->
                 Row(

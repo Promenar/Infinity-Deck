@@ -71,6 +71,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.text.NumberFormat
 import java.util.Locale
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 浮卡展示所需的全部数据；时间文本由调用方按本地时区格式化。 */
 internal data class GenerationStatsCardModel(
@@ -158,8 +159,8 @@ internal fun GenerationStatsPopup(
 }
 
 private val CardMaxWidth = 340.dp
-private val CardShape = RoundedCornerShape(16.dp)
-private val TileShape = RoundedCornerShape(12.dp)
+private val CardShape = InfinityShapeTokens.Large
+private val TileShape = InfinityShapeTokens.Medium
 
 @Composable
 internal fun GenerationStatsCard(
@@ -414,7 +415,7 @@ private fun RuntimeBreakdownSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(InfinityShapeTokens.Small)
                 .clickable(role = Role.Button) { expanded = !expanded }
                 .semantics(mergeDescendants = true) { stateDescription = state }
                 .testTag(GENERATION_STATS_BREAKDOWN_TOGGLE_TAG),

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -62,6 +61,7 @@ import com.promenar.infinity.ui.common.CompactOutlinedTextField
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.SecretField
@@ -417,7 +417,7 @@ private fun ProgressPage(operation: BackupOperation, actions: OnboardingRestoreS
     SheetTitle(stringResource(R.string.onboarding_restore_progress_title))
     if (!operation.isRestoreBlocked) {
         val label = stringResource(R.string.onboarding_restore_progress_title)
-        LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
+        InfinityLinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
     }
     backupOperationText(operation)?.let { StatusText(it, error = operation.isRestoreBlocked) }
     SheetLead(stringResource(R.string.onboarding_restore_progress_note))

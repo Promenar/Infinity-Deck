@@ -142,14 +142,17 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 ### 5.2 语义圆角家族
 
-| 级别 | 基础 Token | 推荐语义圆角 | 适用组件 |
+| 级别 | Token（`InfinityShapeTokens`） | 数值 | 适用组件 |
 | :--- | :--- | :--- | :--- |
-| 微圆角 | `InfinityShapeTokens.XSmall` | `4–6dp` | 分体胶囊内接边、行内代码徽章、进度条极细轨道 |
-| 小圆角 | `InfinityShapeTokens.Small` | `8–10dp` | 紧凑筛选芯片、品牌微标底砖、小型状态徽章 |
-| 中圆角 | `InfinityShapeTokens.Medium` | `12–14dp` | 表单输入槽、内嵌代码卡、状态条、列表内子卡 |
-| 大圆角 | `InfinityShapeTokens.Large` | `16–18dp` | 标准内容卡、设置分组容器、聊天消息气泡（用户右下角收口 `4dp`）、弹窗菜单 |
-| 超大圆角 | `InfinityShapeTokens.XLarge` | `22–28dp` | 对话框容器、底部弹层顶角、输入浮岛、顶部悬浮通知胶囊（`24dp`） |
-| 全胶囊 | `CircleShape` | `50%` | 全部标准与紧凑行动按钮、圆形图标按钮、悬浮操作钮 |
+| 微圆角 | `XSmall` | `4dp` | 分体胶囊内接边、行内代码徽章、极细标签 |
+| 小圆角 | `Small` | `8dp` | 品牌微标底砖、小型状态徽章、弹出菜单项 |
+| 筛选芯片 | `Chip` | `10dp` | `InfinityFilterChip` / `InfinityChip` 筛选芯片 |
+| 中圆角 | `Medium` | `12dp` | 内嵌代码卡、状态条、列表内子卡 |
+| 输入框凹槽 | `Field` | `14dp` | `InfinityTextField` 表单输入框与紧凑输入槽 |
+| 大圆角 | `Large` | `16dp` | 标准内容卡、工具执行卡、聊天消息气泡（用户右下角收口 `4dp`） |
+| 列表分组 | `ListGroup` | `20dp` | `InfinitySettingsSection` / `BettboxListGroup` 连续列表容器 |
+| 超大圆角 | `XLarge` / `SheetTop` | `24dp` | 对话框容器、底部弹层顶角、输入浮岛、顶部悬浮通知胶囊 |
+| 全胶囊 | `Capsule` (`CircleShape`) | `50%` | 全部行动按钮、圆形图标按钮、进度条轨道 |
 
 ### 5.3 高密度与零空腹布局铁律
 
@@ -172,20 +175,24 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
   - 常规独立按钮、工具栏、底栏与表单操作统一使用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；
   - 卡片/审批区多按钮自适应防折行行组使用 `InfinityPillRow` + `InfinityPillButton`（底层已收敛至同一 `InfinityButtonSurface`），带附加下拉菜单的主操作使用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
 
-### 6.2 标准组件选用矩阵与旧组件退役清单
+### 6.2 标准组件选用矩阵与静态护栏禁用清单
 
-| 场景 | 唯一标准原语 | 禁用 / 待退役旧控件 |
+| 场景 | 唯一标准原语 | 禁止直调的旧/原生控件（由 `check-design-system.py` 强制拦截） |
 | :--- | :--- | :--- |
-| 普通 / 图标 / 悬浮按钮 | `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton` | 原生 MD3 `Button`、`OutlinedButton`、`TextButton`、`FilledTonalButton`、`IconButton`、`FloatingActionButton` |
-| 设置分组与列表行 | `InfinitySettingsSection` + `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | `BettboxListGroup`、`SettingsSectionHeader`（Phase 2 退役） |
-| 折叠分区 | `InfinityCollapsibleSection` | `CollapsibleSection`（Phase 2 退役） |
-| 确认与提示弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | `ConfirmDialog`、裸 MD3 `AlertDialog`（Phase 2 退役） |
+| 普通 / 图标 / 悬浮按钮 | `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton` | 原生 MD3 `Button`、`OutlinedButton`、`TextButton`、`FilledTonalButton`、`ElevatedButton`、`IconButton`、`FloatingActionButton` |
+| 表单输入框 | `InfinityTextField`（14dp 黑曜石凹槽 + 1.2dp 聚焦光轨）、`InfinityFieldRow`（分组内无框行）、`InfinitySearchBar` | 原生 MD3 `OutlinedTextField` |
+| 筛选芯片 | `InfinityFilterChip` / `InfinityChip`（10dp 圆角 + 方案 C 光轨选中态） | 原生 MD3 `FilterChip` |
+| 进度与加载指示器 | `InfinityLinearProgressIndicator`（6dp 微光渐变胶囊轨）、`InfinityCircularProgressIndicator`（圆端细环）、`InfinityLoadingIndicator`（三点律动） | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
+| 设置分组与列表行 | `InfinitySettingsSection`（底层共享 `BettboxListGroup` 连续表面）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片 |
+| 折叠分区 | `InfinityCollapsibleSection` | 已退役 `CollapsibleSection` |
+| 确认与提示弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog` |
 | 底部弹层与选项表 | `InfinityBottomSheet` / `InfinityModalSheet` / `InfinityChoiceSheet` / `InfinityOptionSheet` | 裸 MD3 `ModalBottomSheet` |
 | 弹出菜单与气泡面板 | `InfinityDropdownMenu` / `InfinityPopover` | 裸 MD3 `DropdownMenu` |
-| 单选分段切换 | `InfinitySegmentedControl` | 裸 MD3 `TabRow` / 非受控 `FilterChip` 排 |
+| 单选分段切换 | `InfinitySegmentedControl` | 裸 MD3 `TabRow` |
 | 滑块与步进 | `InfinitySlider` / `InfinitySliderInt` / `InfinityInlineStepper` | 裸 MD3 `Slider` |
 | 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）；持久阻塞/校验错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、会引发列表跳动的一次性内联结果条 |
-| 表单输入 / 筛选芯片 / 进度指示 | 现行：`InfinityFieldRowTextField` / `InfinitySearchBar` / `InfinityLoadingIndicator`；**Phase 2 目标**：全面升级为同源光轨风格的 `InfinityTextField` / `InfinityChip` / `InfinityProgressIndicator` | 69 处裸 `OutlinedTextField`、散落 `FilterChip` 与 127 处裸 MD3 进度条（Phase 2 统一替换） |
+
+> **自动化防退化门禁**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py) 已并入 `scripts/ci/android-static-checks.sh`，每次静态门禁自动拦截 `ui/theme/` 外的裸色 `Color(0x...)`、未受控的原生 MD3 按钮/输入框/筛选芯片/进度条/弹窗直调、已退役组件以及设计系统资产中的 Emoji 与外链。
 
 ---
 

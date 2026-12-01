@@ -25,13 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,12 +59,15 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.generation.TailnetWaitState
 import com.promenar.infinity.data.tailnet.TailnetConnectProgress
 import com.promenar.infinity.data.tailnet.TailnetConnectStep
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.delay
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 连上后确认行停留的时长，之后交给标题栏下的进度胶囊。 */
 internal const val TAILNET_CONNECTED_HOLD_MS = 600L
@@ -187,7 +187,7 @@ internal fun TailnetWaitingCard(
             .fillMaxWidth()
             .testTag(TAILNET_CONNECT_OVERLAY_TAG)
             .semantics { paneTitle = title },
-        shape = RoundedCornerShape(24.dp),
+        shape = InfinityShapeTokens.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shadowElevation = 12.dp,
     ) {
@@ -207,7 +207,7 @@ internal fun TailnetWaitingCard(
                             .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     )
                     if (rememberAnimationsEnabled()) {
-                        CircularProgressIndicator(
+                        InfinityCircularProgressIndicator(
                             modifier = Modifier.size(44.dp),
                             strokeWidth = 3.dp,
                             color = MaterialTheme.colorScheme.primary,
@@ -260,12 +260,11 @@ internal fun TailnetWaitingCard(
                 modifier = Modifier.padding(end = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                LinearProgressIndicator(
+                InfinityLinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.outlineVariant,
-                    drawStopIndicator = {},
                 )
                 val waited = stringResource(R.string.tailnet_connect_waited, elapsedSeconds)
                 val limit = stringResource(R.string.tailnet_connect_limit, timeoutSeconds)
@@ -368,7 +367,7 @@ internal fun TailnetConnectedRow(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .testTag(TAILNET_CONNECTED_TAG)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(24.dp),
+        shape = InfinityShapeTokens.XLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shadowElevation = 12.dp,
     ) {

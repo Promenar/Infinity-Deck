@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,6 +105,7 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityPureDarkTheme
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -121,6 +120,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 查看器里“标注”按钮的入口，参数为当前会话工作区内的图片路径；只在对话页提供。 */
 val LocalImageAnnotationLauncher = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
@@ -584,7 +584,7 @@ internal fun AnnotationEditorContent(
                 style = InfinityTypography.labelSmall,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 14.dp, vertical = 22.dp)
-                    .background(colors.surfaceContainerHigh.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    .background(colors.surfaceContainerHigh.copy(alpha = 0.85f), InfinityShapeTokens.Small)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
             if (state.zoom > 1.01f) {
@@ -707,7 +707,7 @@ private fun TextBar(state: AnnotationEditorState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
     ) {
-        OutlinedTextField(
+        InfinityTextField(
             value = text,
             onValueChange = { text = it },
             singleLine = true,
@@ -733,7 +733,7 @@ private fun BottomPanel(state: AnnotationEditorState) {
             boardTools(state.kind).forEach { tool ->
                 val selected = state.tool == tool
                 Column(
-                    Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(12.dp))
+                    Modifier.weight(1f).height(56.dp).clip(InfinityShapeTokens.Medium)
                         .background(if (selected) colors.secondaryContainer else Color.Transparent)
                         .selectable(selected = selected, role = Role.RadioButton) { state.selectTool(tool) }
                         .testTag(UiTags.annotationTool(tool.name)),

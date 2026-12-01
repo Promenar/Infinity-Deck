@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.GridView
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,12 +52,14 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityDarkColorScheme
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapes
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 全屏 3D 白模预演与自由视角/180° 轴线检查弹窗。
@@ -202,8 +202,8 @@ internal fun ProductionPrevisFullscreenDialog(
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                            .clip(InfinityShapeTokens.Field)
+                            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f), InfinityShapeTokens.Field),
                     ) {
                         PrevisStageViewport(
                             scene = scene,
@@ -249,7 +249,7 @@ internal fun ProductionPrevisFullscreenDialog(
                                 val selected = idx == clampedIndex
                                 Surface(
                                     onClick = { onSelectShot(idx) },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = InfinityShapeTokens.Chip,
                                     color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
                                     border = BorderStroke(
                                         width = if (selected) 1.dp else 0.5.dp,
@@ -430,7 +430,7 @@ internal fun ProductionPrevisFullscreenDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                OutlinedTextField(
+                InfinityTextField(
                     value = suggestText,
                     onValueChange = { suggestText = it.take(500) },
                     label = { Text(stringResource(R.string.p3_previs_suggest)) },

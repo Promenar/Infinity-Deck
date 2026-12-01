@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -65,6 +64,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.Locale
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal const val LIVE_FILE_EDIT_BATCH_TAG = "CHAT_LIVE_FILE_EDIT_BATCH"
 internal const val LIVE_FILE_EDIT_ROW_TAG = "CHAT_LIVE_FILE_EDIT_ROW"
@@ -808,7 +808,7 @@ private fun LiveFileEditRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = CompactStepRowHeight)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .then(
                 if (clickableChange != null) {
                     Modifier.clickable(

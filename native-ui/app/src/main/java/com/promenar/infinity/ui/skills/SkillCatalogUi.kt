@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.forReading
 
 /** 技能行与详情面板的操作回调；会话面板与设置页共用。 */
@@ -316,7 +316,7 @@ private fun SkillDetailSheet(
                 label = "skill_document_state",
             ) { shown ->
                 when (shown) {
-                    0 -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    0 -> InfinityCircularProgressIndicator(modifier = Modifier.size(24.dp))
                     1 -> Text(
                         stringResource(R.string.skills_runtime_document_unavailable),
                         style = MaterialTheme.typography.bodySmall,

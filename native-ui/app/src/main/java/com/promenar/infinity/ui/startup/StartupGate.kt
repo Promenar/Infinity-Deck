@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +31,7 @@ import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 
 object StartupGateTags {
     const val ROOT = "startup-gate"
@@ -60,7 +60,7 @@ fun StartupGate(
         BackupStartupState.Recovering -> StartupStatusSurface(
             stateTag = StartupGateTags.RECOVERING,
             icon = {
-                CircularProgressIndicator(
+                InfinityCircularProgressIndicator(
                     modifier = Modifier.size(44.dp),
                     strokeWidth = 3.dp,
                 )

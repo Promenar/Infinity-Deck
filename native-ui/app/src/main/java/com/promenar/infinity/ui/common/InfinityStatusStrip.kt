@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,6 +34,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.keepCjkTailTogether
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 状态条的四种语义色。 */
 enum class InfinityStatusKind { Success, Error, Info, Warning }
@@ -79,7 +78,7 @@ fun InfinityStatusStrip(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (busy) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = content, strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.size(16.dp), color = content, strokeWidth = 2.dp)
             } else {
                 Icon(statusStripIcon(kind), contentDescription = null, modifier = Modifier.size(18.dp))
             }
@@ -128,4 +127,4 @@ private fun statusStripIcon(kind: InfinityStatusKind): ImageVector = when (kind)
     InfinityStatusKind.Warning -> Icons.Rounded.WarningAmber
 }
 
-private val StripShape = RoundedCornerShape(12.dp)
+private val StripShape = InfinityShapeTokens.Medium

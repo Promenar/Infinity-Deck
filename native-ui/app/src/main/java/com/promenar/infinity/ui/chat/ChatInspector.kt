@@ -126,6 +126,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.rememberLastNonNull
 import com.promenar.infinity.ui.theme.rememberLastPositive
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private val InspectorCornerRadius = 20.dp
 private val InspectorShape = RoundedCornerShape(InspectorCornerRadius)
@@ -379,7 +380,7 @@ private fun InspectorTab(
     Surface(
         onClick = onClick,
         enabled = entry.available,
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = backgroundColor,
         border = if (selected) chrome?.innerCardBorder else null,
         modifier = modifier

@@ -31,6 +31,7 @@ import com.promenar.infinity.R
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 @Composable
 fun InfinityInlineStepper(
@@ -117,8 +118,8 @@ internal fun InfinityStepperButton(icon: ImageVector, label: String, enabled: Bo
         contentAlignment = Alignment.Center,
     ) {
         val visual = if (outlined) {
-            Modifier.size(visualSize).pressFeedback(interaction, RoundedCornerShape(12.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            Modifier.size(visualSize).pressFeedback(interaction, InfinityShapeTokens.Medium)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Medium)
         } else {
             Modifier.size(visualSize).pressFeedback(interaction, CircleShape)
         }

@@ -28,10 +28,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +50,7 @@ import com.promenar.infinity.domain.keychain.DeployStage
 import com.promenar.infinity.domain.keychain.KeychainCategory
 import com.promenar.infinity.domain.keychain.KeychainItem
 import com.promenar.infinity.domain.keychain.SshKeyType
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
@@ -59,6 +58,7 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.SecretKeyboardOptions
 import com.promenar.infinity.ui.common.SecretTextInput
 import com.promenar.infinity.ui.common.excludeFromAutofill
@@ -84,7 +84,7 @@ internal fun KeychainSheetField(
     enabled: Boolean = true,
 ) {
     val field = @Composable {
-        OutlinedTextField(
+        InfinityTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label, maxLines = 1) },
@@ -158,7 +158,7 @@ private fun KeychainSheetButtons(
                     exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
+                        InfinityCircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
                             color = content,
@@ -674,7 +674,7 @@ private fun SshDeployProgress(run: SshDeployRun, onFinish: () -> Unit) {
                     DeployStage.COMPLETED -> Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.infinityDomainColors.success)
                     DeployStage.FAILED -> Icon(Icons.Rounded.Error, null, tint = MaterialTheme.colorScheme.error)
                     null -> Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else -> InfinityCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             },
             modifier = Modifier.testTag("ssh_deploy_progress_${host.alias}"),

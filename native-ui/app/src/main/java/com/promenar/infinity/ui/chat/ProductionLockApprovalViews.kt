@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
@@ -35,6 +34,7 @@ import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** `production_update` 涉及已锁定制作项时的结构化审批主体：修改理由、逐项字段差异与未锁定附属改动摘要。 */
 @Composable
@@ -59,7 +59,7 @@ internal fun ProductionLockApprovalBody(
             AgentConfigReason(preflight.reason)
         }
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = InfinityShapeTokens.Chip,
             color = scheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {

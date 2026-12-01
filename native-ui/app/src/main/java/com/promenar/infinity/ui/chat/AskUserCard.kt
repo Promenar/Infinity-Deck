@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
@@ -63,6 +62,7 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ── 选择逻辑（纯函数，界面与测试共用）──
 
@@ -204,7 +204,7 @@ internal fun AskUserCard(
             .padding(vertical = 8.dp)
             .animateContentSize()
             .testTag(UiTags.CHAT_ASK_CARD),
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, warning.copy(alpha = 0.55f)),
@@ -366,7 +366,7 @@ internal fun AskUserAnsweredCard(answered: AskUserAnswered, modifier: Modifier =
     }
     Surface(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(UiTags.CHAT_ASK_ANSWERED),
-        shape = RoundedCornerShape(12.dp),
+        shape = InfinityShapeTokens.Medium,
         color = chatCardContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, chatCardBorderColor()),

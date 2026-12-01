@@ -67,6 +67,7 @@ import com.promenar.infinity.ui.common.*
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ---------- 总览 ----------
 
@@ -440,7 +441,7 @@ private fun ChangeRequestRow(
 
         request.note?.takeIf(String::isNotBlank)?.let { reason ->
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = InfinityShapeTokens.Chip,
                 color = domain.infoContainer.copy(alpha = 0.42f),
                 border = BorderStroke(0.5.dp, domain.onInfoContainer.copy(alpha = 0.18f)),
                 modifier = Modifier.fillMaxWidth(),
@@ -467,7 +468,7 @@ private fun ChangeRequestRow(
 
         if (diffLines.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = InfinityShapeTokens.Medium,
                 color = scheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -534,7 +535,7 @@ private fun ChangeRequestDiffRow(line: ChangeRequestDiffLine) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Surface(shape = RoundedCornerShape(4.dp), color = scheme.surfaceContainerHighest) {
+                Surface(shape = InfinityShapeTokens.XSmall, color = scheme.surfaceContainerHighest) {
                     Text(
                         text = stringResource(R.string.p2_change_badge_old),
                         style = MaterialTheme.typography.labelSmall,
@@ -555,7 +556,7 @@ private fun ChangeRequestDiffRow(line: ChangeRequestDiffLine) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Surface(shape = RoundedCornerShape(4.dp), color = domain.infoContainer.copy(alpha = 0.72f)) {
+                Surface(shape = InfinityShapeTokens.XSmall, color = domain.infoContainer.copy(alpha = 0.72f)) {
                     Text(
                         text = stringResource(R.string.p2_change_badge_new),
                         style = MaterialTheme.typography.labelSmall,
@@ -865,7 +866,7 @@ private const val REVIEW_ROUNDS_SHOWN = 10
 @Composable
 internal fun ProductionTrialStrip(modifier: Modifier = Modifier) {
     val domain = MaterialTheme.infinityDomainColors
-    Surface(shape = RoundedCornerShape(14.dp), color = domain.warningContainer, contentColor = domain.onWarningContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = InfinityShapeTokens.Field, color = domain.warningContainer, contentColor = domain.onWarningContainer, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Rounded.Science, null, Modifier.size(18.dp))
             Text(stringResource(R.string.p2_experimental_strip), style = MaterialTheme.typography.bodyMedium)
@@ -1169,7 +1170,7 @@ internal fun ProductionSceneHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = modifier.fillMaxWidth(),
@@ -1189,7 +1190,7 @@ internal fun ProductionSceneHeader(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = scheme.primaryContainer) {
+                    Surface(shape = InfinityShapeTokens.Small, color = scheme.primaryContainer) {
                         Text(
                             "${stringResource(R.string.production_panel_scene_number, scene.number)} · ${scene.code}", // wrap-check: allow 场号胶囊固定单行
                             style = MaterialTheme.typography.labelMedium,
@@ -1331,7 +1332,7 @@ private fun TrackSpan(segments: List<String>, container: Color, content: Color, 
 
 @Composable
 internal fun ClipBadge(text: String, modifier: Modifier = Modifier) {
-    Box(modifier.padding(3.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f)).padding(horizontal = 4.dp)) {
+    Box(modifier.padding(3.dp).clip(InfinityShapeTokens.XSmall).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f)).padding(horizontal = 4.dp)) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.infinityDomainColors.overlayContent, maxLines = 1)
     }
 }

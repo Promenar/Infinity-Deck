@@ -30,13 +30,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,9 +72,11 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 object StartupIssuesTags {
     const val LINUX_BANNER = "startup_linux_banner"
@@ -181,7 +181,7 @@ internal fun StartupNotice(
     titleMaxLines: Int = 1,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    val shape = InfinityShapeTokens.Large
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -272,7 +272,7 @@ fun StartupIssuesSheetContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(InfinityShapeTokens.Large)
                     .background(colors.surfaceContainerHigh),
             ) {
                 rows.forEachIndexed { index, row ->
@@ -370,7 +370,7 @@ private fun StartupIssueItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (busy) {
-                CircularProgressIndicator(Modifier.padding(end = InfinitySpacing.Medium).size(20.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(Modifier.padding(end = InfinitySpacing.Medium).size(20.dp), strokeWidth = 2.dp)
             } else {
                 if (StartupIssueAction.ABANDON in issue.actions) {
                     InfinityPillButton(

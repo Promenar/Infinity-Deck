@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -95,7 +94,7 @@ internal fun RecordingSpeakerSummary(
                     Box(Modifier.weight(1f, fill = false)) {
                         RecordingSpeakerChip(speaker) { onClick(RecordingSpeakerSelection(speaker.id)) }
                     }
-                    LinearProgressIndicator(
+                    InfinityLinearProgressIndicator(
                         progress = { (duration.toFloat() / total).coerceIn(0f, 1f) },
                         modifier = Modifier.weight(1f).height(6.dp),
                         color = recordingSpeakerTint(speaker.id),
@@ -152,7 +151,7 @@ internal fun RecordingSpeakerStatus(
                         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                     ) {
                         Text(stringResource(R.string.recording_speaker_analysis), style = InfinityTypography.labelMedium)
-                        LinearProgressIndicator(progress = { state.speakerProgress }, modifier = Modifier.weight(1f))
+                        InfinityLinearProgressIndicator(progress = { state.speakerProgress }, modifier = Modifier.weight(1f))
                         Text("${(state.speakerProgress * 100).toInt()}%", style = InfinityTypography.labelMedium)
                     }
                     SpeakerStatusSlot.ACTION -> {
@@ -357,6 +356,6 @@ internal fun RecordingSpeakerSheet(
             }
         }
         if (failure) Text(stringResource(R.string.recording_voice_sample_failed), color = MaterialTheme.colorScheme.error)
-        if (pending) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (pending) InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }

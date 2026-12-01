@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,7 +56,9 @@ import android.text.format.Formatter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.domain.jobs.BackgroundJob
@@ -97,6 +97,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ─────────────────────────────── 后台任务面板 ───────────────────────────────
 
@@ -306,7 +307,7 @@ private fun RunningJobCard(
                 .testTag(UiTags.backgroundJob(job.id)),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(InfinitySpacing.Medium))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     JobLabel(job, showCommand = true)
@@ -422,7 +423,7 @@ private fun FinishedJobRow(
     }
 }
 
-private val JobGroupShape = RoundedCornerShape(14.dp)
+private val JobGroupShape = InfinityShapeTokens.Field
 
 /**
  * 后台任务行标题区的最小高度（不含行上下 8dp 内边距）。列表各项等高：
@@ -471,7 +472,7 @@ internal fun BackgroundJobRow(
     ) {
         Row(Modifier.heightIn(min = headerMinHeight), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                if (running) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                if (running) InfinityCircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 else JobStateIcon(job, Modifier.size(18.dp))
             }
             Spacer(Modifier.width(InfinitySpacing.Medium))
@@ -571,8 +572,8 @@ private fun SftpTransferProgress(transfer: SftpTransfer, modifier: Modifier = Mo
     val context = LocalContext.current
     val fraction = transfer.progressFraction()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-        if (fraction != null) LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (fraction != null) InfinityLinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        else InfinityLinearProgressIndicator(Modifier.fillMaxWidth())
         val done = Formatter.formatShortFileSize(context, transfer.transferredBytes)
         InfinityMetaLine(
             listOfNotNull(

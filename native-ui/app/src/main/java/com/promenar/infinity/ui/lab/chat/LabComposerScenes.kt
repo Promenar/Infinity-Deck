@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.lab.stage.LabScene
 import com.promenar.infinity.ui.lab.stage.LabSceneScope
 import com.promenar.infinity.ui.lab.stage.LabStateScene
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 浮岛质感对比：真实会话页在三档浮岛之间切换，顶部的切换器选档；选中的档位在四个版本之间保留，
@@ -104,7 +104,7 @@ private fun ComposerVariantSwitcher(selected: ComposerIslandVariant, onSelect: (
     val segments = ComposerIslandVariant.entries.map { InfinitySegment(it, stringResource(it.labelRes)) }
     Surface(
         modifier = modifier.testTag("lab_composer_variant_switcher"),
-        shape = RoundedCornerShape(16.dp),
+        shape = InfinityShapeTokens.Large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 4.dp,
     ) {

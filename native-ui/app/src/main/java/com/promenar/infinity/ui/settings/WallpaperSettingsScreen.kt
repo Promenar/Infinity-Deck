@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -96,6 +95,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -119,6 +119,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 private const val TAG = "WallpaperSettingsScreen"
 private val WallpaperStudioMaxWidth = 560.dp
@@ -756,7 +757,7 @@ private fun WallpaperMiniChatOverlay(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = if (config.isActive) {
                         if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
                         else scheme.primaryContainer.copy(alpha = 0.90f)
@@ -785,7 +786,7 @@ private fun WallpaperMiniChatOverlay(
 
             if (config.effectiveAssistantCard) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = InfinityShapeTokens.Medium,
                     color = if (dark) InfinityObsidianDialogContainer.copy(alpha = 0.78f)
                     else InfinityPureWhite.copy(alpha = 0.84f),
                     border = BorderStroke(
@@ -928,7 +929,7 @@ private fun WallpaperControlsColumn(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (importing) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(
                                 Icons.Rounded.AddPhotoAlternate,
@@ -1105,7 +1106,7 @@ private fun WallpaperGalleryTile(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .width(68.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(InfinityShapeTokens.Field)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 2.dp),
     ) {

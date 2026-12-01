@@ -88,13 +88,14 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /*
  * 资源管理器的条目级部件：类型徽标、资料状态徽标、面包屑、排序按钮、列表行、网格格子与“..”上一级。
  */
 
-private val RowShape = RoundedCornerShape(16.dp)
-private val TileShape = RoundedCornerShape(16.dp)
+private val RowShape = InfinityShapeTokens.Large
+private val TileShape = InfinityShapeTokens.Large
 
 /** 文件类型徽标：文件夹为图标，文件为扩展名缩写，没有扩展名时退回类别图标。 */
 @Composable
@@ -274,7 +275,7 @@ private fun CrumbLink(crumb: FileCrumb, onGo: (String) -> Unit, tagPrefix: Strin
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(InfinityShapeTokens.Small)
             .clickable(role = Role.Button) { onGo(crumb.path) }
             .padding(horizontal = 4.dp)
             .testTag("$tagPrefix:${crumb.path}"),
@@ -318,7 +319,7 @@ internal fun FileSortButton(
         Row(
             modifier = Modifier
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(InfinityShapeTokens.Medium)
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.fm_sort_title)) { open = true }
                 .padding(horizontal = 8.dp)
                 .semantics(mergeDescendants = true) {}
@@ -619,7 +620,7 @@ internal fun FileTile(
                     imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                     contentDescription = null,
                     tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp).background(scheme.surface, RoundedCornerShape(4.dp)),
+                    modifier = Modifier.size(20.dp).background(scheme.surface, InfinityShapeTokens.XSmall),
                 )
             }
         }

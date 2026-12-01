@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,6 +67,7 @@ import com.promenar.infinity.domain.storage.RemoteTransferTask
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
@@ -83,6 +82,7 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 传输管理页面的状态筛选维度。 */
 internal enum class RemoteTransferFilter {
@@ -423,7 +423,7 @@ private fun RemoteTransferTaskCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = InfinityShapeTokens.ListGroup,
         color = scheme.surfaceContainerLow,
         modifier = modifier.fillMaxWidth().testTag("transfer_card_${task.id}"),
     ) {
@@ -473,18 +473,15 @@ private fun RemoteTransferTaskCard(
 
             if (showProgressBar) {
                 if (progress != null) {
-                    LinearProgressIndicator(
+                    InfinityLinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                         color = progressColor,
-                        strokeCap = StrokeCap.Round,
-                        drawStopIndicator = {},
                     )
                 } else if (task.state.isActiveTransfer()) {
-                    LinearProgressIndicator(
+                    InfinityLinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                         color = progressColor,
-                        strokeCap = StrokeCap.Round,
                     )
                 }
             }

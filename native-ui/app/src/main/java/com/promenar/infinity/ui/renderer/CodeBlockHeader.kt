@@ -22,8 +22,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.delay
 
@@ -190,7 +189,7 @@ fun CodeBlockWithHeader(
             }
         }
         if (isEditing) {
-            OutlinedTextField(
+            InfinityTextField(
                 value = editedCode,
                 onValueChange = { editedCode = it },
                 modifier = Modifier
@@ -201,13 +200,6 @@ fun CodeBlockWithHeader(
                     fontFamily = InfinityMonospace,
                     fontSize = fontSize.sp
                 ).forInput(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                ),
                 shape = MaterialTheme.shapes.small,
             )
         } else {

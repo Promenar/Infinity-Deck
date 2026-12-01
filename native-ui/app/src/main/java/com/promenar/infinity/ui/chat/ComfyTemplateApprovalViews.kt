@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,6 +25,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.diff.ApprovalDiffPreview
 import com.promenar.infinity.ui.chat.diff.FieldChange
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * `comfy_define_template` 审批卡正文：标题写明新建或修改，其下是智能体给出的理由，
@@ -49,7 +49,7 @@ internal fun ComfyTemplateApprovalBody(
         val rows = comfyTemplateRows(preview)
         Surface(
             modifier = Modifier.fillMaxWidth().testTag("CHAT_APPROVAL_COMFY_TEMPLATE_FIELDS"),
-            shape = RoundedCornerShape(8.dp),
+            shape = InfinityShapeTokens.Small,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column {

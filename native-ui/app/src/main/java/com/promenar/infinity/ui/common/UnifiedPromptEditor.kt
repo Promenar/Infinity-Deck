@@ -35,7 +35,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.Title
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -467,7 +466,7 @@ private fun PromptSaveButton(isSaving: Boolean, onSave: () -> Unit, modifier: Mo
                 modifier = Modifier.alpha(if (isSaving) 0f else 1f),
             )
             if (isSaving) {
-                CircularProgressIndicator(
+                InfinityCircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     color = LocalContentColor.current,
                     strokeWidth = 2.dp,

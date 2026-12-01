@@ -49,9 +49,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
@@ -72,7 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupFailureReason
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.common.SettingsToggle
@@ -236,7 +236,7 @@ internal fun BackupSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                OutlinedTextField(
+                InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = tempWebdavUrl,
                     onValueChange = { tempWebdavUrl = it },
@@ -246,7 +246,7 @@ internal fun BackupSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                InfinityTextField(
                     textStyle = LocalTextStyle.current.forInput(),
                     value = tempWebdavUser,
                     onValueChange = { tempWebdavUser = it },
@@ -579,7 +579,7 @@ internal fun BackupSettingsScreenContent(
                             Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
                                 when (phase) {
                                     0 -> Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                        InfinityCircularProgressIndicator(modifier = Modifier.size(20.dp))
                                     }
                                     1 -> InfinitySettingsItem(
                                         icon = Icons.Rounded.CloudOff,

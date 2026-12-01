@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,6 +60,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityTextField
 import androidx.compose.material3.LocalTextStyle
 import com.promenar.infinity.ui.theme.forInput
 
@@ -330,7 +330,7 @@ internal fun LongTermMemoryEditForm(
             selected = kind,
             onSelect = { kind = it },
         )
-        OutlinedTextField(
+        InfinityTextField(
             value = title,
             onValueChange = { title = it.take(LONG_TERM_MEMORY_TITLE_MAX) },
             label = { Text(stringResource(R.string.ltm_field_title)) },
@@ -338,7 +338,7 @@ internal fun LongTermMemoryEditForm(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag(UiTags.LTM_EDIT_TITLE),
         )
-        OutlinedTextField(
+        InfinityTextField(
             value = content,
             onValueChange = { content = it.take(LONG_TERM_MEMORY_CONTENT_MAX) },
             label = { Text(stringResource(R.string.ltm_field_content)) },

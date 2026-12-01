@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
@@ -72,6 +71,7 @@ import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 会话页提供的引用入口：选字后加入引用卡，点击气泡里的引文定位来源消息。 */
 class MessageQuoteActions(
@@ -327,7 +327,7 @@ internal fun UserMessageQuotes(quotes: List<MessageQuote>, maxWidth: Dp, fontSiz
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         quotes.forEach { quote ->
-            val shape = RoundedCornerShape(16.dp)
+            val shape = InfinityShapeTokens.Large
             // 点按整块引用气泡跳回原文，按压反馈铺满气泡而不只是正文那一块。
             Surface(
                 shape = shape,

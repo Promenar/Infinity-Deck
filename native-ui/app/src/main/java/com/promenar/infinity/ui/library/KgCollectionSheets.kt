@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +54,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -154,7 +154,7 @@ internal fun KgBatchExtractionHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                     ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        InfinityCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(stringResource(R.string.kgc_batch_estimating), style = MaterialTheme.typography.bodyMedium)
                     }
                     is BatchLoad.Failed -> SheetNote(stringResource(R.string.kgc_batch_failed, state.reason), error = true)
@@ -337,7 +337,7 @@ internal fun KgCollectionSettingsHost(
             }
             val current = data
             if (current == null) {
-                if (failure == null) CircularProgressIndicator(Modifier.padding(vertical = InfinitySpacing.Large).size(20.dp), strokeWidth = 2.dp)
+                if (failure == null) InfinityCircularProgressIndicator(Modifier.padding(vertical = InfinitySpacing.Large).size(20.dp), strokeWidth = 2.dp)
                 return@Column
             }
             current.folderMode?.let { mode ->
@@ -501,7 +501,7 @@ private fun EntityMergeSection(
                 enabled = !busy && modelLabel != null,
                 modifier = Modifier.testTag("kg_merge_check"),
             ) {
-                if (checking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                if (checking) InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
                     stringResource(if (checking) R.string.kgc_merge_checking else R.string.kgc_merge_check),
                     maxLines = 1,
@@ -638,7 +638,7 @@ private fun SheetActions(
             enabled = confirmEnabled,
             modifier = Modifier.testTag(confirmTag),
         ) {
-            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (busy) InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(confirmText, maxLines = 1, modifier = Modifier.padding(start = if (busy) InfinitySpacing.Small else 0.dp))
         }
     }

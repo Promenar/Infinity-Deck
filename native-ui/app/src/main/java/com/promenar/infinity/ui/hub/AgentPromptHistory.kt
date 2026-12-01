@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,6 +42,7 @@ import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.diff.FileDiffView
 import com.promenar.infinity.ui.theme.forReading
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 当前内容对应的版本：最新一个与当前提示词相同的版本；没有相同内容时为空。 */
 internal fun currentRevisionId(revisions: List<AgentPromptRevision>, currentPrompt: String): String? =
@@ -143,7 +143,7 @@ private fun AgentPromptRevisionRow(revision: AgentPromptRevision, isCurrent: Boo
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = InfinityShapeTokens.Field,
         color = scheme.surfaceContainerLow,
         border = BorderStroke(if (isCurrent) 1.5.dp else 1.dp, if (isCurrent) scheme.primary else scheme.outlineVariant.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth().testTag("agent_prompt_revision_${revision.id}"),

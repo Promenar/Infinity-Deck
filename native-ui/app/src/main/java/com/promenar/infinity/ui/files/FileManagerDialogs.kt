@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +36,7 @@ import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.fullDisplayPath
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.files.state.FileManagerUiState
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -212,7 +212,7 @@ internal fun FileNameDialog(
         confirmEnabled = valid,
         confirmButtonModifier = Modifier.testTag(UiTags.FM_DIALOG_CONFIRM),
         content = {
-            OutlinedTextField(
+            InfinityTextField(
                 value = value,
                 onValueChange = { value = it },
                 textStyle = LocalTextStyle.current.forInput(),

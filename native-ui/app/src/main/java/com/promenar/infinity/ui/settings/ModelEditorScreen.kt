@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotInterested
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -83,6 +82,7 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityChoice
+import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFieldRow
 import com.promenar.infinity.ui.common.InfinityGroupDivider
@@ -104,6 +104,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
  * 模型编辑整页（与模型列表同屏切换）：顶栏一键测速、品牌身份头卡、自适应规格与时间线、
@@ -236,7 +237,7 @@ internal fun ModelEditorScreen(
                             .testTag(UiTags.providerModelsEditorTestAction(model.id)),
                     ) {
                         if (isTesting) {
-                            CircularProgressIndicator(
+                            InfinityCircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
                                 color = LocalContentColor.current,
@@ -608,7 +609,7 @@ internal fun ModelEditorScreen(
                             ) {
                                 selectedSpecs.forEach { spec ->
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = InfinityShapeTokens.Small,
                                         color = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
                                     ) {
                                         Row(
@@ -658,12 +659,12 @@ internal fun ModelEditorScreen(
             item("delete") {
                 val deleteLabel = stringResource(R.string.model_editor_delete)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = InfinityShapeTokens.Large,
                     color = scheme.errorContainer.copy(alpha = 0.42f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp, bottom = InfinitySpacing.Large)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(InfinityShapeTokens.Large)
                         .clickable(role = Role.Button, onClickLabel = deleteLabel) { showDeleteConfirmation = true }
                         .infinityPointerHand()
                         .semantics {

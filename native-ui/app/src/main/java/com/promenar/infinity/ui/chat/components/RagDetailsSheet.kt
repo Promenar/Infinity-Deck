@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -93,6 +92,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 enum class RagDetailsTab(val labelRes: Int) {
     Retrieved(R.string.rag_details_tab_retrieved),
@@ -894,7 +894,7 @@ private fun KgRelationshipSentence(
 @Composable
 private fun RankLabel(label: String, monospace: Boolean = false) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = InfinityShapeTokens.Small,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
