@@ -1187,6 +1187,90 @@
     }
 
     /* ==================== 多形态页面原型 ==================== */
+    .ssot-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: var(--r-md);
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--ink-muted);
+    }
+    .ssot-banner strong { color: var(--ink-strong); font-weight: 600; }
+    .ssot-banner svg { flex-shrink: 0; color: var(--accent); margin-top: 2px; }
+    .mock-island {
+      border-radius: 24px;
+      background: var(--obsidian-glass);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      border: 1px solid var(--line-strong);
+      box-shadow: inset 0 1px 0 var(--glint);
+      overflow: hidden;
+    }
+    .mock-rundock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px 8px;
+      font-size: 12px;
+    }
+    .mock-rundock-divider {
+      margin: 0 14px;
+      border-top: 1px dashed var(--line);
+    }
+    .mock-tool-ghost {
+      appearance: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 120ms ease;
+      flex-shrink: 0;
+    }
+    .mock-tool-ghost:hover { background: var(--obsidian-l2-chip); }
+    .mock-model-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--obsidian-l2-chip);
+      border: 1px solid var(--line);
+      color: var(--ink-strong);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      min-width: 0;
+    }
+    .mock-send-up {
+      appearance: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--line-strong);
+      background: var(--obsidian-l2-chip);
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 60ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .mock-send-up:hover { border-color: var(--accent-soft-border); color: var(--ink-strong); }
+    .mock-send-up:active { transform: scale(0.96); }
     .device-frame {
       border-radius: 26px;
       border: 1px solid var(--line-strong);
@@ -1616,7 +1700,7 @@
       <div class="section-head">
         <div>
           <div class="section-kicker">05 · COMPONENT SYSTEM &amp; PLAN C BUTTONS</div>
-          <h2 class="section-title">方案 C 微光光轨按钮、通知胶囊与 Phase 2 候选控件</h2>
+          <h2 class="section-title">方案 C 微光光轨按钮、通知胶囊与全站统一表单/芯片/进度原语</h2>
         </div>
         <p class="section-desc">所有按钮均为零实时模糊、可点按缩放 0.975×、内嵌毛玻璃面板自动透膜。</p>
       </div>
@@ -1830,6 +1914,11 @@
         </div>
       </div>
 
+      <div class="ssot-banner" role="note" aria-label="视觉示意边界与单一事实源说明">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <div><strong>视觉示意边界说明：</strong>本页页面骨架与第 06 节光学实验室仅用于跨端示意视觉语言、色彩材质与版式比例，不承诺 1:1 复刻线上全部业务功能或动态交互细节；组件交互与像素级结构以 Android 生产源码及 <code class="mono">DesignSystemCatalogPrototype.kt</code> 活体 Compose Preview 为唯一事实源。</div>
+      </div>
+
       <div id="deviceFrame" class="device-frame">
         <div class="mock-shell">
           <aside class="mock-rail">
@@ -1866,38 +1955,59 @@
             </div>
 
             <div style="padding:10px 12px 12px;">
-              <!-- 真实双层熏黑输入浮岛（运行坞 RunDock + 文本输入区 + 底部工具行） -->
-              <div style="border-radius:24px;background:var(--obsidian-glass);backdrop-filter:blur(20px) saturate(140%);border:1px solid var(--line-strong);box-shadow:inset 0 1px 0 var(--glint);overflow:hidden;">
-                <!-- 顶层：运行坞 RunDock -->
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:11.5px;">
+              <!-- 对齐生产 ChatInputBar + RunDockRow 结构的视觉示意浮岛 -->
+              <div class="mock-island">
+                <!-- 顶层：运行坞 RunDockRow（状态勾选 + 点阵示波器 + 虚线分隔） -->
+                <div class="mock-rundock">
                   <div style="display:flex;align-items:center;gap:7px;min-width:0;">
-                    <span style="width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 8px var(--success);flex-shrink:0;"></span>
-                    <span style="color:var(--ink-strong);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">本轮已完成</span>
-                    <span class="mono" style="color:var(--ink-muted);">2/5 · 0:03</span>
+                    <span style="width:15px;height:15px;border-radius:50%;background:var(--accent);color:#06111c;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;" aria-hidden="true">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><path d="M20 6 9 17l-5-5"/></svg>
+                    </span>
+                    <span style="color:var(--ink-strong);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Plan completed</span>
+                    <span class="mono" style="color:var(--ink-muted);flex-shrink:0;">2/5</span>
                   </div>
-                  <div style="display:flex;align-items:center;gap:2px;opacity:0.75;" aria-hidden="true">
-                    <span style="width:3px;height:6px;border-radius:1px;background:var(--accent);"></span>
-                    <span style="width:3px;height:10px;border-radius:1px;background:var(--accent);"></span>
-                    <span style="width:3px;height:7px;border-radius:1px;background:var(--accent);"></span>
-                    <span style="width:3px;height:12px;border-radius:1px;background:var(--accent);"></span>
-                    <span style="width:3px;height:5px;border-radius:1px;background:var(--accent);"></span>
-                  </div>
+                  <svg width="86" height="16" viewBox="0 0 86 16" aria-hidden="true" style="flex-shrink:0;opacity:0.92;">
+                    <g fill="var(--accent)">
+                      <circle cx="4" cy="8" r="1" opacity="0.24"/><circle cx="8" cy="8" r="1" opacity="0.32"/><circle cx="12" cy="5" r="1" opacity="0.35"/><circle cx="12" cy="8" r="1" opacity="0.48"/><circle cx="12" cy="11" r="1" opacity="0.35"/>
+                      <circle cx="18" cy="5" r="1.1" opacity="0.72"/><circle cx="18" cy="8" r="1.1" opacity="0.88"/><circle cx="18" cy="11" r="1.1" opacity="0.72"/>
+                      <circle cx="24" cy="5" r="1.1" opacity="0.82"/><circle cx="28" cy="5" r="1.1" opacity="0.82"/><circle cx="28" cy="8" r="1.1" opacity="0.78"/><circle cx="26" cy="11" r="1.1" opacity="0.78"/>
+                      <circle cx="36" cy="8" r="1" opacity="0.36"/><circle cx="40" cy="8" r="1" opacity="0.45"/><circle cx="44" cy="6" r="1" opacity="0.55"/><circle cx="44" cy="10" r="1" opacity="0.55"/>
+                      <circle cx="50" cy="6" r="1.1" opacity="0.65"/><circle cx="50" cy="10" r="1.1" opacity="0.65"/><circle cx="54" cy="4" r="1.1" opacity="0.78"/><circle cx="54" cy="8" r="1.1" opacity="0.92"/><circle cx="54" cy="12" r="1.1" opacity="0.78"/>
+                      <circle cx="58" cy="3" r="1.15" opacity="0.88"/><circle cx="58" cy="6.5" r="1.15" opacity="0.96"/><circle cx="58" cy="10" r="1.15" opacity="0.96"/><circle cx="58" cy="13" r="1.15" opacity="0.82"/>
+                      <circle cx="62" cy="2" r="1.2" opacity="1"/><circle cx="62" cy="5.5" r="1.2" opacity="1"/><circle cx="62" cy="9" r="1.2" opacity="1"/><circle cx="62" cy="12.5" r="1.2" opacity="0.92"/>
+                      <circle cx="66" cy="3.5" r="1.15" opacity="0.92"/><circle cx="66" cy="7" r="1.15" opacity="0.98"/><circle cx="66" cy="10.5" r="1.15" opacity="0.94"/><circle cx="66" cy="13.5" r="1.1" opacity="0.82"/>
+                      <circle cx="70" cy="5" r="1.1" opacity="0.82"/><circle cx="70" cy="8.5" r="1.1" opacity="0.9"/><circle cx="70" cy="12" r="1.1" opacity="0.78"/>
+                      <circle cx="74" cy="6.5" r="1.05" opacity="0.62"/><circle cx="74" cy="10" r="1.05" opacity="0.62"/><circle cx="78" cy="8" r="1" opacity="0.42"/><circle cx="82" cy="8" r="1" opacity="0.24"/>
+                    </g>
+                  </svg>
                 </div>
+                <div class="mock-rundock-divider"></div>
                 <!-- 中层：多行输入区 -->
-                <div style="padding:12px 16px 8px;font-size:13.5px;color:var(--ink-muted);">向智能体发送指令或追问细节…</div>
-                <!-- 底层：功能工具行（+ 附件 / 模型与上下文 / 思考 / 执行盾牌 / 发送） -->
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 10px 10px;">
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <button class="inf-btn surface inf-icon-btn" style="width:32px;height:32px;min-height:32px;" aria-label="添加附件" onclick="showToast('展开附件与工作区菜单')">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+                <div style="padding:11px 16px 7px;font-size:13.5px;color:var(--ink-muted);">向智能体发送指令或追问细节…</div>
+                <!-- 底层：真实工具行（无框 + / 执行模式盾牌 / 模型下拉胶囊 / Token 环 / ↑ 发送） -->
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px 9px;">
+                  <div style="display:flex;align-items:center;gap:4px;min-width:0;">
+                    <button class="mock-tool-ghost" aria-label="添加附件" onclick="showToast('展开附件与工作区菜单')">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
-                    <span class="meta-pill" style="padding:4px 9px;font-size:11px;color:var(--ink-strong);">Gemini 3.5 · 19%</span>
-                    <span class="meta-pill accent" style="padding:4px 8px;font-size:11px;">深度思考</span>
-                    <span class="meta-pill" style="padding:4px 8px;font-size:11px;">监督模式</span>
+                    <button class="mock-tool-ghost" aria-label="执行模式" onclick="showToast('切换工作区执行模式')">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12.2 1.8 1.8 3.5-3.8"/></svg>
+                    </button>
+                    <button class="mock-model-pill" onclick="showToast('切换对话模型与推理档位')">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+                      <span style="overflow:hidden;text-overflow:ellipsis;">Gemini 3.5 Flash</span>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
                   </div>
-                  <button class="inf-btn primary inf-icon-btn" style="width:34px;height:34px;min-height:34px;" aria-label="发送" onclick="showToast('已模拟发送指令')">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
-                  </button>
+                  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" aria-label="上下文占用 19%" role="img" style="flex-shrink:0;">
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--line-strong)" stroke-width="2.2"/>
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="10.2 53.4" transform="rotate(-90 12 12)"/>
+                    </svg>
+                    <button class="mock-send-up" aria-label="发送" onclick="showToast('已模拟发送指令')">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

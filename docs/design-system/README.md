@@ -12,9 +12,9 @@
 | :--- | :--- | :--- |
 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | **视觉与交互宪法**：色彩、表面阶梯、字体排版、间距密度、组件选用矩阵、动效触感、多屏适配与微文案铁律 | 开发者、设计师、所有前端与审阅 Agent |
 | [tokens.json](tokens.json) | **三层设计令牌清单**：Primitive → Semantic → Component 机器可读映射（同步覆盖 Android Compose 与 Web CSS） | 代码实现、跨端同步、自动化校验 |
-| [vi-board.html](vi-board.html) | **交互式可视化 VI 系统大卡**：零依赖单页 HTML，支持 5 态主题切换、实时毛玻璃折射调参、一键复制色值与 Token | 快速评审、跨会话视觉定调、品牌传播 |
+| [vi-board.html](vi-board.html) | **交互式可视化 VI 系统大卡**：零依赖单页 HTML，支持 5 态主题切换、实时毛玻璃折射调参、一键复制色值与 Token（页面骨架仅作视觉语言示意） | 快速评审、跨会话视觉定调、品牌传播 |
 | [recipes/README.md](recipes/README.md) | **特殊视觉效果参考实现库**：高斯模糊毛玻璃、厚玻璃环境光浸润、AGSL 极光光晕、零模糊光轨按钮、纯整数 StackBlur、CJK 排版与动效 | Android Compose / AGSL / Web CSS 工程落地 |
-| `native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/DesignSystemCatalogPrototype.kt` | **Android Compose 活体组件与页面原型陈列馆**：直接调用生产组件与 `InfinityTheme` 渲染全量原语、页面拼板与候选控件原型 | Android Compose Preview Sidecar 实时像素核验 |
+| `native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/DesignSystemCatalogPrototype.kt` | **Android Compose 活体组件与页面原型陈列馆**：直接调用生产组件（含真实 `ChatInputBar` + `RunDockRow`）与 `InfinityTheme` 渲染全量原语与页面拼板 | Android Compose Preview Sidecar 实时像素核验 |
 
 ---
 
@@ -37,5 +37,6 @@
 ## 3. 单一事实源与演进纪律
 
 - **数值单一事实源**：Android 侧具体色值、字号、圆角、间距与动效参数以 `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` 源码为最终代码真相源；Web 侧以 `website/src/styles/global.css` 为样式真相源。修改任何核心令牌时，同步更新 `tokens.json`、`DESIGN_SYSTEM.md` 与 `vi-board.html`。
+- **视觉示意与源码边界**：`vi-board.html` 中的页面骨架与光学实验室仅用于跨端展示视觉语言、色彩材质与版式比例，不承诺 1:1 复刻线上全部业务功能或动态交互细节；组件行为与像素级实现以 Android 生产源码及 `DesignSystemCatalogPrototype.kt` 活体 Compose Preview 为唯一事实源。
 - **原型先行门禁**：新增或重构全站共享组件、变更核心视觉语言前，先在 Compose Preview 原型中以深/浅/窄屏/大字号多态呈现并取得确认，再合入 `src/main` 并刷新截图基线。
 - **版本与治理**：本目录纳入项目 DIA（文档影响评估）核心范围，任何设计令牌、视觉规则或核心原语的实质变更须同步维护本目录并在 `.agent/registry.md` 保持索引准确。
