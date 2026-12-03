@@ -162,4 +162,62 @@ class ChatStatusHapticTrackerTest {
             tracker.onStreamSnapshot("s1", "m2", GenerationStatus.RECEIVING, "新回复", isForeground = true, touchLocked = false, nowMs = 1_300L),
         ).isEqualTo(StreamHapticPulse.SUBTLE)
     }
+
+    @Test
+    fun `思考内容、内联 think 标签、工具执行、待审批与纯空格增量均静默，仅正文与工具链中途进度汇报生效`() {
+        val tracker = ChatStreamingHapticTracker(minIntervalMs = 76L, maxBurstMs = 15_000L)
+
+        // 1. 思考阶段与内联 <think> 未闭合流式输出完全静默
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.THINKING, "", isForeground = true, touchLocked = false, nowMs = 0L),
+        ).isNull()
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求", isForeground = true, touchLocked = false, nowMs = 100L),
+        ).isNull()
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求，准备查配置", isForeground = true, touchLocked = false, nowMs = 200L),
+        ).isNull()
+        // 闭合思考块后仅跟空格同样静默
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求，准备查配置</think>   ", isForeground = true, touchLocked = false, nowMs = 300L),
+        ).isNull()
+
+        // 2. 工具链中途进度汇报文本开始输出：正常触发微振与句末重音
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求，准备查配置</think>我先读取配置文件", isForeground = true, touchLocked = false, nowMs = 400L),
+        ).isEqualTo(StreamHapticPulse.SUBTLE)
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求，准备查配置</think>我先读取配置文件。", isForeground = true, touchLocked = false, nowMs = 500L),
+        ).isEqualTo(StreamHapticPulse.ACCENT)
+
+        // 3. 进入工具审批与工具执行（EXECUTING_TOOLS -> THINKING）：完全静默
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.RECEIVING, "<think>正在分析需求，准备查配置</think>我先读取配置文件。追加", isForeground = true, touchLocked = false, nowMs = 600L, approvalPending = true),
+        ).isNull()
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m1", GenerationStatus.THINKING, "", isForeground = true, touchLocked = false, nowMs = 700L),
+        ).isNull()
+
+        // 4. 工具返回后，新一轮消息输出最终正文：正常恢复微振
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m2", GenerationStatus.RECEIVING, "配置已确认", isForeground = true, touchLocked = false, nowMs = 1_500L),
+        ).isEqualTo(StreamHapticPulse.SUBTLE)
+        // 纯水平空格增量静默，换行仍触发重音
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m2", GenerationStatus.RECEIVING, "配置已确认   ", isForeground = true, touchLocked = false, nowMs = 1_600L),
+        ).isNull()
+        assertThat(
+            tracker.onStreamSnapshot("s1", "m2", GenerationStatus.RECEIVING, "配置已确认   \n", isForeground = true, touchLocked = false, nowMs = 1_700L),
+        ).isEqualTo(StreamHapticPulse.ACCENT)
+    }
+
+    @Test
+    fun `extractVisibleStreamingProse 剥离闭合与流式未闭合 think 标签并保留正常文本`() {
+        assertThat(extractVisibleStreamingProse("普通文本")).isEqualTo("普通文本")
+        assertThat(extractVisibleStreamingProse("<think>内部推理")).isEmpty()
+        assertThat(extractVisibleStreamingProse("<think>内部推理</think>正文")).isEqualTo("正文")
+        assertThat(extractVisibleStreamingProse("前缀<THINK>推理</THINK>后缀")).isEqualTo("前缀后缀")
+        assertThat(extractVisibleStreamingProse("正文<think")).isEqualTo("正文")
+        assertThat(extractVisibleStreamingProse("a < b && c > d")).isEqualTo("a < b && c > d")
+    }
 }

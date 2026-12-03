@@ -73,7 +73,7 @@ internal fun infinityHapticRecipe(
         HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.28f),
     )
     InfinityHapticEvent.SELECTION -> listOf(
-        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.42f),
+        HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, 0.50f),
     )
     InfinityHapticEvent.PRIMARY_ACTION -> listOf(
         HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.54f),
@@ -115,18 +115,18 @@ internal fun infinityHapticRecipe(
         HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.46f, delayMs = 44),
     )
     InfinityHapticEvent.STREAM_TICK -> if (previewBurst) {
-        // 设置页试振：连贯 4 击轻柔节奏，直觉体验流式打字感。
+        // 试振：连贯 4 击轻柔节奏，直觉体验流式打字感。
         listOf(
-            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.16f),
-            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.19f, delayMs = 56),
-            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.15f, delayMs = 56),
-            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.23f, delayMs = 64),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.18f),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.22f, delayMs = 76),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.18f, delayMs = 76),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.30f, delayMs = 84),
         )
     } else {
         listOf(
             HapticPrimitiveStep(
                 VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                if (accent) 0.22f else 0.15f,
+                if (accent) 0.30f else 0.18f,
             ),
         )
     }
@@ -185,8 +185,15 @@ internal fun infinityHapticConstant(event: InfinityHapticEvent, sdkInt: Int): In
     InfinityHapticEvent.ATTENTION -> HapticFeedbackConstants.LONG_PRESS
 }
 
-/** 线性马达硬件能力分级：多原语合成（Pixel/Samsung 等）→ 振幅波形（ColorOS/OriginOS/HyperOS 等 X/Z 轴 LRA）→ 系统回退。 */
+/**
+ * 线性马达硬件能力四档自适应分级：
+ * 1. `RICHTAP_HE`：ROM 原生 RichTap HE 框架直连（ColorOS / OriginOS / HyperOS 等旗舰 X 轴 LRA）；
+ * 2. `COMPOSITION`：Android 12+ 多原语合成（Pixel / Samsung 等）；
+ * 3. `AMPLITUDE_WAVEFORM`：校准后高精振幅短脉冲波形（规避国产 ROM 低振幅地板截断）；
+ * 4. `SYSTEM_FALLBACK`：普通马达系统标准触感回退。
+ */
 enum class HapticMotorTier {
+    RICHTAP_HE,
     COMPOSITION,
     AMPLITUDE_WAVEFORM,
     SYSTEM_FALLBACK,
@@ -199,9 +206,11 @@ internal data class HapticAmplitudeWaveform(
 )
 
 /**
- * 将多原语配方翻译为高精振幅短脉冲波形，服务于未开放 AIDL `Composition` 原语、
- * 但具备 `AMPLITUDE_CONTROL` 与硬件预置 `EFFECT_CLICK`/`EFFECT_TICK` 的旗舰 X/Z 轴线性马达
- * （如 ColorOS O-Haptics、OriginOS、HyperOS 等：8–12ms 对应清脆高精微振，18–24ms 对应扎实点按/沉振）。
+ * 将多原语配方翻译为高精振幅短脉冲波形，服务于未开放 RichTap HE 或 AIDL `Composition` 原语、
+ * 但具备 `AMPLITUDE_CONTROL` 与硬件预置效果的旗舰 X/Z 轴线性马达。
+ *
+ * 振幅区间经 ColorOS O-Haptics 实机校准：避开 `amplitude < 85` 被系统截断到地板档（`mEffectStrength=800`）
+ * 的死区，通过 `8–12ms`（轻脆微振段）与 `18–24ms`（扎实主击/重顿段）配合 `112–255` 有效振幅拉开清晰层次。
  */
 internal fun buildAmplitudeWaveform(steps: List<HapticPrimitiveStep>): HapticAmplitudeWaveform? {
     if (steps.isEmpty()) return null
@@ -220,17 +229,17 @@ internal fun buildAmplitudeWaveform(steps: List<HapticPrimitiveStep>): HapticAmp
         val clampedScale = step.scale.coerceIn(0.05f, 1f)
         val (pulseMs, amplitude) = when (step.primitiveId) {
             VibrationEffect.Composition.PRIMITIVE_LOW_TICK ->
-                8L to (clampedScale * 220f).roundToInt().coerceIn(28, 220)
+                8L to (96f + clampedScale * 165f).roundToInt().coerceIn(112, 235)
             VibrationEffect.Composition.PRIMITIVE_TICK ->
-                11L to (clampedScale * 235f).roundToInt().coerceIn(45, 235)
+                12L to (124f + clampedScale * 130f).roundToInt().coerceIn(136, 245)
             VibrationEffect.Composition.PRIMITIVE_QUICK_RISE ->
-                12L to (clampedScale * 240f).roundToInt().coerceIn(60, 240)
+                14L to (130f + clampedScale * 125f).roundToInt().coerceIn(142, 248)
             VibrationEffect.Composition.PRIMITIVE_CLICK ->
-                18L to (clampedScale * 255f).roundToInt().coerceIn(95, 255)
+                18L to (150f + clampedScale * 105f).roundToInt().coerceIn(165, 255)
             VibrationEffect.Composition.PRIMITIVE_THUD ->
-                24L to (clampedScale * 255f).roundToInt().coerceIn(120, 255)
+                24L to (170f + clampedScale * 85f).roundToInt().coerceIn(185, 255)
             else ->
-                16L to (clampedScale * 220f).roundToInt().coerceIn(70, 220)
+                16L to (135f + clampedScale * 115f).roundToInt().coerceIn(145, 250)
         }
         timings += pulseMs
         amplitudes += amplitude
@@ -241,28 +250,38 @@ internal fun buildAmplitudeWaveform(steps: List<HapticPrimitiveStep>): HapticAmp
     )
 }
 
-/** 结合原语、振幅控制与硬件预置短脉冲支持情况，判定当前机型的线性马达驱动档位。 */
+/** 结合 RichTap HE、原语、振幅控制与硬件预置短脉冲支持情况，判定当前机型的线性马达驱动档位。 */
 internal fun resolveHapticMotorTier(
+    supportsRichTapHe: Boolean = false,
     supportedPrimitives: Set<Int>,
     hasAmplitudeControl: Boolean,
     supportsCrispPredefinedEffects: Boolean,
 ): HapticMotorTier = when {
+    supportsRichTapHe -> HapticMotorTier.RICHTAP_HE
     VibrationEffect.Composition.PRIMITIVE_CLICK in supportedPrimitives &&
         VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives -> HapticMotorTier.COMPOSITION
     hasAmplitudeControl && supportsCrispPredefinedEffects -> HapticMotorTier.AMPLITUDE_WAVEFORM
     else -> HapticMotorTier.SYSTEM_FALLBACK
 }
 
-/** 线性马达执行后端接口，便于单测注入验证原语组合、振幅波形与降级逻辑。 */
+/** 线性马达执行后端接口，便于单测注入验证 RichTap HE、原语组合、振幅波形与降级逻辑。 */
 internal interface InfinityHapticEngine {
     val motorTier: HapticMotorTier
     val supportsRichPrimitives: Boolean
     val supportsStreamTick: Boolean
     fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean
+    fun playEvent(
+        event: InfinityHapticEvent,
+        accent: Boolean = false,
+        previewBurst: Boolean = false,
+    ): Boolean = playRecipe(infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))
 }
 
-/** Android 12+ 原生线性马达后端（自动探测多原语/振幅波形能力并遵循系统触摸振动总开关）。 */
-internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHapticEngine {
+/** Android 12+ 原生线性马达后端（四档静默探测并遵循系统触摸振动总开关，运行期可自动逐级回退）。 */
+internal class AndroidLinearMotorHapticEngine(
+    context: Context,
+    private val richTapBackend: RichTapHeBackend = AndroidRichTapHeBackend(),
+) : InfinityHapticEngine {
     private val appContext = context.applicationContext
     private val vibrator: Vibrator? = runCatching {
         appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -309,31 +328,67 @@ internal class AndroidLinearMotorHapticEngine(context: Context) : InfinityHaptic
         flags.size >= 4 && flags.all { it == Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
     }.getOrDefault(false)
 
-    override val motorTier: HapticMotorTier = resolveHapticMotorTier(
+    private val fallbackTier: HapticMotorTier = resolveHapticMotorTier(
+        supportsRichTapHe = false,
         supportedPrimitives = supportedPrimitives,
         hasAmplitudeControl = hasAmplitudeControl,
         supportsCrispPredefinedEffects = supportsCrispPredefinedEffects,
     )
 
-    override val supportsRichPrimitives: Boolean =
-        motorTier != HapticMotorTier.SYSTEM_FALLBACK
+    override val motorTier: HapticMotorTier
+        get() = resolveHapticMotorTier(
+            supportsRichTapHe = vibrator != null && richTapBackend.isAvailable,
+            supportedPrimitives = supportedPrimitives,
+            hasAmplitudeControl = hasAmplitudeControl,
+            supportsCrispPredefinedEffects = supportsCrispPredefinedEffects,
+        )
 
-    override val supportsStreamTick: Boolean = when (motorTier) {
-        HapticMotorTier.COMPOSITION ->
-            VibrationEffect.Composition.PRIMITIVE_LOW_TICK in supportedPrimitives ||
-                VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
-        HapticMotorTier.AMPLITUDE_WAVEFORM -> true
-        HapticMotorTier.SYSTEM_FALLBACK -> false
+    override val supportsRichPrimitives: Boolean
+        get() = motorTier != HapticMotorTier.SYSTEM_FALLBACK
+
+    override val supportsStreamTick: Boolean
+        get() = when (motorTier) {
+            HapticMotorTier.RICHTAP_HE -> true
+            HapticMotorTier.COMPOSITION ->
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK in supportedPrimitives ||
+                    VibrationEffect.Composition.PRIMITIVE_TICK in supportedPrimitives
+            HapticMotorTier.AMPLITUDE_WAVEFORM -> true
+            HapticMotorTier.SYSTEM_FALLBACK -> false
+        }
+
+    init {
+        com.promenar.infinity.utils.InfinityLogger.diagnostic(
+            "haptics.engine_init",
+            mapOf(
+                "tier" to motorTier.name,
+                "fallbackTier" to fallbackTier.name,
+                "richTapAvailable" to richTapBackend.isAvailable,
+                "primitives" to supportedPrimitives.size,
+                "amplitudeControl" to hasAmplitudeControl,
+                "predefinedEffects" to supportsCrispPredefinedEffects,
+            ),
+        )
+    }
+
+    override fun playEvent(event: InfinityHapticEvent, accent: Boolean, previewBurst: Boolean): Boolean {
+        val vib = vibrator ?: return false
+        if (!isSystemTouchHapticsEnabled()) return true // 系统关闭触摸振动时视为已静默处理，不再回退
+        if (richTapBackend.isAvailable && richTapBackend.play(event, accent = accent, previewBurst = previewBurst)) {
+            return true
+        }
+        return playStandardFallback(vib, infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))
     }
 
     override fun playRecipe(steps: List<HapticPrimitiveStep>): Boolean {
         val vib = vibrator ?: return false
         if (!isSystemTouchHapticsEnabled()) return true // 系统关闭触摸振动时视为已静默处理，不再回退
-        return when (motorTier) {
-            HapticMotorTier.COMPOSITION -> playComposition(vib, steps)
-            HapticMotorTier.AMPLITUDE_WAVEFORM -> playAmplitudeWaveform(vib, steps)
-            HapticMotorTier.SYSTEM_FALLBACK -> false
-        }
+        return playStandardFallback(vib, steps)
+    }
+
+    private fun playStandardFallback(vib: Vibrator, steps: List<HapticPrimitiveStep>): Boolean = when (fallbackTier) {
+        HapticMotorTier.COMPOSITION -> playComposition(vib, steps)
+        HapticMotorTier.AMPLITUDE_WAVEFORM -> playAmplitudeWaveform(vib, steps)
+        HapticMotorTier.RICHTAP_HE, HapticMotorTier.SYSTEM_FALLBACK -> false
     }
 
     private fun playComposition(vib: Vibrator, steps: List<HapticPrimitiveStep>): Boolean {
@@ -464,18 +519,18 @@ class InfinityHaptics internal constructor(
         dispatchSeq += 1L
         val lra = engine
         if (event == InfinityHapticEvent.STREAM_TICK) {
-            // 流式高频微振严格限定于支持原语的线性马达，避免非 LRA 机型产生粗糙嗡鸣。
+            // 流式高频微振严格限定于支持精细波形的线性马达，避免非 LRA 机型产生粗糙嗡鸣。
             if (lra != null && lra.supportsStreamTick) {
-                lra.playRecipe(infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))
+                lra.playEvent(event, accent = accent, previewBurst = previewBurst)
             } else if (previewBurst) {
-                // 设置页手动试振在无 LRA 机型时给一次温和系统轻点作为反馈。
+                // 手动试振在无 LRA 机型时给一次温和系统轻点作为反馈。
                 val target = view ?: return
                 runCatching { target.performHapticFeedback(infinityHapticConstant(event, Build.VERSION.SDK_INT)) }
             }
             return
         }
         if (rich && lra != null && lra.supportsRichPrimitives) {
-            if (lra.playRecipe(infinityHapticRecipe(event, accent = accent, previewBurst = previewBurst))) {
+            if (lra.playEvent(event, accent = accent, previewBurst = previewBurst)) {
                 return
             }
         }

@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.4-beta] - 2026-12-03
+
+- **落地零遥测 RichTap HE 系统直连桥、校准 ColorOS 振幅有效动态区间、补齐展开屏主导航栏触感并收严流式触发作用域（[RichTapHeHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/RichTapHeHaptics.kt)、[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[MainTabScaffold.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/MainTabScaffold.kt)、[ChatStatusHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatStatusHaptics.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[AndroidManifest.xml](native-ui/app/src/main/AndroidManifest.xml)）**：
+  - 新增零第三方闭源 AAR、零联网遥测的 Tier-0 `AndroidRichTapHeBackend`，运行时静默探测并直连 ROM 系统框架内置的 `android.os.DynamicEffect` / `android.os.HapticPlayer`，为 13 档交互/状态/流式语义编排独立频率、强度与 `continuous` 连续包络 HE v1.0 波形，不支持或受限时自动熔断无缝回退；
+  - 校准 Tier-2 `buildAmplitudeWaveform` 避开 ColorOS 低振幅（`<85`）被截断到地板档（`mEffectStrength=800`）的死区，拉开轻触、主导航切换、主行动、开关与流式普通/标点重音的清晰层次；
+  - 补齐折叠屏展开态左侧 `NavigationRailItem` 三个主导航按钮漏接的 `SELECTION` 触感回调；
+  - 收严 `ChatStreamingHapticTracker`：剥离兼容模型可能内联输出于正文的 `<think>...</think>`（含流式未闭合尾段）、过滤纯水平空白增量、待审批时自动暂停，并将默认流式限频间隔由 `52ms` 调优至 `76ms` 防硬件段互踩，确保仅正文输出与工具调用链中途进度汇报文本生效，思考过程与工具调用执行期间完全静默。
+
 ## [0.89.3-beta] - 2026-12-02
 
 - **修复发行 APK 敏感信息扫描在 DEX 纯索引表 `TYPE_LIST` 触发私网地址误报（[verify-release-apk.py](scripts/verify-release-apk.py)、[test_verify_release_apk.py](scripts/tests/test_verify_release_apk.py)）**：

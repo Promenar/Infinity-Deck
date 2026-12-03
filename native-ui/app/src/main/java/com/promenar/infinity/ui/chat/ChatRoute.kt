@@ -684,6 +684,7 @@ private fun ChatRouteBody(
         uiState.streamingMessageId,
         uiState.status,
         uiState.streamingContent.length,
+        uiState.approvalRequest != null,
         touchLocked,
     ) {
         val foreground = streamHapticLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
@@ -695,6 +696,7 @@ private fun ChatRouteBody(
             isForeground = foreground,
             touchLocked = touchLocked,
             nowMs = System.currentTimeMillis(),
+            approvalPending = uiState.approvalRequest != null,
         )
         if (pulse != null) {
             haptics.performStreamTick(accent = pulse == StreamHapticPulse.ACCENT)

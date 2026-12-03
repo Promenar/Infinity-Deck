@@ -425,6 +425,7 @@ internal fun AdaptiveNavigationFrame(
     content: @Composable () -> Unit,
 ) {
     if (expanded) {
+        val haptics = LocalInfinityHaptics.current
         val railInset = remember { mutableIntStateOf(0) }
         val railInsetDp = with(androidx.compose.ui.platform.LocalDensity.current) { railInset.intValue.toDp() }
         ReportInfinityNoticeHorizontalClearance(
@@ -446,7 +447,10 @@ internal fun AdaptiveNavigationFrame(
                 AppTab.entries.forEach { tab ->
                     NavigationRailItem(
                         selected = selectedTab == tab,
-                        onClick = { onTabSelected(tab) },
+                        onClick = {
+                            haptics.select(alreadySelected = selectedTab == tab)
+                            onTabSelected(tab)
+                        },
                         icon = {
                             Icon(
                                 imageVector = tab.icon,

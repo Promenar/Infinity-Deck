@@ -88,13 +88,55 @@ internal fun com.promenar.infinity.data.model.ApprovalRequest.hapticKey(): Strin
 internal enum class StreamHapticPulse { SUBTLE, ACCENT }
 
 /**
+ * 剥离流式正文里偶发由兼容接口内联输出的标准思考块（`<think>...</think>`，含流式尚未闭合的尾部思考段），
+ * 确保思考过程绝不触发流式打字触感，仅对真正呈现给用户的正文与工具链中途进度汇报文本生效。
+ */
+internal fun extractVisibleStreamingProse(raw: String): String {
+    if (raw.isEmpty() || !raw.contains('<')) return raw
+    val lower = raw.lowercase()
+    var cursor = 0
+    var output: StringBuilder? = null
+    while (cursor < raw.length) {
+        val openStart = lower.indexOf("<think", startIndex = cursor)
+        if (openStart < 0) {
+            output?.append(raw, cursor, raw.length)
+            break
+        }
+        val openEnd = raw.indexOf('>', startIndex = openStart + 6)
+        if (openEnd < 0) {
+            // 正在流式输出半截 `<think` 标签，先暂停视作未完成标记。
+            val builder = output ?: StringBuilder(raw.length).also { output = it }
+            builder.append(raw, cursor, openStart)
+            break
+        }
+        val tagNameEnd = openStart + 6
+        val validBoundary = tagNameEnd == openEnd || raw[tagNameEnd].isWhitespace() || raw[tagNameEnd] == '/'
+        if (!validBoundary) {
+            output?.append(raw, cursor, openEnd + 1)
+            cursor = openEnd + 1
+            continue
+        }
+        val builder = output ?: StringBuilder(raw.length).also { output = it }
+        builder.append(raw, cursor, openStart)
+        val closeStart = lower.indexOf("</think>", startIndex = openEnd + 1)
+        if (closeStart < 0) {
+            // 未闭合的思考段：直接静默忽略直到 `</think>` 出现。
+            break
+        }
+        cursor = closeStart + "</think>".length
+    }
+    return output?.toString() ?: raw
+}
+
+/**
  * 流式输出打字感限频与防疲劳控制器。
- * - 仅在前台可见、未开启口袋触摸锁、处于 [GenerationStatus.RECEIVING] 且正文长度真实增长时触发；
- * - 每次触发至少间隔 [minIntervalMs]（默认 52ms，约 16–19Hz）；
- * - 单轮连续输出超过 [maxBurstMs]（默认 15 秒）后自动静默防疲劳，待新一轮流式回复或切换消息时重置。
+ * - 仅在前台可见、未开启口袋触摸锁、未暂停于工具审批、处于 [GenerationStatus.RECEIVING] 且可见正文/进度汇报文本真实增长时触发；
+ * - 思考阶段（`THINKING`）、工具调用执行期（`EXECUTING_TOOLS` → `THINKING`）、内联 `<think>...</think>` 思考块及纯水平空白增量均保持静默；
+ * - 每次触发至少间隔 [minIntervalMs]（默认 76ms，约 13Hz，避免与硬件段互踩）；
+ * - 单段连续文本输出超过 [maxBurstMs]（默认 15 秒）后自动静默防疲劳，工具调用后开启新一段进度汇报或正文回复时重新计时。
  */
 internal class ChatStreamingHapticTracker(
-    private val minIntervalMs: Long = 52L,
+    private val minIntervalMs: Long = 76L,
     private val maxBurstMs: Long = 15_000L,
 ) {
     private var lastSessionId: String? = null
@@ -111,30 +153,41 @@ internal class ChatStreamingHapticTracker(
         isForeground: Boolean,
         touchLocked: Boolean,
         nowMs: Long,
+        approvalPending: Boolean = false,
     ): StreamHapticPulse? {
-        if (!isForeground || touchLocked || status != GenerationStatus.RECEIVING || sessionId == null) {
-            if (status != GenerationStatus.RECEIVING || sessionId != lastSessionId) {
-                reset(sessionId, messageId, content.length)
+        val visible = extractVisibleStreamingProse(content)
+        if (
+            !isForeground ||
+            touchLocked ||
+            approvalPending ||
+            status != GenerationStatus.RECEIVING ||
+            sessionId == null
+        ) {
+            if (status != GenerationStatus.RECEIVING || approvalPending || sessionId != lastSessionId) {
+                reset(sessionId, messageId, visible.length)
             } else {
-                lastLength = content.length
+                lastLength = visible.length
             }
             return null
         }
 
-        val length = content.length
+        val length = visible.length
         if (sessionId != lastSessionId || messageId != lastMessageId || length < lastLength) {
-            // 新会话、新消息或流内容重置：仅记录基线，若首次即含真实输出则在下一增量或当次非空起振。
-            val isFreshNonEmpty = sessionId == lastSessionId && messageId != lastMessageId && length > 0
+            // 新会话、新消息（如工具调用链下一轮进度汇报/终答）或流内容重置：仅记录基线；同会话新一轮且已有可见正文则首帧即可起振。
+            val isFreshNonEmpty = sessionId == lastSessionId &&
+                messageId != lastMessageId &&
+                hasVisibleHapticChars(visible, 0, length)
             reset(sessionId, messageId, length)
             if (!isFreshNonEmpty) return null
             burstStartedAtMs = nowMs
             lastPulseAtMs = nowMs
-            return pulseKindFor(content, 0, length)
+            return pulseKindFor(visible, 0, length)
         }
 
         if (length == lastLength) return null
         val prevLength = lastLength
         lastLength = length
+        if (!hasVisibleHapticChars(visible, prevLength, length)) return null
 
         val burstStart = burstStartedAtMs ?: nowMs.also { burstStartedAtMs = it }
         if (nowMs - burstStart > maxBurstMs) return null
@@ -143,7 +196,7 @@ internal class ChatStreamingHapticTracker(
         if (lastTick != null && nowMs - lastTick < minIntervalMs) return null
 
         lastPulseAtMs = nowMs
-        return pulseKindFor(content, prevLength, length)
+        return pulseKindFor(visible, prevLength, length)
     }
 
     private fun reset(sessionId: String?, messageId: String?, length: Int) {
@@ -152,6 +205,16 @@ internal class ChatStreamingHapticTracker(
         lastLength = length
         burstStartedAtMs = null
         lastPulseAtMs = null
+    }
+
+    private fun hasVisibleHapticChars(content: String, startIndex: Int, endIndex: Int): Boolean {
+        val from = startIndex.coerceIn(0, content.length)
+        val to = endIndex.coerceIn(from, content.length)
+        for (i in from until to) {
+            val ch = content[i]
+            if (ch == '\n' || !ch.isWhitespace()) return true
+        }
+        return false
     }
 
     private fun pulseKindFor(content: String, startIndex: Int, endIndex: Int): StreamHapticPulse {

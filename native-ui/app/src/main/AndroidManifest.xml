@@ -38,6 +38,11 @@
         android:theme="@style/Theme.AppCompat.NoActionBar"
         android:usesCleartextTraffic="true">
 
+        <!-- 可选 ROM 原生 RichTap 框架共享库（不存在时静默忽略，零第三方闭源依赖）。 -->
+        <uses-library
+            android:name="richtap-api"
+            android:required="false" />
+
         <!-- 持续更新波形和逐字稿时，避开部分设备上持续保留 framebuffer 的 Vulkan 路径。 -->
         <activity android:name=".recording.RecordingActivity"
             android:exported="false"

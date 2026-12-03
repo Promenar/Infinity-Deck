@@ -104,7 +104,7 @@ class InfinityHapticsTest {
         assertThat(engine.played[1]).hasSize(2) // DESTRUCTIVE: THUD + LOW_TICK
         assertThat(engine.played[2]).hasSize(3) // ATTENTION: 3 连叩
         assertThat(engine.played[3]).containsExactly(
-            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.22f),
+            HapticPrimitiveStep(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.30f),
         )
         assertThat(rich.dispatchSeq).isEqualTo(4L)
         verify(exactly = 0) { view.performHapticFeedback(any<Int>()) }
@@ -148,23 +148,35 @@ class InfinityHapticsTest {
     }
 
     @Test
-    fun `马达能力分级准确识别多原语、旗舰振幅波形与普通转子回退`() {
+    fun `马达能力分级准确识别 RichTap HE、多原语、旗舰振幅波形与普通转子回退`() {
         val fullPrimitives = setOf(
             VibrationEffect.Composition.PRIMITIVE_CLICK,
             VibrationEffect.Composition.PRIMITIVE_TICK,
             VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
         )
+        // 优先命中 ROM 原生 RichTap HE 框架（覆盖 ColorOS / OriginOS / HyperOS 旗舰 X 轴 LRA）
         assertThat(
             resolveHapticMotorTier(
+                supportsRichTapHe = true,
+                supportedPrimitives = emptySet(),
+                hasAmplitudeControl = true,
+                supportsCrispPredefinedEffects = true,
+            ),
+        ).isEqualTo(HapticMotorTier.RICHTAP_HE)
+
+        assertThat(
+            resolveHapticMotorTier(
+                supportsRichTapHe = false,
                 supportedPrimitives = fullPrimitives,
                 hasAmplitudeControl = true,
                 supportsCrispPredefinedEffects = true,
             ),
         ).isEqualTo(HapticMotorTier.COMPOSITION)
 
-        // ColorOS / OriginOS / HyperOS 等旗舰 X/Z 轴线性马达：supportedPrimitives 为空，但支持振幅控制与预置 CLICK/TICK
+        // 未开放 RichTap HE 与 Composition 原语，但支持振幅控制与预置效果的旗舰机型命中振幅波形档
         assertThat(
             resolveHapticMotorTier(
+                supportsRichTapHe = false,
                 supportedPrimitives = emptySet(),
                 hasAmplitudeControl = true,
                 supportsCrispPredefinedEffects = true,
@@ -174,6 +186,7 @@ class InfinityHapticsTest {
         // 缺乏振幅控制或硬件预置短脉冲的普通机型必须安全回退
         assertThat(
             resolveHapticMotorTier(
+                supportsRichTapHe = false,
                 supportedPrimitives = emptySet(),
                 hasAmplitudeControl = true,
                 supportsCrispPredefinedEffects = false,
@@ -181,6 +194,7 @@ class InfinityHapticsTest {
         ).isEqualTo(HapticMotorTier.SYSTEM_FALLBACK)
         assertThat(
             resolveHapticMotorTier(
+                supportsRichTapHe = false,
                 supportedPrimitives = emptySet(),
                 hasAmplitudeControl = false,
                 supportsCrispPredefinedEffects = true,
@@ -189,40 +203,76 @@ class InfinityHapticsTest {
     }
 
     @Test
-    fun `振幅波形翻译器区分轻点、主操作、开关升降、审批三连与流式打字 4 击`() {
+    fun `振幅波形翻译器避开 ColorOS 低振幅截断地板并清晰区分各语义档位`() {
         assertThat(buildAmplitudeWaveform(emptyList())).isNull()
 
         val tap = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TAP))!!
         assertThat(tap.timings.toList()).containsExactly(8L).inOrder()
-        assertThat(tap.amplitudes.single()).isIn(28..100)
+        assertThat(tap.amplitudes.single()).isIn(112..210)
+
+        val selection = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.SELECTION))!!
+        assertThat(selection.timings.toList()).containsExactly(12L).inOrder()
+        assertThat(selection.amplitudes.single()).isGreaterThan(tap.amplitudes.single())
 
         val primary = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.PRIMARY_ACTION))!!
-        assertThat(primary.timings.toList()).containsExactly(18L, 24L, 11L).inOrder()
+        assertThat(primary.timings.toList()).containsExactly(18L, 24L, 12L).inOrder()
         assertThat(primary.amplitudes[0]).isGreaterThan(primary.amplitudes[2])
         assertThat(primary.amplitudes[1]).isEqualTo(0)
 
         val toggleOn = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TOGGLE_ON))!!
         val toggleOff = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.TOGGLE_OFF))!!
-        // 开：轻起重落（8ms → 18ms）；关：脆起轻收（11ms → 8ms）
+        // 开：轻起重落（8ms → 18ms）；关：脆起轻收（12ms → 8ms）
         assertThat(toggleOn.timings.last()).isGreaterThan(toggleOn.timings.first())
         assertThat(toggleOn.amplitudes.last()).isGreaterThan(toggleOn.amplitudes.first())
         assertThat(toggleOff.timings.last()).isLessThan(toggleOff.timings.first())
         assertThat(toggleOff.amplitudes.last()).isLessThan(toggleOff.amplitudes.first())
 
         val attention = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.ATTENTION))!!
-        assertThat(attention.timings.toList()).containsExactly(12L, 36L, 18L, 56L, 18L).inOrder()
+        assertThat(attention.timings.toList()).containsExactly(14L, 36L, 18L, 56L, 18L).inOrder()
         assertThat(attention.amplitudes[4]).isGreaterThan(attention.amplitudes[2])
 
         val streamSubtle = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, accent = false))!!
         val streamAccent = buildAmplitudeWaveform(infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, accent = true))!!
         assertThat(streamSubtle.timings.toList()).containsExactly(8L)
+        // 避开 ColorOS amplitude < 85 地板截断，保证普通字符与句末标点均处于有效动态范围
+        assertThat(streamSubtle.amplitudes.single()).isAtLeast(112)
         assertThat(streamAccent.amplitudes.single()).isGreaterThan(streamSubtle.amplitudes.single())
 
         val streamPreview = buildAmplitudeWaveform(
             infinityHapticRecipe(InfinityHapticEvent.STREAM_TICK, previewBurst = true),
         )!!
-        assertThat(streamPreview.timings.toList()).containsExactly(8L, 56L, 8L, 56L, 8L, 64L, 8L).inOrder()
+        assertThat(streamPreview.timings.toList()).containsExactly(8L, 76L, 8L, 76L, 8L, 84L, 8L).inOrder()
         assertThat(streamPreview.amplitudes.count { it > 0 }).isEqualTo(4)
         assertThat(streamPreview.amplitudes.count { it == 0 }).isEqualTo(3)
+    }
+
+    @Test
+    fun `RichTap HE 编排覆盖全部事件且输出合法 HE v1 JSON 结构`() {
+        for (event in InfinityHapticEvent.entries) {
+            val pattern = buildRichTapHePattern(event)
+            assertThat(pattern).isNotEmpty()
+            val json = serializeRichTapHeV1Json(pattern)
+            assertThat(json).contains("\"Version\":1")
+            assertThat(json).contains("\"Pattern\":[")
+            assertThat(json).contains("\"Parameters\":{")
+        }
+
+        // 流式普通轻触高频轻柔，句末重音更扎实偏中频
+        val subtle = buildRichTapHePattern(InfinityHapticEvent.STREAM_TICK, accent = false).single()
+        val accent = buildRichTapHePattern(InfinityHapticEvent.STREAM_TICK, accent = true).single()
+        assertThat(accent.intensity).isGreaterThan(subtle.intensity)
+        assertThat(subtle.frequency).isGreaterThan(accent.frequency)
+
+        // 审批与完成事件包含连续包络曲线（Duration >= 48ms，首末点覆盖 0..Duration）
+        val attentionJson = serializeRichTapHeV1Json(buildRichTapHePattern(InfinityHapticEvent.ATTENTION))
+        assertThat(attentionJson).contains("\"Type\":\"continuous\"")
+        assertThat(attentionJson).contains("\"Curve\":[")
+        val completedJson = serializeRichTapHeV1Json(buildRichTapHePattern(InfinityHapticEvent.COMPLETED))
+        assertThat(completedJson).contains("\"Type\":\"continuous\"")
+        assertThat(completedJson).contains("\"Time\":70")
+
+        // 导航切换 SELECTION 的强度与频段清晰可辨
+        val selection = buildRichTapHePattern(InfinityHapticEvent.SELECTION).single()
+        assertThat(selection.intensity).isAtLeast(70)
     }
 }
