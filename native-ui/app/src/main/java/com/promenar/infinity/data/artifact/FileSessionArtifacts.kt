@@ -1,8 +1,10 @@
 package com.promenar.infinity.data.artifact
 
 import com.promenar.infinity.data.workspace.LinuxSessionPaths
+import com.promenar.infinity.data.canvas.CanvasMetadata
 import com.promenar.infinity.data.canvas.CanvasStore
 import com.promenar.infinity.domain.media.*
+import com.promenar.infinity.startup.StartupWriteBarrier
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -10,6 +12,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -45,19 +48,28 @@ class FileSessionArtifacts(
     private val quota: Long = 256L * 1024 * 1024,
 ) : SessionArtifactRepository {
     private val mutex = Mutex()
-    private val states = mutableMapOf<String, MutableStateFlow<List<StoredArtifact>>>()
+    private val states = ConcurrentHashMap<String, MutableStateFlow<List<StoredArtifact>>>()
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+    private val artifactOrder = compareByDescending<ArtifactSummary> { it.updatedAt }.thenBy { it.id }
+
+    override fun cachedArtifacts(sessionId: String): List<ArtifactSummary>? {
+        val files = states[sessionId]?.value ?: return null
+        val canvas = canvases.cachedMetadata(sessionId) ?: return null
+        return mergeArtifacts(canvas, files)
+    }
+
+    private fun mergeArtifacts(canvas: List<CanvasMetadata>, files: List<StoredArtifact>): List<ArtifactSummary> =
+        (canvas.map { it.toArtifactSummary() } + files.map { it.summary() }).sortedWith(artifactOrder)
 
     override fun observe(sessionId: String): Flow<List<ArtifactSummary>> = flow {
         val state = try { locked { load(sessionId) } } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            val available = canvases.list(sessionId).map { it.toArtifactSummary() }
-            emit(available.sortedWith(compareByDescending<ArtifactSummary> { it.updatedAt }.thenBy { it.id }))
+            emit(mergeArtifacts(canvases.list(sessionId), emptyList()))
             throw e
         }
         emitAll(combine(canvases.observe(sessionId), state) { canvas, files ->
-            (canvas.map { it.toArtifactSummary() } + files.map { it.summary() }).sortedWith(compareByDescending<ArtifactSummary> { it.updatedAt }.thenBy { it.id })
+            mergeArtifacts(canvas, files)
         }.catch { e ->
-            emit(state.value.map { it.summary() }.sortedWith(compareByDescending<ArtifactSummary> { it.updatedAt }.thenBy { it.id }))
+            emit(mergeArtifacts(emptyList(), state.value))
             throw e
         })
     }
@@ -65,7 +77,20 @@ class FileSessionArtifacts(
     override suspend fun publishFile(sessionId: String, path: String, title: String?, kind: ArtifactKind?, origin: ArtifactOrigin, messageId: String?): ArtifactSummary = locked {
         active(sessionId)
         if (path.isBlank() || title != null && (title.isBlank() || title.length > 120) || kind == ArtifactKind.PROTOTYPE || origin == ArtifactOrigin.CANVAS) fail("INVALID_ARGUMENTS", "路径、标题、类别或来源无效。")
-        com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(sessionId = sessionId)
+        StartupWriteBarrier.requireWritable(sessionId = sessionId)
+        val record = publishSnapshot(sessionId, path, title, kind, origin, messageId)
+        unignore(sessionId, setOf(record.sourcePath))
+        record.summary()
+    }
+
+    private suspend fun publishSnapshot(
+        sessionId: String,
+        path: String,
+        title: String?,
+        kind: ArtifactKind?,
+        origin: ArtifactOrigin,
+        messageId: String?,
+    ): StoredArtifact {
         val available = resolve(sessionId, path)
         if (available.ref.sizeBytes > limit) fail("FILE_TOO_LARGE", "文件超过 25 MiB。")
         if (available.source is MediaSource.LocalFile) {
@@ -88,10 +113,7 @@ class FileSessionArtifacts(
         val state = load(sessionId)
         val existing = state.value.find { it.sourcePath == source }
         val hash = sha(bytes)
-        if (existing?.versions?.last()?.hash == hash) {
-            unignore(sessionId, source)
-            return@locked existing.summary()
-        }
+        if (existing?.versions?.last()?.hash == hash) return existing
         if (existing?.currentVersion == Int.MAX_VALUE) fail("INVALID_ARGUMENTS", "产物版本已达到上限。")
         val next = (existing?.currentVersion ?: 0) + 1
         val retained = (existing?.versions.orEmpty() + StoredVersion(next, hash, bytes.size.toLong())).takeLast(5)
@@ -108,8 +130,7 @@ class FileSessionArtifacts(
         catch (e: Exception) { child(dir, "$next.bin").delete(); throw e }
         state.value = state.value.filterNot { it.id == record.id } + record
         dir.listFiles().orEmpty().filter { it.extension == "bin" && it.nameWithoutExtension.toIntOrNull() !in retained.map { v -> v.version } }.forEach { it.delete() }
-        unignore(sessionId, source)
-        record.summary()
+        return record
     }
 
     override suspend fun readFile(sessionId: String, id: String, version: Int?): ArtifactFileSnapshot? = locked {
@@ -150,18 +171,83 @@ class FileSessionArtifacts(
 
     override suspend fun ignoreCandidate(sessionId: String, path: String) = locked {
         active(sessionId)
-        com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(sessionId = sessionId)
+        StartupWriteBarrier.requireWritable(sessionId = sessionId)
         val resolved = resolve(sessionId, path)
-        atomic(child(sessionDir(sessionId), "ignored.json"), json.encodeToString(ignored(sessionId) + resolved.ref.path).toByteArray())
+        writeIgnored(sessionId, ignored(sessionId) + resolved.ref.path)
     }
-    private fun ignored(sessionId: String): Set<String> {
+
+    override suspend fun ignoreCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult {
+        if (paths.isEmpty()) return ArtifactBatchResult(0)
+        return locked {
+            active(sessionId)
+            StartupWriteBarrier.requireWritable(sessionId = sessionId)
+            val current = ignored(sessionId, requireValid = true)
+            val updated = current.toMutableSet()
+            val result = processArtifactBatch(paths) { path -> updated.add(resolve(sessionId, path).ref.path) }
+            if (updated != current) writeIgnored(sessionId, updated)
+            result
+        }
+    }
+
+    override suspend fun claimCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult {
+        if (paths.isEmpty()) return ArtifactBatchResult(0)
+        return locked {
+            active(sessionId)
+            StartupWriteBarrier.requireWritable(sessionId = sessionId)
+            val current = ignored(sessionId, requireValid = true)
+            val claimed = mutableSetOf<String>()
+            var cancellation: CancellationException? = null
+            try {
+                processArtifactBatch(paths) { path ->
+                    if (path.isBlank()) fail("INVALID_ARGUMENTS", "工作区文件路径不能为空。")
+                    val record = try {
+                        publishSnapshot(sessionId, path, null, null, ArtifactOrigin.CLAIMED, null)
+                    } catch (failure: ArtifactException) {
+                        // 文件可能在解析成功后消失，重新解析以识别缺失。
+                        if (failure.code == "UNREADABLE") resolve(sessionId, path)
+                        throw failure
+                    }
+                    claimed.add(record.sourcePath)
+                }
+            } catch (cancelled: CancellationException) {
+                cancellation = cancelled
+                throw cancelled
+            } finally {
+                val remaining = current - claimed
+                if (remaining != current) {
+                    try {
+                        writeIgnored(sessionId, remaining)
+                    } catch (failure: Exception) {
+                        when {
+                            cancellation != null -> cancellation.addSuppressed(failure)
+                            failure is IOException -> fail("STORAGE_ERROR", "快照已保存，忽略清单写入失败，请重试收录。")
+                            else -> throw failure
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ignored(sessionId: String, requireValid: Boolean = false): Set<String> {
         val file = child(sessionDir(sessionId), "ignored.json")
-        if (!file.isFile) return emptySet()
-        return try { json.decodeFromString<Set<String>>(file.readText()) } catch (_: Exception) { emptySet() }
+        if (Files.notExists(file.toPath())) return emptySet()
+        return try {
+            json.decodeFromString<Set<String>>(file.readText())
+        } catch (_: Exception) {
+            if (requireValid) fail("STORAGE_ERROR", "无法读取产物忽略清单。")
+            emptySet()
+        }
     }
-    private fun unignore(sessionId: String, path: String) {
+    private fun writeIgnored(sessionId: String, paths: Set<String>) {
+        atomic(child(sessionDir(sessionId), "ignored.json"), json.encodeToString(paths).toByteArray())
+    }
+
+    private fun unignore(sessionId: String, paths: Set<String>) {
+        if (paths.isEmpty()) return
         val current = ignored(sessionId)
-        if (path in current) atomic(child(sessionDir(sessionId), "ignored.json"), json.encodeToString(current - path).toByteArray())
+        val updated = current - paths
+        if (updated != current) writeIgnored(sessionId, updated)
     }
     private suspend fun resolve(sessionId: String, path: String): MediaResolution.Available = when (val result = resolver.resolve(sessionId, path)) {
         is MediaResolution.Available -> result

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.ui.startup.affectsSession
@@ -353,16 +354,46 @@ private fun ChatRouteBody(
             cancelButtonModifier = Modifier.heightIn(min = 48.dp),
         )
     }
-    val activeTaskTree by remember(sessionId, resolvedDependencies.taskRepository) {
-        resolvedDependencies.taskRepository.observeActiveTree(sessionId)
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val activeTaskGoal by remember(sessionId, resolvedDependencies.taskRepository) {
-        resolvedDependencies.taskRepository.observeGoal(sessionId)
-    }.collectAsStateWithLifecycle(initialValue = null)
+    val cachedDock = remember(sessionId) { ChatSessionDockCache.shared.get(sessionId) }
+    val activeTaskTree by androidx.compose.runtime.key(sessionId, resolvedDependencies.taskRepository) {
+        remember(sessionId, resolvedDependencies.taskRepository) {
+            resolvedDependencies.taskRepository.observeActiveTree(sessionId)
+                .onEach { ChatSessionDockCache.shared.putTaskTree(sessionId, it) }
+        }.collectAsStateWithLifecycle(initialValue = cachedDock?.activeTaskTree.orEmpty())
+    }
+    val activeTaskGoal by androidx.compose.runtime.key(sessionId, resolvedDependencies.taskRepository) {
+        remember(sessionId, resolvedDependencies.taskRepository) {
+            resolvedDependencies.taskRepository.observeGoal(sessionId)
+                .onEach { ChatSessionDockCache.shared.putTaskGoal(sessionId, it) }
+        }.collectAsStateWithLifecycle(initialValue = cachedDock?.activeTaskGoal)
+    }
     val taskPanel = remember(activeTaskTree, activeTaskGoal, uiState.isGenerating) {
         taskPanelUiState(activeTaskTree, uiState.isGenerating, activeTaskGoal)
     }
-    val stateBoard by chatViewModel.stateBoard.collectAsStateWithLifecycle()
+    val liveStateBoard by chatViewModel.stateBoard.collectAsStateWithLifecycle()
+    // ViewModel.stateBoard 是以 null 为初值的 StateFlow：热态重进会话在首次 Room 回源落定前先保留进程缓存，
+    // 消除首帧运行坞闪没后再回弹引起的高度跳变。
+    var stateBoardSettledForSession by remember(sessionId) { mutableStateOf(false) }
+    LaunchedEffect(sessionId, loadedSessionId, liveStateBoard) {
+        if (loadedSessionId != sessionId) return@LaunchedEffect
+        if (liveStateBoard != null) {
+            stateBoardSettledForSession = true
+            ChatSessionDockCache.shared.putStateBoard(sessionId, liveStateBoard)
+        } else if (!stateBoardSettledForSession) {
+            if (cachedDock?.stateBoard != null) {
+                kotlinx.coroutines.delay(150L)
+            }
+            stateBoardSettledForSession = true
+            ChatSessionDockCache.shared.putStateBoard(sessionId, null)
+        } else {
+            ChatSessionDockCache.shared.putStateBoard(sessionId, null)
+        }
+    }
+    val stateBoard = if (loadedSessionId == sessionId && (liveStateBoard != null || stateBoardSettledForSession)) {
+        liveStateBoard
+    } else {
+        cachedDock?.stateBoard
+    }
     val productionEntry by chatViewModel.productionEntry.collectAsStateWithLifecycle()
     val subagentApprovals by application.subagentApprovalBroker.pending.collectAsStateWithLifecycle()
     val sessionSubagentApprovals = remember(subagentApprovals, sessionId) { subagentApprovals.filter { it.sessionId == sessionId } }
@@ -862,11 +893,39 @@ private fun ChatRouteBody(
             modelName = { modelId -> resolveModelDisplayName(modelId, latestProviderModels) },
         )
     }
-    // 只在消息或其步骤数变化时重新解析工具结果，流式正文更新不触发。
-    val stepsKey = uiState.messages.map { it.id to (it.executionSteps?.size ?: 0) }
-    val workspaceChanges = remember(stepsKey) {
-        uiState.messages.flatMap { message -> workspaceChangedFiles(message.id, message.executionSteps.orEmpty()) }
+    // 只在消息或其步骤数变化时增量解析工具结果，流式正文更新不触发；未命中缓存的消息移至后台线程解析，避免首帧阻塞主线程。
+    val sessionMessages = if (loadedSessionId == null || loadedSessionId == sessionId) {
+        uiState.messages
+    } else {
+        emptyList()
     }
+    val stepsKey = remember(sessionMessages) {
+        sessionMessages.map { it.id to (it.executionSteps?.size ?: 0) }
+    }
+    val cachedWorkspaceChanges = remember(sessionId, stepsKey) {
+        IncrementalWorkspaceChangesIndex.shared.getIfAllCached(sessionMessages)
+    }
+    var asyncWorkspaceChanges by remember(sessionId) {
+        mutableStateOf(cachedWorkspaceChanges.orEmpty())
+    }
+    LaunchedEffect(sessionId, stepsKey) {
+        val hit = cachedWorkspaceChanges
+        if (hit != null) {
+            asyncWorkspaceChanges = hit
+            return@LaunchedEffect
+        }
+        val snapshot = sessionMessages
+        asyncWorkspaceChanges = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            for (message in snapshot) {
+                val steps = message.executionSteps
+                if (!steps.isNullOrEmpty() && hasPotentialCanvasOrArtifactResult(steps)) {
+                    CanvasInvocationCache.shared.getOrPut(steps)
+                }
+            }
+            IncrementalWorkspaceChangesIndex.shared.resolveAll(snapshot)
+        }
+    }
+    val workspaceChanges = cachedWorkspaceChanges ?: asyncWorkspaceChanges
     // 绑定制作项目时排除该项目根目录，避免制作面板已托管的文件在产物页重复提示未收录。
     val productionRootPath by remember(sessionId, chatViewModel.productionSource, productionEntry.hasProduction) {
         if (!productionEntry.hasProduction) kotlinx.coroutines.flow.flowOf<String?>(null)
@@ -1053,6 +1112,7 @@ private fun ChatRouteBody(
         }
         ChatScreenContent(
             state = ChatScreenState(
+                sessionId = sessionId,
                 uiState = uiState,
                 inputText = inputText,
                 pendingQuestion = pendingQuestion,
@@ -1336,6 +1396,7 @@ private fun ChatRouteBody(
             loadSummary = (LocalContext.current.applicationContext as? InfinityApplication)?.let { app -> app::privateWorkspaceSummary },
             onConfirm = { keep, removeWorktree ->
                 activeOverlayToken = null
+                ChatSessionDockCache.shared.remove(sessionId)
                 if (removeWorktree) {
                     scope.launch {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -1534,3 +1595,157 @@ fun ChatScreen(sessionId: String, onNavigateBack: () -> Unit = {}) =
 
 /** 会话顶栏的 Git 状态最长复用时间：仓库元数据变化与工具写入另行失效。 */
 private const val GIT_HEADER_MAX_AGE_MILLIS = 5 * 60_000L
+
+internal data class ChatSessionDockSnapshot(
+    val activeTaskTree: List<com.promenar.infinity.data.model.TaskStep> = emptyList(),
+    val activeTaskGoal: String? = null,
+    val stateBoard: com.promenar.infinity.data.state.StateBoardSnapshot? = null,
+)
+
+/**
+ * 进程级会话运行坞首帧快照缓存（LRU 上限 32 个会话）。
+ * 热态切回已访问过的会话时，首帧直接供给最近一次的计划树、计划目标与状态面板，
+ * 避免 Room 异步回源窗口导致的运行坞迟到与消息列表高度跳变。
+ */
+internal class ChatSessionDockCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+) {
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<String, ChatSessionDockSnapshot>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, ChatSessionDockSnapshot>?,
+        ): Boolean = size > maxEntries
+    }
+
+    fun get(sessionId: String): ChatSessionDockSnapshot? = synchronized(lock) { entries[sessionId] }
+
+    fun put(sessionId: String, snapshot: ChatSessionDockSnapshot) = synchronized(lock) {
+        entries[sessionId] = snapshot
+    }
+
+    fun putTaskTree(sessionId: String, tree: List<com.promenar.infinity.data.model.TaskStep>) = synchronized(lock) {
+        val current = entries[sessionId] ?: ChatSessionDockSnapshot()
+        entries[sessionId] = current.copy(activeTaskTree = tree)
+    }
+
+    fun putTaskGoal(sessionId: String, goal: String?) = synchronized(lock) {
+        val current = entries[sessionId] ?: ChatSessionDockSnapshot()
+        entries[sessionId] = current.copy(activeTaskGoal = goal)
+    }
+
+    fun putStateBoard(sessionId: String, board: com.promenar.infinity.data.state.StateBoardSnapshot?) = synchronized(lock) {
+        val current = entries[sessionId] ?: ChatSessionDockSnapshot()
+        entries[sessionId] = current.copy(stateBoard = board)
+    }
+
+    fun remove(sessionId: String) = synchronized(lock) { entries.remove(sessionId) }
+
+    fun clear() = synchronized(lock) { entries.clear() }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 32
+        val shared = ChatSessionDockCache()
+    }
+}
+
+/**
+ * 按 `(messageId, executionSteps.size)` 增量缓存单条消息的工作区改动扫描结果。
+ * 已有缓存的消息直接 O(1) 复用，未缓存的消息在后台线程解析后写入缓存，彻底消除长会话进页时的主线程 JSON/正则扫描。
+ */
+internal class IncrementalWorkspaceChangesIndex(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val parser: (String, List<com.promenar.infinity.data.model.ExecutionStep>) -> List<com.promenar.infinity.data.artifact.WorkspaceChangedFile> = ::workspaceChangedFiles,
+) {
+    private data class CacheKey(val messageId: String, val stepCount: Int)
+
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<CacheKey, List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<CacheKey, List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>>?,
+        ): Boolean = size > maxEntries
+    }
+
+    /** 所有含步骤消息均命中缓存时直接同步返回汇总列表；存在未命中消息时返回 null，交由后台线程增量补算。 */
+    fun getIfAllCached(
+        messages: List<com.promenar.infinity.data.model.Message>,
+    ): List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>? {
+        if (messages.isEmpty()) return emptyList()
+        synchronized(lock) {
+            var total = 0
+            val perMessage = arrayOfNulls<List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>>(messages.size)
+            for (i in messages.indices) {
+                val msg = messages[i]
+                val steps = msg.executionSteps
+                if (steps.isNullOrEmpty()) {
+                    perMessage[i] = emptyList()
+                    continue
+                }
+                val hit = entries[CacheKey(msg.id, steps.size)] ?: return null
+                perMessage[i] = hit
+                total += hit.size
+            }
+            if (total == 0) return emptyList()
+            val merged = ArrayList<com.promenar.infinity.data.artifact.WorkspaceChangedFile>(total)
+            for (list in perMessage) {
+                if (!list.isNullOrEmpty()) merged.addAll(list)
+            }
+            return merged
+        }
+    }
+
+    /** 增量解析并汇总：命中的消息 O(1) 复用，仅解析未命中的消息并写回缓存（应在后台线程调用）。 */
+    fun resolveAll(
+        messages: List<com.promenar.infinity.data.model.Message>,
+    ): List<com.promenar.infinity.data.artifact.WorkspaceChangedFile> {
+        if (messages.isEmpty()) return emptyList()
+        val perMessage = arrayOfNulls<List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>>(messages.size)
+        val misses = mutableListOf<Int>()
+        synchronized(lock) {
+            for (i in messages.indices) {
+                val msg = messages[i]
+                val steps = msg.executionSteps
+                if (steps.isNullOrEmpty()) {
+                    perMessage[i] = emptyList()
+                } else {
+                    val hit = entries[CacheKey(msg.id, steps.size)]
+                    if (hit != null) {
+                        perMessage[i] = hit
+                    } else {
+                        misses.add(i)
+                    }
+                }
+            }
+        }
+        if (misses.isNotEmpty()) {
+            val computed = ArrayList<Pair<CacheKey, List<com.promenar.infinity.data.artifact.WorkspaceChangedFile>>>(misses.size)
+            for (index in misses) {
+                val msg = messages[index]
+                val steps = msg.executionSteps.orEmpty()
+                val parsed = parser(msg.id, steps)
+                perMessage[index] = parsed
+                computed.add(CacheKey(msg.id, steps.size) to parsed)
+            }
+            synchronized(lock) {
+                for ((key, value) in computed) {
+                    entries[key] = value
+                }
+            }
+        }
+        val merged = ArrayList<com.promenar.infinity.data.artifact.WorkspaceChangedFile>()
+        for (list in perMessage) {
+            if (!list.isNullOrEmpty()) merged.addAll(list)
+        }
+        return merged
+    }
+
+    fun clear() = synchronized(lock) { entries.clear() }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 512
+        val shared = IncrementalWorkspaceChangesIndex()
+    }
+}

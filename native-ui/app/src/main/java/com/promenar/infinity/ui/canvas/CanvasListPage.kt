@@ -47,6 +47,9 @@ internal fun CanvasListPage(onBack: (() -> Unit)?, modifier: Modifier = Modifier
                 onOpen = session.openArtifact,
                 onClaim = session.claimCandidate,
                 onIgnore = session.ignoreCandidate,
+                onClaimAll = session.claimAllCandidates,
+                onIgnoreAll = session.ignoreAllCandidates,
+                batchBusy = session.batchActionInProgress,
                 modifier = Modifier.weight(1f),
             )
         }

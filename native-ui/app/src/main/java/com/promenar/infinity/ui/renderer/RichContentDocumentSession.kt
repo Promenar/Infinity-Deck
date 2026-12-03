@@ -21,6 +21,18 @@ internal class RichContentDocumentSession {
         return next.url
     }
 
+    /** 直接注册已在后台线程完成清洗的安全 HTML，跳过主线程重复 Jsoup 解析。 */
+    fun registerPrepared(source: String, sanitizedHtml: String): String {
+        document?.takeIf { it.source == source }?.let { return it.url }
+        val next = Document(
+            RichContentRequestPolicy.BASE_URL + "preview-${UUID.randomUUID()}.html",
+            source,
+            sanitizedHtml,
+        )
+        document = next
+        return next.url
+    }
+
     fun contentFor(url: String, isMainFrame: Boolean): String? =
         document?.takeIf { isMainFrame && it.url == url }?.html
 }

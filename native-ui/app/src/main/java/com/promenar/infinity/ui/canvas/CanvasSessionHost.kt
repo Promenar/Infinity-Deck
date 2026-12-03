@@ -1,27 +1,27 @@
 package com.promenar.infinity.ui.canvas
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.R
-import com.promenar.infinity.data.canvas.CanvasDocument
-import com.promenar.infinity.data.canvas.CanvasMetadata
-import com.promenar.infinity.data.canvas.CanvasStore
-import com.promenar.infinity.data.canvas.CanvasWorkspaceSync
-import com.promenar.infinity.data.canvas.CanvasKind
 import com.promenar.infinity.data.artifact.ArtifactCandidate
 import com.promenar.infinity.data.artifact.ArtifactException
 import com.promenar.infinity.data.artifact.ArtifactFileSnapshot
@@ -31,40 +31,285 @@ import com.promenar.infinity.data.artifact.SessionArtifactRepository
 import com.promenar.infinity.data.artifact.WorkspaceChangedFile
 import com.promenar.infinity.data.artifact.isPathExcluded
 import com.promenar.infinity.data.artifact.toArtifactSummary
-import android.widget.Toast
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.platform.LocalContext
+import com.promenar.infinity.data.canvas.CanvasDocument
+import com.promenar.infinity.data.canvas.CanvasKind
+import com.promenar.infinity.data.canvas.CanvasMetadata
+import com.promenar.infinity.data.canvas.CanvasStore
+import com.promenar.infinity.data.canvas.CanvasWorkspaceSync
+import com.promenar.infinity.data.canvas.canvasContentSha256
 import com.promenar.infinity.data.workspace.WorkspaceDefaultFileDestination
+import com.promenar.infinity.ui.common.InfinityFullscreenDialog
+import com.promenar.infinity.ui.renderer.rememberRichContentPalette
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 
-internal data class CanvasSessionAccess(
+/**
+ * 会话产物异步字段的细粒度状态容器：每个异步变化字段持有独立的 Compose Snapshot 状态，
+ * 避免通过 `staticCompositionLocalOf` 整体替换 `CanvasSessionAccess` 引发整棵会话树重组风暴。
+ */
+@Stable
+internal class CanvasSessionState(
+    canvases: List<CanvasMetadata> = emptyList(),
+    loaded: Boolean = false,
+    listFailed: Boolean = false,
+    artifacts: List<ArtifactSummary> = canvases.map { it.toArtifactSummary() },
+    candidates: List<ArtifactCandidate> = emptyList(),
+    batchActionInProgress: Boolean = false,
+) {
+    var canvases: List<CanvasMetadata> by mutableStateOf(canvases)
+    var loaded: Boolean by mutableStateOf(loaded)
+    var listFailed: Boolean by mutableStateOf(listFailed)
+    var artifacts: List<ArtifactSummary> by mutableStateOf(artifacts)
+    var candidates: List<ArtifactCandidate> by mutableStateOf(candidates)
+    var batchActionInProgress: Boolean by mutableStateOf(batchActionInProgress)
+}
+
+/**
+ * 进程级会话产物内存快照，用于热态切回已访问会话时首帧直接回填画布与文件产物，
+ * 消除空态闪烁与多轮异步回写跳变。
+ */
+internal data class CanvasSessionSnapshot(
+    val canvases: List<CanvasMetadata>,
+    val fileArtifacts: List<ArtifactSummary>? = null,
+    val canvasesLoaded: Boolean = true,
+) {
+    val effectiveArtifacts: List<ArtifactSummary>
+        get() = fileArtifacts ?: canvases.map { it.toArtifactSummary() }
+}
+
+/** 轻量线程安全 LRU 会话产物快照缓存（默认上限 32 个会话）。 */
+internal class CanvasSessionMemoryCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+) {
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<String, CanvasSessionSnapshot>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CanvasSessionSnapshot>?): Boolean =
+            size > maxEntries
+    }
+
+    fun get(key: String): CanvasSessionSnapshot? = synchronized(lock) { entries[key] }
+
+    fun put(key: String, snapshot: CanvasSessionSnapshot) = synchronized(lock) {
+        entries[key] = snapshot
+    }
+
+    fun putCanvases(key: String, canvases: List<CanvasMetadata>) = synchronized(lock) {
+        val current = entries[key]
+        entries[key] = CanvasSessionSnapshot(
+            canvases = canvases,
+            fileArtifacts = current?.fileArtifacts,
+            canvasesLoaded = true,
+        )
+    }
+
+    fun putFileArtifacts(key: String, fileArtifacts: List<ArtifactSummary>?) = synchronized(lock) {
+        val current = entries[key]
+        if (current != null) {
+            entries[key] = current.copy(fileArtifacts = fileArtifacts)
+        } else if (fileArtifacts != null) {
+            entries[key] = CanvasSessionSnapshot(
+                canvases = emptyList(),
+                fileArtifacts = fileArtifacts,
+                canvasesLoaded = false,
+            )
+        }
+    }
+
+    fun remove(key: String) = synchronized(lock) {
+        entries.remove(key)
+    }
+
+    fun clear() = synchronized(lock) {
+        entries.clear()
+    }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 32
+        val shared = CanvasSessionMemoryCache()
+    }
+}
+
+internal data class CandidateBatchOutcome(
+    val succeeded: Int,
+    val failed: Int,
+)
+
+/**
+ * 批量收录未收录候选文件，内置同步防重入保护。
+ * 正在执行批量操作、缺少仓库或候选为空时返回 false。
+ */
+internal fun launchClaimAllCandidates(
+    scope: CoroutineScope,
+    sessionId: String,
+    repository: SessionArtifactRepository?,
+    state: CanvasSessionState,
+    onComplete: (CandidateBatchOutcome) -> Unit,
+): Boolean {
+    if (state.batchActionInProgress) return false
+    val repo = repository ?: return false
+    val pending = state.candidates
+    if (pending.isEmpty()) return false
+    state.batchActionInProgress = true
+    val paths = pending.map { it.path }
+    scope.launch {
+        var succeeded = 0
+        var failed = 0
+        val failedPaths = HashSet<String>()
+        var batchExecuted = false
+        try {
+            val result = repo.claimCandidates(sessionId, paths)
+            batchExecuted = true
+            succeeded = result.succeeded
+            failed = result.failed.size
+            result.failed.forEach { (path, _) -> failedPaths.add(path) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = paths.size
+            failedPaths.addAll(paths)
+        } finally {
+            if (batchExecuted) {
+                val attempted = paths.toHashSet()
+                state.candidates = state.candidates.filter { it.path !in attempted || it.path in failedPaths }
+            }
+            state.batchActionInProgress = false
+        }
+        onComplete(CandidateBatchOutcome(succeeded = succeeded, failed = failed))
+    }
+    return true
+}
+
+/**
+ * 批量忽略未收录候选文件：先乐观清空当前候选列表，交由后端单次原子落盘，失败项在结束后回补并触发复核提示。
+ */
+internal fun launchIgnoreAllCandidates(
+    scope: CoroutineScope,
+    sessionId: String,
+    repository: SessionArtifactRepository?,
+    state: CanvasSessionState,
+    onComplete: (CandidateBatchOutcome) -> Unit,
+): Boolean {
+    if (state.batchActionInProgress) return false
+    val repo = repository ?: return false
+    val pending = state.candidates
+    if (pending.isEmpty()) return false
+    state.batchActionInProgress = true
+    val paths = pending.map { it.path }
+    val pendingPaths = paths.toHashSet()
+    state.candidates = state.candidates.filterNot { it.path in pendingPaths }
+    scope.launch {
+        var succeeded = 0
+        var failed = 0
+        val failedPaths = HashSet<String>()
+        try {
+            val result = repo.ignoreCandidates(sessionId, paths)
+            succeeded = result.succeeded
+            failed = result.failed.size
+            result.failed.forEach { (path, _) -> failedPaths.add(path) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = paths.size
+            failedPaths.addAll(paths)
+        } finally {
+            if (failedPaths.isNotEmpty()) {
+                val restore = pending.filter { it.path in failedPaths }
+                val existingPaths = state.candidates.mapTo(HashSet()) { it.path }
+                state.candidates = restore.filterNot { it.path in existingPaths } + state.candidates
+            }
+            state.batchActionInProgress = false
+        }
+        onComplete(CandidateBatchOutcome(succeeded = succeeded, failed = failed))
+    }
+    return true
+}
+
+@Stable
+internal class CanvasSessionAccess(
     val sessionId: String,
     val store: CanvasStore,
-    val canvases: List<CanvasMetadata>,
-    val loaded: Boolean,
+    private val state: CanvasSessionState,
     val open: (String) -> Unit,
     /** 打开产物列表：窄窗口为整页，宽窗口为检视器页签，由宿主决定。 */
     val openList: () -> Unit,
-    val listFailed: Boolean = false,
     /** 打开指定版本；不早于当前版本时按跟随最新打开。 */
     val openVersion: (String, Int) -> Unit = { id, _ -> open(id) },
     val copySource: (String, Int) -> Unit = { _, _ -> },
     val revealInWorkspace: (String) -> Unit = {},
     /** 当前主工作区登记 ID；为空表示主工作区就是会话私有空间。 */
     val primaryWorkspaceId: String? = null,
-    /** 画布与文件快照合并后的产物，按更新时间倒序。 */
-    val artifacts: List<ArtifactSummary> = canvases.map { it.toArtifactSummary() },
-    /** 工作区里未收录的新文件。 */
-    val candidates: List<ArtifactCandidate> = emptyList(),
     /** 打开任一产物：画布进全屏或原型画板，文件进文件查看。 */
     val openArtifact: (ArtifactSummary) -> Unit = { open(it.id) },
     /** 打开文件产物的指定版本，版本为空时打开最新版。 */
     val openFile: (String, Int?) -> Unit = { _, _ -> },
     val claimCandidate: (ArtifactCandidate) -> Unit = {},
     val ignoreCandidate: (ArtifactCandidate) -> Unit = {},
-)
+    val claimAllCandidates: () -> Unit = {},
+    val ignoreAllCandidates: () -> Unit = {},
+) {
+    val canvases: List<CanvasMetadata> get() = state.canvases
+    val loaded: Boolean get() = state.loaded
+    val listFailed: Boolean get() = state.listFailed
+    /** 画布与文件快照合并后的产物，按更新时间倒序。 */
+    val artifacts: List<ArtifactSummary> get() = state.artifacts
+    /** 工作区里未收录的新文件。 */
+    val candidates: List<ArtifactCandidate> get() = state.candidates
+    /** 是否正在执行全部收录 / 全部忽略，供按钮防重入与状态呈现使用。 */
+    val batchActionInProgress: Boolean get() = state.batchActionInProgress
+
+    /** 兼容既有按快照值直接构造的辅助重载（主要用于测试与预览）。 */
+    constructor(
+        sessionId: String,
+        store: CanvasStore,
+        canvases: List<CanvasMetadata>,
+        loaded: Boolean,
+        open: (String) -> Unit,
+        openList: () -> Unit,
+        listFailed: Boolean = false,
+        openVersion: (String, Int) -> Unit = { id, _ -> open(id) },
+        copySource: (String, Int) -> Unit = { _, _ -> },
+        revealInWorkspace: (String) -> Unit = {},
+        primaryWorkspaceId: String? = null,
+        artifacts: List<ArtifactSummary> = canvases.map { it.toArtifactSummary() },
+        candidates: List<ArtifactCandidate> = emptyList(),
+        openArtifact: (ArtifactSummary) -> Unit = { open(it.id) },
+        openFile: (String, Int?) -> Unit = { _, _ -> },
+        claimCandidate: (ArtifactCandidate) -> Unit = {},
+        ignoreCandidate: (ArtifactCandidate) -> Unit = {},
+        batchActionInProgress: Boolean = false,
+        claimAllCandidates: () -> Unit = {},
+        ignoreAllCandidates: () -> Unit = {},
+    ) : this(
+        sessionId = sessionId,
+        store = store,
+        state = CanvasSessionState(
+            canvases = canvases,
+            loaded = loaded,
+            listFailed = listFailed,
+            artifacts = artifacts,
+            candidates = candidates,
+            batchActionInProgress = batchActionInProgress,
+        ),
+        open = open,
+        openList = openList,
+        openVersion = openVersion,
+        copySource = copySource,
+        revealInWorkspace = revealInWorkspace,
+        primaryWorkspaceId = primaryWorkspaceId,
+        openArtifact = openArtifact,
+        openFile = openFile,
+        claimCandidate = claimCandidate,
+        ignoreCandidate = ignoreCandidate,
+        claimAllCandidates = claimAllCandidates,
+        ignoreAllCandidates = ignoreAllCandidates,
+    )
+}
 
 /**
  * 资源管理器只浏览当前主工作区：画布镜像的绑定与当前主工作区一致时才返回可定位路径。
@@ -93,6 +338,14 @@ internal fun filterWorkspaceChangesByExcludedPrefixes(
     if (excludedPathPrefixes.isEmpty()) changes
     else changes.filterNot { change -> isPathExcluded(change.path, excludedPathPrefixes) }
 
+private class FileArtifactsRef(var value: List<ArtifactSummary>?)
+
+private fun canvasSessionCacheKey(
+    sessionId: String,
+    store: CanvasStore,
+    artifactRepository: SessionArtifactRepository?,
+): String = "$sessionId@${System.identityHashCode(store)}:${System.identityHashCode(artifactRepository)}"
+
 /** 会话切换会销毁所有页面；仅跟随最新时订阅当前版本，历史查看保持固定。 */
 @Composable
 fun CanvasSessionHost(
@@ -110,177 +363,345 @@ fun CanvasSessionHost(
     excludedPathPrefixes: Set<String> = emptySet(),
     content: @Composable () -> Unit,
 ) = key(sessionId, store, artifactRepository) {
-    var canvases by remember { mutableStateOf<List<CanvasMetadata>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
-    var listFailed by remember { mutableStateOf(false) }
-    var openedId by remember { mutableStateOf<String?>(null) }
-    var selectedVersion by remember { mutableStateOf<Int?>(null) }
+    val cacheKey = remember { canvasSessionCacheKey(sessionId, store, artifactRepository) }
+    val initialSnapshot = remember { CanvasSessionMemoryCache.shared.get(cacheKey) }
+    val storeCachedCanvases = remember { store.cachedMetadata(sessionId) }
+    val repoCachedArtifacts = remember { artifactRepository?.cachedArtifacts(sessionId) }
+    val initialCanvases = storeCachedCanvases ?: initialSnapshot?.canvases.orEmpty()
+    val initialLoaded = storeCachedCanvases != null || initialSnapshot?.canvasesLoaded == true
+    val initialFileArtifacts = repoCachedArtifacts ?: initialSnapshot?.fileArtifacts
+    val initialArtifacts = initialFileArtifacts ?: initialCanvases.map { it.toArtifactSummary() }
+    val sessionState = remember {
+        CanvasSessionState(
+            canvases = initialCanvases,
+            loaded = initialLoaded,
+            listFailed = false,
+            artifacts = initialArtifacts,
+            candidates = emptyList(),
+            batchActionInProgress = false,
+        )
+    }
+    val fileArtifactsRef = remember { FileArtifactsRef(initialFileArtifacts) }
+    val openedIdState = remember { mutableStateOf<String?>(null) }
+    val selectedVersionState = remember { mutableStateOf<Int?>(null) }
+    val openedFileState = remember { mutableStateOf<Pair<String, Int?>?>(null) }
+    val candidateRevisionState = remember { mutableIntStateOf(0) }
     val currentInsert by rememberUpdatedState(onInsertText)
-    val loadError = stringResource(R.string.canvas_load_error)
+    val currentOpenList by rememberUpdatedState(onOpenList)
+    val currentReveal by rememberUpdatedState(onRevealInWorkspace)
     val clipboard = LocalClipboard.current
+    val currentClipboard by rememberUpdatedState(clipboard)
+    val context = LocalContext.current
+    val currentContext by rememberUpdatedState(context)
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val currentResources by rememberUpdatedState(resources)
     val scope = rememberCoroutineScope()
+
     LaunchedEffect(sessionId, store) {
         try {
-            store.observe(sessionId).collect { canvases = it; loaded = true; listFailed = false }
+            store.observe(sessionId).collect { nextCanvases ->
+                sessionState.canvases = nextCanvases
+                sessionState.loaded = true
+                sessionState.listFailed = false
+                if (fileArtifactsRef.value == null) {
+                    sessionState.artifacts = nextCanvases.map { it.toArtifactSummary() }
+                }
+                CanvasSessionMemoryCache.shared.putCanvases(cacheKey, nextCanvases)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            listFailed = true
-            loaded = true
+            sessionState.listFailed = true
+            sessionState.loaded = true
         }
     }
-    var fileArtifacts by remember { mutableStateOf<List<ArtifactSummary>?>(null) }
     LaunchedEffect(sessionId, artifactRepository) {
         val repository = artifactRepository ?: return@LaunchedEffect
         try {
-            repository.observe(sessionId).collect { fileArtifacts = it }
+            repository.observe(sessionId).collect { nextArtifacts ->
+                fileArtifactsRef.value = nextArtifacts
+                sessionState.artifacts = nextArtifacts
+                CanvasSessionMemoryCache.shared.putFileArtifacts(cacheKey, nextArtifacts)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // 文件产物失败时退回只列画布，画布列表自身的失败另有提示。
-            fileArtifacts = null
+            fileArtifactsRef.value = null
+            sessionState.artifacts = sessionState.canvases.map { it.toArtifactSummary() }
+            CanvasSessionMemoryCache.shared.putFileArtifacts(cacheKey, null)
         }
     }
-    val artifacts = fileArtifacts ?: canvases.map { it.toArtifactSummary() }
-    var candidates by remember { mutableStateOf<List<ArtifactCandidate>>(emptyList()) }
-    var candidateRevision by remember { mutableIntStateOf(0) }
-    val sourcePaths = artifacts.mapNotNull { it.sourcePath }
-    LaunchedEffect(workspaceChanges, excludedPathPrefixes, sourcePaths, candidateRevision, artifactRepository) {
+    LaunchedEffect(sessionId, artifactRepository, workspaceChanges, excludedPathPrefixes) {
         val repository = artifactRepository ?: return@LaunchedEffect
-        candidates = try {
-            val filteredChanges = filterWorkspaceChangesByExcludedPrefixes(workspaceChanges, excludedPathPrefixes)
-            if (filteredChanges.isEmpty()) {
-                emptyList()
+        val filteredChanges = filterWorkspaceChangesByExcludedPrefixes(workspaceChanges, excludedPathPrefixes)
+        if (filteredChanges.isEmpty()) {
+            sessionState.candidates = emptyList()
+            return@LaunchedEffect
+        }
+        combine(
+            snapshotFlow { sessionState.artifacts.mapNotNull { it.sourcePath } }.distinctUntilChanged(),
+            snapshotFlow { candidateRevisionState.intValue },
+        ) { _, _ -> Unit }
+            .collectLatest {
+                sessionState.candidates = try {
+                    repository.candidates(sessionId, filteredChanges, excludedPathPrefixes)
+                        .filterNot { candidate -> isPathExcluded(candidate.path, excludedPathPrefixes) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+    }
+    val access = remember(sessionId, store, artifactRepository, primaryWorkspaceId) {
+        fun reportFailure(failure: Exception) {
+            val detail = (failure as? ArtifactException)?.message ?: failure.message.orEmpty()
+            Toast.makeText(
+                currentContext,
+                currentResources.getString(R.string.artifact_action_failed, detail),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        fun reportBatchPartialFailure(outcome: CandidateBatchOutcome) {
+            Toast.makeText(
+                currentContext,
+                currentResources.getString(
+                    R.string.artifact_candidates_batch_partial_failed,
+                    outcome.succeeded,
+                    outcome.failed,
+                ),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        CanvasSessionAccess(
+            sessionId = sessionId,
+            store = store,
+            state = sessionState,
+            open = { id ->
+                selectedVersionState.value = null
+                openedIdState.value = id
+            },
+            openList = { currentOpenList() },
+            openVersion = { id, version ->
+                val current = sessionState.canvases.find { it.id == id }?.currentVersion
+                selectedVersionState.value = version.takeIf { current != null && it < current }
+                openedIdState.value = id
+            },
+            copySource = { id, version ->
+                scope.launch {
+                    val snapshot = try {
+                        store.read(sessionId, id, version)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    snapshot?.let {
+                        currentClipboard.setClipEntry(
+                            ClipEntry(android.content.ClipData.newPlainText(it.metadata.title, prototypeSource(it))),
+                        )
+                    }
+                }
+            },
+            revealInWorkspace = { path -> currentReveal(path) },
+            primaryWorkspaceId = primaryWorkspaceId,
+            openArtifact = { artifact ->
+                if (artifact.origin == ArtifactOrigin.CANVAS) {
+                    selectedVersionState.value = null
+                    openedIdState.value = artifact.id
+                } else {
+                    openedFileState.value = artifact.id to null
+                }
+            },
+            openFile = { id, version -> openedFileState.value = id to version },
+            claimCandidate = { candidate ->
+                if (!sessionState.batchActionInProgress) {
+                    scope.launch {
+                        try {
+                            artifactRepository?.publishFile(
+                                sessionId,
+                                candidate.path,
+                                origin = ArtifactOrigin.CLAIMED,
+                                messageId = null,
+                            )
+                            candidateRevisionState.intValue++
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            reportFailure(failure)
+                        }
+                    }
+                }
+            },
+            ignoreCandidate = { candidate ->
+                if (!sessionState.batchActionInProgress) {
+                    sessionState.candidates = sessionState.candidates - candidate
+                    scope.launch {
+                        try {
+                            artifactRepository?.ignoreCandidate(sessionId, candidate.path)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            reportFailure(failure)
+                        }
+                        candidateRevisionState.intValue++
+                    }
+                }
+            },
+            claimAllCandidates = {
+                launchClaimAllCandidates(scope, sessionId, artifactRepository, sessionState) { outcome ->
+                    candidateRevisionState.intValue++
+                    if (outcome.failed > 0) reportBatchPartialFailure(outcome)
+                }
+            },
+            ignoreAllCandidates = {
+                launchIgnoreAllCandidates(scope, sessionId, artifactRepository, sessionState) { outcome ->
+                    candidateRevisionState.intValue++
+                    if (outcome.failed > 0) reportBatchPartialFailure(outcome)
+                }
+            },
+        )
+    }
+    CompositionLocalProvider(LocalCanvasSession provides access) { content() }
+    openedIdState.value?.let { id ->
+        CanvasFullscreenDialogHost(
+            sessionId = sessionId,
+            id = id,
+            store = store,
+            sessionState = sessionState,
+            selectedVersion = selectedVersionState.value,
+            onSelectVersion = { selectedVersionState.value = it },
+            onClose = { openedIdState.value = null },
+            onInsertText = { text ->
+                if (selectedVersionState.value == null && openedIdState.value == id) currentInsert(text)
+            },
+        )
+    }
+    openedFileState.value?.let { (id, version) ->
+        FileArtifactViewerHost(
+            sessionId = sessionId,
+            id = id,
+            version = version,
+            artifactRepository = artifactRepository,
+            onClose = { openedFileState.value = null },
+        )
+    }
+}
+
+@Composable
+private fun CanvasFullscreenDialogHost(
+    sessionId: String,
+    id: String,
+    store: CanvasStore,
+    sessionState: CanvasSessionState,
+    selectedVersion: Int?,
+    onSelectVersion: (Int?) -> Unit,
+    onClose: () -> Unit,
+    onInsertText: (String) -> Unit,
+) {
+    val loadError = stringResource(R.string.canvas_load_error)
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val thumbnailController = LocalCanvasThumbnailController.current
+    val isDark = rememberRichContentPalette().isDark
+    val metadata = sessionState.canvases.find { it.id == id }
+    val latestRevisionKey = metadata?.currentVersion.takeIf { selectedVersion == null }
+    var document by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<CanvasDocument?>(null) }
+    var error by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, selectedVersion, latestRevisionKey, sessionState.loaded) {
+        if (!sessionState.loaded) return@LaunchedEffect
+        try {
+            // 跟随最新时先导入工作区里的外部修改；查看历史版本只读私有快照。
+            val loaded = if (selectedVersion == null) store.syncFromWorkspace(sessionId, id) else store.read(sessionId, id, selectedVersion)
+            document = loaded
+            if (loaded == null) {
+                error = loadError
             } else {
-                repository.candidates(sessionId, filteredChanges, excludedPathPrefixes)
-                    .filterNot { candidate -> isPathExcluded(candidate.path, excludedPathPrefixes) }
+                thumbnailController?.prewarm(
+                    sessionId = sessionId,
+                    canvasId = id,
+                    version = loaded.version,
+                    isDark = isDark,
+                    html = loaded.html,
+                    contentSha256 = canvasContentSha256(loaded.html),
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            emptyList()
+            error = loadError
         }
     }
-    val context = LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
-    fun reportFailure(failure: Exception) {
-        val detail = (failure as? ArtifactException)?.message ?: failure.message.orEmpty()
-        Toast.makeText(context, resources.getString(R.string.artifact_action_failed, detail), Toast.LENGTH_SHORT).show()
-    }
-    var openedFile by remember { mutableStateOf<Pair<String, Int?>?>(null) }
-    val currentReveal by rememberUpdatedState(onRevealInWorkspace)
-    val access = CanvasSessionAccess(sessionId, store, canvases, loaded,
-        open = { id -> selectedVersion = null; openedId = id },
-        openList = onOpenList,
-        listFailed = listFailed,
-        openVersion = { id, version ->
-            val current = canvases.find { it.id == id }?.currentVersion
-            selectedVersion = version.takeIf { current != null && it < current }
-            openedId = id
-        },
-        copySource = { id, version ->
-            scope.launch {
-                val snapshot = try { store.read(sessionId, id, version) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-                snapshot?.let { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(it.metadata.title, prototypeSource(it)))) }
-            }
-        },
-        revealInWorkspace = { path -> currentReveal(path) },
-        primaryWorkspaceId = primaryWorkspaceId,
-        artifacts = artifacts,
-        candidates = candidates,
-        openArtifact = { artifact ->
-            if (artifact.origin == ArtifactOrigin.CANVAS) { selectedVersion = null; openedId = artifact.id }
-            else openedFile = artifact.id to null
-        },
-        openFile = { id, version -> openedFile = id to version },
-        claimCandidate = { candidate ->
-            scope.launch {
-                try {
-                    artifactRepository?.publishFile(sessionId, candidate.path, origin = ArtifactOrigin.CLAIMED, messageId = null)
-                    candidateRevision++
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    reportFailure(failure)
+    val prototype = (metadata ?: document?.metadata)?.kind == CanvasKind.PROTOTYPE
+    InfinityFullscreenDialog(onDismissRequest = onClose) {
+        if (prototype) PrototypeBoardContent(
+            document = document,
+            metadata = metadata,
+            selectedVersion = selectedVersion,
+            onSelectVersion = onSelectVersion,
+            onCopy = {
+                document?.let { snapshot ->
+                    scope.launch {
+                        clipboard.setClipEntry(
+                            ClipEntry(android.content.ClipData.newPlainText(snapshot.metadata.title, prototypeSource(snapshot))),
+                        )
+                    }
                 }
-            }
-        },
-        ignoreCandidate = { candidate ->
-            candidates = candidates - candidate
-            scope.launch {
-                try {
-                    artifactRepository?.ignoreCandidate(sessionId, candidate.path)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    reportFailure(failure)
+            },
+            onClose = onClose,
+            onInsertText = onInsertText,
+            modifier = Modifier.fillMaxSize(),
+            error = error,
+        ) else CanvasFullscreenContent(
+            document = document,
+            metadata = metadata,
+            selectedVersion = selectedVersion,
+            onSelectVersion = onSelectVersion,
+            onCopy = {
+                document?.let { snapshot ->
+                    scope.launch {
+                        clipboard.setClipEntry(
+                            ClipEntry(android.content.ClipData.newPlainText(snapshot.metadata.title, snapshot.html)),
+                        )
+                    }
                 }
-                candidateRevision++
-            }
-        },
-    )
-    CompositionLocalProvider(LocalCanvasSession provides access) { content() }
-    openedId?.let { id ->
-        val metadata = canvases.find { it.id == id }
-        val latestRevisionKey = metadata?.currentVersion.takeIf { selectedVersion == null }
-        var document by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<CanvasDocument?>(null) }
-        var error by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<String?>(null) }
-        LaunchedEffect(id, selectedVersion, latestRevisionKey, loaded) {
-            if (!loaded) return@LaunchedEffect
-            try {
-                // 跟随最新时先导入工作区里的外部修改；查看历史版本只读私有快照。
-                document = if (selectedVersion == null) store.syncFromWorkspace(sessionId, id) else store.read(sessionId, id, selectedVersion)
-                if (document == null) error = loadError
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                error = loadError
-            }
-        }
-        val prototype = (metadata ?: document?.metadata)?.kind == CanvasKind.PROTOTYPE
-        InfinityFullscreenDialog(onDismissRequest = { openedId = null }) {
-            if (prototype) PrototypeBoardContent(
-                document = document,
-                metadata = metadata,
-                selectedVersion = selectedVersion,
-                onSelectVersion = { selectedVersion = it },
-                onCopy = { document?.let { snapshot -> scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(snapshot.metadata.title, prototypeSource(snapshot)))) } } },
-                onClose = { openedId = null },
-                onInsertText = { text -> if (selectedVersion == null && openedId == id) currentInsert(text) },
-                modifier = Modifier.fillMaxSize(),
-                error = error,
-            ) else CanvasFullscreenContent(
-                document = document,
-                metadata = metadata,
-                selectedVersion = selectedVersion,
-                onSelectVersion = { selectedVersion = it },
-                onCopy = { document?.let { snapshot -> scope.launch { clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText(snapshot.metadata.title, snapshot.html))) } } },
-                onClose = { openedId = null },
-                onInsertText = { text -> if (selectedVersion == null && openedId == id) currentInsert(text) },
-                modifier = Modifier.fillMaxSize(),
-                error = error,
-            )
-        }
+            },
+            onClose = onClose,
+            onInsertText = onInsertText,
+            modifier = Modifier.fillMaxSize(),
+            error = error,
+        )
     }
-    openedFile?.let { (id, version) ->
-        var snapshot by remember(id, version) { mutableStateOf<ArtifactFileSnapshot?>(null) }
-        var failed by remember(id, version) { mutableStateOf(false) }
-        LaunchedEffect(id, version, artifactRepository) {
-            snapshot = try {
-                artifactRepository?.readFile(sessionId, id, version)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            failed = snapshot == null
+}
+
+@Composable
+private fun FileArtifactViewerHost(
+    sessionId: String,
+    id: String,
+    version: Int?,
+    artifactRepository: SessionArtifactRepository?,
+    onClose: () -> Unit,
+) {
+    var snapshot by remember(id, version) { mutableStateOf<ArtifactFileSnapshot?>(null) }
+    var failed by remember(id, version) { mutableStateOf(false) }
+    LaunchedEffect(id, version, artifactRepository) {
+        snapshot = try {
+            artifactRepository?.readFile(sessionId, id, version)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
-        val image = snapshot?.let { fileArtifactPreview(it.summary.kind, it.summary.fileName ?: it.file.name, it.file.length()) } == FileArtifactPreview.IMAGE
-        // 图片查看器自带全屏窗口；其它预览放进全屏对话框。
-        if (image) FileArtifactViewer(snapshot = snapshot, error = failed, onClose = { openedFile = null })
-        else InfinityFullscreenDialog(onDismissRequest = { openedFile = null }) {
-            FileArtifactViewer(snapshot = snapshot, error = failed, onClose = { openedFile = null })
-        }
+        failed = snapshot == null
+    }
+    val image = snapshot?.let { fileArtifactPreview(it.summary.kind, it.summary.fileName ?: it.file.name, it.file.length()) } == FileArtifactPreview.IMAGE
+    // 图片查看器自带全屏窗口；其它预览放进全屏对话框。
+    if (image) FileArtifactViewer(snapshot = snapshot, error = failed, onClose = onClose)
+    else InfinityFullscreenDialog(onDismissRequest = onClose) {
+        FileArtifactViewer(snapshot = snapshot, error = failed, onClose = onClose)
     }
 }
 

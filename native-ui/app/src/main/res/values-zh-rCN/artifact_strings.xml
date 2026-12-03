@@ -21,11 +21,10 @@
     <string name="artifact_candidate_ignore">忽略</string>
     <string name="artifact_candidate_claim_cd">把 %1$s 收录为产物</string>
     <string name="artifact_candidate_ignore_cd">忽略 %1$s</string>
+    <string name="artifact_candidates_claim_all">全部收录</string>
+    <string name="artifact_candidates_ignore_all">全部忽略</string>
+    <string name="artifact_candidates_batch_partial_failed">已完成 %1$d 项，%2$d 项未完成</string>
     <string name="artifact_action_failed">操作未完成：%1$s</string>
-    <plurals name="artifact_turn_candidates">
-        <item quantity="other">%d 个新文件未收录</item>
-    </plurals>
-    <string name="artifact_turn_candidates_view">查看</string>
     <string name="artifact_open_with">用其它应用打开</string>
     <string name="artifact_no_app">没有可打开此文件的应用</string>
     <string name="artifact_file_load_error">无法读取这个产物</string>

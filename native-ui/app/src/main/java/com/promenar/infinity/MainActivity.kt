@@ -4,6 +4,7 @@ import com.promenar.infinity.ui.welcome.offersOnboardingLinux
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -67,7 +68,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.share.ui.ShareImportUiState
 import com.promenar.infinity.data.document.external.ownsContentUri
+import com.promenar.infinity.ui.canvas.CanvasThumbnailController
+import com.promenar.infinity.ui.canvas.CanvasThumbnailOffscreenHost
+import com.promenar.infinity.ui.canvas.CanvasWebViewSupport
+import com.promenar.infinity.ui.canvas.LocalCanvasThumbnailController
 import com.promenar.infinity.ui.document.external.message
+import com.promenar.infinity.ui.renderer.RichContentWebViewPool
 
 internal fun allowOnboardingEmptyModelsOverride(
     isDebugBuild: Boolean,
@@ -91,6 +97,9 @@ open class MainActivity : ComponentActivity() {
         get() = (application as InfinityApplication).appIntentRouter
     private val onboardingStore by lazy {
         OnboardingStateStore(applicationContext, linuxOffered = (application as InfinityApplication).offersOnboardingLinux())
+    }
+    private val canvasThumbnailControllerLazy = lazy(LazyThreadSafetyMode.NONE) {
+        CanvasThumbnailController(applicationContext)
     }
     private val durableShareInbox by lazy { DurableShareInbox.get(noBackupFilesDir) }
     private val shareIntentViewModel by viewModels<ShareIntentViewModel> {
@@ -202,6 +211,7 @@ open class MainActivity : ComponentActivity() {
                     }
                     val noticeController = remember { InfinityNoticeController() }
                     val ambientLightField = remember { AmbientLightField() }
+                    val canvasThumbnailController = remember { canvasThumbnailControllerLazy.value }
                     var noticeOverlayActive by remember { mutableStateOf(false) }
                     val rootBackdrop = rememberBackdropSource(
                         enabled = LocalInfinityMotionStyles.current.surface == ComposerSurfaceStyle.FROSTED && noticeOverlayActive,
@@ -209,6 +219,7 @@ open class MainActivity : ComponentActivity() {
                     CompositionLocalProvider(
                         LocalInfinityNoticeController provides noticeController,
                         LocalAmbientLightField provides ambientLightField,
+                        LocalCanvasThumbnailController provides canvasThumbnailController,
                     ) {
                     val rootBackDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                     Box(
@@ -379,7 +390,34 @@ open class MainActivity : ComponentActivity() {
                             backdrop = rootBackdrop,
                             onOverlayActiveChange = { noticeOverlayActive = it },
                         )
+                        CanvasThumbnailOffscreenHost(canvasThumbnailController)
                     }
+                    }
+                }
+            }
+        }
+        scheduleIdleChromiumPrewarm()
+    }
+
+    override fun onDestroy() {
+        if (canvasThumbnailControllerLazy.isInitialized()) {
+            canvasThumbnailControllerLazy.value.dispose()
+        }
+        super.onDestroy()
+    }
+
+    /** 首页首帧绘制空闲后静默预热 Chromium 与 WebView 隔离能力缓存，不阻塞冷启动首帧。 */
+    private fun scheduleIdleChromiumPrewarm() {
+        runCatching {
+            window?.decorView?.post {
+                if (isFinishing || isDestroyed) return@post
+                runCatching {
+                    Looper.myQueue().addIdleHandler {
+                        if (!isFinishing && !isDestroyed) {
+                            runCatching { CanvasWebViewSupport.scriptsAllowed() }
+                            runCatching { RichContentWebViewPool.prewarm(applicationContext) }
+                        }
+                        false
                     }
                 }
             }

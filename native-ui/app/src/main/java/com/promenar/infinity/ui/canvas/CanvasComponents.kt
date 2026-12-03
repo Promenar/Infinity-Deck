@@ -1,5 +1,8 @@
 package com.promenar.infinity.ui.canvas
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -10,7 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.foundation.clickable
@@ -82,6 +87,7 @@ import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.common.infinityMenuTouch
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
@@ -103,6 +109,7 @@ fun CanvasCard(
     onOpenLatest: (() -> Unit)? = null,
     onCopySource: (() -> Unit)? = null,
     onRevealInWorkspace: (() -> Unit)? = null,
+    thumbnailBitmap: ImageBitmap? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val menuTouch = rememberInfinityMenuTouch()
@@ -144,6 +151,7 @@ fun CanvasCard(
                         previewFailed = previewFailed,
                         shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.fillMaxSize(),
+                        thumbnailBitmap = thumbnailBitmap,
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -223,6 +231,7 @@ fun CanvasInlineCard(
     modifier: Modifier = Modifier,
     previewContent: (@Composable () -> Unit)? = null,
     previewFailed: Boolean = false,
+    thumbnailBitmap: ImageBitmap? = null,
 ) {
     val shape = InfinityShapeTokens.Field
     Surface(
@@ -252,6 +261,7 @@ fun CanvasInlineCard(
                 modifier = Modifier
                     .size(width = 76.dp, height = 52.dp)
                     .clearAndSetSemantics { testTag = UiTags.CANVAS_PREVIEW },
+                thumbnailBitmap = thumbnailBitmap,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -272,7 +282,7 @@ fun CanvasInlineCard(
     }
 }
 
-/** 缩略图外框：有内容时按虚拟宽度缩放绘制，加载中、失败与预览环境的占位按原尺寸居中显示。 */
+/** 缩略图外框：优先展示持久化静态位图快照，缺失时回退虚拟宽度缩放 WebView；加载中、失败与预览环境的占位按原尺寸居中显示。 */
 @Composable
 private fun CanvasThumbnailFrame(
     html: String?,
@@ -281,6 +291,7 @@ private fun CanvasThumbnailFrame(
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    thumbnailBitmap: ImageBitmap? = null,
 ) {
     Surface(
         shape = shape,
@@ -299,7 +310,25 @@ private fun CanvasThumbnailFrame(
                     modifier = Modifier.padding(InfinitySpacing.Medium),
                 )
                 LocalInspectionMode.current -> if (compact) CanvasThumbnailIcon() else CanvasPreviewPlaceholder()
-                html == null -> if (compact) CanvasThumbnailIcon() else CanvasLoading()
+                thumbnailBitmap != null || html == null -> Crossfade(
+                    targetState = thumbnailBitmap,
+                    animationSpec = tween(InfinityMotion.DurationShort),
+                    label = "canvas_thumbnail_bitmap",
+                ) { bitmap ->
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillWidth,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier.fillMaxSize().clip(shape),
+                            )
+                        } else {
+                            if (compact) CanvasThumbnailIcon() else CanvasLoading()
+                        }
+                    }
+                }
                 else -> ScaledCanvasThumbnail(Modifier.fillMaxSize()) {
                     CanvasWebView(html = html, modifier = Modifier.fillMaxSize(), interactive = false, readOnly = true)
                 }

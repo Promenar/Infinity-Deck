@@ -4,6 +4,10 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.canvas.FileCanvasStore
 import com.promenar.infinity.domain.media.*
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.test.runTest
@@ -22,6 +26,154 @@ class FileSessionArtifactRepositoryTest {
         }
         override suspend fun open(resolution: MediaResolution.Available) = files.getValue(resolution.ref.path).inputStream()
     }
+
+    @Test fun `批量忽略去重并跳过已删除的候选`() = runTest {
+        val root = File(folder.root, "artifacts")
+        val store: SessionArtifactRepository = FileSessionArtifacts(root, FileCanvasStore(File(folder.root, "canvas")), resolver)
+        val paths = listOf("/first.txt", "/removed.txt", "/second.txt", "/keep.txt")
+        paths.forEach { files[it] = byteArrayOf(1) }
+        val changes = paths.map { WorkspaceChangedFile(it, "m", 0) }
+        assertThat(store.candidates("s", changes).map { it.path }).containsExactlyElementsIn(paths)
+        files.remove("/removed.txt")
+
+        val result = store.ignoreCandidates("s", paths.take(3) + "/first.txt")
+        assertThat(result).isEqualTo(ArtifactBatchResult(succeeded = 2, skipped = 1))
+        assertThat(store.candidates("s", changes).map { it.path }).containsExactly("/keep.txt")
+        val ignored = root.walkTopDown().single { it.name == "ignored.json" }
+        assertThat(ignored.readText()).isEqualTo("""["/first.txt","/second.txt"]""")
+    }
+
+    @Test fun `批量收录在超限缺失和配额错误后继续并支持幂等重试`() = runTest {
+        val root = File(folder.root, "artifacts")
+        val store: SessionArtifactRepository = FileSessionArtifacts(
+            root, FileCanvasStore(File(folder.root, "canvas")), resolver, limit = 5, quota = 6,
+        )
+        files["/first.txt"] = "one".toByteArray()
+        files["/huge.txt"] = ByteArray(6)
+        files["/quota.txt"] = ByteArray(4)
+        files["/second.txt"] = "two".toByteArray()
+        val paths = listOf("/first.txt", "/huge.txt", "/missing.txt", "/quota.txt", "/second.txt")
+        store.ignoreCandidates("s", paths)
+
+        val result = store.claimCandidates("s", paths + "/first.txt")
+        assertThat(result.succeeded).isEqualTo(2)
+        assertThat(result.skipped).isEqualTo(1)
+        assertThat(result.failed.map { it.first }).containsExactly("/huge.txt", "/quota.txt").inOrder()
+        assertThat(result.failed[0].second).contains("FILE_TOO_LARGE")
+        assertThat(result.failed[1].second).contains("SESSION_QUOTA_EXCEEDED")
+        assertThat(store.claimCandidates("s", listOf("/first.txt", "/second.txt"))).isEqualTo(ArtifactBatchResult(2))
+        val summaries = store.observe("s").first()
+        assertThat(summaries.map { it.sourcePath }).containsExactly("/first.txt", "/second.txt")
+        for (summary in summaries) {
+            assertThat(summary.origin).isEqualTo(ArtifactOrigin.CLAIMED)
+            assertThat(summary.currentVersion).isEqualTo(1)
+            assertThat(summary.createdByMessageId).isNull()
+            assertThat(store.readFile("s", summary.id)!!.file.readBytes()).isEqualTo(files.getValue(summary.sourcePath!!))
+        }
+        val ignored = root.walkTopDown().single { it.name == "ignored.json" }
+        assertThat(ignored.readText()).isEqualTo("""["/huge.txt","/quota.txt"]""")
+    }
+
+    @Test fun `损坏的忽略清单阻止批量改写并保留原文件`() = runTest {
+        val root = File(folder.root, "artifacts")
+        val store = FileSessionArtifacts(root, FileCanvasStore(File(folder.root, "canvas")), resolver)
+        files["/old.txt"] = byteArrayOf(1)
+        files["/new.txt"] = byteArrayOf(2)
+        store.ignoreCandidate("s", "/old.txt")
+        val ignored = root.walkTopDown().single { it.name == "ignored.json" }
+        val damaged = """["/old.txt","""
+        ignored.writeText(damaged)
+
+        val ignoreFailure = runCatching { store.ignoreCandidates("s", listOf("/new.txt")) }.exceptionOrNull()
+        val claimFailure = runCatching { store.claimCandidates("s", listOf("/new.txt")) }.exceptionOrNull()
+        assertThat((ignoreFailure as? ArtifactException)?.code).isEqualTo("STORAGE_ERROR")
+        assertThat((claimFailure as? ArtifactException)?.code).isEqualTo("STORAGE_ERROR")
+        assertThat(ignored.readText()).isEqualTo(damaged)
+        assertThat(store.observe("s").first()).isEmpty()
+    }
+
+    @Test fun `批量清单写入失败时保留原有取消异常`() = runTest {
+        val root = File(folder.root, "artifacts")
+        val canvases = FileCanvasStore(File(folder.root, "canvas"))
+        files["/first.txt"] = byteArrayOf(1)
+        FileSessionArtifacts(root, canvases, resolver).ignoreCandidate("s", "/first.txt")
+        val ignored = root.walkTopDown().single { it.name == "ignored.json" }
+        val cancelled = CancellationException("收录已取消。")
+        val cancellingResolver = object : WorkspaceMediaResolver by resolver {
+            override suspend fun resolve(sessionId: String, path: String): MediaResolution {
+                if (path == "/cancel.txt") {
+                    Files.delete(ignored.toPath())
+                    Files.createDirectory(ignored.toPath())
+                    File(ignored, "occupied").writeText("占位")
+                    throw cancelled
+                }
+                return resolver.resolve(sessionId, path)
+            }
+        }
+        val store = FileSessionArtifacts(root, canvases, cancellingResolver)
+        val result = runCatching { store.claimCandidates("s", listOf("/first.txt", "/cancel.txt")) }
+        val failure = result.exceptionOrNull()
+        assertThat(failure).isInstanceOf(CancellationException::class.java)
+        assertThat(generateSequence(failure) { it.cause }.toList()).contains(cancelled)
+        assertThat(cancelled.suppressed.single()).isInstanceOf(IOException::class.java)
+        assertThat(store.observe("s").first().single().sourcePath).isEqualTo("/first.txt")
+    }
+
+    @Test fun `产物缓存等两种来源加载后返回合并列表并跟随更新`() = runTest {
+        val canvasRoot = File(folder.root, "canvas")
+        val root = File(folder.root, "artifacts")
+        val canvas = FileCanvasStore(canvasRoot)
+        val page = canvas.create("s", "页面", "<p>页面</p>", "m")
+        files["/note.txt"] = byteArrayOf(1)
+        val file = FileSessionArtifacts(root, canvas, resolver)
+            .publishFile("s", "/note.txt", origin = ArtifactOrigin.CLAIMED)
+
+        val restoredCanvas = FileCanvasStore(canvasRoot)
+        val restored: SessionArtifactRepository = FileSessionArtifacts(root, restoredCanvas, resolver)
+        assertThat(restored.cachedArtifacts("s")).isNull()
+        restored.readFile("s", file.id)
+        assertThat(restored.cachedArtifacts("s")).isNull()
+        val observed = restored.observe("s").first()
+        assertThat(restored.cachedArtifacts("s")).isEqualTo(observed)
+        assertThat(observed.map { it.id }).containsExactly(page.metadata.id, file.id)
+        val newPage = restoredCanvas.update("s", page.metadata.id, html = "更新后")
+        assertThat(restored.cachedArtifacts("s")?.single { it.id == page.metadata.id })
+            .isEqualTo(newPage.metadata.toArtifactSummary())
+        assertThat(restored.cachedArtifacts("other")).isNull()
+    }
+
+    @Test fun `批量收录跳过打开前消失的文件并单独报告目录和符号链接`() = runTest {
+        val localDirectory = folder.newFolder("directory")
+        val target = folder.newFile("target")
+        val link = File(folder.root, "link")
+        Files.createSymbolicLink(link.toPath(), target.toPath())
+        files["/gone.txt"] = byteArrayOf(1)
+        files["/keep.txt"] = byteArrayOf(2)
+        val changingResolver = object : WorkspaceMediaResolver by resolver {
+            override suspend fun resolve(sessionId: String, path: String): MediaResolution {
+                val local = when (path) {
+                    "/directory" -> localDirectory
+                    "/link" -> link
+                    else -> return resolver.resolve(sessionId, path)
+                }
+                return MediaResolution.Available(MediaRef(path, "text/plain", MediaKind.FILE, 1), MediaSource.LocalFile(local))
+            }
+
+            override suspend fun open(resolution: MediaResolution.Available): InputStream {
+                if (resolution.ref.path == "/gone.txt") files.remove(resolution.ref.path)
+                return resolver.open(resolution)
+            }
+        }
+        val store = FileSessionArtifacts(File(folder.root, "artifacts"), FileCanvasStore(File(folder.root, "canvas")), changingResolver)
+        val result = store.claimCandidates("s", listOf("/gone.txt", "/directory", "/link", "/keep.txt"))
+        assertThat(result.succeeded).isEqualTo(1)
+        assertThat(result.skipped).isEqualTo(1)
+        assertThat(result.failed.map { it.first }).containsExactly("/directory", "/link").inOrder()
+        assertThat(result.failed[0].second).contains("IS_DIRECTORY")
+        assertThat(result.failed[1].second).contains("INVALID_PATH")
+        assertThat(store.observe("s").first().single().sourcePath).isEqualTo("/keep.txt")
+    }
+
     @Test fun `声明保存私有版本去重并筛选候选`() = runTest {
         val canvas = FileCanvasStore(File(folder.root, "canvas"))
         val store: SessionArtifactRepository = FileSessionArtifacts(File(folder.root, "artifacts"), canvas, resolver)

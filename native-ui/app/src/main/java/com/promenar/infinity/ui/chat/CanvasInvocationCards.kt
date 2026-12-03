@@ -1,27 +1,15 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import com.promenar.infinity.ui.canvas.ArtifactKindIcon
-import com.promenar.infinity.ui.canvas.labelRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,34 +17,51 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.canvas.CanvasMetadata
 import com.promenar.infinity.data.canvas.CanvasWorkspaceSync
 import com.promenar.infinity.data.model.ExecutionStep
+import com.promenar.infinity.ui.canvas.ArtifactKindIcon
 import com.promenar.infinity.ui.canvas.CanvasCard
 import com.promenar.infinity.ui.canvas.CanvasInlineCard
 import com.promenar.infinity.ui.canvas.CanvasSessionAccess
-import com.promenar.infinity.ui.testing.UiTags
-import com.promenar.infinity.ui.theme.InfinityTypography
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import com.promenar.infinity.ui.canvas.LocalCanvasSession
+import com.promenar.infinity.ui.canvas.LocalCanvasThumbnailController
+import com.promenar.infinity.ui.canvas.labelRes
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.renderer.rememberRichContentPalette
+import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 internal data class CanvasInvocation(val id: String, val title: String, val version: Int)
+
+internal data class CanvasTurnInvocations(
+    val references: List<CanvasInvocation> = emptyList(),
+    val files: List<ArtifactInvocation> = emptyList(),
+) {
+    val isEmpty: Boolean get() = references.isEmpty() && files.isEmpty()
+
+    companion object {
+        val EMPTY = CanvasTurnInvocations()
+    }
+}
 
 internal fun canvasTimelineReferences(invocations: List<ToolInvocationPresentation>): List<CanvasInvocation> =
     invocations.mapNotNull(::canvasInvocation).asReversed().distinctBy { it.id }.asReversed()
@@ -72,25 +77,135 @@ internal fun canvasInvocation(invocation: ToolInvocationPresentation): CanvasInv
     }
 }
 
+/** 快速判断步骤中是否存在可能包含画布或已声明文件产物的工具结果，避免对无关步骤触发 JSON 解析。 */
+internal fun hasPotentialCanvasOrArtifactResult(steps: List<ExecutionStep>): Boolean =
+    steps.any { step ->
+        step.type == "tool_result" &&
+            step.content?.let { content -> content.contains("canvasId") || content.contains("artifactId") } == true
+    }
+
+internal fun parseCanvasTurnInvocations(steps: List<ExecutionStep>): CanvasTurnInvocations {
+    if (steps.isEmpty() || !hasPotentialCanvasOrArtifactResult(steps)) return CanvasTurnInvocations.EMPTY
+    // 所有工具步骤都携带 callId 时，仅提取命中画布/产物结果的调用分组，跳过同轮其它命令输出的 JSON 解析。
+    val hasLegacyBlankCallId = steps.any { step ->
+        (step.type == "tool_call" || step.type == "tool_result" || step.type == "error") &&
+            step.toolCallId.isNullOrBlank()
+    }
+    val relevantSteps = if (hasLegacyBlankCallId) {
+        steps
+    } else {
+        val relevantCallIds = HashSet<String>()
+        for (step in steps) {
+            if (step.type == "tool_result") {
+                val content = step.content
+                if (content != null && (content.contains("canvasId") || content.contains("artifactId"))) {
+                    step.toolCallId?.let(relevantCallIds::add)
+                }
+            }
+        }
+        if (relevantCallIds.isEmpty()) return CanvasTurnInvocations.EMPTY
+        steps.filter { it.toolCallId in relevantCallIds }
+    }
+    val invocations = toolInvocations(relevantSteps)
+    val references = canvasTimelineReferences(invocations)
+    val files = invocations.mapNotNull(::artifactInvocation).asReversed().distinctBy { it.id }.asReversed()
+    return if (references.isEmpty() && files.isEmpty()) {
+        CanvasTurnInvocations.EMPTY
+    } else {
+        CanvasTurnInvocations(references = references, files = files)
+    }
+}
+
+/**
+ * 线程安全的轻量 LRU 缓存：按步骤内容摘要缓存画布与已声明文件产物解析结果（不保留大段原始文本），
+ * 支持后台线程预热与界面首帧同步直出，避免滚动回收与反复进入会话时重复解析 JSON。
+ */
+internal class CanvasInvocationCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val parser: (List<ExecutionStep>) -> CanvasTurnInvocations = ::parseCanvasTurnInvocations,
+) {
+    private data class StepSignature(
+        val id: String,
+        val type: String,
+        val toolName: String?,
+        val toolCallId: String?,
+        val contentLength: Int,
+        val contentHash: Int,
+        val dataLength: Int,
+        val dataHash: Int,
+        val argsLength: Int,
+        val argsHash: Int,
+    )
+
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<List<StepSignature>, CanvasTurnInvocations>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<List<StepSignature>, CanvasTurnInvocations>?,
+        ): Boolean = size > maxEntries
+    }
+
+    private fun keyOf(steps: List<ExecutionStep>): List<StepSignature> =
+        steps.map { step ->
+            StepSignature(
+                id = step.id,
+                type = step.type,
+                toolName = step.toolName,
+                toolCallId = step.toolCallId,
+                contentLength = step.content?.length ?: -1,
+                contentHash = step.content?.hashCode() ?: 0,
+                dataLength = step.data?.length ?: -1,
+                dataHash = step.data?.hashCode() ?: 0,
+                argsLength = step.toolArgs?.length ?: -1,
+                argsHash = step.toolArgs?.hashCode() ?: 0,
+            )
+        }
+
+    fun get(steps: List<ExecutionStep>): CanvasTurnInvocations? {
+        if (steps.isEmpty()) return CanvasTurnInvocations.EMPTY
+        val key = keyOf(steps)
+        return synchronized(lock) { entries[key] }
+    }
+
+    fun getOrPut(steps: List<ExecutionStep>): CanvasTurnInvocations {
+        if (steps.isEmpty()) return CanvasTurnInvocations.EMPTY
+        val key = keyOf(steps)
+        synchronized(lock) {
+            entries[key]?.let { return it }
+        }
+        val parsed = parser(steps)
+        synchronized(lock) {
+            entries[key] = parsed
+        }
+        return parsed
+    }
+
+    fun clear() = synchronized(lock) { entries.clear() }
+
+    fun size(): Int = synchronized(lock) { entries.size }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 256
+        val shared = CanvasInvocationCache()
+    }
+}
+
 /**
  * 画布入口有两种位置：生成中 [inline] 为 true，紧凑卡锚定在产生它的工具步骤下方；
  * 回合结束后在正文之后汇总为“本轮产物”，独立于执行过程折叠，避免已完成轮次把画布入口一同隐藏。
+ * 未收录的工作区新文件仅在产物页候选区展示，不再插入消息流，避免候选异步到达引发布局跳变。
  */
 @Composable
 internal fun CanvasInvocationCards(
     steps: List<ExecutionStep>,
     inline: Boolean = false,
-    /** 本轮的消息 ID；结束后据此列出本轮写入但未收录的工作区文件。 */
-    messageIds: Set<String> = emptySet(),
+    /** 保留参数兼容既有调用方；消息流已不再展示未收录候选提示行。 */
+    @Suppress("UNUSED_PARAMETER") messageIds: Set<String> = emptySet(),
 ) {
     val access = LocalCanvasSession.current ?: return
-    val invocations = remember(steps) { toolInvocations(steps) }
-    val references = remember(invocations) { canvasTimelineReferences(invocations) }
-    val files = remember(invocations, inline) {
-        if (inline) emptyList() else invocations.mapNotNull(::artifactInvocation).asReversed().distinctBy { it.id }.asReversed()
-    }
-    val turnCandidates = if (inline) 0 else access.candidates.count { it.changedByMessageId in messageIds }
-    if (references.isEmpty() && files.isEmpty() && turnCandidates == 0) return
+    val parsed = remember(steps) { CanvasInvocationCache.shared.getOrPut(steps) }
+    val references = parsed.references
+    val files = if (inline) emptyList() else parsed.files
+    if (references.isEmpty() && files.isEmpty()) return
     if (inline) {
         Column(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             references.forEachIndexed { index, reference -> key(index, reference.id) { CanvasReferenceCard(access, reference, inline = true) } }
@@ -110,7 +225,6 @@ internal fun CanvasInvocationCards(
         )
         references.forEachIndexed { index, reference -> key(index, reference.id) { CanvasReferenceCard(access, reference, inline = false) } }
         files.forEach { file -> key(file.id) { FileArtifactCard(file, onOpen = { access.openFile(file.id, file.version) }) } }
-        if (turnCandidates > 0) TurnCandidatesHint(turnCandidates, onView = access.openList)
     }
 }
 
@@ -141,52 +255,96 @@ private fun FileArtifactCard(file: ArtifactInvocation, onOpen: () -> Unit) {
     }
 }
 
-/** 本轮写入工作区却没有声明的文件数，点“查看”进入产物页的候选区。 */
-@Composable
-private fun TurnCandidatesHint(count: Int, onView: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(InfinityShapeTokens.Medium)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Medium)
-            .clickable(role = Role.Button, onClick = onView)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(UiTags.ARTIFACT_TURN_CANDIDATES),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Text(
-            text = pluralStringResource(R.plurals.artifact_turn_candidates, count, count),
-            style = InfinityTypography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = stringResource(R.string.artifact_turn_candidates_view),
-            style = InfinityTypography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
+private object CanvasPresentedPathCache {
+    private const val MAX_ENTRIES = 64
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<Triple<String, String, Int>, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<Triple<String, String, Int>, String>?,
+        ): Boolean = size > MAX_ENTRIES
+    }
+
+    fun get(sessionId: String, canvasId: String, version: Int): String? =
+        synchronized(lock) { entries[Triple(sessionId, canvasId, version)] }
+
+    fun put(sessionId: String, canvasId: String, version: Int, path: String) {
+        synchronized(lock) { entries[Triple(sessionId, canvasId, version)] = path }
     }
 }
 
 @Composable
 private fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasInvocation, inline: Boolean) {
     val metadata = access.canvases.find { it.id == reference.id }
-    var html by remember(access.sessionId, reference.id, metadata?.currentVersion) { mutableStateOf<String?>(null) }
-    var failed by remember(access.sessionId, reference.id, metadata?.currentVersion) { mutableStateOf(false) }
+    val targetVersion = metadata?.currentVersion ?: reference.version
+    val thumbnailController = LocalCanvasThumbnailController.current
+    val palette = rememberRichContentPalette()
+    val isDark = palette.isDark
+    // 首帧优先命中内存缩略图 LRU，零 WebView、零读盘瞬时呈现。
+    var thumbnailBitmap by remember(access.sessionId, reference.id, targetVersion, isDark, thumbnailController) {
+        mutableStateOf<ImageBitmap?>(thumbnailController?.peekLatest(access.sessionId, reference.id, targetVersion, isDark))
+    }
+    var html by remember(access.sessionId, reference.id, targetVersion) { mutableStateOf<String?>(null) }
+    var failed by remember(access.sessionId, reference.id, targetVersion, isDark) { mutableStateOf(false) }
     // 持久元数据保存逻辑路径；卡片显示按会话运行模式呈现的路径（Linux 会话为 /home/session 或 /workspace）。
-    var presentedPath by remember(access.sessionId, reference.id, metadata?.currentVersion) { mutableStateOf<String?>(null) }
-    LaunchedEffect(access.sessionId, reference.id, metadata?.currentVersion, access.loaded) {
+    var presentedPath by remember(access.sessionId, reference.id, targetVersion) {
+        mutableStateOf(CanvasPresentedPathCache.get(access.sessionId, reference.id, targetVersion))
+    }
+    LaunchedEffect(access.sessionId, reference.id, targetVersion, isDark, access.loaded, thumbnailController) {
         if (!access.loaded) return@LaunchedEffect
         try {
-            val document = access.store.read(access.sessionId, reference.id)
-            html = document?.html
-            presentedPath = document?.metadata?.workspacePath
-            failed = html == null
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { failed = true }
+            if (thumbnailController != null) {
+                var loadedSnapshotHtml: String? = null
+                var loadedSnapshotMissing = false
+                val bitmap = thumbnailController.loadOrRender(
+                    sessionId = access.sessionId,
+                    canvasId = reference.id,
+                    version = targetVersion,
+                    isDark = isDark,
+                    htmlAndHashProvider = {
+                        val snapshot = access.store.readPreviewHtml(access.sessionId, reference.id, targetVersion)
+                        if (snapshot != null) {
+                            snapshot.metadata.workspacePath?.let { path ->
+                                CanvasPresentedPathCache.put(access.sessionId, reference.id, targetVersion, path)
+                                presentedPath = path
+                            }
+                            loadedSnapshotHtml = snapshot.html
+                            snapshot.html to snapshot.contentSha256
+                        } else {
+                            loadedSnapshotMissing = true
+                            null
+                        }
+                    },
+                )
+                if (bitmap != null) {
+                    thumbnailBitmap = bitmap
+                    html = null
+                    failed = false
+                } else if (loadedSnapshotMissing) {
+                    failed = true
+                } else {
+                    val fallbackHtml = loadedSnapshotHtml ?: access.store.readPreviewHtml(access.sessionId, reference.id, targetVersion)?.also { snap ->
+                        snap.metadata.workspacePath?.let { path ->
+                            CanvasPresentedPathCache.put(access.sessionId, reference.id, targetVersion, path)
+                            presentedPath = path
+                        }
+                    }?.html
+                    html = fallbackHtml
+                    failed = fallbackHtml == null
+                }
+            } else {
+                val snapshot = access.store.readPreviewHtml(access.sessionId, reference.id, targetVersion)
+                html = snapshot?.html
+                snapshot?.metadata?.workspacePath?.let { path ->
+                    CanvasPresentedPathCache.put(access.sessionId, reference.id, targetVersion, path)
+                    presentedPath = path
+                }
+                failed = html == null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
     }
     val fallback = CanvasMetadata(reference.id, reference.title, 0, 0, reference.version, "", listOf(reference.version))
     if (inline) {
@@ -196,6 +354,7 @@ private fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasIn
             html = html,
             onOpen = { access.openVersion(reference.id, reference.version) },
             previewFailed = failed,
+            thumbnailBitmap = thumbnailBitmap,
         )
         return
     }
@@ -212,5 +371,6 @@ private fun CanvasReferenceCard(access: CanvasSessionAccess, reference: CanvasIn
         onRevealInWorkspace = metadata
             ?.let { com.promenar.infinity.ui.canvas.canvasRevealPath(it, access.primaryWorkspaceId) }
             ?.let { path -> { access.revealInWorkspace(path) } },
+        thumbnailBitmap = thumbnailBitmap,
     )
 }

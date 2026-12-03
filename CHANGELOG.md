@@ -14,6 +14,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.5-beta] - 2026-12-03
+
+- **会话产物预览与进页性能架构级优化（[CanvasThumbnailPipeline.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasThumbnailPipeline.kt)、[CanvasComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasComponents.kt)、[CanvasWebView.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasWebView.kt)、[CanvasDocumentSession.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasDocumentSession.kt)、[FileCanvasStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/canvas/FileCanvasStore.kt)、[RichContentWebView.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/RichContentWebView.kt)、[RichContentWebViewPool.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/RichContentWebViewPool.kt)、[MainActivity.kt](native-ui/app/src/main/java/com/promenar/infinity/MainActivity.kt)）**：
+  - 将消息流内的静态画布缩略图升级为三级缓存（内存 LRU → 磁盘 WebP → 单例附窗离屏渲染器），抓图后立即重置 `about:blank` 彻底消除列表内每卡新建 `WebView`、冷启同步卡顿与动态画布 `requestAnimationFrame` 带动毛玻璃持续空刷的问题；全屏打开仍无缝使用完整实时交互画布并在同步后自动预热缩略图；
+  - 新增画布只读首屏预览接口 `readPreviewHtml`（多屏原型仅读首屏，跳过其余屏幕读盘与双轮校验）、24 条/6M 字符 LRU 缓存及按 `sessionId` 分片锁；将 `Jsoup` 文档清洗、`canvasTheme` 主题正则与 `RichContentDocument` 移出主线程并增加缓存；进程级缓存 `WebView.getCurrentWebViewPackage()`；
+  - 在 `MainActivity` 首页首帧空闲期通过 `IdleHandler` 静默预热 Chromium 引擎与 `RichContentWebViewPool`；为 `RichContentWebView` 新增 `RichContentHeightCache` 高度记忆与 220ms 转场避让，消除富内容块切页竞态与连环跳高。
+- **斩断会话产物重组风暴、根治进页列表高度跳变并升级产物未收录批量操作（[CanvasSessionHost.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasSessionHost.kt)、[CanvasInvocationCards.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/CanvasInvocationCards.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[ChatComposerInsets.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatComposerInsets.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[ArtifactsContent.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/ArtifactsContent.kt)、[FileSessionArtifacts.kt](native-ui/app/src/main/java/com/promenar/infinity/data/artifact/FileSessionArtifacts.kt)）**：
+  - 将 `CanvasSessionAccess` 改造为稳定单例配合细粒度 `@Stable CanvasSessionState` 与内存快照缓存，消除 `staticCompositionLocalOf` 在异步数据到达时引发的整棵会话树 3–4 连全量重组；将 `workspaceChangedFiles` 与气泡工具结果 JSON 解析移出主线程并按消息增量缓存；
+  - 移除消息流中异步插入的未收录提示卡，改在产物页「工作区新文件 · 未收录」顶部新增「全部忽略 / 全部收录」紧凑批量操作栏，并在 `FileSessionArtifacts` 实现单次原子写盘的 `ignoreCandidates` 与容错批处理的 `claimCandidates`；
+  - 为 `ChatRoute` 增加会话级运行坞首帧缓存，校准 `ChatComposerInsets` 未测量浮岛基线高度并复用实测稳态高度，配合 `RunDockEntryTransitionPolicy` 消除进入历史会话时运行坞延迟撑开引起的列表整体上跳，同时完整保留停留期间实时状态变化的进出动效。
+
 ## [0.89.4-beta] - 2026-12-03
 
 - **落地零遥测 RichTap HE 系统直连桥、校准 ColorOS 振幅有效动态区间、补齐展开屏主导航栏触感并收严流式触发作用域（[RichTapHeHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/RichTapHeHaptics.kt)、[InfinityHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)、[MainTabScaffold.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/MainTabScaffold.kt)、[ChatStatusHaptics.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatStatusHaptics.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[AndroidManifest.xml](native-ui/app/src/main/AndroidManifest.xml)）**：

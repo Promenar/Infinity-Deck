@@ -18,6 +18,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,19 +29,65 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.promenar.infinity.R
-import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.renderer.RichContentPalette
 import com.promenar.infinity.ui.renderer.rememberRichContentPalette
+import com.promenar.infinity.ui.theme.InfinityTypography
 import java.io.ByteArrayInputStream
+
+/** 进程级缓存当前 WebView 提供程序是否满足画布原生连接隔离要求，避免每张画布卡片重复跨进程 IPC 查询。 */
+object CanvasWebViewSupport {
+    @Volatile
+    private var cachedScriptsAllowed: Boolean? = null
+
+    @Volatile
+    private var packageInfoProvider: () -> Pair<String?, String?>? = {
+        val provider = WebView.getCurrentWebViewPackage()
+        provider?.let { it.packageName to it.versionName }
+    }
+
+    fun scriptsAllowed(): Boolean {
+        cachedScriptsAllowed?.let { return it }
+        synchronized(this) {
+            cachedScriptsAllowed?.let { return it }
+            val supported = runCatching {
+                val info = packageInfoProvider()
+                supportsCanvasNetworkIsolation(info?.first, info?.second)
+            }.getOrDefault(false)
+            cachedScriptsAllowed = supported
+            return supported
+        }
+    }
+
+    @VisibleForTesting
+    internal fun setPackageInfoProviderForTesting(provider: () -> Pair<String?, String?>?) {
+        synchronized(this) {
+            packageInfoProvider = provider
+            cachedScriptsAllowed = null
+        }
+    }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        synchronized(this) {
+            packageInfoProvider = {
+                val provider = WebView.getCurrentWebViewPackage()
+                provider?.let { it.packageName to it.versionName }
+            }
+            cachedScriptsAllowed = null
+        }
+    }
+}
 
 /** 画布独占实例，不借用富内容池；预览完全让出触摸，只有全屏可交互。 */
 @Composable
@@ -58,16 +105,29 @@ fun CanvasWebView(
         return
     }
     val context = LocalContext.current
-    val scriptsAllowed = remember {
-        val provider = WebView.getCurrentWebViewPackage()
-        supportsCanvasNetworkIsolation(provider?.packageName, provider?.versionName)
-    }
+    val scriptsAllowed = remember { CanvasWebViewSupport.scriptsAllowed() }
     val palette = rememberRichContentPalette()
     val currentInsert by rememberUpdatedState(onInsertText)
     val currentScreenLink by rememberUpdatedState(onScreenLink)
     // 主题切换会重建 WebView，旧实例释放时会废弃它的 client，所以 client 随主题一起重建。
     val client = remember(palette.isDark) { CanvasWebViewClient(onInsertText = { currentInsert(it) }, onScreenLink = { id -> currentScreenLink?.invoke(id) }) }
-    val theme = remember(palette, html) { canvasTheme(palette, html) }
+    val bridgeEnabled = scriptsAllowed && interactive && !readOnly
+    val prepareKey = Triple(html, palette, bridgeEnabled)
+    val cachedPrepared = remember(html, palette, bridgeEnabled) {
+        peekPreparedCanvasDocument(html, palette, bridgeEnabled)
+    }
+    val asyncPrepared by produceState<Pair<Triple<String, RichContentPalette, Boolean>, PreparedCanvasDocument>?>(
+        initialValue = null,
+        html,
+        palette,
+        bridgeEnabled,
+    ) {
+        if (cachedPrepared == null) {
+            val computed = prepareCanvasDocument(html, palette, bridgeEnabled)
+            value = prepareKey to computed
+        }
+    }
+    val prepared = cachedPrepared ?: asyncPrepared?.takeIf { it.first == prepareKey }?.second
     val background = MaterialTheme.colorScheme.background.toArgb()
     Column(modifier.background(MaterialTheme.colorScheme.background)) {
         if (!scriptsAllowed) {
@@ -92,17 +152,22 @@ fun CanvasWebView(
                     view.isFocusable = interactive
                     view.isFocusableInTouchMode = interactive
                     view.importantForAccessibility = if (interactive) WebView.IMPORTANT_FOR_ACCESSIBILITY_AUTO else WebView.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                    // 没有暗色适配的页面在暗色主题下由系统变暗；Android 12 不支持时保持浅色页面，仍可读。
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) view.settings.isAlgorithmicDarkeningAllowed = theme.algorithmicDarkening
                     view.setBackgroundColor(background)
-                    client.load(view, html, theme.style, scriptsAllowed && interactive && !readOnly)
+                    val currentPrepared = prepared
+                    if (currentPrepared != null) {
+                        // 没有暗色适配的页面在暗色主题下由系统变暗；Android 12 不支持时保持浅色页面，仍可读。
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            view.settings.isAlgorithmicDarkeningAllowed = currentPrepared.theme.algorithmicDarkening
+                        }
+                        client.loadPrepared(view, currentPrepared)
+                    }
                 },
             )
         }
     }
 }
 
-private class CanvasNativeWebView(context: Context) : WebView(context) {
+internal class CanvasNativeWebView(context: Context) : WebView(context) {
     var interactive: Boolean = true
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = interactive && super.dispatchTouchEvent(event)
     override fun onGenericMotionEvent(event: MotionEvent): Boolean = interactive && super.onGenericMotionEvent(event)
@@ -142,7 +207,7 @@ private class CanvasNativeWebView(context: Context) : WebView(context) {
     }
 }
 
-private class CanvasWebViewClient(
+internal class CanvasWebViewClient(
     private val onInsertText: (String) -> Unit,
     private val onScreenLink: (String) -> Unit,
 ) : WebViewClient() {
@@ -151,6 +216,7 @@ private class CanvasWebViewClient(
     private var nativePort: WebMessagePort? = null
     private var connectedUrl: String? = null
     private var disposed = false
+    @Volatile var onPageFinishedListener: ((WebView, String?) -> Unit)? = null
 
     fun load(view: WebView, source: String, style: String, bridgeEnabled: Boolean) {
         val previous = documents.currentUrl
@@ -161,7 +227,30 @@ private class CanvasWebViewClient(
         }
     }
 
-    fun dispose() { disposed = true; disconnect() }
+    /** 加载离主线程预处理完成的画布文档，并返回本次注册的主框架地址。 */
+    fun loadPrepared(view: WebView, prepared: PreparedCanvasDocument): String {
+        val previous = documents.currentUrl
+        val url = documents.registerPrepared(prepared)
+        if (previous != url) {
+            disconnect()
+            view.loadUrl(url)
+        }
+        return url
+    }
+
+    /** 离屏快照复用场景在重置为 about:blank 前清空当前文档引用，确保下次重新加载相同内容仍会导航。 */
+    fun resetForBlank() {
+        onPageFinishedListener = null
+        disconnect()
+        documents.clear()
+    }
+
+    fun dispose() {
+        disposed = true
+        onPageFinishedListener = null
+        disconnect()
+        documents.clear()
+    }
 
     private fun disconnect() {
         gate?.revoke()
@@ -173,7 +262,14 @@ private class CanvasWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
         disconnect()
-        if (url != documents.currentUrl) view.stopLoading()
+        val expected = documents.currentUrl
+        if (expected == null && url == "about:blank") return
+        if (url != expected) view.stopLoading()
+    }
+
+    override fun onPageFinished(view: WebView, url: String?) {
+        super.onPageFinished(view, url)
+        if (!disposed) onPageFinishedListener?.invoke(view, url)
     }
 
     override fun onPageCommitVisible(view: WebView, url: String?) {

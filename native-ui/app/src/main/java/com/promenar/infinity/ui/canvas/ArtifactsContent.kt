@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Web
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -85,6 +90,9 @@ internal fun ArtifactsContent(
     onClaim: (ArtifactCandidate) -> Unit,
     onIgnore: (ArtifactCandidate) -> Unit,
     modifier: Modifier = Modifier,
+    onClaimAll: () -> Unit = {},
+    onIgnoreAll: () -> Unit = {},
+    batchBusy: Boolean = false,
 ) {
     if (artifacts.isEmpty() && candidates.isEmpty()) {
         LazyColumn(
@@ -100,7 +108,16 @@ internal fun ArtifactsContent(
             modifier = modifier.fillMaxWidth().testTag(UiTags.CANVAS_LIST),
             contentPadding = PaddingValues(top = 14.dp, bottom = InfinitySpacing.XLarge),
         ) {
-            item(key = "candidates") { CandidatesSection(candidates, onClaim, onIgnore) }
+            item(key = "candidates") {
+                CandidatesSection(
+                    candidates = candidates,
+                    onClaim = onClaim,
+                    onIgnore = onIgnore,
+                    onClaimAll = onClaimAll,
+                    onIgnoreAll = onIgnoreAll,
+                    batchBusy = batchBusy,
+                )
+            }
         }
         return
     }
@@ -181,7 +198,14 @@ internal fun ArtifactsContent(
                     )
                 }
                 if (view.showCandidates) item(key = "candidates") {
-                    CandidatesSection(candidates, onClaim, onIgnore)
+                    CandidatesSection(
+                        candidates = candidates,
+                        onClaim = onClaim,
+                        onIgnore = onIgnore,
+                        onClaimAll = onClaimAll,
+                        onIgnoreAll = onIgnoreAll,
+                        batchBusy = batchBusy,
+                    )
                 }
             }
         }
@@ -366,63 +390,131 @@ private fun CandidatesSection(
     candidates: List<ArtifactCandidate>,
     onClaim: (ArtifactCandidate) -> Unit,
     onIgnore: (ArtifactCandidate) -> Unit,
+    onClaimAll: () -> Unit,
+    onIgnoreAll: () -> Unit,
+    batchBusy: Boolean,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = InfinitySpacing.SectionGap)) {
-        Column(Modifier.padding(horizontal = InfinitySpacing.Large + InfinitySpacing.XSmall)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = InfinitySpacing.Large + InfinitySpacing.XSmall,
+                    end = InfinitySpacing.Large,
+                    bottom = InfinitySpacing.Small,
+                ),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        ) {
             Text(
                 text = stringResource(R.string.artifact_candidates_title),
                 style = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() }.padding(bottom = InfinitySpacing.Small),
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = candidates.size.toString(),
+                style = InfinityTypography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Column(
+        Surface(
+            shape = InfinityShapeTokens.Large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = InfinitySpacing.Large)
-                .clip(InfinityShapeTokens.Large)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, InfinityShapeTokens.Large),
+                .padding(horizontal = InfinitySpacing.Large),
         ) {
-            candidates.forEach { candidate ->
-                Row(
+            Column(Modifier.fillMaxWidth()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.XSmall, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small)
-                        .testTag(UiTags.artifactCandidate(candidate.path)),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
                 ) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                    Column(Modifier.weight(1f).padding(start = InfinitySpacing.XSmall)) {
-                        Text(text = candidate.fileName, style = InfinityTypography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            text = candidate.path,
-                            style = InfinityTypography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(
+                                start = InfinitySpacing.Medium,
+                                end = InfinitySpacing.Small,
+                                top = InfinitySpacing.XSmall,
+                                bottom = InfinitySpacing.XSmall,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InfinityPillButton(
+                            text = stringResource(R.string.artifact_candidates_ignore_all),
+                            onClick = onIgnoreAll,
+                            tone = InfinityPillTone.NEUTRAL,
+                            icon = Icons.Rounded.VisibilityOff,
+                            compact = true,
+                            enabled = !batchBusy && candidates.isNotEmpty(),
+                            modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_IGNORE_ALL),
+                        )
+                        InfinityPillButton(
+                            text = stringResource(R.string.artifact_candidates_claim_all),
+                            onClick = onClaimAll,
+                            tone = InfinityPillTone.PRIMARY,
+                            icon = Icons.Rounded.DoneAll,
+                            compact = true,
+                            enabled = !batchBusy && candidates.isNotEmpty(),
+                            modifier = Modifier.testTag(UiTags.ARTIFACT_CANDIDATES_CLAIM_ALL),
                         )
                     }
-                    val ignoreLabel = stringResource(R.string.artifact_candidate_ignore_cd, candidate.fileName)
-                    InfinityPillButton(
-                        text = stringResource(R.string.artifact_candidate_ignore),
-                        onClick = { onIgnore(candidate) },
-                        compact = true,
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                candidates.forEachIndexed { index, candidate ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(horizontal = InfinitySpacing.Medium),
+                        )
+                    }
+                    Row(
                         modifier = Modifier
-                            .semantics { contentDescription = ignoreLabel }
-                            .testTag(UiTags.artifactIgnore(candidate.path)),
-                    )
-                    val claimLabel = stringResource(R.string.artifact_candidate_claim_cd, candidate.fileName)
-                    InfinityPillButton(
-                        text = stringResource(R.string.artifact_candidate_claim),
-                        onClick = { onClaim(candidate) },
-                        tone = InfinityPillTone.PRIMARY,
-                        compact = true,
-                        modifier = Modifier
-                            .padding(end = InfinitySpacing.XSmall)
-                            .semantics { contentDescription = claimLabel }
-                            .testTag(UiTags.artifactClaim(candidate.path)),
-                    )
+                            .fillMaxWidth()
+                            .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.XSmall, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small)
+                            .testTag(UiTags.artifactCandidate(candidate.path)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f).padding(start = InfinitySpacing.XSmall)) {
+                            Text(text = candidate.fileName, style = InfinityTypography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = candidate.path,
+                                style = InfinityTypography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        val ignoreLabel = stringResource(R.string.artifact_candidate_ignore_cd, candidate.fileName)
+                        InfinityPillButton(
+                            text = stringResource(R.string.artifact_candidate_ignore),
+                            onClick = { onIgnore(candidate) },
+                            compact = true,
+                            enabled = !batchBusy,
+                            modifier = Modifier
+                                .semantics { contentDescription = ignoreLabel }
+                                .testTag(UiTags.artifactIgnore(candidate.path)),
+                        )
+                        val claimLabel = stringResource(R.string.artifact_candidate_claim_cd, candidate.fileName)
+                        InfinityPillButton(
+                            text = stringResource(R.string.artifact_candidate_claim),
+                            onClick = { onClaim(candidate) },
+                            tone = InfinityPillTone.PRIMARY,
+                            compact = true,
+                            enabled = !batchBusy,
+                            modifier = Modifier
+                                .padding(end = InfinitySpacing.XSmall)
+                                .semantics { contentDescription = claimLabel }
+                                .testTag(UiTags.artifactClaim(candidate.path)),
+                        )
+                    }
                 }
             }
         }

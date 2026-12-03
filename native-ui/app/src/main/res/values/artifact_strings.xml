@@ -22,12 +22,10 @@
     <string name="artifact_candidate_ignore">Ignore</string>
     <string name="artifact_candidate_claim_cd">Add %1$s as an artifact</string>
     <string name="artifact_candidate_ignore_cd">Ignore %1$s</string>
+    <string name="artifact_candidates_claim_all">Add all</string>
+    <string name="artifact_candidates_ignore_all">Ignore all</string>
+    <string name="artifact_candidates_batch_partial_failed">Completed %1$d, %2$d couldn\'t be processed</string>
     <string name="artifact_action_failed">Couldn\'t complete that: %1$s</string>
-    <plurals name="artifact_turn_candidates">
-        <item quantity="one">%d new file not added</item>
-        <item quantity="other">%d new files not added</item>
-    </plurals>
-    <string name="artifact_turn_candidates_view">View</string>
     <string name="artifact_open_with">Open with another app</string>
     <string name="artifact_no_app">No app can open this file</string>
     <string name="artifact_file_load_error">Couldn\'t read this artifact</string>

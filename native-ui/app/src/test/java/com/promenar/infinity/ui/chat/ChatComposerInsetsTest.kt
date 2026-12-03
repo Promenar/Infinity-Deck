@@ -18,9 +18,18 @@ class ChatComposerInsetsTest {
     fun `未完成首次测量时仍提供安全避让`() {
         val insets = chatComposerInsets(0.dp)
 
-        assertThat(insets.contentBottom).isEqualTo(128.dp)
-        assertThat(insets.streamingOverlap).isEqualTo(160.dp)
-        assertThat(insets.fabBottom).isEqualTo(112.dp)
+        assertThat(insets.contentBottom).isEqualTo(148.dp)
+        assertThat(insets.streamingOverlap).isEqualTo(180.dp)
+        assertThat(insets.fabBottom).isEqualTo(132.dp)
+    }
+
+    @Test
+    fun `未完成首次测量且带运行坞时叠加运行坞估算高度`() {
+        val insets = chatComposerInsets(0.dp, runDockVisible = true)
+
+        assertThat(insets.contentBottom).isEqualTo(196.dp)
+        assertThat(insets.streamingOverlap).isEqualTo(228.dp)
+        assertThat(insets.fabBottom).isEqualTo(180.dp)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.promenar.infinity.data.canvas
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -19,6 +20,132 @@ import org.junit.rules.TemporaryFolder
 
 class FileCanvasStoreTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun `冷启动预览原型只需要首屏且返回稳定的哈希`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FileCanvasStore(folder.root, dispatcher)
+        val prototype = store.createPrototype("s", "原型", listOf(
+            CanvasScreenSource("first", "首屏", "<p>首屏</p>"),
+            CanvasScreenSource("second", "次屏", "<p>次屏</p>"),
+        ), "m")
+        val versionDir = folder.root.walkTopDown().single { it.name == "screens.json" }.parentFile
+        assertThat(File(versionDir, "second.html").delete()).isTrue()
+
+        val restored = FileCanvasStore(folder.root, dispatcher)
+        val preview = restored.readPreviewHtml("s", prototype.metadata.id)
+        assertThat(preview).isEqualTo(CanvasPreviewSnapshot(
+            prototype.metadata, "<p>首屏</p>", 1,
+            "db96075990d77a506f498a1c8555ea68933fd38b2290c88d1225b3093e962909",
+        ))
+        assertThat(File(versionDir, "first.html").delete()).isTrue()
+        assertThat(restored.readPreviewHtml("s", prototype.metadata.id, 1)).isEqualTo(preview)
+        assertCode("STORAGE_ERROR") { FileCanvasStore(folder.root, dispatcher).readPreviewHtml("s", prototype.metadata.id) }
+    }
+
+    @Test fun `页面预览命中缓存且更新淘汰旧版本与删除时失效`() = runTest {
+        val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler), maxVersions = 1)
+        val page = store.create("s", "页面", "旧内容", "m")
+        val id = page.metadata.id
+        val preview = store.readPreviewHtml("s", id)
+        val source = folder.root.walkTopDown().single { it.name == "1.html" }
+        assertThat(source.delete()).isTrue()
+        assertThat(store.readPreviewHtml("s", id)).isEqualTo(preview)
+        source.writeText(page.html)
+
+        val updated = store.update("s", id, html = "新内容")
+        assertThat(store.readPreviewHtml("s", id, 1)).isNull()
+        assertThat(store.readPreviewHtml("s", id)).isEqualTo(
+            CanvasPreviewSnapshot(updated.metadata, updated.html, 2, canvasContentSha256(updated.html)),
+        )
+        store.deleteSession("s")
+        assertThat(store.readPreviewHtml("s", id)).isNull()
+        assertThat(store.cachedMetadata("s")).isEmpty()
+    }
+
+    @Test fun `原型更新后历史预览返回当前元数据且最新预览读取新首屏`() = runTest {
+        val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler))
+        val first = CanvasScreenSource("first", "首屏", "旧首屏")
+        val second = CanvasScreenSource("second", "次屏", "次屏")
+        val prototype = store.createPrototype("s", "原型", listOf(first, second), "m")
+        val id = prototype.metadata.id
+        assertThat(store.readPreviewHtml("s", id)?.html).isEqualTo(first.html)
+
+        val updated = store.updatePrototype("s", id, PrototypeUpdate.ReplaceAll(listOf(second, first)))
+        assertThat(store.readPreviewHtml("s", id)).isEqualTo(
+            CanvasPreviewSnapshot(updated.metadata, second.html, 2, canvasContentSha256(second.html)),
+        )
+        assertThat(store.readPreviewHtml("s", id, 1)).isEqualTo(
+            CanvasPreviewSnapshot(updated.metadata, first.html, 1, canvasContentSha256(first.html)),
+        )
+    }
+
+    @Test fun `预览缓存按访问顺序限制条目数和源码字符数`() = runTest {
+        val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler))
+        suspend fun createPreview(sessionId: String, size: Int): CanvasDocument {
+            val page = store.create(sessionId, "页面", "a".repeat(size), "m")
+            assertThat(store.readPreviewHtml(sessionId, page.metadata.id)?.html?.length).isEqualTo(size)
+            return page
+        }
+        fun deleteSource(page: CanvasDocument) {
+            val source = folder.root.walkTopDown().single { it.name == "1.html" && it.parentFile?.name == page.metadata.id }
+            assertThat(source.delete()).isTrue()
+        }
+
+        val small = List(24) { createPreview("small", 1) }
+        store.readPreviewHtml("small", small[0].metadata.id)
+        createPreview("small", 1)
+        deleteSource(small[0])
+        deleteSource(small[1])
+        assertThat(store.readPreviewHtml("small", small[0].metadata.id)?.html).isEqualTo("a")
+        assertThat(store.readPreviewHtml("small", small[1].metadata.id)).isNull()
+
+        val large = List(6) { createPreview("large", 1_000_000) }
+        store.readPreviewHtml("large", large[0].metadata.id)
+        createPreview("large", 1_000_000)
+        deleteSource(large[0])
+        deleteSource(large[1])
+        assertThat(store.readPreviewHtml("large", large[0].metadata.id)?.html?.length).isEqualTo(1_000_000)
+        assertThat(store.readPreviewHtml("large", large[1].metadata.id)).isNull()
+    }
+
+    @Test fun `元数据缓存区分未加载和空会话并跟随写入`() = runTest {
+        val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler))
+        assertThat(store.cachedMetadata("s")).isNull()
+        assertThat(store.list("s")).isEmpty()
+        assertThat(store.cachedMetadata("s")).isEmpty()
+        val page = store.create("s", "页面", "旧内容", "m")
+        val updated = store.update("s", page.metadata.id, html = "新内容")
+        assertThat(store.cachedMetadata("s")).containsExactly(updated.metadata)
+        assertThat(store.cachedMetadata("other")).isNull()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `一个会话等待工作区写入期间另一会话仍能创建画布`() = runTest {
+        val writing = CompletableDeferred<Unit>()
+        val resumeWrite = CompletableDeferred<Unit>()
+        val workspace = object : CanvasWorkspaceFiles {
+            override suspend fun exists(sessionId: String, path: String) = false
+            override suspend fun read(sessionId: String, path: String, maxBytes: Int): ByteArray? = null
+            override suspend fun write(sessionId: String, path: String, html: String, expectedHash: String?) {
+                if (sessionId == "blocked") {
+                    writing.complete(Unit)
+                    resumeWrite.await()
+                }
+            }
+        }
+        val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler), workspaceFiles = workspace)
+        val blocked = async { store.create("blocked", "画布一", "一", "m") }
+        writing.await()
+        try {
+            val other = async { store.create("other", "画布二", "二", "m") }
+            runCurrent()
+            assertThat(other.isCompleted).isTrue()
+            assertThat(other.await().html).isEqualTo("二")
+        } finally {
+            resumeWrite.complete(Unit)
+        }
+        assertThat(blocked.await().html).isEqualTo("一")
+    }
 
     @Test fun `创建落盘并在新实例恢复源码元数据`() = runTest {
         val store = FileCanvasStore(folder.root, StandardTestDispatcher(testScheduler))

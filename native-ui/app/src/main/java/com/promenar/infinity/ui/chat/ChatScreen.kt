@@ -382,6 +382,8 @@ data class ChatScreenState(
     val portraitDrawerSuspended: Boolean = false,
     /** 当前会话气泡朗读状态（活跃消息 ID 与阶段）。 */
     val readAloudState: ChatReadAloudUiState = ChatReadAloudUiState(),
+    /** 当前路由会话 ID；首帧即确定，先于 [uiState.session] 异步加载完成。 */
+    val sessionId: String? = uiState.session?.id,
 )
 
 data class ChatScreenActions(
@@ -655,12 +657,101 @@ private fun ChatScreenContentBody(
     var resolvingBranchPlan by remember { mutableStateOf<String?>(null) }
     val branchScope = rememberCoroutineScope()
     val collapseFinishedTurns = state.collapseFinishedTurns
+    val activeSessionId = state.sessionId ?: uiState.session?.id
+    val activeInspectorRoot = state.inspectorPages.firstOrNull()
+    val taskPanel = state.taskPanel
+    var hiddenPlanSignature by rememberSaveable(activeSessionId) { mutableStateOf<String?>(null) }
+    var planObservedIncomplete by rememberSaveable(activeSessionId, taskPanel?.planId) {
+        mutableStateOf(false)
+    }
+    val autoHideDelay = completedPlanAutoHideDelay(taskPanel, uiState.isGenerating, planObservedIncomplete)
+    // 打开会话时就已完成的计划不再出现；本次看着完成的计划停留片刻后自动收起。
+    val planBarVisible = isTaskPlanBarVisible(taskPanel, hiddenPlanSignature) && autoHideDelay != 0L
+    // 退场动画期间计划已不再可见，仍用最后一次可见的状态绘制，避免内容瞬间消失。
+    var lastVisiblePlan by remember(activeSessionId) { mutableStateOf<TaskPanelUiState?>(null) }
+    if (taskPanel != null && planBarVisible) lastVisiblePlan = taskPanel
+    LaunchedEffect(taskPanel?.visibilitySignature(), autoHideDelay) {
+        if (taskPanel?.isCompleted == false) planObservedIncomplete = true
+        val delayMs = autoHideDelay?.takeIf { it > 0 } ?: return@LaunchedEffect
+        delay(delayMs)
+        hiddenPlanSignature = taskPanel?.visibilitySignature()
+    }
+    // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进统一任务页签，统计挂在回复下方。
+    var requestedRunTab by remember(activeSessionId) { mutableStateOf<com.promenar.infinity.ui.chat.components.RunDetailTab?>(null) }
+    // 后台任务只有运行详情“后台”页一份列表：宽窗口与竖屏统一打开“任务”页签的后台子页。
+    var handledJobsRequest by remember { mutableIntStateOf(state.backgroundJobsRequest) }
+    LaunchedEffect(state.backgroundJobsRequest) {
+        if (state.backgroundJobsRequest == handledJobsRequest) return@LaunchedEffect
+        handledJobsRequest = state.backgroundJobsRequest
+        requestedRunTab = com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
+        actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
+    }
+    val agentActivity = com.promenar.infinity.ui.chat.components.rememberAgentActivityState(fastTick = activeInspectorRoot == ChatPage.Run)
+    val activitySummary = agentActivity?.summary
+    val boardTitle = state.stateBoard?.board?.title
+    val pendingApprovals = (uiState.approvalRequest?.takeUnless { uiState.isApprovalSubmitting }?.calls?.size?.coerceAtLeast(1) ?: 0) +
+        state.subagentApprovals.size
+    // 本轮用时由运行坞按秒自行刷新，不在这里计时，避免整个会话内容逐秒重组。
+    val turnStartedAt = state.generationStartedAt?.takeIf { uiState.isGenerating }
+    val dock = com.promenar.infinity.ui.chat.components.runDockState(
+        plan = lastVisiblePlan.takeIf { taskPanel != null && planBarVisible },
+        isGenerating = uiState.isGenerating,
+        pendingApprovals = pendingApprovals,
+        runningJobs = activitySummary?.runningJobs ?: 0,
+        enabledSchedules = activitySummary?.enabledSchedules ?: 0,
+        boardTitle = boardTitle,
+        awaitingAnswer = blockingPendingQuestion != null || blockingPendingSecretInput != null,
+        elapsedMillis = null,
+    )
+    var lastDock by remember(activeSessionId) { mutableStateOf(dock) }
+    if (dock != null) lastDock = dock
+    val runDockVisible = dock != null
+    val currentRunDockVisible by rememberUpdatedState(runDockVisible)
 
     val density = LocalDensity.current
-    var composerHeightPx by remember { mutableIntStateOf(0) }
+    val cachedComposerHeightPx = ChatComposerHeightCache.shared.get(
+        hasRunDock = runDockVisible,
+        density = density.density,
+        fontScale = density.fontScale,
+    ) ?: 0
+    var measuredComposerHeightPx by remember { mutableIntStateOf(0) }
+    var measuredForRunDock by remember { mutableStateOf<Boolean?>(null) }
+    val composerHeightPx = when {
+        measuredComposerHeightPx > 0 && measuredForRunDock == runDockVisible -> measuredComposerHeightPx
+        cachedComposerHeightPx > 0 -> cachedComposerHeightPx
+        measuredComposerHeightPx > 0 -> measuredComposerHeightPx
+        else -> 0
+    }
     val currentComposerHeightPx by rememberUpdatedState(composerHeightPx)
     val composerHeight = with(density) { composerHeightPx.toDp() }
-    val composerInsets = chatComposerInsets(composerHeight)
+    val composerInsets = chatComposerInsets(composerHeight, runDockVisible = runDockVisible)
+    val canCacheBaselineComposerHeight =
+        inputText.isEmpty() &&
+            selectedImageUris.isEmpty() &&
+            draftDocuments.isEmpty() &&
+            draftQuotes.isEmpty() &&
+            !state.isImportingDocument &&
+            state.composerQueue.items.isEmpty() &&
+            !slashPaletteVisible &&
+            taskPanel.takeUnless { planBarVisible } == null &&
+            state.postProcessTasks.isEmpty()
+    LaunchedEffect(
+        measuredComposerHeightPx,
+        runDockVisible,
+        canCacheBaselineComposerHeight,
+        density.density,
+        density.fontScale,
+    ) {
+        if (measuredComposerHeightPx <= 0 || !canCacheBaselineComposerHeight) return@LaunchedEffect
+        // 等运行坞与浮岛高度动画稳定后再写入进程级基线缓存，避免记录展开中途帧高度。
+        delay(250L)
+        ChatComposerHeightCache.shared.record(
+            hasRunDock = runDockVisible,
+            heightPx = measuredComposerHeightPx,
+            density = density.density,
+            fontScale = density.fontScale,
+        )
+    }
     val isUserScrolledAway by remember(pipelineGroups.size, uiState.isGenerating) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -736,6 +827,7 @@ private fun ChatScreenContentBody(
 
         val liveComposerInsets = chatComposerInsets(
             with(density) { currentComposerHeightPx.toDp() },
+            runDockVisible = currentRunDockVisible,
         )
         val inputOverlapPx = with(density) { liveComposerInsets.streamingOverlap.roundToPx() }
 
@@ -868,7 +960,10 @@ private fun ChatScreenContentBody(
             if (scrolling || autoFollowEnabled) return@collect
             val layout = listState.layoutInfo
             val overlapPx = with(density) {
-                chatComposerInsets(currentComposerHeightPx.toDp()).streamingOverlap.roundToPx()
+                chatComposerInsets(
+                    currentComposerHeightPx.toDp(),
+                    runDockVisible = currentRunDockVisible,
+                ).streamingOverlap.roundToPx()
             }
             val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == followTargetIndex }
                 ?.let { it.offset + it.size - (layout.viewportEndOffset - overlapPx) }
@@ -948,7 +1043,6 @@ private fun ChatScreenContentBody(
         // 宽窗口（折叠屏内屏、平板）：固定分栏与扩大抽屉；竖屏：同窗口 93% 全高熏黑毛玻璃上滑抽屉。
         // 三形态共享同一份 state.inspectorPages 层级，折叠开合瞬间无缝衔接且零状态丢失。
         val inspectorMode = com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current
-        val activeInspectorRoot = state.inspectorPages.firstOrNull()
         val inspectorRoot = activeInspectorRoot?.takeIf { inspectorMode }
         val portraitDrawerOpen = !inspectorMode && activeInspectorRoot != null && !state.portraitDrawerSuspended
         val toggleInspectorPage: (ChatPage) -> Unit = { page ->
@@ -986,52 +1080,6 @@ private fun ChatScreenContentBody(
             animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
             label = "chat_strip_inset",
         )
-        val taskPanel = state.taskPanel
-        var hiddenPlanSignature by rememberSaveable(uiState.session?.id) { mutableStateOf<String?>(null) }
-        var planObservedIncomplete by rememberSaveable(uiState.session?.id, taskPanel?.planId) {
-            mutableStateOf(false)
-        }
-        val autoHideDelay = completedPlanAutoHideDelay(taskPanel, uiState.isGenerating, planObservedIncomplete)
-        // 打开会话时就已完成的计划不再出现；本次看着完成的计划停留片刻后自动收起。
-        val planBarVisible = isTaskPlanBarVisible(taskPanel, hiddenPlanSignature) && autoHideDelay != 0L
-        // 退场动画期间计划已不再可见，仍用最后一次可见的状态绘制，避免内容瞬间消失。
-        var lastVisiblePlan by remember(uiState.session?.id) { mutableStateOf<TaskPanelUiState?>(null) }
-        if (taskPanel != null && planBarVisible) lastVisiblePlan = taskPanel
-        LaunchedEffect(taskPanel?.visibilitySignature(), autoHideDelay) {
-            if (taskPanel?.isCompleted == false) planObservedIncomplete = true
-            val delayMs = autoHideDelay?.takeIf { it > 0 } ?: return@LaunchedEffect
-            delay(delayMs)
-            hiddenPlanSignature = taskPanel?.visibilitySignature()
-        }
-        // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进统一任务页签，统计挂在回复下方。
-        var requestedRunTab by remember(uiState.session?.id) { mutableStateOf<com.promenar.infinity.ui.chat.components.RunDetailTab?>(null) }
-        // 后台任务只有运行详情“后台”页一份列表：宽窗口与竖屏统一打开“任务”页签的后台子页。
-        var handledJobsRequest by remember { mutableIntStateOf(state.backgroundJobsRequest) }
-        LaunchedEffect(state.backgroundJobsRequest) {
-            if (state.backgroundJobsRequest == handledJobsRequest) return@LaunchedEffect
-            handledJobsRequest = state.backgroundJobsRequest
-            requestedRunTab = com.promenar.infinity.ui.chat.components.RunDetailTab.BACKGROUND
-            actions.onSetInspectorPages(openChatPageRoot(ChatPage.Run))
-        }
-        val agentActivity = com.promenar.infinity.ui.chat.components.rememberAgentActivityState(fastTick = activeInspectorRoot == ChatPage.Run)
-        val activitySummary = agentActivity?.summary
-        val boardTitle = state.stateBoard?.board?.title
-        val pendingApprovals = (uiState.approvalRequest?.takeUnless { uiState.isApprovalSubmitting }?.calls?.size?.coerceAtLeast(1) ?: 0) +
-            state.subagentApprovals.size
-        // 本轮用时由运行坞按秒自行刷新，不在这里计时，避免整个会话内容逐秒重组。
-        val turnStartedAt = state.generationStartedAt?.takeIf { uiState.isGenerating }
-        val dock = com.promenar.infinity.ui.chat.components.runDockState(
-            plan = lastVisiblePlan.takeIf { taskPanel != null && planBarVisible },
-            isGenerating = uiState.isGenerating,
-            pendingApprovals = pendingApprovals,
-            runningJobs = activitySummary?.runningJobs ?: 0,
-            enabledSchedules = activitySummary?.enabledSchedules ?: 0,
-            boardTitle = boardTitle,
-            awaitingAnswer = blockingPendingQuestion != null || blockingPendingSecretInput != null,
-            elapsedMillis = null,
-        )
-        var lastDock by remember(uiState.session?.id) { mutableStateOf(dock) }
-        if (dock != null) lastDock = dock
         val canvasSession = com.promenar.infinity.ui.canvas.LocalCanvasSession.current
         // 侧栏计划区与运行坞同一可见规则：隐藏或自动收起的计划不占侧栏。
         val sidePlan = taskPanel?.takeIf { planBarVisible && it.totalCount > 0 }
@@ -1175,6 +1223,9 @@ private fun ChatScreenContentBody(
                                     onOpen = { artifact -> canvasSession?.openArtifact?.invoke(artifact) },
                                     onClaim = { candidate -> canvasSession?.claimCandidate?.invoke(candidate) },
                                     onIgnore = { candidate -> canvasSession?.ignoreCandidate?.invoke(candidate) },
+                                    onClaimAll = { canvasSession?.claimAllCandidates?.invoke() },
+                                    onIgnoreAll = { canvasSession?.ignoreAllCandidates?.invoke() },
+                                    batchBusy = canvasSession?.batchActionInProgress == true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -1816,7 +1867,10 @@ private fun ChatScreenContentBody(
                     .align(Alignment.BottomCenter)
                     .widthIn(max = InfinitySpacing.ChatMaxWidth)
                     .fillMaxWidth()
-                    .onSizeChanged { composerHeightPx = it.height }
+                    .onSizeChanged {
+                        measuredComposerHeightPx = it.height
+                        measuredForRunDock = currentRunDockVisible
+                    }
                     .onGloballyPositioned { composerTopInRoot = it.boundsInRoot().top }
                     .padding(horizontal = ComposerIslandHorizontalPadding)
                     .padding(bottom = 8.dp)
@@ -1913,6 +1967,7 @@ private fun ChatScreenContentBody(
                             // 运行坞：计划、生成、审批、后台任务与状态面板合成一行，清单收进运行详情，统计挂在回复下方。
                             // 内屏也显示运行坞：点按打开检视器运行页，详情与锁定触摸留在检视器。
                             runDockVisible = dock != null,
+                            runDockSessionKey = activeSessionId,
                             runDock = {
                                 lastDock?.let { shown ->
                                     com.promenar.infinity.ui.chat.components.RunDockRow(
@@ -3767,6 +3822,8 @@ fun ChatInputBar(
     attachmentContent: @Composable () -> Unit = {},
     /** 运行坞是否出现；出现时 [runDock] 作为浮岛顶层，与输入区共用底色、圆角与光效边框。 */
     runDockVisible: Boolean = false,
+    /** 当前会话标识；用于识别进页首帧稳态与会话内实时状态切换，避免打开历史会话时运行坞播放“从 0 顶起”动画。 */
+    runDockSessionKey: Any? = null,
     runDock: @Composable () -> Unit = {},
     /** 运行坞与输入区之间的内容（排队托盘、斜杠命令候选），与输入区共用底色和圆角。 */
     topContent: @Composable ColumnScope.() -> Unit = {},
@@ -3877,8 +3934,35 @@ fun ChatInputBar(
         // 仅在输入框文本区内部使用 animateContentSize，让多行清空与增高平滑过渡。
         Column {
         // 运行坞下沿一排细灯带隔开输入区；点阵波形屏在运行坞这一行的右侧。
-        AnimatedVisibility(
+        // 首帧即有运行坞（命中缓存）或冷启进入会话最初 450ms 内首次非生成态回源到达时，直接瞬时对齐展开初态；
+        // 会话停留期间的实时状态切换（开始生成、审批、任务推进、收起）完整保留丝滑进出过渡。
+        val runDockPolicy = remember(runDockSessionKey) {
+            RunDockEntryTransitionPolicy(
+                enteredAtMs = System.nanoTime() / 1_000_000L,
+                initiallyVisible = runDockVisible,
+            )
+        }
+        val runDockNowMs = System.nanoTime() / 1_000_000L
+        val runDockSnapGeneration = runDockPolicy.previewSnapGeneration(
             visible = runDockVisible,
+            isGenerating = isGenerating,
+            nowMs = runDockNowMs,
+        )
+        SideEffect {
+            runDockPolicy.commit(
+                visible = runDockVisible,
+                isGenerating = isGenerating,
+                nowMs = runDockNowMs,
+            )
+        }
+        val runDockTransitionState = remember(runDockSessionKey, runDockSnapGeneration) {
+            MutableTransitionState(runDockVisible)
+        }
+        SideEffect {
+            runDockTransitionState.targetState = runDockVisible
+        }
+        AnimatedVisibility(
+            visibleState = runDockTransitionState,
             enter = fadeIn(tween(220, delayMillis = 60)) + expandVertically(TaskPanelSizeSpring, expandFrom = Alignment.Bottom),
             exit = fadeOut(tween(160)) + shrinkVertically(TaskPanelSizeSpring, shrinkTowards = Alignment.Bottom),
         ) {
@@ -4481,4 +4565,61 @@ internal fun computeScrollIntoViewDelta(
     if (!preserveTop) return overflow
     val maxTopShift = (itemOffset - viewportStart).coerceAtLeast(0)
     return minOf(overflow, maxTopShift)
+}
+
+/**
+ * 运行坞进页初态对齐策略：
+ * - 首帧即可见（如命中进程级运行坞缓存）：直接保持已展开稳态，不播放从 0 顶起动画；
+ * - 冷启进入会话最初 [initialSnapWindowMs]（默认 450ms）内、非生成中且首次由隐藏变为可见：
+ *   递增 [snapGeneration] 瞬时对齐展开初态，避免异步回源后慢弹簧顶起列表；
+ * - 会话停留期间的任何实时状态变化（开始生成、审批、任务推进、收起再展开）：
+ *   维持当前 [snapGeneration]，完整保留原有进出过渡动效。
+ */
+internal class RunDockEntryTransitionPolicy(
+    private val enteredAtMs: Long,
+    initiallyVisible: Boolean,
+    private val initialSnapWindowMs: Long = RUN_DOCK_INITIAL_SNAP_WINDOW_MS,
+) {
+    var hasSettledInitialAppearance: Boolean = initiallyVisible
+        private set
+    private var lastVisible: Boolean = initiallyVisible
+    var snapGeneration: Int = 0
+        private set
+
+    fun shouldSnap(
+        visible: Boolean,
+        isGenerating: Boolean,
+        nowMs: Long,
+    ): Boolean = !lastVisible &&
+        visible &&
+        !hasSettledInitialAppearance &&
+        !isGenerating &&
+        (nowMs - enteredAtMs) in 0L..initialSnapWindowMs
+
+    fun previewSnapGeneration(
+        visible: Boolean,
+        isGenerating: Boolean,
+        nowMs: Long,
+    ): Int = if (shouldSnap(visible, isGenerating, nowMs)) snapGeneration + 1 else snapGeneration
+
+    fun commit(
+        visible: Boolean,
+        isGenerating: Boolean,
+        nowMs: Long,
+    ): Boolean {
+        if (visible == lastVisible) return false
+        val snapped = shouldSnap(visible, isGenerating, nowMs)
+        lastVisible = visible
+        if (visible) {
+            hasSettledInitialAppearance = true
+        }
+        if (snapped) {
+            snapGeneration++
+        }
+        return snapped
+    }
+
+    companion object {
+        const val RUN_DOCK_INITIAL_SNAP_WINDOW_MS = 450L
+    }
 }

@@ -77,6 +77,17 @@ data class CanvasDocument(
     val screens: List<CanvasScreenSource> = emptyList(),
 )
 
+/** 单页面或原型首屏的预览源码与内容指纹。 */
+data class CanvasPreviewSnapshot(
+    val metadata: CanvasMetadata,
+    val html: String,
+    val version: Int,
+    val contentSha256: String,
+)
+
+/** 计算 HTML 的 UTF-8 字节所对应的小写十六进制 SHA-256。 */
+fun canvasContentSha256(html: String): String = canvasSha256(html.toByteArray(Charsets.UTF_8))
+
 data class CanvasPatch(val find: String, val replace: String)
 
 class CanvasException(val code: String, override val message: String) : Exception(message)
@@ -93,6 +104,14 @@ interface CanvasStore {
         expectedVersion: Int? = null,
     ): CanvasDocument
     suspend fun read(sessionId: String, id: String, version: Int? = null): CanvasDocument?
+
+    /** 读取指定版本的预览，默认使用当前版本。 */
+    suspend fun readPreviewHtml(sessionId: String, id: String, version: Int? = null): CanvasPreviewSnapshot? =
+        read(sessionId, id, version)?.let { CanvasPreviewSnapshot(it.metadata, it.html, it.version, canvasContentSha256(it.html)) }
+
+    /** 返回已经加载到内存的会话画布列表。尚未加载时返回空值。 */
+    fun cachedMetadata(sessionId: String): List<CanvasMetadata>? = null
+
     /** 导入工作区修改；缺失时保留私有版本，未写出或失败时重试同步。 */
     suspend fun syncFromWorkspace(sessionId: String, id: String): CanvasDocument?
     /** 创建原型：1–12 屏，单屏源码不超过 1 MiB、合计不超过 4 MiB；原型不镜像到工作区。 */

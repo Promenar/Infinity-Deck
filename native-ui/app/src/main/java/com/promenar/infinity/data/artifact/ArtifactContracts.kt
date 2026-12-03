@@ -3,6 +3,8 @@ package com.promenar.infinity.data.artifact
 import com.promenar.infinity.data.canvas.CanvasKind
 import com.promenar.infinity.data.canvas.CanvasMetadata
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -68,6 +70,13 @@ data class ArtifactCandidate(
     val changedAt: Long,
 )
 
+/** 批量处理结果。失败条目保留调用方传入的路径及对应错误说明。 */
+data class ArtifactBatchResult(
+    val succeeded: Int,
+    val skipped: Int = 0,
+    val failed: List<Pair<String, String>> = emptyList(),
+)
+
 /**
  * 会话产物：画布（页面、原型）与文件快照（文档、图片、其它）合并成一个列表。
  *
@@ -107,9 +116,47 @@ interface SessionArtifactRepository {
 
     /** 忽略一个候选路径；之后同一路径不再作为候选，直到它被声明或收录。 */
     suspend fun ignoreCandidate(sessionId: String, path: String)
+
+    /** 批量忽略。重复路径只处理一次，已缺失的路径计为跳过。 */
+    suspend fun ignoreCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult =
+        processArtifactBatch(paths) { ignoreCandidate(sessionId, it) }
+
+    /** 批量收录。内容未变化的已收录文件仍计为成功。 */
+    suspend fun claimCandidates(sessionId: String, paths: List<String>): ArtifactBatchResult =
+        processArtifactBatch(paths) { publishFile(sessionId, it, origin = ArtifactOrigin.CLAIMED, messageId = null) }
+
+    /** 返回已加载的合并列表。任一来源尚未加载时返回空值。 */
+    fun cachedArtifacts(sessionId: String): List<ArtifactSummary>? = null
 }
 
 class ArtifactException(val code: String, override val message: String) : Exception(message)
+
+internal suspend fun processArtifactBatch(
+    paths: List<String>,
+    operation: suspend (String) -> Unit,
+): ArtifactBatchResult {
+    var succeeded = 0
+    var skipped = 0
+    val failed = mutableListOf<Pair<String, String>>()
+    for (path in paths.distinct()) {
+        try {
+            operation(path)
+            succeeded++
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ArtifactException) {
+            when (failure.code) {
+                "MISSING", "NOT_FOUND" -> skipped++
+                else -> failed += path to "${failure.code}：${failure.message}"
+            }
+        } catch (_: IOException) {
+            failed += path to "STORAGE_ERROR：快照文件读写失败。"
+        } catch (_: Exception) {
+            failed += path to "处理工作区文件失败。"
+        }
+    }
+    return ArtifactBatchResult(succeeded, skipped, failed)
+}
 
 val CanvasKind.artifactKind: ArtifactKind
     get() = when (this) {
