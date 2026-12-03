@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.6-beta] - 2026-12-03
+
+- **修复产物页分组标题与数字计数垂直未对齐（[ArtifactsContent.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/ArtifactsContent.kt)）**：
+  - 抽取统一 `ArtifactSectionTitleRow` 同时承接各产物分类分组头（原型、页面、文档、图片、其它）与「工作区新文件 · 未收录」标题行，将原 `Alignment.Bottom` + `bodySmall` 调整为与同页顶栏 `InfinityPanelTabs` 一致的 `Alignment.CenterVertically` + `6.dp` 间距 + `labelMedium`（`tnum` 等宽数字），并为标题补充 `weight(1f, fill = false)` 防止极窄屏挤压计数，同步刷新 `CanvasScreenshotTest` 中英文参考基线。
+
 ## [0.89.5-beta] - 2026-12-03
 
 - **会话产物预览与进页性能架构级优化（[CanvasThumbnailPipeline.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasThumbnailPipeline.kt)、[CanvasComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasComponents.kt)、[CanvasWebView.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasWebView.kt)、[CanvasDocumentSession.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/CanvasDocumentSession.kt)、[FileCanvasStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/canvas/FileCanvasStore.kt)、[RichContentWebView.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/RichContentWebView.kt)、[RichContentWebViewPool.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/RichContentWebViewPool.kt)、[MainActivity.kt](native-ui/app/src/main/java/com/promenar/infinity/MainActivity.kt)）**：

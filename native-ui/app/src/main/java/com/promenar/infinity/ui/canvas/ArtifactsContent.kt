@@ -281,22 +281,48 @@ internal fun artifactMeta(artifact: ArtifactSummary): String {
 }
 
 @Composable
-private fun SectionHeader(title: String, detail: String) {
+private fun ArtifactSectionTitleRow(
+    title: String,
+    count: String,
+    titleColor: Color,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = InfinitySpacing.Large + InfinitySpacing.XSmall, end = InfinitySpacing.Large, top = InfinitySpacing.Large, bottom = InfinitySpacing.Small),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = title,
             style = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
+            color = titleColor,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .semantics { heading() },
         )
-        Text(text = detail, style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = count,
+            style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
+}
+
+@Composable
+private fun SectionHeader(title: String, detail: String) {
+    ArtifactSectionTitleRow(
+        title = title,
+        count = detail,
+        titleColor = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(
+            start = InfinitySpacing.Large + InfinitySpacing.XSmall,
+            end = InfinitySpacing.Large,
+            top = InfinitySpacing.Large,
+            bottom = InfinitySpacing.Small,
+        ),
+    )
 }
 
 @Composable
@@ -395,29 +421,16 @@ private fun CandidatesSection(
     batchBusy: Boolean,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = InfinitySpacing.SectionGap)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = InfinitySpacing.Large + InfinitySpacing.XSmall,
-                    end = InfinitySpacing.Large,
-                    bottom = InfinitySpacing.Small,
-                ),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        ) {
-            Text(
-                text = stringResource(R.string.artifact_candidates_title),
-                style = InfinityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = candidates.size.toString(),
-                style = InfinityTypography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        ArtifactSectionTitleRow(
+            title = stringResource(R.string.artifact_candidates_title),
+            count = candidates.size.toString(),
+            titleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(
+                start = InfinitySpacing.Large + InfinitySpacing.XSmall,
+                end = InfinitySpacing.Large,
+                bottom = InfinitySpacing.Small,
+            ),
+        )
         Surface(
             shape = InfinityShapeTokens.Large,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
