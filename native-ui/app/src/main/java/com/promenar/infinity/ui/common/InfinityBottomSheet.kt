@@ -4,7 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
@@ -78,14 +80,20 @@ internal val INFINITY_SHEET_DRAG_HANDLE_HEIGHT = 32.dp
 /**
  * 计算窄屏/外屏底部面板在内容槽中应占用的高度：
  * 保持 `ModalBottomSheet` 外层接收真实全屏高度约束，避免 `draggableAnchors` 把 `Expanded` 锚点算成 0（顶对齐悬空），
- * 再由内容槽扣减底部系统栏与拖动条高度，使整个面板表面精准占窗口高度的 [INFINITY_LARGE_SHEET_HEIGHT_FRACTION] 且严丝合缝贴底。
+ * 再由内容槽扣减静态顶部安全留空（至少不小于状态栏高度 [topInsetDp]）、底部系统栏与拖动条高度，
+ * 使整个面板表面精准占窗口高度的 [INFINITY_LARGE_SHEET_HEIGHT_FRACTION] 且在矮屏/横屏下亦安全避开状态栏，
+ * 从而彻底摆脱 `ModalBottomSheet` 依赖 `sheetState.offset` 动态增减顶部 inset 引发的锚点振荡死循环。
  */
 internal fun infinityNarrowSheetContentHeight(
     windowHeightDp: Dp,
     bottomInsetDp: Dp,
     dragHandleHeightDp: Dp = INFINITY_SHEET_DRAG_HANDLE_HEIGHT,
-): Dp = (windowHeightDp * INFINITY_LARGE_SHEET_HEIGHT_FRACTION - bottomInsetDp - dragHandleHeightDp)
-    .coerceAtLeast(160.dp)
+    topInsetDp: Dp = 0.dp,
+): Dp {
+    val minTopClearance = maxOf(windowHeightDp * (1f - INFINITY_LARGE_SHEET_HEIGHT_FRACTION), topInsetDp)
+    return (windowHeightDp - minTopClearance - bottomInsetDp - dragHandleHeightDp)
+        .coerceAtLeast(160.dp)
+}
 
 /**
  * 全站统一的上滑面板外壳：同一形状、底色与拖动条，始终直接完全展开（不停在半屏）。
@@ -172,9 +180,16 @@ fun InfinityModalSheet(
     } else {
         LocalConfiguration.current.screenHeightDp.dp
     }
-    val bottomInsetDp = with(density) { BottomSheetDefaults.windowInsets.getBottom(this).toDp() }
-    val narrowContentMaxHeight = infinityNarrowSheetContentHeight(windowHeightDp, bottomInsetDp)
+    val sheetWindowInsets = BottomSheetDefaults.windowInsets
+    val topInsetDp = with(density) { sheetWindowInsets.getTop(this).toDp() }
+    val bottomInsetDp = with(density) { sheetWindowInsets.getBottom(this).toDp() }
+    val narrowContentMaxHeight = infinityNarrowSheetContentHeight(
+        windowHeightDp = windowHeightDp,
+        bottomInsetDp = bottomInsetDp,
+        topInsetDp = topInsetDp,
+    )
     val sheetTopCorner = if (obsidian) 24.dp else 28.dp
+    val boundaryNestedScroll = remember { SheetBoundaryNestedScrollConnection() }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier
@@ -185,6 +200,10 @@ fun InfinityModalSheet(
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = InfinityPureBlack.copy(alpha = if (dark && obsidian) 0.60f else if (dark) 0.48f else 0.32f),
+        // 仅保留静态底部系统栏留白：顶部状态栏留空已由 infinityNarrowSheetContentHeight 静态扣除，
+        // 避免 ModalBottomSheet 的 consumeWindowInsets(top = sheetState.offset) 在快速上滑弹簧弹冲越过状态栏时
+        // 动态改变 sheetSize.height → 重算 DraggableAnchors → restartable 反复重放原始上滑初速度导致无限上下抖动。
+        contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Bottom) },
         properties = properties,
         dragHandle = {
             Box(
@@ -212,7 +231,11 @@ fun InfinityModalSheet(
             LocalInfinityOverlayDismiss provides if (properties.shouldDismissOnBackPress) onDismissRequest else null,
         ) {
             InfinityWindowBackScope {
-                val handoff = if (contentDragsSheet) Modifier else Modifier.nestedScroll(NoSheetHandoff)
+                val handoff = if (contentDragsSheet) {
+                    Modifier.nestedScroll(boundaryNestedScroll)
+                } else {
+                    Modifier.nestedScroll(NoSheetHandoff)
+                }
                 when (height) {
                     InfinitySheetHeight.Large -> Column(
                         Modifier
@@ -235,10 +258,48 @@ fun InfinityModalSheet(
 }
 
 /** 吞掉内容滚动剩下的纵向位移与惯性，使面板只响应从不滚动区域开始的拖动。 */
-private object NoSheetHandoff : NestedScrollConnection {
+internal object NoSheetHandoff : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset(0f, available.y)
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(0f, available.y)
+}
+
+/**
+ * 在允许内容顶部下拉关闭（`contentDragsSheet = true`）时守卫 [ModalBottomSheet] 的边界交接：
+ * 允许列表在顶部被用户主动下拉关闭面板，但拦截向上的残余上滑/惯性及未曾拉动面板时的触底/触顶残余惯性，
+ * 防止已完全展开的面板被向上猛拽弹跳或向下误颠簸。
+ */
+internal class SheetBoundaryNestedScrollConnection : NestedScrollConnection {
+    private var sheetPulledDown = false
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        if (consumed.y < 0f && source == NestedScrollSource.UserInput) {
+            // 内容列表已开始向上推进，说明外层面板必定已回到 Expanded 顶锚点。
+            sheetPulledDown = false
+        }
+        if (available.y < 0f) {
+            return Offset(0f, available.y)
+        }
+        if (available.y > 0f && source == NestedScrollSource.UserInput) {
+            sheetPulledDown = true
+            return Offset.Zero
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val wasPulledDown = sheetPulledDown
+        sheetPulledDown = false
+        return if (!wasPulledDown || available.y < 0f) {
+            Velocity(0f, available.y)
+        } else {
+            Velocity.Zero
+        }
+    }
 }
 
 /** 宽窗口判定与会话检视器一致：宽不小于 600dp 且高不小于 480dp。 */

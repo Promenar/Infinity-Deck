@@ -86,6 +86,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
@@ -135,6 +136,7 @@ import com.promenar.infinity.ui.common.OpenRouterOAuthFailureKind
 import com.promenar.infinity.ui.common.OpenRouterOAuthUiState
 import com.promenar.infinity.ui.common.ProviderPresetBadgeChip
 import com.promenar.infinity.ui.common.brandAccentColor
+import com.promenar.infinity.ui.common.isMulticolorBrandDrawable
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.openExternalBrowserUrl
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
@@ -1540,7 +1542,7 @@ internal fun ProviderPresetIcon(preset: ProviderPreset, selected: Boolean, tileS
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                tint = tint,
+                tint = if (isMulticolorBrandDrawable(iconRes)) Color.Unspecified else tint,
                 modifier = Modifier.size(tileSize * 0.54f),
             )
         } else {

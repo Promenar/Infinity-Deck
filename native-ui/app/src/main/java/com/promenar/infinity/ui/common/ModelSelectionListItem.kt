@@ -107,6 +107,7 @@ fun ModelSelectionListItem(
         Box {
             ModelBrandTile(
                 modelId = model.remoteModelId,
+                secondarySource = model.displayName,
                 size = 30.dp,
             )
             networkBadge?.let { badge ->

@@ -114,12 +114,17 @@ object ModelBrandResolver {
 
 /** 同步矢量 Drawable 映射：避免异步图片加载延迟导致列表或预览显示白块或首字回退。 */
 @DrawableRes
-internal fun localBrandDrawableRes(brand: String, rawSource: String? = null): Int? = when (brand) {
+internal fun localBrandDrawableRes(
+    brand: String,
+    rawSource: String? = null,
+    secondarySource: String? = null,
+): Int? = when (brand) {
     "openai" -> R.drawable.ic_provider_openai
     "anthropic" -> R.drawable.ic_provider_anthropic
     "google" -> {
-        val lower = rawSource?.lowercase().orEmpty()
-        if (rawSource == null || "gemini" in lower) {
+        val primaryLower = rawSource?.lowercase().orEmpty()
+        val secondaryLower = secondarySource?.lowercase().orEmpty()
+        if ((rawSource == null && secondarySource == null) || "gemini" in primaryLower || "gemini" in secondaryLower) {
             R.drawable.ic_provider_gemini
         } else {
             R.drawable.ic_provider_google
@@ -146,11 +151,15 @@ internal fun localBrandDrawableRes(brand: String, rawSource: String? = null): In
     else -> null
 }
 
+/** 自带多色渐变的品牌矢量资源，绘制时默认保持原色（`Color.Unspecified`）而非叠加单色 tint。 */
+internal fun isMulticolorBrandDrawable(@DrawableRes resId: Int): Boolean =
+    resId == R.drawable.ic_provider_gemini
+
 /** 品牌对应的辨识强调色（委托主题色表集中定义）。 */
 internal fun brandAccentColor(brand: String?): Color? = infinityBrandAccentColor(brand)
 
 /**
- * 模型品牌图标：优先同步渲染矢量资源并配以品牌强调色；
+ * 模型品牌图标：优先同步渲染矢量资源并配以品牌强调色（多色矢量保留原色）；
  * 未内置矢量资源时回退到 assets/model_brands/ SVG，仍失败时显示通用芯片图标。
  */
 @Composable
@@ -162,11 +171,16 @@ fun ModelBrandIcon(
     tintOverride: Color? = null,
     brandOverride: String? = null,
     fallbackIcon: ImageVector = Icons.Rounded.Memory,
+    secondarySource: String? = null,
 ) {
-    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId)
-    val localRes = brand?.let { localBrandDrawableRes(it, modelId) }
+    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
+    val localRes = brand?.let { localBrandDrawableRes(it, modelId, secondarySource) }
     if (localRes != null) {
-        val tint = tintOverride ?: brandAccentColor(brand) ?: fallbackTint
+        val tint = when {
+            tintOverride != null -> tintOverride
+            isMulticolorBrandDrawable(localRes) -> Color.Unspecified
+            else -> brandAccentColor(brand) ?: fallbackTint
+        }
         Icon(
             painter = painterResource(localRes),
             contentDescription = contentDescription,
@@ -212,9 +226,10 @@ fun ModelBrandTile(
     brandOverride: String? = null,
     fallbackIcon: ImageVector = Icons.Rounded.Memory,
     withHairlineBorder: Boolean = false,
+    secondarySource: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId)
+    val brand = brandOverride ?: ModelBrandResolver.brandKey(modelId, secondarySource)
     val accent = brandAccentColor(brand)
     val container = accent?.copy(alpha = if (withHairlineBorder) 0.12f else 0.14f)
         ?: scheme.surfaceContainerHighest.copy(alpha = if (withHairlineBorder) 0.85f else 0.65f)
@@ -233,6 +248,7 @@ fun ModelBrandTile(
             fallbackTint = accent ?: scheme.onSurfaceVariant,
             brandOverride = brand,
             fallbackIcon = fallbackIcon,
+            secondarySource = secondarySource,
         )
     }
 }

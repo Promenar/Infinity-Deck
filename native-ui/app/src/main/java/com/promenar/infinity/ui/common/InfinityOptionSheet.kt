@@ -55,7 +55,7 @@ internal fun InfinityOptionIconBadge(
             drawableRes != null -> Icon(
                 painter = painterResource(drawableRes),
                 contentDescription = null,
-                tint = tintColor,
+                tint = if (!destructive && isMulticolorBrandDrawable(drawableRes)) Color.Unspecified else tintColor,
                 modifier = Modifier.size(18.dp),
             )
             icon != null -> Icon(

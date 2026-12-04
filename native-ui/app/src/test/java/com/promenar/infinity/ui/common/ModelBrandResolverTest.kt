@@ -1,8 +1,12 @@
 package com.promenar.infinity.ui.common
 
 import com.promenar.infinity.R
+import java.nio.file.Files
+import java.nio.file.Path
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 审计打磨：模型 ID → 品牌 Logo 资产键映射。 */
@@ -78,6 +82,32 @@ class ModelBrandResolverTest {
             R.drawable.ic_provider_google,
             localBrandDrawableRes("google", "Vertex AI"),
         )
+        assertEquals(
+            R.drawable.ic_provider_gemini,
+            localBrandDrawableRes("google", "google::extra_custom_id", "Gemini 3.5 Flash"),
+        )
+        assertEquals(
+            R.drawable.ic_provider_google,
+            localBrandDrawableRes("google", "gemma-4-31b-it", "Gemma 4 31B IT"),
+        )
+    }
+
+    @Test
+    fun `gemini icon uses multicolor vector drawable without monochrome tint override`() {
+        assertTrue(isMulticolorBrandDrawable(R.drawable.ic_provider_gemini))
+        assertFalse(isMulticolorBrandDrawable(R.drawable.ic_provider_google))
+        assertFalse(isMulticolorBrandDrawable(R.drawable.ic_provider_openai))
+        assertFalse(isMulticolorBrandDrawable(R.drawable.ic_provider_anthropic))
+
+        val moduleRoot = Path.of(System.getProperty("user.dir") ?: ".").let { root ->
+            if (Files.isDirectory(root.resolve("src/main"))) root else root.resolve("app")
+        }
+        val geminiXml = Files.readString(moduleRoot.resolve("src/main/res/drawable/ic_provider_gemini.xml"))
+        assertTrue(geminiXml.contains("aapt:attr"))
+        assertTrue(geminiXml.contains("#FF3186FF"))
+        assertTrue(geminiXml.contains("#FF08B962"))
+        assertTrue(geminiXml.contains("#FFF94543"))
+        assertTrue(geminiXml.contains("#FFFABC12"))
     }
 
     @Test

@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.7-beta] - 2026-12-04
+
+- **根治会话模型选择面板等底部上滑面板快速上滑陷入循环上下抖动（[InfinityBottomSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt)、[InfinityBottomSheetContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/InfinityBottomSheetContractTest.kt)）**：
+  - 将窄屏顶部状态栏安全留空 `topInsetDp` 静态并入 `infinityNarrowSheetContentHeight`，并将 `ModalBottomSheet` 的 `contentWindowInsets` 显式收口为仅静态底部 `WindowInsetsSides.Bottom`，彻底切断 `sheetState.offset` 弹冲越过状态栏时动态改变 `sheetSize.height` → 重算 `DraggableAnchors` → `AnchoredDraggableState.animateTo` 反复重放原始负向初速度的无限振荡死循环；
+  - 新增 `SheetBoundaryNestedScrollConnection` 拦截内容区触底向上残余滑动/惯性及未下拉面板时的列表甩顶/甩底残余惯性，消除整块面板被向上猛拽弹跳与误颠簸，同时完整保留列表顶部主动下拉关闭与 `NoSheetHandoff` 锁定契约。
+- **升级全站 Gemini 家族模型与提供商图标为官方四色四芒星（[ic_provider_gemini.xml](native-ui/app/src/main/res/drawable/ic_provider_gemini.xml)、[ModelBrand.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/ModelBrand.kt)、[InfinityOptionSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityOptionSheet.kt)、[ProviderFormScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderFormScreen.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[ModelSelectionListItem.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/ModelSelectionListItem.kt)）**：
+  - 将 `ic_provider_gemini.xml` 升级为纯矢量四色渐变四芒星（Google 蓝 `#3186FF` / 绿 `#08B962` / 红 `#F94543` / 黄 `#FABC12`），并在 `ModelBrandIcon`、`ProviderPresetIcon`、`InfinityOptionIconBadge` 对多色品牌矢量放行 `Color.Unspecified`；
+  - 为 `ModelBrandIcon` / `ModelBrandTile` 增加 `secondarySource` 兜底识别，确保会话输入栏胶囊与模型列表在自定义 `extra_*` Gemini 模型下同样正确展示四色四芒星（`Gemma` 等非 Gemini Google 模型保持 Google `G` 标识）；同步刷新 `ChatComposerBatch2ScreenshotTest` 27 张基线与 2 条 Linux 覆盖。
+
 ## [0.89.6-beta] - 2026-12-03
 
 - **修复产物页分组标题与数字计数垂直未对齐（[ArtifactsContent.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/canvas/ArtifactsContent.kt)）**：

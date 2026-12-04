@@ -153,12 +153,12 @@
       "linux_sha256": "0c79eac23fe1bafee7b53253a96c2166793a19b8ad71c5337e8ea6777a11af1f"
     },
     "com/promenar/infinity/ui/chat/ChatComposerBatch2ScreenshotTestKt/chatComposerTaskBatch2Preview_输入任务状态 深中411_4d9cbec6_0.png": {
-      "base_sha256": "3a156a2e8a80f438875c04bc1f1b03789d95b65574e315ecabf7bef3e4b4dd08",
-      "linux_sha256": "3a156a2e8a80f438875c04bc1f1b03789d95b65574e315ecabf7bef3e4b4dd08"
+      "base_sha256": "d58c01cd2ac375fcd6b950e9d2785e4f10ae0600116d7b685a194d94d1c501e5",
+      "linux_sha256": "d58c01cd2ac375fcd6b950e9d2785e4f10ae0600116d7b685a194d94d1c501e5"
     },
     "com/promenar/infinity/ui/chat/ChatComposerBatch2ScreenshotTestKt/chatPageEmptyBatch2Preview_会话空态 深中411_14dfa456_0.png": {
-      "base_sha256": "2483434201dfae5c36de00954a2aa343654f8b27323f0594851f6a46b02bc181",
-      "linux_sha256": "2483434201dfae5c36de00954a2aa343654f8b27323f0594851f6a46b02bc181"
+      "base_sha256": "d4a5c5846a4769c9c8f147ce1e1b7163e5f05f3121670dbd440c07f61906a705",
+      "linux_sha256": "d4a5c5846a4769c9c8f147ce1e1b7163e5f05f3121670dbd440c07f61906a705"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2ExpandedToolsDarkPreview_工具展开 长参数与结果_b449bf94_0.png": {
       "base_sha256": "7967ff7e16e43d4baa54533e72c7dd8ec806f86b15ba7818284971d469e6ffb8",

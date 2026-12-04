@@ -2535,7 +2535,12 @@ internal fun ChatModelSelector(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ModelBrandIcon(modelId = modelId, modifier = Modifier.size(16.dp), fallbackTint = MaterialTheme.colorScheme.onSurfaceVariant)
+            ModelBrandIcon(
+                modelId = modelId,
+                secondarySource = modelName,
+                modifier = Modifier.size(16.dp),
+                fallbackTint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 text = modelName.ifBlank { stringResource(R.string.chat_model_placeholder) },
                 style = MaterialTheme.typography.labelLarge,
