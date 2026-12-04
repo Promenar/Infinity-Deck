@@ -22,12 +22,12 @@ import com.promenar.infinity.ui.common.motion.MobiusProjector
 import com.promenar.infinity.ui.common.motion.MotionPalette
 import com.promenar.infinity.ui.common.motion.beadLevel
 import com.promenar.infinity.ui.common.motion.motionHash
+import com.promenar.infinity.ui.common.motion.pow14
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.pow
 import kotlin.math.sin
 
 /** 灯珠变形在两帧之间保留的状态。 */
@@ -85,11 +85,16 @@ internal fun LedMorphWordmark(
             val py = pointer?.root?.get(1)?.let { (it - origin[1]) / density } ?: Float.NaN
             val tapped = scene.gesture.update(px, py, time, delta)
             if (mask == null) return@Canvas
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.saveLayerAlpha(0f, 0f, size.width, size.height, (255 * dim).toInt())
+            if (dim >= 0.999f) {
+                // 全不透明稳态直接绘制到目标画布，避免每帧分配全屏离屏 FBO 与 Vulkan 显存。
                 drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale)
-                native.restore()
+            } else {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.saveLayerAlpha(0f, 0f, size.width, size.height, (255 * dim).toInt())
+                    drawLedMorph(scene, mask, centerY, time, delta, tapped, palette, particleScale)
+                    native.restore()
+                }
             }
         }
     }
@@ -115,6 +120,16 @@ private fun DrawScope.drawLedMorph(scene: LedMorphScene, mask: WordmarkMask, cen
     val view = mobiusView(scene.projector, scene.gesture, centerY, t)
     val offsetY = centerY - mask.centerY
     val flashSlot = floor(t * 18)
+    val wordBandPhase = scene.bandClock * 2.2f
+    val cosWordBand = cos(wordBandPhase)
+    val sinWordBand = sin(wordBandPhase)
+    val ringBandPhase = scene.bandClock * 1.6f
+    val cosRingBand = cos(ringBandPhase)
+    val sinRingBand = sin(ringBandPhase)
+    val swirlPhase = t * 0.8f
+    val cosSwirl = cos(swirlPhase)
+    val sinSwirl = sin(swirlPhase)
+    val halfWidth = view.halfWidth
     val p = scene.point
     scene.beads.reset()
     for (i in 0 until beads.count) {
@@ -128,26 +143,46 @@ private fun DrawScope.drawLedMorph(scene: LedMorphScene, mask: WordmarkMask, cen
         var bead = 0f
         if (e < 1f) {
             val dw = beads.dw[i]
-            val band = (0.5f + 0.5f * sin(wx / k * 0.048f - scene.bandClock * 2.2f)).pow(14)
+            val bandWave = beads.sinWordBand[i] * cosWordBand - beads.cosWordBand[i] * sinWordBand
+            val band = pow14(0.5f + 0.5f * bandWave)
             level = beadLevel(id, t, band, 0.2f) * (0.6f + 0.4f * dw)
             bead = (0.7f + 0.8f * dw) * k
         }
-        val fly = sin(Math.PI.toFloat() * e)
+        val fly = if (e > 0f && e < 1f) sin(Math.PI.toFloat() * e) else 0f
         if (e > 0f) {
-            val u = beads.ringU[i]
-            view.project(u, beads.ringV[i] * view.halfWidth, p, 0.6f)
-            val swirl = fly * 14 * k
-            val angle = beads.angle[i] + t * 0.8f
-            x = wx + (p[0] - wx) * e + cos(angle) * swirl
-            y = wy + (p[1] - wy) * e + sin(angle) * swirl
-            val band = (0.5f + 0.5f * sin(2 * u - scene.bandClock * 1.6f)).pow(14)
+            val su = beads.sinU[i]
+            val cu = beads.cosU[i]
+            view.projectPrecomputed(
+                sinU = su,
+                cosU = cu,
+                sinHalfU = beads.sinHalfU[i],
+                cosHalfU = beads.cosHalfU[i],
+                unitTx = beads.unitTx[i],
+                unitTy = beads.unitTy[i],
+                v = beads.ringV[i] * halfWidth,
+                out = p,
+                spread = 0.6f,
+            )
+            if (fly > 0f) {
+                val swirl = fly * 14f * k
+                val cosA = beads.cosAngle[i] * cosSwirl - beads.sinAngle[i] * sinSwirl
+                val sinA = beads.sinAngle[i] * cosSwirl + beads.cosAngle[i] * sinSwirl
+                x = wx + (p[0] - wx) * e + cosA * swirl
+                y = wy + (p[1] - wy) * e + sinA * swirl
+            } else {
+                x = p[0]
+                y = p[1]
+            }
+            val sin2U = 2f * su * cu
+            val cos2U = cu * cu - su * su
+            val band = pow14(0.5f + 0.5f * (sin2U * cosRingBand - cos2U * sinRingBand))
             val ringLevel = beadLevel(id, t, band) * (0.35f + 0.65f * p[2])
             val ringBead = (0.8f + 0.9f * p[2]) * k
             level += (ringLevel - level) * e
             bead += (ringBead - bead) * e
         }
         if (fly > 0.05f && motionHash(id.toFloat(), flashSlot) > 0.82f) level = maxOf(level, 0.55f * fly)
-        scene.beads.dot(if (level > 0.5f && motionHash(id.toFloat(), 4.4f) < 0.06f) 1 else 0, level, x, y, bead, bead * 1.8f)
+        scene.beads.dot(if (level > 0.5f && beads.amber[i]) 1 else 0, level, x, y, bead, bead * 1.8f)
     }
     flushLedBeads(scene.beads, palette)
 }

@@ -633,13 +633,17 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
     suspend fun estimateContextUsage(sessionId: String): com.promenar.infinity.data.generation.ContextUsageEstimate =
-        sessionExecutionGate.withNewSessionAdmission(sessionId) {
-            generationRunnerFactory.createRuntime(sessionId, "context-estimate").estimateContext(sessionId)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            sessionExecutionGate.withNewSessionAdmission(sessionId) {
+                generationRunnerFactory.createRuntime(sessionId, "context-estimate").estimateContext(sessionId)
+            }
         }
     suspend fun estimateDraftDocumentBudget(sessionId: String, text: String,
         documents: List<com.promenar.infinity.data.model.MessageDocumentAttachment>): com.promenar.infinity.data.generation.DraftDocumentBudget =
-        sessionExecutionGate.withNewSessionAdmission(sessionId) {
-            generationRunnerFactory.createRuntime(sessionId, "draft-budget").estimateDraftDocumentBudget(sessionId, text, documents)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            sessionExecutionGate.withNewSessionAdmission(sessionId) {
+                generationRunnerFactory.createRuntime(sessionId, "draft-budget").estimateDraftDocumentBudget(sessionId, text, documents)
+            }
         }
 
     /** 外部文档查看器送往会话输入框的附件，由前台聊天页取走。 */

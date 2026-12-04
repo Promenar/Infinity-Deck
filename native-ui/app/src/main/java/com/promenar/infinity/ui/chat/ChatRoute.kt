@@ -306,9 +306,13 @@ private fun ChatRouteBody(
         runModeCheckpoint = check?.let { com.promenar.infinity.ui.chat.runmode.initialStage(it) }
         runModeChecked = true
     }
-    val runModeBadge = runModeStatus?.takeIf { linuxSupported }?.let { status ->
-        com.promenar.infinity.ui.chat.runmode.RunModeBadge(status.mode,
-            unavailable = status.check is com.promenar.infinity.data.session.SessionRunModeCheck.EnvironmentUnavailable)
+    val runModeBadge = remember(runModeStatus, linuxSupported) {
+        runModeStatus?.takeIf { linuxSupported }?.let { status ->
+            com.promenar.infinity.ui.chat.runmode.RunModeBadge(
+                status.mode,
+                unavailable = status.check is com.promenar.infinity.data.session.SessionRunModeCheck.EnvironmentUnavailable,
+            )
+        }
     }
     // 顶栏状态行的工作区：进入会话、切换工作区与每轮生成结束时解析一次；解析失败时不显示。
     var workspaceRefresh by remember(sessionId) { mutableStateOf(0) }
@@ -502,7 +506,7 @@ private fun ChatRouteBody(
         onOpenDefaultModels = onOpenDefaultModels,
     )
     var selectedImageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    val selectedImageUris = selectedImageUriStrings.map(Uri::parse)
+    val selectedImageUris = remember(selectedImageUriStrings) { selectedImageUriStrings.map(Uri::parse) }
     // 画板：打开的对象与完成后替换的输入框图片下标（null 表示追加）。
     val imageAnnotationAvailable by chatViewModel.imageAnnotationAvailable.collectAsStateWithLifecycle()
     var annotationTarget by rememberSaveable(stateSaver = com.promenar.infinity.ui.annotation.AnnotationTargetSaver) {
@@ -543,13 +547,13 @@ private fun ChatRouteBody(
     val persistedLastInspectorRoot = remember(sessionId) {
         application.chatInspectorPreferenceStore.lastRootToken(sessionId)
     }
-    val chatPages = restoreChatPages(chatPagesToken)
+    val chatPages = remember(chatPagesToken) { restoreChatPages(chatPagesToken) }
     // 二级页面由检视器还是整页承载，以会话宿主自身的宽度为准：内屏三列的会话列虽在宽窗口里，自身仍是窄窗口。
     var paneInspector by remember { mutableStateOf(wideWindow) }
     // 远程面板请求打开后台任务列表的次数，交给会话页打开运行详情的“后台”页。
     var backgroundJobsRequest by remember(sessionId) { mutableIntStateOf(0) }
     // 窄窗口整页与检视器“文件”“Git”页签共用的层级；收起时仍按最后的层级渲染，退场动画期间内容不消失。
-    val pageStack = chatPageStack(chatPages, paneInspector)
+    val pageStack = remember(chatPages, paneInspector) { chatPageStack(chatPages, paneInspector) }
     var lastPageStack by remember { mutableStateOf(pageStack) }
     SideEffect { if (pageStack.isNotEmpty()) lastPageStack = pageStack }
     val shownChatPages = pageStack.ifEmpty { lastPageStack }
@@ -950,11 +954,26 @@ private fun ChatRouteBody(
         },
         primaryWorkspaceId = uiState.session?.workspaceId,
     ) {
-    // 从系统授权页返回时重新读取精确闹钟权限，授权入口随之消失。
-    var exactAlarmGranted by remember { mutableStateOf(com.promenar.infinity.background.schedule.canScheduleExact(context)) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        exactAlarmGranted = com.promenar.infinity.background.schedule.canScheduleExact(context)
-        onPauseOrDispose { }
+    // 从系统授权页返回时在 IO 线程异步读取精确闹钟权限，避免进入会话首帧同步执行双次系统 Binder IPC。
+    val exactAlarmAvailable = com.promenar.infinity.distribution.DistributionCapabilities.exactAlarmAvailable
+    var exactAlarmGranted by remember(exactAlarmAvailable) {
+        mutableStateOf(if (exactAlarmAvailable) ChatExactAlarmCache.initial() else false)
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(exactAlarmAvailable) {
+        val refreshJob = if (exactAlarmAvailable) {
+            scope.launch {
+                val granted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.promenar.infinity.background.schedule.canScheduleExact(application)
+                }
+                ChatExactAlarmCache.update(granted)
+                exactAlarmGranted = granted
+            }
+        } else {
+            null
+        }
+        onPauseOrDispose {
+            refreshJob?.cancel()
+        }
     }
     var jobLogReference by remember(sessionId) { mutableStateOf<String?>(null) }
     jobLogReference?.let { reference ->
@@ -1036,18 +1055,26 @@ private fun ChatRouteBody(
         pane = {},
     ) {
     val hostInspector = com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current
-    val effectiveChatPages = if (
-        hostInspector &&
-        !wideInspectorRestored &&
-        chatPagesToken.isEmpty() &&
-        persistedWideInspectorToken.isNotEmpty()
+    val effectiveChatPages = remember(
+        hostInspector,
+        wideInspectorRestored,
+        chatPagesToken,
+        persistedWideInspectorToken,
+        chatPages,
     ) {
-        restoreChatPages(persistedWideInspectorToken)
-    } else {
-        chatPages
+        if (
+            hostInspector &&
+            !wideInspectorRestored &&
+            chatPagesToken.isEmpty() &&
+            persistedWideInspectorToken.isNotEmpty()
+        ) {
+            restoreChatPages(persistedWideInspectorToken)
+        } else {
+            chatPages
+        }
     }
     SideEffect {
-        paneInspector = hostInspector
+        if (paneInspector != hostInspector) paneInspector = hostInspector
         if (hostInspector && !wideInspectorRestored) {
             wideInspectorRestored = true
             if (chatPagesToken.isEmpty() && persistedWideInspectorToken.isNotEmpty()) {
@@ -1070,6 +1097,39 @@ private fun ChatRouteBody(
             branchPlanTitle = branchPlanJson?.let(::branchPlanTitleOf),
         )
     }
+    val currentOpenChatPage by rememberUpdatedState(openChatPage)
+    val openBrowserFromLocal = remember { { currentOpenChatPage(ChatPage.Browser) } }
+    val chatBrowserAccess = remember(browserState, openBrowserFromLocal) {
+        ChatBrowserAccess(browserState, openBrowserFromLocal)
+    }
+    val imageAnnotationLauncher: ((String) -> Unit)? = remember(imageAnnotationAvailable) {
+        if (imageAnnotationAvailable) {
+            { path: String ->
+                annotationTarget = com.promenar.infinity.ui.annotation.AnnotationTarget.WorkspaceImage(path)
+                annotationReplaceIndex = null
+            }
+        } else {
+            null
+        }
+    }
+    val selectedImageAnnotationKinds = remember(selectedImageUriStrings, selectedImageAnnotations) {
+        selectedImageUriStrings.map { selectedImageAnnotations[it]?.kind }
+    }
+    val resolvedExecutionMode = remember(uiState.session?.options?.toolsEnabled, uiState.session?.executionMode) {
+        uiState.session?.takeIf { it.options.toolsEnabled }?.let { session ->
+            com.promenar.infinity.ui.common.ExecutionMode.valueOf(
+                com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(session.executionMode).name,
+            )
+        }
+    }
+    val chatMotionPaused = activeOverlay != null ||
+        pickingWorkspace ||
+        showRunModePicker ||
+        showAgentReach ||
+        showStartupIssues ||
+        showSecretGitHubLogin ||
+        annotationTarget != null ||
+        runModeCheckpoint != null
     androidx.compose.runtime.CompositionLocalProvider(
         LocalChatPopoverAnchors provides popoverAnchors,
         LocalToolLiveOutput provides application.toolLiveOutputStore,
@@ -1078,15 +1138,10 @@ private fun ChatRouteBody(
         LocalSubagentControls provides application.subagentControls,
         LocalBranchAccess provides branchAccess,
         com.promenar.infinity.ui.chat.components.LocalAgentActivity provides agentActivity,
-        LocalChatBrowser provides ChatBrowserAccess(browserState) { openChatPage(ChatPage.Browser) },
-        com.promenar.infinity.ui.annotation.LocalImageAnnotationLauncher provides if (imageAnnotationAvailable) {
-            { path: String ->
-                annotationTarget = com.promenar.infinity.ui.annotation.AnnotationTarget.WorkspaceImage(path)
-                annotationReplaceIndex = null
-            }
-        } else {
-            null
-        },
+        LocalChatBrowser provides chatBrowserAccess,
+        com.promenar.infinity.ui.annotation.LocalImageAnnotationLauncher provides imageAnnotationLauncher,
+        com.promenar.infinity.ui.common.motion.LocalMotionPaused provides
+            (chatMotionPaused || com.promenar.infinity.ui.common.motion.LocalMotionPaused.current),
     ) {
         val launchBranch: (String, com.promenar.infinity.data.session.EditedUserMessagePayload?) -> Unit = { messageId, editedUser ->
             scope.launch {
@@ -1129,7 +1184,7 @@ private fun ChatRouteBody(
                 generationPhase = generationPhase,
                 tailnetWait = tailnetWait,
                 selectedImageUris = selectedImageUris,
-                selectedImageAnnotationKinds = selectedImageUriStrings.map { selectedImageAnnotations[it]?.kind },
+                selectedImageAnnotationKinds = selectedImageAnnotationKinds,
                 draftDocuments = draftDocuments,
                 draftDocumentBudget = draftDocumentBudget,
                 draftQuotes = draftQuotes,
@@ -1154,11 +1209,7 @@ private fun ChatRouteBody(
                 startupWritePaused = startupWritePaused,
                 runMode = runModeBadge,
                 workspace = workspaceStatus,
-                executionMode = uiState.session?.takeIf { it.options.toolsEnabled }?.let { session ->
-                    com.promenar.infinity.ui.common.ExecutionMode.valueOf(
-                        com.promenar.infinity.domain.model.ExecutionModeCodec.parseOrWorkspace(session.executionMode).name,
-                    )
-                },
+                executionMode = resolvedExecutionMode,
                 timedGrants = timedGrants,
                 inspectorPages = effectiveChatPages,
                 initialLastInspectorRoot = persistedLastInspectorRoot,
@@ -1413,13 +1464,16 @@ private fun ChatRouteBody(
         )
     }
     // 导出面板始终在场：面板关闭时也负责 /export <格式> 的保存与分享流程。
+    val exportableMessageCount = remember(uiState.messages) {
+        uiState.messages.count {
+            it.role == com.promenar.infinity.data.model.MessageRole.USER || it.role == com.promenar.infinity.data.model.MessageRole.ASSISTANT
+        }
+    }
     com.promenar.infinity.ui.chat.export.SessionExportHost(
         viewModel = sessionExportViewModel,
         show = activeOverlay == ChatOverlay.ExportSession,
         sessionTitle = uiState.session?.title ?: stringResource(R.string.chat_title_new),
-        messageCount = uiState.messages.count {
-            it.role == com.promenar.infinity.data.model.MessageRole.USER || it.role == com.promenar.infinity.data.model.MessageRole.ASSISTANT
-        },
+        messageCount = exportableMessageCount,
         onDismiss = { if (activeOverlay == ChatOverlay.ExportSession) activeOverlayToken = null },
         showFeedback = showCommandFeedback,
     )
@@ -1747,5 +1801,22 @@ internal class IncrementalWorkspaceChangesIndex(
     companion object {
         const val DEFAULT_MAX_ENTRIES = 512
         val shared = IncrementalWorkspaceChangesIndex()
+    }
+}
+
+/** 缓存最近一次精确闹钟授权探测结果，避免进入会话首帧在主线程同步执行系统 Binder IPC。 */
+internal object ChatExactAlarmCache {
+    @Volatile
+    private var cached: Boolean? = null
+
+    fun initial(): Boolean = cached ?: false
+
+    fun update(granted: Boolean) {
+        cached = granted
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTesting() {
+        cached = null
     }
 }

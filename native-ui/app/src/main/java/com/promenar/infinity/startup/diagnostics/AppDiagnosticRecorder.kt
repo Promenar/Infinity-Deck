@@ -43,7 +43,6 @@ class AppDiagnosticRecorder(
     private val maxTotalBytes: Long = maxTotalBytes
     private val maxFileBytes: Long = maxFileBytes
     private val ioDispatcher: CoroutineDispatcher = ioDispatcher
-    private val managedName = Regex("events-([0-9]{20})\\.jsonl")
     private val checkpoint: Path = File(directory, "sequence").toPath()
     private val pendingCheckpoint: Path = File(directory, "sequence.pending").toPath()
     private var reservation: Long? = null
@@ -72,7 +71,7 @@ class AppDiagnosticRecorder(
         val files = managedFiles()
         val durableReservation = readReservation()
         if (reservation != durableReservation) {
-            lastSequence = maxOf(durableReservation, scan(files).lastOrNull()?.seq ?: 0)
+            lastSequence = maxOf(durableReservation, scanMaxSequence(files))
             val last = files.lastOrNull()
             appendableShard = last?.takeIf { it.length() in 1..maxFileBytes && endsWithNewline(it) }
             reservation = durableReservation
@@ -171,7 +170,7 @@ class AppDiagnosticRecorder(
         }
     }
 
-    internal suspend fun latestSeq(): Long = snapshot().lastOrNull()?.seq ?: 0
+    internal suspend fun latestSeq(): Long = readShards(::scanMaxSequence) ?: 0
 
     suspend fun recent(): String = recentText(snapshot())
 
@@ -236,14 +235,27 @@ class AppDiagnosticRecorder(
     }
 
     private fun managedFiles(): List<File> = directory.listFiles().orEmpty().filter {
-        managedName.matches(it.name) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+        parseShardNumber(it.name) != null && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
     }.sortedBy(File::getName)
 
     private fun newShard(sequence: Long) =
         File(directory, "events-${sequence.toString().padStart(20, '0')}.jsonl")
 
-    private fun shardNumber(file: File): Long =
-        managedName.matchEntire(file.name)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+    private fun shardNumber(file: File): Long = parseShardNumber(file.name) ?: 0
+
+    /** 零分配解析受管分片名 `events-<20位数字>.jsonl`，避免每次写入反复执行正则匹配。 */
+    private fun parseShardNumber(name: String): Long? {
+        if (name.length != SHARD_NAME_LENGTH || !name.startsWith("events-") || !name.endsWith(".jsonl")) return null
+        var value = 0L
+        for (i in 7 until 27) {
+            val c = name[i]
+            if (c !in '0'..'9') return null
+            val digit = c - '0'
+            if (value > (Long.MAX_VALUE - digit) / 10L) return null
+            value = value * 10L + digit
+        }
+        return value
+    }
 
     private fun endsWithNewline(file: File): Boolean =
         FileChannel.open(file.toPath(), StandardOpenOption.READ, NOFOLLOW_LINKS).use { channel ->
@@ -277,6 +289,35 @@ class AppDiagnosticRecorder(
             fields = JsonObject(record.fields.filterKeys { it == "sessionId" }),
             exception = compactError?.copy(summary = "[内容已隐藏]"),
         )).also { check(it.size <= maxFileBytes) { "单条诊断记录超过容量" } }
+    }
+
+    /** 仅提取合法记录的最大单调序号，避免冷启动初始化与 latestSeq 触发整份历史日志脱敏。 */
+    private suspend fun scanMaxSequence(files: List<File>): Long {
+        val context = coroutineContext
+        var previous = 0L
+        files.filter { it.length() <= maxFileBytes }.forEach { file ->
+            val shard = shardNumber(file)
+            Files.newInputStream(file.toPath(), StandardOpenOption.READ, NOFOLLOW_LINKS)
+                .bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEachIndexed { index, line ->
+                        context.ensureActive()
+                        val seq = decodeSequence(line, shard) { index } ?: return@forEachIndexed
+                        if (seq > previous) previous = seq
+                    }
+                }
+        }
+        return previous
+    }
+
+    private fun decodeSequence(line: String, shard: Long, lineIndex: () -> Int): Long? {
+        val current = runCatching { diagnosticJson.decodeFromString<UnifiedDiagnosticRecord>(line) }.getOrNull()
+        if (current != null && current.schemaVersion == 2 && current.seq > 0) {
+            return current.seq.takeIf { current.event == "app.exception" || DiagnosticRedactor.isStructuredEvent(current.event) }
+        }
+        val legacy = runCatching { diagnosticJson.decodeFromString<DiagnosticEvent>(line) }.getOrNull() ?: return null
+        val index = lineIndex()
+        if (shard !in 1..Long.MAX_VALUE / LEGACY_SEQ_STRIDE || index >= LEGACY_SEQ_STRIDE) return null
+        return (shard - 1) * LEGACY_SEQ_STRIDE + index + 1
     }
 
     private suspend fun scan(files: List<File>): List<UnifiedDiagnosticRecord> {
@@ -323,6 +364,7 @@ class AppDiagnosticRecorder(
         const val MAX_SHARDS = 8
         const val SEQ_BLOCK = 128L
         const val LEGACY_SEQ_STRIDE = 1_000_000L
+        const val SHARD_NAME_LENGTH = 33
     }
 }
 

@@ -229,4 +229,31 @@ class AppDiagnosticRecorderTest {
         recorder.export(output, "private-issue-body")
         assertThat(output.toString(Charsets.UTF_8.name())).doesNotContain("private-")
     }
+
+    @Test
+    fun `冷启动恢复最大序号忽略非法分片文件名并持续递增`() = runTest {
+        val directory = temporaryFolder.newFolder()
+        val first = AppDiagnosticRecorder(directory, maxTotalBytes = 4_096, maxFileBytes = 512)
+        repeat(5) { idx ->
+            first.record(UnifiedDiagnosticRecord(timestampMs = idx.toLong(), event = "generation.completed",
+                fields = kotlinx.serialization.json.buildJsonObject {
+                    put("sessionId", kotlinx.serialization.json.JsonPrimitive("session-$idx"))
+                }))
+        }
+        // 放入畸形文件名与溢出数字分片名，确认不会干扰受管分片识别。
+        File(directory, "events-short.jsonl").writeText("ignored\n")
+        File(directory, "events-99999999999999999999.jsonl").writeText("ignored\n")
+        File(directory, "events-0000000000000000000a.jsonl").writeText("ignored\n")
+
+        val reopened = AppDiagnosticRecorder(directory, maxTotalBytes = 4_096, maxFileBytes = 512)
+        assertThat(reopened.latestSeq()).isEqualTo(5L)
+        reopened.record(UnifiedDiagnosticRecord(timestampMs = 99L, event = "generation.completed",
+            fields = kotlinx.serialization.json.buildJsonObject {
+                put("sessionId", kotlinx.serialization.json.JsonPrimitive("session-next"))
+            }))
+        // 冷启动按预留序号块（SEQ_BLOCK=128）跳段分配，保证不重用前实例可能已导出的序号。
+        assertThat(reopened.latestSeq()).isEqualTo(129L)
+        assertThat(reopened.readRecentEvents(limit = 1).single().fields["sessionId"].toString())
+            .isEqualTo("\"session-next\"")
+    }
 }

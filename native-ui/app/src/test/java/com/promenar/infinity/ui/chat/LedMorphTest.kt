@@ -4,7 +4,11 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.ui.chat.LedMorphTimeline.Stage
 import com.promenar.infinity.ui.common.motion.MobiusProjector
 import com.promenar.infinity.ui.common.motion.Tau
+import com.promenar.infinity.ui.common.motion.motionHash
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
+import kotlin.math.sin
 import org.junit.Test
 
 class LedMorphTest {
@@ -109,6 +113,55 @@ class LedMorphTest {
         val rightWord = beads.wordX.indices.maxBy { beads.wordX[it] }
         assertThat(ringX[leftWord]).isEqualTo(ringX.min())
         assertThat(ringX[rightWord]).isEqualTo(ringX.max())
+    }
+
+    @Test
+    fun `灯珠变形预计算三角与切线分量和原投影等价误差小于 1e-4`() {
+        val columns = 60
+        val density = 3f
+        val radius = 360f
+        val beads = buildLedMorphBeads(testMask(), width = 900f, density = density, columns = columns, radius = radius)
+        val projector = MobiusProjector().configure(radius = radius, cx = 450f, cy = 300f, yaw = 0.25f, pitch = 0.82f, burst = 0.4f)
+        val expected = FloatArray(3)
+        val actual = FloatArray(3)
+        for (i in 0 until beads.count) {
+            val u = beads.ringU[i]
+            val v = beads.ringV[i] * projector.halfWidth
+            projector.project(u, v, expected, 0.6f)
+            projector.projectPrecomputed(
+                sinU = beads.sinU[i],
+                cosU = beads.cosU[i],
+                sinHalfU = beads.sinHalfU[i],
+                cosHalfU = beads.cosHalfU[i],
+                unitTx = beads.unitTx[i],
+                unitTy = beads.unitTy[i],
+                v = v,
+                out = actual,
+                spread = 0.6f,
+            )
+            assertThat(actual[0]).isWithin(1e-4f).of(expected[0])
+            assertThat(actual[1]).isWithin(1e-4f).of(expected[1])
+            assertThat(actual[2]).isWithin(1e-4f).of(expected[2])
+
+            val wordBandPhase = beads.wordX[i] / density * 0.048f
+            assertThat(beads.sinWordBand[i]).isWithin(1e-5f).of(sin(wordBandPhase))
+            assertThat(beads.cosWordBand[i]).isWithin(1e-5f).of(cos(wordBandPhase))
+            assertThat(beads.sinAngle[i]).isWithin(1e-5f).of(sin(beads.angle[i]))
+            assertThat(beads.cosAngle[i]).isWithin(1e-5f).of(cos(beads.angle[i]))
+            assertThat(beads.amber[i]).isEqualTo(motionHash(beads.id[i].toFloat(), 4.4f) < 0.06f)
+        }
+    }
+
+    @Test
+    fun `easeInOutCubic 与三次幂公式等价且两端精确`() {
+        assertThat(easeInOutCubic(0f)).isEqualTo(0f)
+        assertThat(easeInOutCubic(0.5f)).isEqualTo(0.5f)
+        assertThat(easeInOutCubic(1f)).isEqualTo(1f)
+        for (i in 0..100) {
+            val x = i / 100f
+            val expected = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+            assertThat(easeInOutCubic(x)).isWithin(1e-6f).of(expected)
+        }
     }
 
     @Test

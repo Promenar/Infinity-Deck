@@ -197,25 +197,23 @@ object DiagnosticRedactor {
         "backup_operation_failed" to keys("phase error reason causes"),
     )
     private val correlationFields = keys("sessionId messageId callId traceId taskId targetId")
-    private val projectedReference = Regex("~ref-[0-9a-f]{32}")
     private val numericFields = keys(
         "httpStatus firstTokenMs elapsedMs retryAfterSec attempt exitCode maxRuntimeMinutes elapsed_ms duration_ms decode_ms " +
             "audio_ms monotonicMs chars index calls rounds lag_ms max_backlog_ms hotword_count points segments " +
             "start_audio_ms segment_end_ms first_output_ms errno handle_errno path_errno component_count component_index peakMemoryMb",
     )
     private val booleanFields = keys("sessionHeaderInjected timedOut retryable discarded delivered deleted path_attempted same_directory beam_search background stoppedByUser killedExternally memoryPressureCancelled forkEnosys")
-    private val plainCredential = Regex("(?:[0-9]{10,}|[A-Za-z0-9_]{32,})")
     private val plainPathName = Regex("""[^/\\\s]{1,100}\.[A-Za-z0-9]{1,12}""")
     private val safeLedgerErrors = setOf(
         "用户拒绝工具执行", "目标授权无效", "工具执行失败", "工具调用预检失败", "工具执行已拒绝。",
     )
-    private val label = Regex("[A-Za-z0-9_.:@+>/~-]{1,160}")
     private val credential = Regex(
         """(?i)(?:\b(?:bearer|basic)\s+\S|(?<![A-Za-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|eyJ[A-Za-z0-9_-]+\.)[A-Za-z0-9_./-]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:[?&#]|\b)(?:[\w-]*(?:token|password|secret|api[_-]?key)|authorization|cookie|credential|signature)\s*[:=]|(?<!:)[^:@\s/]+:[^:@\s/]+@[A-Za-z0-9.-]+|://)""",
     )
-    private val headerName = Regex("[A-Za-z][A-Za-z0-9-]{0,63}")
+    private val credentialKeyNeedles = arrayOf(
+        "token", "password", "secret", "key", "authorization", "cookie", "credential", "signature",
+    )
     private val structuralKeys = keys("depth offset limit startLine endLine")
-    private val traceMode = Regex("[A-Za-z][A-Za-z0-9_-]{0,31}")
     private val sensitiveArgNames = mapOf(
         "authorization" to "authorization", "cookie" to "cookie", "apikey" to "apiKey",
         "token" to "token", "accesstoken" to "accessToken", "refreshtoken" to "refreshToken",
@@ -245,7 +243,7 @@ object DiagnosticRedactor {
                     if (projected) resolveReference(value.content) else correlationId(value.content),
                 )
                 key == "sessionHeaderName" -> JsonPrimitive(
-                    safeLabel(value.content)?.takeIf(headerName::matches) ?: "[omitted]",
+                    safeLabel(value.content)?.takeIf(::isHeaderName) ?: "[omitted]",
                 )
                 else -> JsonPrimitive(safeLabel(value.content) ?: "[omitted]")
             }
@@ -261,18 +259,125 @@ object DiagnosticRedactor {
         else -> value in 0..1_000_000_000_000L
     }
 
-    internal fun isReference(value: String): Boolean = projectedReference.matches(value)
+    internal fun isReference(value: String): Boolean {
+        if (value.length != 37 || !value.startsWith("~ref-")) return false
+        for (i in 5 until 37) {
+            val c = value[i]
+            if (c !in '0'..'9' && c !in 'a'..'f') return false
+        }
+        return true
+    }
 
     internal fun resolveReference(value: String): String = if (isReference(value)) value else correlationId(value)
 
     internal fun correlationId(value: String): String =
         safeLabel(value)?.takeUnless { it.startsWith("~ref-") } ?: "~" + referenceFor(value, 16)
 
-    internal fun safeLabel(value: String): String? =
-        value.takeIf {
-            label.matches(it) && !it.startsWith('/') && !credential.containsMatchIn(it) &&
-                !plainCredential.matches(it) && SensitiveDataRedactor.redactSecretsOnly(it) == it
-        }?.let(SensitiveDataRedactor::redactMessage)?.takeIf(label::matches)
+    internal fun safeLabel(value: String): String? {
+        if (!isLabel(value) || value[0] == '/' || containsCredential(value) || isPlainCredential(value)) return null
+        if (SensitiveDataRedactor.redactSecretsOnly(value) != value) return null
+        val redacted = SensitiveDataRedactor.redactMessage(value)
+        return if (redacted === value || isLabel(redacted)) redacted else null
+    }
+
+    private fun isLabel(value: String): Boolean {
+        val len = value.length
+        if (len !in 1..160) return false
+        for (i in 0 until len) {
+            val c = value[i]
+            val valid = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+                c == '_' || c == '.' || c == ':' || c == '@' || c == '+' ||
+                c == '>' || c == '/' || c == '~' || c == '-'
+            if (!valid) return false
+        }
+        return true
+    }
+
+    private fun isPlainCredential(value: String): Boolean {
+        val len = value.length
+        if (len < 10) return false
+        var allDigits = true
+        for (i in 0 until len) {
+            val c = value[i]
+            if (c in '0'..'9') continue
+            allDigits = false
+            if (len < 32 || (c !in 'A'..'Z' && c !in 'a'..'z' && c != '_')) return false
+        }
+        return allDigits || len >= 32
+    }
+
+    private fun isHeaderName(value: String): Boolean {
+        val len = value.length
+        if (len !in 1..64) return false
+        val first = value[0]
+        if (first !in 'A'..'Z' && first !in 'a'..'z') return false
+        for (i in 1 until len) {
+            val c = value[i]
+            if (c !in 'A'..'Z' && c !in 'a'..'z' && c !in '0'..'9' && c != '-') return false
+        }
+        return true
+    }
+
+    private fun isTraceMode(value: String): Boolean {
+        val len = value.length
+        if (len !in 1..32) return false
+        val first = value[0]
+        if (first !in 'A'..'Z' && first !in 'a'..'z') return false
+        for (i in 1 until len) {
+            val c = value[i]
+            if (c !in 'A'..'Z' && c !in 'a'..'z' && c !in '0'..'9' && c != '_' && c != '-') return false
+        }
+        return true
+    }
+
+    /** 对 credential 的 6 个不区分大小写分支做零分配必要条件预检，完全等价无漏检。 */
+    private fun containsCredential(value: String): Boolean {
+        if (!mayContainCredential(value)) return false
+        return credential.containsMatchIn(value)
+    }
+
+    private fun mayContainCredential(value: String): Boolean {
+        if (value.length < 3) return false
+        var hasColon = false
+        var hasEquals = false
+        var hasAt = false
+        var hasWhitespace = false
+        var dashRun = 0
+        var hasFiveDashes = false
+        for (i in value.indices) {
+            val c = value[i]
+            when (c) {
+                ':' -> hasColon = true
+                '=' -> hasEquals = true
+                '@' -> hasAt = true
+            }
+            if (c == '-') {
+                dashRun++
+                if (dashRun == 5) hasFiveDashes = true
+            } else {
+                dashRun = 0
+            }
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C' || (c.code >= 0x7F && c.isWhitespace())) {
+                hasWhitespace = true
+            }
+        }
+        if (hasColon) {
+            if (value.indexOf("://") >= 0) return true
+            if (hasAt) return true
+        }
+        if ((hasColon || hasEquals) && SensitiveDataRedactor.containsAnyAsciiIgnoreCase(value, credentialKeyNeedles)) {
+            return true
+        }
+        if (hasWhitespace && value.length >= 7 &&
+            (SensitiveDataRedactor.containsAsciiIgnoreCase(value, "bearer") || SensitiveDataRedactor.containsAsciiIgnoreCase(value, "basic"))
+        ) {
+            return true
+        }
+        if (hasFiveDashes && value.length >= 26 && SensitiveDataRedactor.containsAsciiIgnoreCase(value, "-----begin")) {
+            return true
+        }
+        return SensitiveDataRedactor.mayContainPrefixedSecret(value)
+    }
 
     internal fun toolArgumentSummary(arguments: JsonObject): JsonObject = buildJsonObject {
         for ((key, value) in arguments) {
@@ -281,7 +386,7 @@ object DiagnosticRedactor {
                 sensitiveKey != null -> put(sensitiveKey, "[omitted]")
                 key == "path" && value is JsonPrimitive && value.isString -> put(key, safePath(value.content))
                 key == "mode" && value is JsonPrimitive && value.isString ->
-                    put(key, safeLabel(value.content)?.takeIf(traceMode::matches) ?: "[omitted]")
+                    put(key, safeLabel(value.content)?.takeIf(::isTraceMode) ?: "[omitted]")
                 key in structuralKeys && value is JsonPrimitive ->
                     value.content.toLongOrNull()?.let { put(key, it) }
             }
@@ -304,13 +409,13 @@ object DiagnosticRedactor {
 
     private fun safePath(path: String): String {
         if (path.length > 16_384 || path.any { it.isISOControl() || it in "?#" } ||
-            credential.containsMatchIn(path) ||
+            containsCredential(path) ||
             SensitiveDataRedactor.isSensitivePath(path) || SensitiveDataRedactor.redactSecretsOnly(path) != path
         ) return "[omitted]"
         if (path !in setOf(".", "..") && '/' !in path && '\\' !in path && !plainPathName.matches(path)) {
             return "[omitted]"
         }
-        if (path.split('/', '\\').any { plainCredential.matches(it.substringBeforeLast('.')) }) return "[omitted]"
+        if (path.split('/', '\\').any { isPlainCredential(it.substringBeforeLast('.')) }) return "[omitted]"
         val redacted = SensitiveDataRedactor.redactMessage(path)
         return redacted.substring(0, redacted.offsetByCodePoints(0, minOf(160, redacted.codePointCount(0, redacted.length))))
     }
@@ -428,9 +533,9 @@ object DiagnosticRedactor {
 
     private fun safeFrame(clazz: String, method: String, source: String?, line: Int): String? {
         if (clazz.length > 200 || !className.matches(clazz) || !methodName.matches(method) ||
-            credential.containsMatchIn(clazz) || credential.containsMatchIn(method)
+            containsCredential(clazz) || containsCredential(method)
         ) return null
-        val safeSource = source?.takeIf { sourceName.matches(it) && !credential.containsMatchIn(it) } ?: "<source>"
+        val safeSource = source?.takeIf { sourceName.matches(it) && !containsCredential(it) } ?: "<source>"
         return "$clazz.$method($safeSource:${line.coerceAtLeast(0)})"
     }
 }

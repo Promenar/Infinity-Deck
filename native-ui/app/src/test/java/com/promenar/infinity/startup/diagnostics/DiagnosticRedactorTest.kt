@@ -168,5 +168,42 @@ class DiagnosticRedactorTest {
         assertThat(ended["stdout"]).isNull()
     }
 
+    @Test
+    fun `快速预检保持safeLabel与引用格式判定精确无漏放行`() {
+        // 合法高频结构化标签。
+        listOf(
+            "prepare_ms", "first_byte_ms", "first_text_ms", "openai",
+            "provider::model", "END_TURN", "x-opencode-session", "session-1",
+            "550e8400-e29b-41d4-a716-44665544abcd", "gpt-4.1-mini",
+        ).forEach { value ->
+            assertThat(DiagnosticRedactor.safeLabel(value)).isEqualTo(value)
+        }
+
+        // 凭据、纯长数字（含 UUID 末段 12 位纯数字）、32 位不透明串、斜杠开头路径与非法字符必须被拒绝。
+        listOf(
+            "",
+            "/etc/passwd",
+            "sk-live-secret",
+            "GHP_mixed_token",
+            "https://example.invalid/v1",
+            "user:pass@example.invalid",
+            "api_key=abc",
+            "token:abc",
+            "1234567890",
+            "550e8400-e29b-41d4-a716-446655440000",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345",
+            "contains space",
+            "a".repeat(161),
+        ).forEach { value ->
+            assertThat(DiagnosticRedactor.safeLabel(value)).isNull()
+        }
+
+        // 引用格式精确校验。
+        assertThat(DiagnosticRedactor.isReference("~ref-0123456789abcdef0123456789abcdef")).isTrue()
+        assertThat(DiagnosticRedactor.isReference("~ref-0123456789ABCDEF0123456789abcdef")).isFalse()
+        assertThat(DiagnosticRedactor.isReference("~ref-0123456789abcdef")).isFalse()
+        assertThat(DiagnosticRedactor.isReference("ref-0123456789abcdef0123456789abcdef")).isFalse()
+    }
+
     private fun identityMismatch() = SecurityException("工作区根身份与数据库认领不一致")
 }

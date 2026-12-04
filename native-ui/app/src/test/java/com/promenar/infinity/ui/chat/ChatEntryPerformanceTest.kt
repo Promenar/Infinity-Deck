@@ -172,6 +172,47 @@ class ChatEntryPerformanceTest {
         assertThat(latePolicy.snapGeneration).isEqualTo(0)
     }
 
+    @Test
+    fun `ChatExactAlarmCache 缓存授权状态避免会话首帧同步Binder并支持重置`() {
+        ChatExactAlarmCache.resetForTesting()
+        try {
+            assertThat(ChatExactAlarmCache.initial()).isFalse()
+            ChatExactAlarmCache.update(true)
+            assertThat(ChatExactAlarmCache.initial()).isTrue()
+            ChatExactAlarmCache.update(false)
+            assertThat(ChatExactAlarmCache.initial()).isFalse()
+        } finally {
+            ChatExactAlarmCache.resetForTesting()
+        }
+    }
+
+    @Test
+    fun `会话进入消除首帧staticCompositionLocal重置且基线配置文件完整声明核心热点`() {
+        val moduleRoot = java.io.File(System.getProperty("user.dir") ?: ".").let { root ->
+            if (root.resolve("src/main").isDirectory) root else root.resolve("app")
+        }
+        val route = moduleRoot.resolve("src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt").readText()
+        val screen = moduleRoot.resolve("src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt").readText()
+        val baselineProfile = moduleRoot.resolve("src/main/baseline-prof.txt")
+
+        assertThat(route).doesNotContain("mutableStateOf(com.promenar.infinity.background.schedule.canScheduleExact(context))")
+        assertThat(route).contains("ChatExactAlarmCache.initial()")
+        assertThat(route).contains("val chatBrowserAccess = remember(browserState, openBrowserFromLocal)")
+        assertThat(route).contains("val imageAnnotationLauncher: ((String) -> Unit)? = remember(imageAnnotationAvailable)")
+
+        assertThat(screen).contains("sessionId = activeSessionId,")
+        assertThat(screen).contains("sessionKey = activeSessionId,")
+        assertThat(screen).contains("@Immutable\ndata class ChatScreenActions(")
+
+        assertThat(baselineProfile.isFile).isTrue()
+        val rules = baselineProfile.readText()
+        assertThat(rules).contains("HSPLcom/promenar/infinity/MainActivity*;->**(**)**")
+        assertThat(rules).contains("HSPLcom/promenar/infinity/ui/chat/**;->**(**)**")
+        assertThat(rules).contains("HPLcom/mikepenz/markdown/**;->**(**)**")
+        assertThat(rules).contains("Lorg/intellij/markdown/**;")
+        assertThat(rules).contains("HSPLandroidx/compose/runtime/**;->**(**)**")
+    }
+
     private fun assistantMessage(id: String, stepCount: Int): Message = Message(
         id = id,
         role = MessageRole.ASSISTANT,

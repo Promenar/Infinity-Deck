@@ -1,8 +1,11 @@
 package com.promenar.infinity.data.files
 
 import com.promenar.infinity.data.branch.BranchWorktreeWorkspaceResolver
+import com.promenar.infinity.data.git.FastGitHead
+import com.promenar.infinity.data.git.FastGitHeadReader
 import com.promenar.infinity.data.git.GitInspectResult
 import com.promenar.infinity.data.git.GitStatus
+import java.io.File
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.workspace.SessionWorkspace
@@ -40,7 +43,9 @@ internal class DefaultFileLocationsSource(
     private val resolveSession: suspend (String) -> SessionWorkspace,
     private val resolveWorkspace: suspend (String) -> SessionWorkspace,
     private val mountAvailable: (ExternalMount) -> Boolean,
+    @Suppress("UNUSED_PARAMETER")
     private val gitStatus: suspend (String) -> GitInspectResult<GitStatus>,
+    @Suppress("UNUSED_PARAMETER")
     private val workspaceGitStatus: suspend (SessionWorkspace.Directory) -> GitInspectResult<GitStatus>,
     private val titles: LocationTitles,
     private val invalidateGitStatus: () -> Unit = {},
@@ -49,8 +54,33 @@ internal class DefaultFileLocationsSource(
     private val agentWorkspaceIds: Flow<List<String>> = flowOf(emptyList()),
     private val projectsRootPath: () -> String? = { null },
     private val linuxHomePath: () -> String? = { "/root" },
+    private val fastGitHead: suspend (File) -> FastGitHead? = FastGitHeadReader::read,
+    private val resolveSessionDirectory: suspend (String) -> File? = { null },
 ) : FileLocationsSource {
-    private val knownGitStatus = java.util.concurrent.ConcurrentHashMap<String, GitStatus>()
+    private data class LocationGitSummary(
+        val branch: String?,
+        val changeCount: Int?,
+        val detached: Boolean,
+        val headShortSha: String?,
+    ) {
+        companion object {
+            fun fromStatus(status: GitStatus) = LocationGitSummary(
+                branch = status.branch,
+                changeCount = status.changeCount.takeUnless { status.truncated },
+                detached = status.detached,
+                headShortSha = status.head?.take(7),
+            )
+
+            fun fromHead(head: FastGitHead) = LocationGitSummary(
+                branch = head.branch,
+                changeCount = null,
+                detached = head.detached,
+                headShortSha = head.shortSha,
+            )
+        }
+    }
+
+    private val knownGitSummary = java.util.concurrent.ConcurrentHashMap<String, LocationGitSummary>()
     private val gitRefresh = MutableStateFlow(0)
 
     override fun refreshGitStatus() { invalidateGitStatus(); gitRefresh.value++ }
@@ -183,16 +213,21 @@ internal class DefaultFileLocationsSource(
     internal fun sessionsLocation() = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, titles.sessions, READ_ONLY)
     internal suspend fun sessionLocation(session: SessionEntity, linux: Boolean, git: Boolean = true): FileLocation {
         val key = "session:${session.id}"
-        val status = if (!git) knownGitStatus[key] ?: (cachedGitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value else {
-            (gitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value
-                .also { if (it == null) knownGitStatus.remove(key) else knownGitStatus[key] = it }
+        val summary = if (!git) {
+            knownGitSummary[key] ?: (cachedGitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value
+                ?.let(LocationGitSummary::fromStatus)
+        } else {
+            val cached = (cachedGitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value
+            val directory = resolveSessionDirectory(session.id)
+            resolveLocationGitSummary(directory, cached)
+                .also { if (it == null) knownGitSummary.remove(key) else knownGitSummary[key] = it }
         }
         return FileLocation(
             "session:${session.id}", FileLocationKind.SESSION_WORKSPACE, session.title,
-            WRITABLE.copy(git = status != null, terminal = linux && session.workspaceId == null && session.worktreeDirectory == null),
-            sessionId = session.id, gitBranch = status?.branch,
-            gitChangeCount = status?.changeCount?.takeUnless { status.truncated },
-            gitDetached = status?.detached == true, gitHeadShortSha = status?.head?.take(7),
+            WRITABLE.copy(git = summary != null, terminal = linux && session.workspaceId == null && session.worktreeDirectory == null),
+            sessionId = session.id, gitBranch = summary?.branch,
+            gitChangeCount = summary?.changeCount,
+            gitDetached = summary?.detached == true, gitHeadShortSha = summary?.headShortSha,
         )
     }
     internal fun linuxLocation() = FileLocation(
@@ -216,16 +251,19 @@ internal class DefaultFileLocationsSource(
     ): FileLocation {
         val available = directory != null
         val key = "workspace:${workspace.id}"
-        val status = when {
+        val summary = when {
             directory == null -> null
-            // 快速通道沿用上次读到的 Git 状态，会话列表刷新时分支名不会闪烁消失。
-            !git -> knownGitStatus[key] ?: if (!useCached) null else
+            // 快速通道沿用上次读到的 Git 摘要，会话列表刷新时分支名不会闪烁消失。
+            !git -> knownGitSummary[key] ?: if (!useCached) null else
                 ((if (sessionId != null) cachedGitStatus(sessionId) else cachedWorkspaceGitStatus(directory))
+                    as? GitInspectResult.Success<GitStatus>)?.value?.let(LocationGitSummary::fromStatus)
+            else -> {
+                // 列表刷新阶段优先复用已有完整缓存，否则用纯 Kotlin 直接读 `.git/HEAD`，避免派生 Python 子进程。
+                val cached = ((if (sessionId != null) cachedGitStatus(sessionId) else cachedWorkspaceGitStatus(directory))
                     as? GitInspectResult.Success<GitStatus>)?.value
-            else -> when (val result = if (sessionId != null) gitStatus(sessionId) else workspaceGitStatus(directory)) {
-                is GitInspectResult.Success -> result.value
-                is GitInspectResult.Failure -> null
-            }.also { if (it == null) knownGitStatus.remove(key) else knownGitStatus[key] = it }
+                resolveLocationGitSummary(directory.root, cached)
+                    .also { if (it == null) knownGitSummary.remove(key) else knownGitSummary[key] = it }
+            }
         }
         val isBranch = workspace.kind == BranchWorktreeWorkspaceResolver.KIND
         val storageKind = when {
@@ -249,11 +287,11 @@ internal class DefaultFileLocationsSource(
             kind = if (isBranch) FileLocationKind.BRANCH_WORKTREE else FileLocationKind.PROJECT,
             title = workspace.displayName,
             capabilities = FileLocationCapabilities(writable = available, deletable = available, archive = available,
-                git = status != null, terminal = available && linux && sessionId != null),
-            gitBranch = status?.branch,
-            gitChangeCount = status?.changeCount?.takeUnless { status.truncated },
-            gitDetached = status?.detached == true,
-            gitHeadShortSha = status?.head?.take(7),
+                git = summary != null, terminal = available && linux && sessionId != null),
+            gitBranch = summary?.branch,
+            gitChangeCount = summary?.changeCount,
+            gitDetached = summary?.detached == true,
+            gitHeadShortSha = summary?.headShortSha,
             storageKind = storageKind,
             workspaceId = if (isBranch) null else workspace.id,
             storageName = storageName,
@@ -261,6 +299,29 @@ internal class DefaultFileLocationsSource(
             referenceSessions = referenceSessions,
             referenceAgents = referenceAgents,
         )
+    }
+
+    /** 合并已有共享缓存与 `.git/HEAD` 快读：分支一致时保留完整变更数，切换分支后以最新 HEAD 为准。 */
+    private suspend fun resolveLocationGitSummary(directory: File?, cached: GitStatus?): LocationGitSummary? {
+        val head = directory?.let { fastGitHead(it) }
+        return when {
+            cached != null && head != null -> {
+                val matchesCached = cached.detached == head.detached &&
+                    cached.branch == head.branch &&
+                    (head.shortSha == null || cached.head?.startsWith(head.shortSha, ignoreCase = true) == true)
+                if (matchesCached) LocationGitSummary.fromStatus(cached) else LocationGitSummary.fromHead(head)
+            }
+            head != null -> LocationGitSummary.fromHead(head)
+            cached != null -> {
+                // 若物理目录真实存在且 `.git` 已被移除，则不再保留陈旧缓存；其它情况（如容器 worktree 映射）保留缓存。
+                if (directory != null && directory.isDirectory && !FastGitHeadReader.hasDotGitEntry(directory)) {
+                    null
+                } else {
+                    LocationGitSummary.fromStatus(cached)
+                }
+            }
+            else -> null
+        }
     }
 
     private fun externalLocation(mount: ExternalMount): FileLocation {

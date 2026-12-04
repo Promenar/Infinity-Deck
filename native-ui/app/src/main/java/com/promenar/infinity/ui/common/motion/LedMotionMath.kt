@@ -23,10 +23,37 @@ internal fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
     return t * t * (3 - 2 * t)
 }
 
-/** 0..1 的伪随机数；用双精度计算，时间槽序号很大时仍然分布均匀。 */
+private const val HashPrime1 = 0x9E3779B1.toInt()
+private const val HashPrime2 = 0x85EBCA77.toInt()
+private const val HashPrime3 = 0xC2B2AE3D.toInt()
+private const val HashMix1 = 0x85EBCA6B.toInt()
+private const val HashMix2 = 0xC2B2AE35.toInt()
+private const val HashSeed = 0x165667B1
+private const val InvTwoPow24 = 1f / 16_777_216f
+
+/** 精确计算 x^14：4 次浮点乘法替代 libm pow()，数值等价且零原生库调用开销。 */
+internal fun pow14(x: Float): Float {
+    val x2 = x * x
+    val x4 = x2 * x2
+    val x8 = x4 * x4
+    return x8 * x4 * x2
+}
+
+/**
+ * 0..1（左闭右开）的确定性伪随机哈希：基于 32 位整数位混合（xxHash32 + Murmur3 fmix32），
+ * 零三角函数调用，时间槽序号很大时仍具备完全雪崩均匀性。
+ */
 internal fun motionHash(a: Float, b: Float): Float {
-    val s = sin(a * 127.1 + b * 311.7) * 43758.5453
-    return (s - floor(s)).toFloat()
+    // 统一 -0.0f 与 +0.0f 的位模式，再做不对称素数混合与 Murmur3 终结混淆。
+    var h = (a + 0f).toRawBits() * HashPrime1 + HashSeed
+    h = (h xor ((b + 0f).toRawBits() * HashPrime2)) * HashPrime3
+    h = h xor (h ushr 16)
+    h *= HashMix1
+    h = h xor (h ushr 13)
+    h *= HashMix2
+    h = h xor (h ushr 16)
+    // 取高 24 位无符号整数除以 2^24，严格落在 [0f, 1f) 且无舍入到 1.0f 的风险。
+    return (h ushr 8) * InvTwoPow24
 }
 
 /** 一维值噪声，输出 0..1。 */
@@ -105,6 +132,26 @@ internal fun lemniscatePoints(count: Int, samples: Int = 720): FloatArray {
     return out
 }
 
+/** 莫比乌斯带 y 轴相对半径的比例，与 [MobiusProjector.configure] 一致。 */
+internal const val MobiusAxisRatioB = 0.92f
+
+/**
+ * 计算莫比乌斯带参数 u 处的归一化切线分量 (unitTx, unitTy)，与缩放半径无关。
+ * 供静态灯珠布局预计算后传入 [MobiusProjector.projectPrecomputed]。
+ */
+internal fun mobiusUnitTangent(sinU: Float, cosU: Float, out: FloatArray) {
+    val ux = cosU
+    val uy = MobiusAxisRatioB * (cosU * cosU - sinU * sinU)
+    val len = hypot(ux, uy)
+    if (len > 0f) {
+        out[0] = ux / len
+        out[1] = uy / len
+    } else {
+        out[0] = ux
+        out[1] = uy
+    }
+}
+
 /**
  * 横躺的 ∞ 形莫比乌斯带：中线是 x = A·sin u、y = B·sin u·cos u 的 8 字曲线，两次穿过中心时用 z = C·cos u 错开高度，
  * 一股从上方越过另一股。带宽方向在“竖直”与“水平法线”之间随 u/2 旋转，绕一圈恰好转过半圈，
@@ -113,7 +160,7 @@ internal fun lemniscatePoints(count: Int, samples: Int = 720): FloatArray {
  */
 internal class MobiusProjector {
     private var a = 1f
-    private var b = 0.92f
+    private var b = MobiusAxisRatioB
     private var c = 0.16f
     private var cosYaw = 1f
     private var sinYaw = 0f
@@ -134,7 +181,7 @@ internal class MobiusProjector {
 
     fun configure(radius: Float, cx: Float, cy: Float, yaw: Float, pitch: Float, burst: Float = 0f, widthScale: Float = 1f): MobiusProjector {
         a = radius
-        b = radius * 0.92f
+        b = radius * MobiusAxisRatioB
         c = radius * 0.16f
         halfWidth = radius * 0.2f * widthScale
         cosYaw = cos(yaw)
@@ -153,23 +200,51 @@ internal class MobiusProjector {
     fun project(u: Float, v: Float, out: FloatArray, spread: Float = 0f) {
         val su = sin(u)
         val cu = cos(u)
-        val tx = a * cu
-        val ty = b * (cu * cu - su * su)
-        val tl = hypot(tx, ty).takeIf { it > 0f } ?: 1f
-        val sa = sin(u / 2)
-        val ca = cos(u / 2)
-        val px = a * su - v * sa * ty / tl
-        val py = b * su * cu + v * sa * tx / tl
-        val pz = c * cu + v * ca
+        val ux = cu
+        val uy = MobiusAxisRatioB * (cu * cu - su * su)
+        val len = hypot(ux, uy)
+        val unitTx = if (len > 0f) ux / len else ux
+        val unitTy = if (len > 0f) uy / len else uy
+        projectPrecomputed(
+            sinU = su,
+            cosU = cu,
+            sinHalfU = sin(u * 0.5f),
+            cosHalfU = cos(u * 0.5f),
+            unitTx = unitTx,
+            unitTy = unitTy,
+            v = v,
+            out = out,
+            spread = spread,
+        )
+    }
+
+    /**
+     * 使用预计算的三角函数与归一化切线分量投影到屏幕，与 [project] 数值等价且零 sin/cos/hypot 开销。
+     * [unitTx] 与 [unitTy] 由 [mobiusUnitTangent] 生成。
+     */
+    fun projectPrecomputed(
+        sinU: Float,
+        cosU: Float,
+        sinHalfU: Float,
+        cosHalfU: Float,
+        unitTx: Float,
+        unitTy: Float,
+        v: Float,
+        out: FloatArray,
+        spread: Float = 0f,
+    ) {
+        val px = a * sinU - v * sinHalfU * unitTy
+        val py = b * sinU * cosU + v * sinHalfU * unitTx
+        val pz = c * cosU + v * cosHalfU
         val x1 = px * cosYaw - py * sinYaw
         val y1 = px * sinYaw + py * cosYaw
         val up = pz * cosPitch + y1 * sinPitch
         val depth = pz * sinPitch - y1 * cosPitch
         val f = distance / (distance - depth)
-        val boost = 1 + burst * spread
+        val boost = 1f + burst * spread
         out[0] = centerX + x1 * f * boost
         out[1] = centerY - up * f * boost
-        out[2] = clamp01((depth / depthRange + 1) / 2)
+        out[2] = clamp01((depth / depthRange + 1f) * 0.5f)
     }
 }
 

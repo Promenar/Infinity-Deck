@@ -536,8 +536,8 @@ android {
         applicationId = "com.promenar.infinity"
         minSdk = 31
         targetSdk = 36
-        versionCode = 274
-        versionName = "0.89.8-beta"
+        versionCode = 275
+        versionName = "0.89.9-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PACKAGED_PYTHON_VERSION", "\"$packagedPythonVersion\"")
@@ -829,6 +829,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // ─── OkHttp (SSE Client 临时依赖，后期迁移到 Ktor) ───
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

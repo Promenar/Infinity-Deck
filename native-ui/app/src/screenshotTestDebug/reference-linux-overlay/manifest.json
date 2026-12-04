@@ -17,8 +17,8 @@
       "linux_sha256": "4753827bd048e24932f3e13762497e7add50b62e82c897eb7a591785ca8f8e7b"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingListeningPreview_录音刚开始 浅中360_e1578e33_0.png": {
-      "base_sha256": "5453b45a3f090cb1da9e45a91c21c6ba218f336848cfe0e280902ab735308dd9",
-      "linux_sha256": "5453b45a3f090cb1da9e45a91c21c6ba218f336848cfe0e280902ab735308dd9"
+      "base_sha256": "997c0cd28216c486d31e764ab98eb475970510c28111d27c6d3a56b6b358fb8a",
+      "linux_sha256": "997c0cd28216c486d31e764ab98eb475970510c28111d27c6d3a56b6b358fb8a"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingPausedPreview_录音暂停 浅中360 大字_b8904504_0.png": {
       "base_sha256": "de5a6bf7a15dde503e45d1573cecf0dec3b330d82210fbb5ff4c76f8976d6997",
@@ -33,16 +33,16 @@
       "linux_sha256": "57f1f5e040aa768c0345600af374da0533d26c8cb4fb854a096052784ff2ef3a"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingRunningPreview_录音中 深中360_86955e8c_0.png": {
-      "base_sha256": "e30b7025a59eb129e6ed4c2d647dd9414fe6744f8bc9cd8a3ae28c3c54fc2bd4",
-      "linux_sha256": "e30b7025a59eb129e6ed4c2d647dd9414fe6744f8bc9cd8a3ae28c3c54fc2bd4"
+      "base_sha256": "ffdf441a7745b174946d424d5d33767a13d3dbcff3795c421a551f45dcd53ef3",
+      "linux_sha256": "ffdf441a7745b174946d424d5d33767a13d3dbcff3795c421a551f45dcd53ef3"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingRunningPreview_录音中 深中840 内屏_bdcae837_0.png": {
-      "base_sha256": "0ac59b82b48e2fab952ee96ab4ec7e9d9c5004b301eeda722cb8d87dfcee92bb",
-      "linux_sha256": "0ac59b82b48e2fab952ee96ab4ec7e9d9c5004b301eeda722cb8d87dfcee92bb"
+      "base_sha256": "4e51186520b6e88d99403ba8d73a1f91f8a869d51f500eb1ad4f0d2eb1fc93c6",
+      "linux_sha256": "4e51186520b6e88d99403ba8d73a1f91f8a869d51f500eb1ad4f0d2eb1fc93c6"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingRunningPreview_录音中 深英360 大字_82ec8b4b_0.png": {
-      "base_sha256": "b7dd815c06deadb5f99ae2013f13b11a581caabf81183170e86381d5180ce66a",
-      "linux_sha256": "b7dd815c06deadb5f99ae2013f13b11a581caabf81183170e86381d5180ce66a"
+      "base_sha256": "c1a705014f652bd476c3a498baa0a136da5917a3cd04cc290921d8a3d83fa10f",
+      "linux_sha256": "c1a705014f652bd476c3a498baa0a136da5917a3cd04cc290921d8a3d83fa10f"
     },
     "com/promenar/infinity/recording/RecordingScreenshotTestKt/recordingSavedPreview_已保存到资料 浅中360_6b37a19e_0.png": {
       "base_sha256": "355ad42d9e36a2ee35e4469589307bfab4ed784da7902d5776b550ff52bbdd72",
@@ -65,40 +65,40 @@
       "linux_sha256": "97a66fbba6eda3a1ede7f343314a8ef01c570cf59865814de1bd70ce6d35239d"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentHubReleasePreview_Agent hub English_83d3189d_0.png": {
-      "base_sha256": "e57487347291cd57f5c957a9d07dbc243124b9e209bd5ebf7888dcfbe6a0e1c7",
-      "linux_sha256": "e57487347291cd57f5c957a9d07dbc243124b9e209bd5ebf7888dcfbe6a0e1c7"
+      "base_sha256": "f60c30752f133be313324c5a85c79393cbe3cf9722f19fbded3c93f5c17f81a7",
+      "linux_sha256": "f60c30752f133be313324c5a85c79393cbe3cf9722f19fbded3c93f5c17f81a7"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/agentKnowledgeEnglishLightLargeFontReleasePreview_Agent knowledge English light large font_03eaaf8e_0.png": {
       "base_sha256": "3f8c12f3ce4e1f3678ec4929ed8df4bb89b0fb3633e72d5c1e9cf94eda492283",
       "linux_sha256": "3f8c12f3ce4e1f3678ec4929ed8df4bb89b0fb3633e72d5c1e9cf94eda492283"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatReasoningModelReleasePreview_Chat reasoning metadata_13d8936e_0.png": {
-      "base_sha256": "35a15b455f9723a30089be6332b71beaf3da358c6f8ff18160e12f30f9901648",
-      "linux_sha256": "35a15b455f9723a30089be6332b71beaf3da358c6f8ff18160e12f30f9901648"
+      "base_sha256": "ab84471d6fb91199f8d186939ab00e17fda459c04874f416c626d930e8b3f9c6",
+      "linux_sha256": "ab84471d6fb91199f8d186939ab00e17fda459c04874f416c626d930e8b3f9c6"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatTaskChecklistExpandedReleasePreview_Chat task checklist expanded Chinese_72104472_0.png": {
-      "base_sha256": "f4d7e0340e9c80cc6c003b9a51416bd5e16897b58b9bfc6f7d46338ea5a1b9dd",
-      "linux_sha256": "f4d7e0340e9c80cc6c003b9a51416bd5e16897b58b9bfc6f7d46338ea5a1b9dd"
+      "base_sha256": "005d76a821e560b7ab8ae660f72dfcc781af694c20622ae91fb32de8499efaab",
+      "linux_sha256": "005d76a821e560b7ab8ae660f72dfcc781af694c20622ae91fb32de8499efaab"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatTaskGeneratingReleasePreview_Chat task generating Chinese_88fa6d34_0.png": {
-      "base_sha256": "0fc36d1715118b2b1dda9559c773869179a6b3d3e36c62f4c0d4e9fb6952b72b",
-      "linux_sha256": "0fc36d1715118b2b1dda9559c773869179a6b3d3e36c62f4c0d4e9fb6952b72b"
+      "base_sha256": "f94a033531a3e178a9d1b43f53561681bd7cf111bd2296ca9575e5cb20142fca",
+      "linux_sha256": "f94a033531a3e178a9d1b43f53561681bd7cf111bd2296ca9575e5cb20142fca"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/chatTaskPendingLargeFontReleasePreview_Chat task pending Chinese font scale 2_99b9eaf5_0.png": {
-      "base_sha256": "24e8b6446225f10fe96a232ead8102648f72e8a45378dac9df05e1a7d6a4aa4c",
-      "linux_sha256": "24e8b6446225f10fe96a232ead8102648f72e8a45378dac9df05e1a7d6a4aa4c"
+      "base_sha256": "d806a0ff0a940882ec685194a41a04017a39a0625c329ea89193b3c9b8438188",
+      "linux_sha256": "d806a0ff0a940882ec685194a41a04017a39a0625c329ea89193b3c9b8438188"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/defaultModelsChineseLargeFontReleasePreview_Default models Chinese large font_8ee62bc8_0.png": {
       "base_sha256": "93c95047104511149c49ce65d5f643d27ef3fc9b781ebad313ebb86443b4eb0f",
       "linux_sha256": "93c95047104511149c49ce65d5f643d27ef3fc9b781ebad313ebb86443b4eb0f"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/emptyChatEnglishLandscapeReleasePreview_Empty chat English landscape_a72a9f74_0.png": {
-      "base_sha256": "2f4e05deb71656e9383794a1fe7f2e592eb7ae7822d8e401aaa07d673c008921",
-      "linux_sha256": "2f4e05deb71656e9383794a1fe7f2e592eb7ae7822d8e401aaa07d673c008921"
+      "base_sha256": "be7d8390dfefee81a7b2192d7f71c9d9d60941f207b844cb1bc219ea5b7fdf5c",
+      "linux_sha256": "be7d8390dfefee81a7b2192d7f71c9d9d60941f207b844cb1bc219ea5b7fdf5c"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/emptyChatReleasePreview_Empty chat English_085f32cb_0.png": {
-      "base_sha256": "7eaf4b1faff02fe0802aec9c8bfc5c7c5e92bf77ad52996bc6cf355e767f9526",
-      "linux_sha256": "7eaf4b1faff02fe0802aec9c8bfc5c7c5e92bf77ad52996bc6cf355e767f9526"
+      "base_sha256": "907799721cef5d0302c726d952b5a09abc13e7638806f4f7007f69d97fd91c9c",
+      "linux_sha256": "907799721cef5d0302c726d952b5a09abc13e7638806f4f7007f69d97fd91c9c"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/providerListChineseNarrowReleasePreview_Provider list Chinese narrow_342492e5_0.png": {
       "base_sha256": "fe309816e69105b9080b68c629f6f1bc9bfa7fd4364fd7ae4767151a18ceb85d",
@@ -121,28 +121,28 @@
       "linux_sha256": "6f6f6dbe039522e4353390f83456abe5e6e9eccfac440c7549174d438a5a0cb7"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/streamingChatChineseLandscapeReleasePreview_Streaming chat Chinese landscape_50d024bd_0.png": {
-      "base_sha256": "2050e8a22acab94f0494e3c62eea447ed402b065a3cab447965fbc817176adfe",
-      "linux_sha256": "2050e8a22acab94f0494e3c62eea447ed402b065a3cab447965fbc817176adfe"
+      "base_sha256": "f661b2eaf1b95c66807d14c3de6a3901bcf835a9608d89466ae7bac6c3b796e4",
+      "linux_sha256": "f661b2eaf1b95c66807d14c3de6a3901bcf835a9608d89466ae7bac6c3b796e4"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/streamingChatReleasePreview_Streaming chat Chinese_f65d4631_0.png": {
-      "base_sha256": "c6a18c3b91a411df8b2a09af84a6f172507aadcc12ed57d18ec8aa577d4acd81",
-      "linux_sha256": "c6a18c3b91a411df8b2a09af84a6f172507aadcc12ed57d18ec8aa577d4acd81"
+      "base_sha256": "d537b4582c23d6c9cff9a9032ca30cc5bcac8e36e33d6956991b5555f028c6b9",
+      "linux_sha256": "d537b4582c23d6c9cff9a9032ca30cc5bcac8e36e33d6956991b5555f028c6b9"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsAppChineseCompactLargeFontReleasePreview_User settings app Chinese compact large font_015f71c8_0.png": {
-      "base_sha256": "b2a65e30436d67e519696b3205b523ff1d9b8201ced3c7d737ca6ca83f6ad21b",
-      "linux_sha256": "b2a65e30436d67e519696b3205b523ff1d9b8201ced3c7d737ca6ca83f6ad21b"
+      "base_sha256": "c4452151dfe13937347dd2d59f8872624e31b75349b467bae2f36364424123cd",
+      "linux_sha256": "c4452151dfe13937347dd2d59f8872624e31b75349b467bae2f36364424123cd"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsAppChinesePhoneReleasePreview_User settings app Chinese phone_921f91d8_0.png": {
-      "base_sha256": "f3101ef8faaff641d060f7f2d77e9327dfa15e9e70346dc23881db4467dcf7e4",
-      "linux_sha256": "f3101ef8faaff641d060f7f2d77e9327dfa15e9e70346dc23881db4467dcf7e4"
+      "base_sha256": "0312f9895689891a419397abf65d6135329a10053de10bab10cd36bc0f72b1f1",
+      "linux_sha256": "0312f9895689891a419397abf65d6135329a10053de10bab10cd36bc0f72b1f1"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsAppChineseTabletReleasePreview_User settings app Chinese tablet_60d69b4f_0.png": {
-      "base_sha256": "da003cd0369a4382dfd398f3f628518d48952c436f6cded59dbab62f6d23dece",
-      "linux_sha256": "da003cd0369a4382dfd398f3f628518d48952c436f6cded59dbab62f6d23dece"
+      "base_sha256": "f70c5a5ba0fb5cd6408b3829e154bd42646b1471d6cb1aa389f9ca9a1002de42",
+      "linux_sha256": "f70c5a5ba0fb5cd6408b3829e154bd42646b1471d6cb1aa389f9ca9a1002de42"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsIntegratedNavigationChinesePhoneReleasePreview_User settings integrated navigation Chinese phone_8b19e30b_0.png": {
-      "base_sha256": "7c046b19e6176b132a56cbd3fd4f266f588fa345bf4387a2d181dbd3ce3de524",
-      "linux_sha256": "7c046b19e6176b132a56cbd3fd4f266f588fa345bf4387a2d181dbd3ce3de524"
+      "base_sha256": "46272dd7302be9afe9054d6e50281961d98c9c453b863a1f34742ffed8a0bcb9",
+      "linux_sha256": "46272dd7302be9afe9054d6e50281961d98c9c453b863a1f34742ffed8a0bcb9"
     },
     "com/promenar/infinity/ui/ReleasePreviewScreenshotTestKt/userSettingsProviderLargeFontReleasePreview_User settings provider English large font_e804a4ab_0.png": {
       "base_sha256": "2cced9def1faae9e7eaeea6ddf72060f803116a4b13b114efa2d915417acec84",
@@ -157,40 +157,40 @@
       "linux_sha256": "d58c01cd2ac375fcd6b950e9d2785e4f10ae0600116d7b685a194d94d1c501e5"
     },
     "com/promenar/infinity/ui/chat/ChatComposerBatch2ScreenshotTestKt/chatPageEmptyBatch2Preview_会话空态 深中411_14dfa456_0.png": {
-      "base_sha256": "d4a5c5846a4769c9c8f147ce1e1b7163e5f05f3121670dbd440c07f61906a705",
-      "linux_sha256": "d4a5c5846a4769c9c8f147ce1e1b7163e5f05f3121670dbd440c07f61906a705"
+      "base_sha256": "c228fbdec0fa681a829b41e8a5d75ef1da64b270f182c9912242f7d2b575bae8",
+      "linux_sha256": "c228fbdec0fa681a829b41e8a5d75ef1da64b270f182c9912242f7d2b575bae8"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2ExpandedToolsDarkPreview_工具展开 长参数与结果_b449bf94_0.png": {
       "base_sha256": "7967ff7e16e43d4baa54533e72c7dd8ec806f86b15ba7818284971d469e6ffb8",
       "linux_sha256": "7967ff7e16e43d4baa54533e72c7dd8ec806f86b15ba7818284971d469e6ffb8"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2StepStatesDarkPreview_步骤行 思考与工具各状态_732db4a8_0.png": {
-      "base_sha256": "3aee2b65e068955f7900d6335afd3f2e9f0d96c47231028c1290044df67b750b",
-      "linux_sha256": "3aee2b65e068955f7900d6335afd3f2e9f0d96c47231028c1290044df67b750b"
+      "base_sha256": "8f82209ca24ab79e17621f7d9443736029379f8035237f5eb614748991e6032a",
+      "linux_sha256": "8f82209ca24ab79e17621f7d9443736029379f8035237f5eb614748991e6032a"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2StepsLargeFontDarkPreview_步骤行 130%字号_18a3ecad_0.png": {
-      "base_sha256": "d87ac965edfe3b194b436e085249cb20cabee512f3740e1484f65503331ffabc",
-      "linux_sha256": "d87ac965edfe3b194b436e085249cb20cabee512f3740e1484f65503331ffabc"
+      "base_sha256": "cb059706978a832da26fbd5c457d0fd50886687fd2f86979419eba860123c5c4",
+      "linux_sha256": "cb059706978a832da26fbd5c457d0fd50886687fd2f86979419eba860123c5c4"
     },
     "com/promenar/infinity/ui/chat/CompactStepsScreenshotTestKt/compactStepsDarkPreview_紧凑步骤 深色中文_cb80b7c1_0.png": {
-      "base_sha256": "d85a700315f15e38bc8563b34660160232ceacc942e7cd26e870eb40d49b0899",
-      "linux_sha256": "d85a700315f15e38bc8563b34660160232ceacc942e7cd26e870eb40d49b0899"
+      "base_sha256": "811c41eac125d191617a10eb489e35cfd28fa58d9b51c0b62c40a8928bc00686",
+      "linux_sha256": "811c41eac125d191617a10eb489e35cfd28fa58d9b51c0b62c40a8928bc00686"
     },
     "com/promenar/infinity/ui/chat/CompactStepsScreenshotTestKt/compactStepsLightPreview_紧凑步骤 浅色英文_a4e31dc2_0.png": {
-      "base_sha256": "6bd476d0da3b5e9a58b073eef622ac63930491563182fa1b8afbe2eb9bb512ba",
-      "linux_sha256": "6bd476d0da3b5e9a58b073eef622ac63930491563182fa1b8afbe2eb9bb512ba"
+      "base_sha256": "8735814e2f8b4bc14ff1f903677d673c05bcb05d7dffd57ef35d5f33d69fe8bc",
+      "linux_sha256": "8735814e2f8b4bc14ff1f903677d673c05bcb05d7dffd57ef35d5f33d69fe8bc"
     },
     "com/promenar/infinity/ui/chat/CompactStepsScreenshotTestKt/compactStepsNarrowDarkPreview_紧凑步骤 窄屏大字深色_22927655_0.png": {
-      "base_sha256": "e7377f2f89e62364b82323ec30733c4b62f166d95ab72af73e0c910f6591858d",
-      "linux_sha256": "e7377f2f89e62364b82323ec30733c4b62f166d95ab72af73e0c910f6591858d"
+      "base_sha256": "c82eef9902caa57422fec1b777a5b8d6039537a42c98ab221dacddf5bb803ba7",
+      "linux_sha256": "c82eef9902caa57422fec1b777a5b8d6039537a42c98ab221dacddf5bb803ba7"
     },
     "com/promenar/infinity/ui/chat/CompactStepsScreenshotTestKt/compactStepsNarrowLightPreview_紧凑步骤 窄屏大字浅色_86cb35ea_0.png": {
-      "base_sha256": "4ece668b295b0387a7ab281c979a973d3aaf7640ea97db45fda549729401731c",
-      "linux_sha256": "4ece668b295b0387a7ab281c979a973d3aaf7640ea97db45fda549729401731c"
+      "base_sha256": "174a12fc6208d0e13a7b2e87020c9069c84cb12af6f21b283a6cc96df35ead87",
+      "linux_sha256": "174a12fc6208d0e13a7b2e87020c9069c84cb12af6f21b283a6cc96df35ead87"
     },
     "com/promenar/infinity/ui/chat/ComposerQueueScreenshotTestKt/composerQueueGeneratingDarkPreview_排队 生成中 深中411_6ea2d62f_0.png": {
-      "base_sha256": "660d23b7081f18042b773a306b03e2a8de996776c7fd40e05aac3b4a6a97fcbc",
-      "linux_sha256": "660d23b7081f18042b773a306b03e2a8de996776c7fd40e05aac3b4a6a97fcbc"
+      "base_sha256": "ae3b6ba09c42a18144a25c76d9ad6c9d6111e37b388a983dfe25c13d9f0b23dd",
+      "linux_sha256": "ae3b6ba09c42a18144a25c76d9ad6c9d6111e37b388a983dfe25c13d9f0b23dd"
     },
     "com/promenar/infinity/ui/chat/ExternalFoldersScreenshotTestKt/externalMountFormPreview_外部文件夹 添加存储路径 深中411_874f7e9e_0.png": {
       "base_sha256": "e93d2e3547a5842608ac471f5ea0ec8bdae9c1e9f57b7d8b149cf53779d65719",
@@ -213,32 +213,32 @@
       "linux_sha256": "5e57133cb0dfe769049966d0058c2799770cfbf48614e4990456d6a925ac51b0"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationProgressDarkPreview_生成浮岛 深中411_26560de2_0.png": {
-      "base_sha256": "e2171f2c0ca91e174129e432e5eac2ece7c0282d29b1616a685cc196a7237fa1",
-      "linux_sha256": "e2171f2c0ca91e174129e432e5eac2ece7c0282d29b1616a685cc196a7237fa1"
+      "base_sha256": "17168592d3da35c09b651f886970325ecdffb59443812339efe53f18fe0b043a",
+      "linux_sha256": "17168592d3da35c09b651f886970325ecdffb59443812339efe53f18fe0b043a"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationProgressPlanDarkPreview_生成浮岛 计划 深中411_4a6fefb4_0.png": {
-      "base_sha256": "f58a3996c341807e618d37e4ea0aa1068b7bffff0e834a6e117fedc2a7799553",
-      "linux_sha256": "f58a3996c341807e618d37e4ea0aa1068b7bffff0e834a6e117fedc2a7799553"
+      "base_sha256": "8ae54c0c0aa290aadddb46c6d5b797aef685eb3bef33364d7634383284c2392b",
+      "linux_sha256": "8ae54c0c0aa290aadddb46c6d5b797aef685eb3bef33364d7634383284c2392b"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatGenerationWaitingDarkPreview_等待首字 深中411_fd968022_0.png": {
-      "base_sha256": "8ad878fa6671b24692491f85f3784de1fafe5bd556e7322ed1299f1ea28686a2",
-      "linux_sha256": "8ad878fa6671b24692491f85f3784de1fafe5bd556e7322ed1299f1ea28686a2"
+      "base_sha256": "8ae19be83f39bfee328af731978a9fbfccf3165efccce2c457249ff5379e0fb2",
+      "linux_sha256": "8ae19be83f39bfee328af731978a9fbfccf3165efccce2c457249ff5379e0fb2"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorCardLightLargeFontPreview_检视器卡片 浅英 大字_7a6e3f69_0.png": {
       "base_sha256": "7523d58e0708b821fedf2cda8a0e4f29632ab0bbc601a472bea612c64d91c5d6",
       "linux_sha256": "7523d58e0708b821fedf2cda8a0e4f29632ab0bbc601a472bea612c64d91c5d6"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorInnerShiftDarkPreview_内屏检视器让位 深中814_68c06936_0.png": {
-      "base_sha256": "e5b6ed0c34c04f7ba46ae38cdabe419f7ac336d4e98da9790c9a4d9c83173a09",
-      "linux_sha256": "e5b6ed0c34c04f7ba46ae38cdabe419f7ac336d4e98da9790c9a4d9c83173a09"
+      "base_sha256": "6c9fe90322dfd7c8e8157dbd5b6bb7aa899a4747d256cdce9bda124f23a28add",
+      "linux_sha256": "6c9fe90322dfd7c8e8157dbd5b6bb7aa899a4747d256cdce9bda124f23a28add"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/emptyChatWordmarkDarkPreview_空会话字标 深中411_2736a12a_0.png": {
-      "base_sha256": "cb34be45c4008c6bb022f9e0a925c97702cad9435701071ea9f6c1bf655cab18",
-      "linux_sha256": "cb34be45c4008c6bb022f9e0a925c97702cad9435701071ea9f6c1bf655cab18"
+      "base_sha256": "1dd6aa1631665a2378852542f85c0b0c8e993db23575e32559e24c263dfb305d",
+      "linux_sha256": "1dd6aa1631665a2378852542f85c0b0c8e993db23575e32559e24c263dfb305d"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/emptyChatWordmarkLightPreview_空会话字标 浅英360_3a975b06_0.png": {
-      "base_sha256": "78d5312726b9484d88bce4b194e71c8195b275089dcdf2b3ee71864d65b95db4",
-      "linux_sha256": "78d5312726b9484d88bce4b194e71c8195b275089dcdf2b3ee71864d65b95db4"
+      "base_sha256": "5a9af2e49855a6b39cff1b3c28154f22041e255afe9832ac09982cb8ed3ab46c",
+      "linux_sha256": "5a9af2e49855a6b39cff1b3c28154f22041e255afe9832ac09982cb8ed3ab46c"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/runDetailPlanDarkPreview_运行详情 计划 深中411_72cbbf77_0.png": {
       "base_sha256": "3d1a8263907f9d9b69caec1ae87766e81c78fb1e838980f533d5aa5369750cb5",
@@ -249,12 +249,12 @@
       "linux_sha256": "da982e2004de332176594a791b1986cd782a8dcbdc0b256dcab488841f6588e3"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/runDockStatesDarkPreview_运行坞 深中360 大字_e38c1b07_0.png": {
-      "base_sha256": "ac4faa402c32a54fc4739d249f5089188d371d3c4a80053eea4da0c52d5e9ee3",
-      "linux_sha256": "ac4faa402c32a54fc4739d249f5089188d371d3c4a80053eea4da0c52d5e9ee3"
+      "base_sha256": "c00b0ebf06b3312fcce2b6037d72f88dc0cd745dbfd7fa09d8e4fc061b378fc4",
+      "linux_sha256": "c00b0ebf06b3312fcce2b6037d72f88dc0cd745dbfd7fa09d8e4fc061b378fc4"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/runDockStatesDarkPreview_运行坞 深中411_5cf37beb_0.png": {
-      "base_sha256": "79dc78b6ea6264da5a302b7cdde1ce426eadb32a55c5444b3acec2f114f5cae9",
-      "linux_sha256": "79dc78b6ea6264da5a302b7cdde1ce426eadb32a55c5444b3acec2f114f5cae9"
+      "base_sha256": "ad4c8e5b43db8f1d8235ab074b43752953ff0f9cb7ad4b56870ec3708358565d",
+      "linux_sha256": "ad4c8e5b43db8f1d8235ab074b43752953ff0f9cb7ad4b56870ec3708358565d"
     },
     "com/promenar/infinity/ui/chat/KnowledgeSearchScreenshotTestKt/knowledgeSearchDetailsPreview_知识检索详情 浅英360 大字_80fc5719_0.png": {
       "base_sha256": "f46bbe21a9e1629a597597ebb8d4cd1b299aa2629151a514778d86884e7ea9e1",
@@ -265,8 +265,8 @@
       "linux_sha256": "c7448838d26bcd2a74b66cff57dbccf24f27b7ce6203b74c02507c2a52c0d724"
     },
     "com/promenar/infinity/ui/chat/LiveStatusScreenshotTestKt/chatLiveStatusRowsDarkPreview_状态行 深中411_2e719203_0.png": {
-      "base_sha256": "016a8fb425b7079a4ae0ffc9ea287d7347053ca2168f05deaaed48ab793f5298",
-      "linux_sha256": "016a8fb425b7079a4ae0ffc9ea287d7347053ca2168f05deaaed48ab793f5298"
+      "base_sha256": "a47bb784d4a1216dcac09cc4cfc66304079efcbe400e6ee26afc49b8bd942091",
+      "linux_sha256": "a47bb784d4a1216dcac09cc4cfc66304079efcbe400e6ee26afc49b8bd942091"
     },
     "com/promenar/infinity/ui/chat/SessionGraphScreenshotTestKt/agentPermissionScopeEnglishPreview_Agent permissions English 360dp font130_1124c39d_0.png": {
       "base_sha256": "82626b2d84b33460c1360593e89b1688b862600202507ff5a7eb2bbca9e23094",
@@ -381,8 +381,8 @@
       "linux_sha256": "44b371c6045b02998f9fa6940217bc7b687743d40874a3a867c38d7f0f596539"
     },
     "com/promenar/infinity/ui/chat/SlashCommandScreenshotTestKt/slashCommandPaletteDarkPreview_斜杠命令 生成中 深中411_8289caf1_0.png": {
-      "base_sha256": "eedbb005b83f9dc726e8e30efa4068c0c9d14188cdeac081b9b3ffe78e043ddc",
-      "linux_sha256": "eedbb005b83f9dc726e8e30efa4068c0c9d14188cdeac081b9b3ffe78e043ddc"
+      "base_sha256": "7469561f1e77de394ea4737d8c958af7b11eca5803b09d52ee04b30b85fd6d16",
+      "linux_sha256": "7469561f1e77de394ea4737d8c958af7b11eca5803b09d52ee04b30b85fd6d16"
     },
     "com/promenar/infinity/ui/chat/SubagentScreenshotTestKt/subagentViewerDarkPreview_子代理查看页 深色_67144fa6_0.png": {
       "base_sha256": "461078a328884621072d585d86fd4ad8f7d396786b75cc138b63db96785b2809",
@@ -437,12 +437,12 @@
       "linux_sha256": "94a8b3a92d9e064063d67e47b2e2a649452f4ceb363a2a23e915762efef4c6e2"
     },
     "com/promenar/infinity/ui/files/FileManagerScreenshotTestKt/fileManagerSearchLightPreview_资源管理器 搜索 浅中411_d1232404_0.png": {
-      "base_sha256": "ab4c2454ecc43bbf015c90eff3fdfc8e304416fc0d50e0fbf1e3ed8380b24a74",
-      "linux_sha256": "ab4c2454ecc43bbf015c90eff3fdfc8e304416fc0d50e0fbf1e3ed8380b24a74"
+      "base_sha256": "985d4893f3f89d3f7a06e65c7de276670c0cb3f59363e9051cc889b5439472fd",
+      "linux_sha256": "985d4893f3f89d3f7a06e65c7de276670c0cb3f59363e9051cc889b5439472fd"
     },
     "com/promenar/infinity/ui/files/FileManagerScreenshotTestKt/fileManagerSubfolderDarkPreview_资源管理器 子目录 深中411_a909b63d_0.png": {
-      "base_sha256": "2afe2a85cceab80d3637b27bb44a25adfa08335caaff63e5895f4d9ab0a69e19",
-      "linux_sha256": "2afe2a85cceab80d3637b27bb44a25adfa08335caaff63e5895f4d9ab0a69e19"
+      "base_sha256": "6a68c1ff5e20613d4b78dea5762e4aee3d812d331794741df74fd3f0b7d77689",
+      "linux_sha256": "6a68c1ff5e20613d4b78dea5762e4aee3d812d331794741df74fd3f0b7d77689"
     },
     "com/promenar/infinity/ui/files/FileManagerScreenshotTestKt/fileManagerSubfolderLightPreview_资源管理器 子目录 浅英360 大字_19df7679_0.png": {
       "base_sha256": "2da585faf562ae8587db18d0b521b89d6f07e646d15d287d135e98cb05bdd1a1",
@@ -521,16 +521,16 @@
       "linux_sha256": "da635c39935cac01fd5b7ac33638ecb657de145adad13396d094c9d805844100"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDarkPreview_首页三列 深中814_c4cece90_0.png": {
-      "base_sha256": "91588c811297efeecedc72de8e848d5bd7545a534a0099d0bacb3ca538e9c000",
-      "linux_sha256": "91588c811297efeecedc72de8e848d5bd7545a534a0099d0bacb3ca538e9c000"
+      "base_sha256": "e85fbad0550f17a5f19b962a919355709b36579ce405c2dcda1d31f73acf9672",
+      "linux_sha256": "e85fbad0550f17a5f19b962a919355709b36579ce405c2dcda1d31f73acf9672"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneDrawerPreview_首页三列 展开窄列表 浅中814_7de76039_0.png": {
-      "base_sha256": "82d6096f51291f8542cc932dc3f693639bfe8a569af14ac69271ac1397a29870",
-      "linux_sha256": "82d6096f51291f8542cc932dc3f693639bfe8a569af14ac69271ac1397a29870"
+      "base_sha256": "c07cd1dcbdc4ca26fb0b7c3c6217ca52ef476f15b67f17c9b31bf52cc3d96bfd",
+      "linux_sha256": "c07cd1dcbdc4ca26fb0b7c3c6217ca52ef476f15b67f17c9b31bf52cc3d96bfd"
     },
     "com/promenar/infinity/ui/hub/HubThreePaneScreenshotTestKt/hubThreePaneLargeFontPreview_首页三列 浅中814 字号130_3bfac5dc_0.png": {
-      "base_sha256": "6a41eac37d508de80e3445be607013d27d5139dd7453be66c6ce61a063d529ef",
-      "linux_sha256": "6a41eac37d508de80e3445be607013d27d5139dd7453be66c6ce61a063d529ef"
+      "base_sha256": "c7f40373d7dd7ae241e00a78cbe781b703bedbe2296399644712411e886d6b83",
+      "linux_sha256": "c7f40373d7dd7ae241e00a78cbe781b703bedbe2296399644712411e886d6b83"
     },
     "com/promenar/infinity/ui/keychain/KeychainScreenshotTestKt/keychainDetailSshKeyPreview_钥匙串 SSH 密钥页 浅色英文 字号130_69153020_0.png": {
       "base_sha256": "cb76e2c9e2cf7dc5db51da7ad080e6cf595310f01e33446dd5cabdb13884fe83",
@@ -749,20 +749,20 @@
       "linux_sha256": "4e8fa0949e65ded32734b34d632bcb3a7d63e0a66b34c7abafd4beb7549bbd74"
     },
     "com/promenar/infinity/ui/settings/ComposerSurfaceScreenshotTestKt/composerSurfaceAmbientLightPreview_浮岛材质 环境光 浅中360_ad95d509_0.png": {
-      "base_sha256": "42270b227983e6a137c916d925ac455927b3b13c76858ef4a42ed6b34140175b",
-      "linux_sha256": "42270b227983e6a137c916d925ac455927b3b13c76858ef4a42ed6b34140175b"
+      "base_sha256": "91cad15a7235ae13d49b057cce92bb94553d798387badff3b86924c1611e1320",
+      "linux_sha256": "91cad15a7235ae13d49b057cce92bb94553d798387badff3b86924c1611e1320"
     },
     "com/promenar/infinity/ui/settings/ComposerSurfaceScreenshotTestKt/composerSurfaceFrostedLightPreview_浮岛材质 毛玻璃 浅英360 大字号_b363b373_0.png": {
-      "base_sha256": "550f2febaae865280b0523026c23ad13d645cb802517ce99d2851d5e026b0839",
-      "linux_sha256": "550f2febaae865280b0523026c23ad13d645cb802517ce99d2851d5e026b0839"
+      "base_sha256": "c64bc3af2674f78b0a6e216f22272bfce012980981f208acb4d5ef883249fc6c",
+      "linux_sha256": "c64bc3af2674f78b0a6e216f22272bfce012980981f208acb4d5ef883249fc6c"
     },
     "com/promenar/infinity/ui/settings/ComposerSurfaceScreenshotTestKt/ledMorphStaticDarkPreview_灯珠变形 静态字标 深中411_a4d0b61e_0.png": {
-      "base_sha256": "2c5fc0c41b1914504d61ef83ad128d5495a5dc6ff255ddff957a5e672ab5656d",
-      "linux_sha256": "2c5fc0c41b1914504d61ef83ad128d5495a5dc6ff255ddff957a5e672ab5656d"
+      "base_sha256": "d3cf1a6431ff5e533688f2135287cc9ba5d6ef3af427e4299ef30b6af67798f3",
+      "linux_sha256": "d3cf1a6431ff5e533688f2135287cc9ba5d6ef3af427e4299ef30b6af67798f3"
     },
     "com/promenar/infinity/ui/settings/ComposerSurfaceScreenshotTestKt/ledMorphStaticLightPreview_灯珠变形 静态字标 浅英360_c3a0efaf_0.png": {
-      "base_sha256": "94635ae660dd27abf39683242aaceb6f7afcda2dbc4857c8e19b9ce511cd126b",
-      "linux_sha256": "94635ae660dd27abf39683242aaceb6f7afcda2dbc4857c8e19b9ce511cd126b"
+      "base_sha256": "26bc3f45ff7c12af0de8d29849a5130f09453093b3ba95ec338b3655d4ae8f5b",
+      "linux_sha256": "26bc3f45ff7c12af0de8d29849a5130f09453093b3ba95ec338b3655d4ae8f5b"
     },
     "com/promenar/infinity/ui/settings/ProvidersModelsScreenshotTestKt/providerFormCustomProtocolProvidersModels_提供商编辑 自定义协议 英文 360_e75d3d8c_0.png": {
       "base_sha256": "55d5d3280026e56209441a1233dfc46d529ef615a4a81117a08c6035dda5bc4e",
@@ -805,24 +805,24 @@
       "linux_sha256": "8784720e5d5ab89688863ffe3a6305b97caf4ed3194d99f15805a980589ac0e3"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1AvatarBrand_设置首页 已设头像 品牌 浅色英文 360_65654fd7_0.png": {
-      "base_sha256": "8f2d0a28a295a88cedfae28d6f72f4f83b15dcc22a6b61fa9b096851643ec248",
-      "linux_sha256": "8f2d0a28a295a88cedfae28d6f72f4f83b15dcc22a6b61fa9b096851643ec248"
+      "base_sha256": "0b33102dad9b77fa69dc2a2f7895f1808391f75f01066a815f15a94976940e79",
+      "linux_sha256": "0b33102dad9b77fa69dc2a2f7895f1808391f75f01066a815f15a94976940e79"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1LargeText_设置首页 深色中文 字号130_07ff7895_0.png": {
-      "base_sha256": "f47bc657fe37545a7df183a7cd859ef68390c2e770a661e9e7532e5cf84a8c4f",
-      "linux_sha256": "f47bc657fe37545a7df183a7cd859ef68390c2e770a661e9e7532e5cf84a8c4f"
+      "base_sha256": "6a7fd426a0cdd0efe608647bfd4f656cdbbed0209ae3ff8526e7502177fae2bb",
+      "linux_sha256": "6a7fd426a0cdd0efe608647bfd4f656cdbbed0209ae3ff8526e7502177fae2bb"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1LightEnglish_设置首页 浅色英文_08fc9be1_0.png": {
-      "base_sha256": "487972a76676354bd4c8cf9c73d66f00dc8e530f67d594ed589b5f11aedd4ac1",
-      "linux_sha256": "487972a76676354bd4c8cf9c73d66f00dc8e530f67d594ed589b5f11aedd4ac1"
+      "base_sha256": "dae2b2f168dc527e331c26f3803adaf96a64830b8b4e961d74576cbe2b3c496e",
+      "linux_sha256": "dae2b2f168dc527e331c26f3803adaf96a64830b8b4e961d74576cbe2b3c496e"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1_设置首页 深色中文 360_215f4ca3_0.png": {
-      "base_sha256": "fd6f1f46973afd7f0d9e96492d907e78b1692a4486107ee4ba9dfe6ffe45cf18",
-      "linux_sha256": "fd6f1f46973afd7f0d9e96492d907e78b1692a4486107ee4ba9dfe6ffe45cf18"
+      "base_sha256": "4b7c3dcf7ffdeafbdf1d18c5c6551c9fcb450b95789ef533e445f97d5303de60",
+      "linux_sha256": "4b7c3dcf7ffdeafbdf1d18c5c6551c9fcb450b95789ef533e445f97d5303de60"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/settingsHomeBatch1_设置首页 深色中文 411_78157f6c_0.png": {
-      "base_sha256": "71c666ef6260f1fc94259b11a701f7d0aa514bccac864f1acde35bca8d9d2860",
-      "linux_sha256": "71c666ef6260f1fc94259b11a701f7d0aa514bccac864f1acde35bca8d9d2860"
+      "base_sha256": "65bb4a600672ba76eb495a03a5b4d1c3ca1df14b5b02038b03b4a17776ed82f8",
+      "linux_sha256": "65bb4a600672ba76eb495a03a5b4d1c3ca1df14b5b02038b03b4a17776ed82f8"
     },
     "com/promenar/infinity/ui/settings/SettingsPagesBatch1ScreenshotTestKt/toolsBudgetBatch1_工具执行预算 深色中文 360_da67b490_0.png": {
       "base_sha256": "5bb6f4b2f8b71f08326fc745aa53328d94b20c22a7bf726e951230cb2188e987",
@@ -913,56 +913,56 @@
       "linux_sha256": "7c0e39078d9893e5e5545ad019f03e1a43a4c472973d57cfc5f74d72fdaa50d2"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingAgentPreview_Onboarding agent Chinese_e4713435_0.png": {
-      "base_sha256": "539d8cfd11bbf953403e842e4a088962952d6e75d361e7a174d0178734d204e3",
-      "linux_sha256": "539d8cfd11bbf953403e842e4a088962952d6e75d361e7a174d0178734d204e3"
+      "base_sha256": "6c6c17de6bcb1a399bb40947e9cef6044585622afbc789f3678e283802d7e46c",
+      "linux_sha256": "6c6c17de6bcb1a399bb40947e9cef6044585622afbc789f3678e283802d7e46c"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLanguageFoldPreview_Onboarding language English foldable_dcd545ec_0.png": {
-      "base_sha256": "62cbda7de8733ad7c125aa50103af0cb69fff3b7279c44cc03a3f8f7129ff7df",
-      "linux_sha256": "62cbda7de8733ad7c125aa50103af0cb69fff3b7279c44cc03a3f8f7129ff7df"
+      "base_sha256": "115c1bba7dd85f752b9a90da290b6369973f44f6260b72759ac68b5bd15f6e82",
+      "linux_sha256": "115c1bba7dd85f752b9a90da290b6369973f44f6260b72759ac68b5bd15f6e82"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLanguagePreview_Onboarding language Chinese_6d1a3872_0.png": {
-      "base_sha256": "2085e6f3805a51a8fef15de6a2f2d38c6878fb8eec4e991b1b9b4d3303fd2a4f",
-      "linux_sha256": "2085e6f3805a51a8fef15de6a2f2d38c6878fb8eec4e991b1b9b4d3303fd2a4f"
+      "base_sha256": "c82eaeb7fb816369f818b2305aa20d51af417c1a2ebad62a6ce7469d1fc1d98f",
+      "linux_sha256": "c82eaeb7fb816369f818b2305aa20d51af417c1a2ebad62a6ce7469d1fc1d98f"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLinuxFoldPreview_Onboarding Linux Chinese foldable_25b0921f_0.png": {
-      "base_sha256": "537de5fd76c7da2336740728fc311ecce59fdbb17f86e7260c6a5ea9a7046980",
-      "linux_sha256": "537de5fd76c7da2336740728fc311ecce59fdbb17f86e7260c6a5ea9a7046980"
+      "base_sha256": "75cd5ca628a3eb393487f35212db5a0bf89ddbfb903f807f1bba1c4b0a3f0c45",
+      "linux_sha256": "75cd5ca628a3eb393487f35212db5a0bf89ddbfb903f807f1bba1c4b0a3f0c45"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLinuxPreview_Onboarding Linux Chinese_67929436_0.png": {
-      "base_sha256": "012927d1971f4214361a5cfd35adf7536d6ba5ac270a8fd675f17c1a4a8273da",
-      "linux_sha256": "012927d1971f4214361a5cfd35adf7536d6ba5ac270a8fd675f17c1a4a8273da"
+      "base_sha256": "e092f88efdaa48845ac20c22e9cf95fd0dafe3ae96aba8706c994505f139e67b",
+      "linux_sha256": "e092f88efdaa48845ac20c22e9cf95fd0dafe3ae96aba8706c994505f139e67b"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingModelEmptyPreview_Onboarding model empty English_ca12dc53_0.png": {
-      "base_sha256": "f62ccaed17227388b634da57c34406500da69d9575e7464c6d098686e152c4a6",
-      "linux_sha256": "f62ccaed17227388b634da57c34406500da69d9575e7464c6d098686e152c4a6"
+      "base_sha256": "6c2a29885960790a376e720691f2c1414f8d701c6e7886201598f845a47d8f07",
+      "linux_sha256": "6c2a29885960790a376e720691f2c1414f8d701c6e7886201598f845a47d8f07"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingModelPreview_Onboarding model list Chinese_e42b36f3_0.png": {
-      "base_sha256": "1bc72aeff6906a13a82e371ec444dcc394325cbb3aa8047e2128aaa3dcded3a4",
-      "linux_sha256": "1bc72aeff6906a13a82e371ec444dcc394325cbb3aa8047e2128aaa3dcded3a4"
+      "base_sha256": "d38e9279ca24e2952aed32264fec8232165916ec9cc5b98cb0cc46f967f66805",
+      "linux_sha256": "d38e9279ca24e2952aed32264fec8232165916ec9cc5b98cb0cc46f967f66805"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingProviderFailurePreview_Onboarding provider failure Chinese_4dc554ae_0.png": {
-      "base_sha256": "b46025e5b99f584a586e421ee1df2f8b93acf8cd1e937245027673392be42dc9",
-      "linux_sha256": "b46025e5b99f584a586e421ee1df2f8b93acf8cd1e937245027673392be42dc9"
+      "base_sha256": "eebebd5514539143f5b40335614161a6de3f916715aa9927855943b118992c3f",
+      "linux_sha256": "eebebd5514539143f5b40335614161a6de3f916715aa9927855943b118992c3f"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingProviderFoldPreview_Onboarding provider Chinese foldable_b0dbe52b_0.png": {
-      "base_sha256": "bb6ed8a5edc8de7181f4d95e84c5fb19048d62393e7edbfe1f7f9361ff857292",
-      "linux_sha256": "bb6ed8a5edc8de7181f4d95e84c5fb19048d62393e7edbfe1f7f9361ff857292"
+      "base_sha256": "f08351aacd8101ff32ab859d76b018c55ab068efbb3233a663ea9e1a7d72b5c9",
+      "linux_sha256": "f08351aacd8101ff32ab859d76b018c55ab068efbb3233a663ea9e1a7d72b5c9"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingProviderLargeFontPreview_Onboarding provider English large font_776ed2bd_0.png": {
-      "base_sha256": "76127a1f4b666307fb5bcab6968d466a2f2e44ccdcd40cc794c6f3976874b348",
-      "linux_sha256": "76127a1f4b666307fb5bcab6968d466a2f2e44ccdcd40cc794c6f3976874b348"
+      "base_sha256": "06676f4a527278f28569060632d6ad9b5ee30249e890bad89163fc493a0adf2e",
+      "linux_sha256": "06676f4a527278f28569060632d6ad9b5ee30249e890bad89163fc493a0adf2e"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingProviderRestoreEntryPreview_Onboarding provider with restore entry Chinese_c142f62d_0.png": {
-      "base_sha256": "daaa2eea11b3d60e19c225b56b5f52ed61f1c8e92868215d827abc036f157dd7",
-      "linux_sha256": "daaa2eea11b3d60e19c225b56b5f52ed61f1c8e92868215d827abc036f157dd7"
+      "base_sha256": "7a2e88a57ac171c869941bfd4c8a008399dee32caa4f16147313205770dfc3fb",
+      "linux_sha256": "7a2e88a57ac171c869941bfd4c8a008399dee32caa4f16147313205770dfc3fb"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingReadyFoldPreview_Onboarding ready Chinese foldable_f67d9160_0.png": {
-      "base_sha256": "6de705f6e82a54aca2f5a62f3108fc1e5d7e5b174d00c6896e6b317ab32e94fa",
-      "linux_sha256": "6de705f6e82a54aca2f5a62f3108fc1e5d7e5b174d00c6896e6b317ab32e94fa"
+      "base_sha256": "c0212830ec167da4d799659cbfaadbf34dad4f053d84d933cff4c092e1cb8db6",
+      "linux_sha256": "c0212830ec167da4d799659cbfaadbf34dad4f053d84d933cff4c092e1cb8db6"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingReadyPreview_Onboarding ready English_18d1a860_0.png": {
-      "base_sha256": "dd51b56c859cf739aa0279775fe6b5178388c7e5510b8b8f89525a4a71a3a333",
-      "linux_sha256": "dd51b56c859cf739aa0279775fe6b5178388c7e5510b8b8f89525a4a71a3a333"
+      "base_sha256": "7ca4858015ba42c587995c6f009ca379810c9a5143f92b64d4477f48c87052ca",
+      "linux_sha256": "7ca4858015ba42c587995c6f009ca379810c9a5143f92b64d4477f48c87052ca"
     },
     "com/promenar/infinity/ui/workspace/WorkspaceScreenshotTestKt/agentDefaultWorkspacePreview_Agent 默认工作区 深中360 大字_94e697aa_0.png": {
       "base_sha256": "eb97ed37e9a538afa3397efd74cfa60c22b640abc8b33ee693e3bc24d9ede480",

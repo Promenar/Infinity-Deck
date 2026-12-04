@@ -3,8 +3,10 @@ package com.promenar.infinity.ui.chat
 import com.promenar.infinity.ui.common.motion.MobiusProjector
 import com.promenar.infinity.ui.common.motion.Tau
 import com.promenar.infinity.ui.common.motion.clamp01
+import com.promenar.infinity.ui.common.motion.mobiusUnitTangent
 import com.promenar.infinity.ui.common.motion.motionHash
-import kotlin.math.pow
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -67,7 +69,12 @@ internal object LedMorphTimeline {
     }
 }
 
-internal fun easeInOutCubic(x: Float): Float = if (x < 0.5f) 4 * x * x * x else 1 - (-2 * x + 2).pow(3) / 2
+internal fun easeInOutCubic(x: Float): Float = if (x < 0.5f) {
+    4f * x * x * x
+} else {
+    val t = -2f * x + 2f
+    1f - t * t * t * 0.5f
+}
 
 /** 按横向位置从左到右排名；位置相同时保持原顺序。返回各项的名次（0 起）。 */
 internal fun horizontalOrder(x: FloatArray): IntArray {
@@ -212,6 +219,21 @@ internal class LedMorphBeads(val mask: WordmarkMask, val width: Float, val count
     val angle = FloatArray(count)
     /** 字标形态下的亮度与尺寸差异，取 motionHash(id, 5.3)。 */
     val dw = FloatArray(count)
+    /** 预计算的莫比乌斯带静态三角与归一化切线分量，绘制阶段零 sin/cos/hypot。 */
+    val sinU = FloatArray(count)
+    val cosU = FloatArray(count)
+    val sinHalfU = FloatArray(count)
+    val cosHalfU = FloatArray(count)
+    val unitTx = FloatArray(count)
+    val unitTy = FloatArray(count)
+    /** 预计算的字标光带静态相位（wordX / density * 0.048）正余弦。 */
+    val sinWordBand = FloatArray(count)
+    val cosWordBand = FloatArray(count)
+    /** 预计算的旋涡初相角正余弦。 */
+    val sinAngle = FloatArray(count)
+    val cosAngle = FloatArray(count)
+    /** 预计算的琥珀灯珠归属标记（motionHash(id, 4.4) < 0.06）。 */
+    val amber = BooleanArray(count)
 }
 
 /**
@@ -232,16 +254,34 @@ internal fun buildLedMorphBeads(mask: WordmarkMask, width: Float, density: Float
     val pairs = pairByHorizontalOrder(wordX, ringX)
     val order = horizontalOrder(wordX)
     val last = (count - 1).coerceAtLeast(1)
+    val tangent = FloatArray(2)
     for (i in 0 until count) {
         val id = pairs[i]
+        val u = mobiusLedU(id / MobiusLedLanes, columns)
+        val su = sin(u)
+        val cu = cos(u)
+        val angle = motionHash(id.toFloat(), 7f) * Tau
+        val wordBandPhase = dust.x[i] * 0.048f
+        mobiusUnitTangent(su, cu, tangent)
         beads.wordX[i] = wordX[i]
         beads.wordY[i] = dust.y[i] * density
         beads.id[i] = id
-        beads.ringU[i] = mobiusLedU(id / MobiusLedLanes, columns)
+        beads.ringU[i] = u
         beads.ringV[i] = mobiusLedV(id % MobiusLedLanes)
         beads.rank[i] = order[i].toFloat() / last
-        beads.angle[i] = motionHash(id.toFloat(), 7f) * Tau
+        beads.angle[i] = angle
         beads.dw[i] = motionHash(id.toFloat(), 5.3f)
+        beads.sinU[i] = su
+        beads.cosU[i] = cu
+        beads.sinHalfU[i] = sin(u * 0.5f)
+        beads.cosHalfU[i] = cos(u * 0.5f)
+        beads.unitTx[i] = tangent[0]
+        beads.unitTy[i] = tangent[1]
+        beads.sinWordBand[i] = sin(wordBandPhase)
+        beads.cosWordBand[i] = cos(wordBandPhase)
+        beads.sinAngle[i] = sin(angle)
+        beads.cosAngle[i] = cos(angle)
+        beads.amber[i] = motionHash(id.toFloat(), 4.4f) < 0.06f
     }
     return beads
 }

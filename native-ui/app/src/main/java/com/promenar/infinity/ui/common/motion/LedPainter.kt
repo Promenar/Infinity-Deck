@@ -1,62 +1,87 @@
 package com.promenar.infinity.ui.common.motion
 
-import com.promenar.infinity.ui.theme.InfinityPureWhite
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import kotlin.math.roundToInt
 
 /**
- * 批量绘制方形灯珠：亮度量化为 [levels] 档，核心灯芯每档每色一条 Path，一帧只画几十次路径；
- * 第 [glowFrom] 档以上通过预卷积 2D 高斯精灵贴图绘制零泄漏柔光晕，深色主题叠加混合，视觉与原版一致。
+ * 零每帧分配的四元组平铺浮点缓冲：存矩形的 (left, top, right, bottom) 或精灵的 (cx, cy, gw, gh)。
+ * 替代 `Path.addRect` + `drawPath`，绘制时直接走 HWUI/Skia 原生 GPU `FillRectOp` 自动合批，避免 CPU 软光栅。
+ */
+internal class QuadList(initialCapacity: Int = 32) {
+    var data = FloatArray(initialCapacity.coerceAtLeast(1) * 4)
+        private set
+    var count = 0
+        private set
+
+    val isEmpty: Boolean get() = count == 0
+
+    fun clear() {
+        count = 0
+    }
+
+    fun add(a: Float, b: Float, c: Float, d: Float) {
+        val offset = count * 4
+        if (offset + 4 > data.size) data = data.copyOf(data.size * 2)
+        data[offset] = a
+        data[offset + 1] = b
+        data[offset + 2] = c
+        data[offset + 3] = d
+        count++
+    }
+
+    inline fun drawRects(canvas: Canvas, paint: Paint) {
+        val buf = data
+        val total = count * 4
+        var i = 0
+        while (i < total) {
+            canvas.drawRect(buf[i], buf[i + 1], buf[i + 2], buf[i + 3], paint)
+            i += 4
+        }
+    }
+}
+
+/**
+ * 批量绘制方形灯珠：亮度量化为 [levels] 档，核心灯芯按色与亮度档平铺缓存在 [QuadList] 中，
+ * 绘制时直接调用 `Canvas.drawRect` 交由 GPU `FillRectOp` 自动合批；
+ * 第 [glowFrom] 档以上通过预卷积 2D 高斯精灵贴图绘制零泄漏柔光晕，深色主题叠加混合，视觉像素与原版等价。
  * 颜色 0 为主色、1 为琥珀/第三色。
  */
 internal class LedBatch(private val levels: Int, private val glowFrom: Int = 2, private val colors: Int = 2) {
-    private class RectList {
-        var data = FloatArray(128)
-        var count = 0
-
-        fun clear() {
-            count = 0
-        }
-
-        fun add(cx: Float, cy: Float, gw: Float, gh: Float) {
-            val offset = count * 4
-            if (offset + 4 > data.size) data = data.copyOf(data.size * 2)
-            data[offset] = cx
-            data[offset + 1] = cy
-            data[offset + 2] = gw
-            data[offset + 3] = gh
-            count++
-        }
-    }
-
-    private val core = Array(colors) { Array(levels) { Path() } }
-    private val glows = Array(colors) { Array(levels) { RectList() } }
-    private val off = Path()
+    private val core = Array(colors) { Array(levels) { QuadList() } }
+    private val glows = Array(colors) { Array(levels) { QuadList() } }
+    private val off = QuadList()
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
 
     fun reset() {
         for (c in 0 until colors) for (l in 0 until levels) {
-            core[c][l].rewind()
+            core[c][l].clear()
             glows[c][l].clear()
         }
-        off.rewind()
+        off.clear()
     }
 
     private fun level(intensity: Float) = (intensity * levels).toInt().coerceIn(0, levels - 1)
@@ -64,20 +89,26 @@ internal class LedBatch(private val levels: Int, private val glowFrom: Int = 2, 
     /** 以 (x, y) 为中心、边长 [size] 的灯，光晕边长 [glowSize]。 */
     fun dot(color: Int, intensity: Float, x: Float, y: Float, size: Float, glowSize: Float) {
         val l = level(intensity)
-        core[color][l].addRect(x - size / 2, y - size / 2, x + size / 2, y + size / 2, Path.Direction.CW)
+        val half = size * 0.5f
+        core[color][l].add(x - half, y - half, x + half, y + half)
         if (l >= glowFrom) glows[color][l].add(x, y, glowSize, glowSize)
     }
 
     /** 左上角为 (x, y) 的矩形灯，光晕向四周外扩 [glowPad]。 */
     fun rect(color: Int, intensity: Float, x: Float, y: Float, w: Float, h: Float, glowPad: Float) {
         val l = level(intensity)
-        core[color][l].addRect(x, y, x + w, y + h, Path.Direction.CW)
-        if (l >= glowFrom) glows[color][l].add(x + w / 2f, y + h / 2f, w + 2f * glowPad, h + 2f * glowPad)
+        core[color][l].add(x, y, x + w, y + h)
+        if (l >= glowFrom) glows[color][l].add(x + w * 0.5f, y + h * 0.5f, w + 2f * glowPad, h + 2f * glowPad)
     }
 
-    fun offDot(x: Float, y: Float, size: Float) = off.addRect(x - size / 2, y - size / 2, x + size / 2, y + size / 2, Path.Direction.CW)
+    fun offDot(x: Float, y: Float, size: Float) {
+        val half = size * 0.5f
+        off.add(x - half, y - half, x + half, y + half)
+    }
 
-    fun offRect(x: Float, y: Float, w: Float, h: Float) = off.addRect(x, y, x + w, y + h, Path.Direction.CW)
+    fun offRect(x: Float, y: Float, w: Float, h: Float) {
+        off.add(x, y, x + w, y + h)
+    }
 
     /**
      * [palette] 依次为各颜色；[offColor] 为熄灭灯的底色（透明则不画）；[whitenFrom] 档起深色主题灯芯混入白色；
@@ -93,10 +124,10 @@ internal class LedBatch(private val levels: Int, private val glowFrom: Int = 2, 
         glowAlpha: Float = 0.8f,
         alpha: Float = 1f,
     ) {
-        if (offColor.alpha > 0f) {
+        if (offColor.alpha > 0f && !off.isEmpty) {
             corePaint.blendMode = BlendMode.SRC_OVER
             corePaint.color = offColor.copy(alpha = offColor.alpha * alpha).toArgb()
-            canvas.drawPath(off, corePaint)
+            off.drawRects(canvas, corePaint)
         }
         if (blur > 0f) {
             haloPaint.blendMode = if (dark) BlendMode.PLUS else BlendMode.SRC_OVER
@@ -104,7 +135,7 @@ internal class LedBatch(private val levels: Int, private val glowFrom: Int = 2, 
                 val baseRgb = palette[c].toArgb()
                 for (l in glowFrom until levels) {
                     val list = glows[c][l]
-                    if (list.count == 0) continue
+                    if (list.isEmpty) continue
                     val layerAlpha = clamp01((l + 1f) / levels * glowAlpha * alpha)
                     haloPaint.alpha = (layerAlpha * 255f).roundToInt().coerceIn(0, 255)
                     val data = list.data
@@ -125,14 +156,21 @@ internal class LedBatch(private val levels: Int, private val glowFrom: Int = 2, 
         }
         corePaint.blendMode = BlendMode.SRC_OVER
         for (c in 0 until colors) for (l in 0 until levels) {
-            if (core[c][l].isEmpty) continue
+            val list = core[c][l]
+            if (list.isEmpty) continue
             val base = palette[c]
             val tint = if (dark && l >= whitenFrom) lerp(base, InfinityPureWhite, 0.3f) else base
             corePaint.color = tint.copy(alpha = clamp01((l + 1f) / levels * alpha)).toArgb()
-            canvas.drawPath(core[c][l], corePaint)
+            list.drawRects(canvas, corePaint)
         }
     }
 }
+
+/**
+ * 动效遮挡暂停信号：外层 Sheet、Dialog 或全屏遮罩层将其置为 true 时，
+ * 下方动效时钟自动停钟不再申请渲染帧，遮罩关闭后从当前时间无缝续接。
+ */
+internal val LocalMotionPaused = compositionLocalOf { false }
 
 /** 动效时钟：秒数与上一帧间隔只在绘制阶段读取，推进时只重绘、不重组。 */
 @Stable
@@ -142,14 +180,39 @@ internal class MotionClock {
 }
 
 /**
- * 逐帧推进的动效时钟；[running] 为 false 时停在当前时刻且不申请帧。
+ * 逐帧推进的动效时钟；[running] 为 false、[LocalMotionPaused] 为 true 或宿主生命周期未处于 [Lifecycle.State.RESUMED]
+ * 时停在当前时刻且不申请帧；回到前台或解除遮挡后重置帧间隔基准，无缝续接不跳变。
  * [speed] 可整体放慢或加快（设置页预览用 1）。
  */
 @Composable
 internal fun rememberMotionClock(running: Boolean, speed: Float = 1f): MotionClock {
     val clock = remember { MotionClock() }
-    LaunchedEffect(running, speed) {
-        if (!running) return@LaunchedEffect
+    if (LocalInspectionMode.current) return clock
+    val paused = LocalMotionPaused.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val shouldTrack = running && !paused
+    var resumed by remember(lifecycle, shouldTrack) {
+        mutableStateOf(shouldTrack && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycle, shouldTrack) {
+        if (!shouldTrack) {
+            resumed = false
+            return@DisposableEffect onDispose {}
+        }
+        // 同步注册瞬间的状态，避免组合完成与观察者挂载之间错过生命周期变化。
+        resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val observer = LifecycleEventObserver { source, _ ->
+            resumed = source.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val active = shouldTrack && resumed
+    LaunchedEffect(active, speed) {
+        if (!active) {
+            clock.delta = 0f
+            return@LaunchedEffect
+        }
         var last = -1L
         while (true) {
             withInfiniteAnimationFrameNanos { now ->

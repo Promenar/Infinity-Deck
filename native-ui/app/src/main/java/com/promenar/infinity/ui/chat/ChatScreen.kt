@@ -386,6 +386,7 @@ data class ChatScreenState(
     val sessionId: String? = uiState.session?.id,
 )
 
+@Immutable
 data class ChatScreenActions(
     val onNavigateBack: () -> Unit = {},
     /** 允许或拒绝一项子代理审批（审批 id，是否允许）。 */
@@ -555,7 +556,9 @@ private fun ChatScreenContentBody(
     }
     // 新到的子代理审批振动一次（与全局弹窗一致）；列表项滚出滚入不重复振动。
     val approvalHaptics = com.promenar.infinity.ui.common.LocalInfinityHaptics.current
-    val newestSubagentApproval = state.subagentApprovals.maxByOrNull { it.requestedAt }?.id
+    val newestSubagentApproval = remember(state.subagentApprovals) {
+        state.subagentApprovals.maxByOrNull { it.requestedAt }?.id
+    }
     LaunchedEffect(newestSubagentApproval) {
         if (newestSubagentApproval != null) approvalHaptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.ATTENTION)
     }
@@ -979,10 +982,11 @@ private fun ChatScreenContentBody(
     }
 
     // 会话内工作区媒体：解析环境、操作提示与播放协调（会话切换时暂停）。
+    // 使用首帧即确定的 activeSessionId，避免异步会话回源时变更 staticCompositionLocalOf 触发整棵会话树强制重组。
     val mediaSnackbarHostState = remember { SnackbarHostState() }
     val mediaMessenger = com.promenar.infinity.ui.media.rememberSnackbarMediaMessenger(mediaSnackbarHostState)
     val workspaceMedia = com.promenar.infinity.ui.media.rememberSessionWorkspaceMedia(
-        sessionId = uiState.session?.id,
+        sessionId = activeSessionId,
         onLocate = actions.onLocateWorkspacePath,
     )
     // 浮岛光效与生成状态指示共用的生成阶段：有待批准的调用或待回答的提问时为等待审批；审批已批准执行中立即切回工具执行态。
@@ -993,7 +997,7 @@ private fun ChatScreenContentBody(
                 blockingPendingQuestion != null || blockingPendingSecretInput != null,
         ),
         retry = state.generationRetry,
-        sessionKey = uiState.session?.id,
+        sessionKey = activeSessionId,
         tokenInput = com.promenar.infinity.ui.common.motion.TokenMotionInput(
             content = uiState.streamingContent.ifEmpty { latestAssistantMsg?.content.orEmpty() },
             reasoning = latestAssistantMsg?.reasoning.orEmpty(),
@@ -1048,7 +1052,7 @@ private fun ChatScreenContentBody(
         val toggleInspectorPage: (ChatPage) -> Unit = { page ->
             actions.onSetInspectorPages(toggleChatInspector(state.inspectorPages, page))
         }
-        var lastInspectorRoot by rememberSaveable(uiState.session?.id) {
+        var lastInspectorRoot by rememberSaveable(activeSessionId) {
             mutableStateOf(state.initialLastInspectorRoot)
         }
         SideEffect { activeInspectorRoot?.let { lastInspectorRoot = it.token } }
@@ -1090,10 +1094,17 @@ private fun ChatScreenContentBody(
         val hasRunContent = sidePlan != null || sideBoard != null || agentActivity?.isEmpty == false || uiState.isGenerating
         // 功能面板统一入口：窄窗口顶栏按钮与宽窗口检视器页签、边缘条共用这一份条目，排序与可用性一致。
         // 画布与状态面板在本会话被 Agent 调用过后保持可用，内容清空也不再回到“未使用”。
-        var hubUsedToken by rememberSaveable(uiState.session?.id) { mutableStateOf("") }
-        val hubUsed = panelHubUsage(restorePanelHubUsage(hubUsedToken), panelHubActive(sideArtifacts.size, sideCandidates.size, sideBoard != null, state.production.enabled))
+        var hubUsedToken by rememberSaveable(activeSessionId) { mutableStateOf("") }
+        val hubUsed = remember(hubUsedToken, sideArtifacts.size, sideCandidates.size, sideBoard != null, state.production.enabled) {
+            panelHubUsage(
+                restorePanelHubUsage(hubUsedToken),
+                panelHubActive(sideArtifacts.size, sideCandidates.size, sideBoard != null, state.production.enabled),
+            )
+        }
         SideEffect { savePanelHubUsage(hubUsed).let { if (it != hubUsedToken) hubUsedToken = it } }
-        val finishedJobCount = agentActivity?.jobs?.count { it.state.isTerminal } ?: 0
+        val finishedJobCount = remember(agentActivity?.jobs) {
+            agentActivity?.jobs?.count { it.state.isTerminal } ?: 0
+        }
         val hubSummaries = mapOf(
             ChatPage.Run to (dock?.takeUnless { it.label is com.promenar.infinity.ui.chat.components.RunDockLabel.Board }
                 ?.let { com.promenar.infinity.ui.chat.components.runDockLabelText(it) }
@@ -1112,9 +1123,12 @@ private fun ChatScreenContentBody(
             ChatPage.Production to state.production.title,
         )
         // 宽窗口（右侧固定/扩大抽屉）与竖屏（底部 93% 熏黑上滑抽屉）统一走同一套页签层级。
-        val openHubPage: (ChatPage) -> Unit = { page ->
-            if (page == ChatPage.Run) requestedRunTab = null
-            actions.onSetInspectorPages(openChatPageRoot(page))
+        val currentOnSetInspectorPages by rememberUpdatedState(actions.onSetInspectorPages)
+        val openHubPage: (ChatPage) -> Unit = remember {
+            { page ->
+                if (page == ChatPage.Run) requestedRunTab = null
+                currentOnSetInspectorPages(openChatPageRoot(page))
+            }
         }
         val hubEntries = chatPanelHubEntries(
             signals = ChatPanelHubSignals(
@@ -1149,7 +1163,8 @@ private fun ChatScreenContentBody(
         }
         // 三形态共用的可左右滑动检视器正文：大页签之间由 HorizontalPager 跟手滑动切换，页内边界自动接力；
         // 存在栈式子页（如制作定位文件）时锁定外层横滑并叠放子页。
-        val availableInspectorPages = remember(hubEntries) {
+        val availableInspectorKey = hubEntries.map { it.page to it.available }
+        val availableInspectorPages = remember(availableInspectorKey) {
             hubEntries.filter { it.available }.map { it.page }.ifEmpty { listOf(ChatPage.Run) }
         }
         val stackedInspectorPage = state.inspectorPages.lastOrNull()?.takeIf { state.inspectorPages.size > 1 }
@@ -1164,7 +1179,7 @@ private fun ChatScreenContentBody(
                         actions.onSetInspectorPages(openChatPageRoot(page))
                     }
                 },
-                key = uiState.session?.id,
+                key = activeSessionId,
                 animateSelection = animateTabSwitch,
             )
             val heldStacked = rememberLastNonNull(stackedInspectorPage, key = "inspector-stacked-page")

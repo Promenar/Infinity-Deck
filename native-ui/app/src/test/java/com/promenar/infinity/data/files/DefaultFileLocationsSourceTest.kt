@@ -1,6 +1,9 @@
 package com.promenar.infinity.data.files
 
+import com.promenar.infinity.data.git.GitChangeGroup
+import com.promenar.infinity.data.git.GitChangeKind
 import com.promenar.infinity.data.git.GitChangeList
+import com.promenar.infinity.data.git.GitFileChange
 import com.promenar.infinity.data.git.GitInspectError
 import com.promenar.infinity.data.git.GitInspectResult
 import com.promenar.infinity.data.git.GitStatus
@@ -10,6 +13,7 @@ import com.promenar.infinity.data.workspace.SessionWorkspace
 import com.promenar.infinity.data.storage.ExternalMountPaths
 import com.promenar.infinity.domain.storage.ExternalMount
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -20,10 +24,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class DefaultFileLocationsSourceTest {
+    @get:Rule val temp = TemporaryFolder()
     @Test fun `存储空间挂载优先于同源会话引用且保留其他会话位置`() = runBlocking {
         val library = ExternalMount("lib", "docs", "real_path", "/fictional/docs", ExternalMountPaths.LIBRARY_SCOPE, 1)
         val reference = library.copy(id = "ref", sessionId = "session")
@@ -74,23 +82,28 @@ class DefaultFileLocationsSourceTest {
     }
 
     @Test fun `未绑定会话的项目读取现有 Git 状态`() = runBlocking {
+        val repoDir = temp.newFolder("unbound-project").apply {
+            File(this, ".git").mkdirs()
+            File(this, ".git/HEAD").writeText("ref: refs/heads/main\n")
+        }
         val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
-        val directory = SessionWorkspace.Directory(workspace, File("/fictional/project"))
-        val status = GitStatus(branch = "main", detached = false, head = null, unborn = false,
-            staged = GitChangeList.Empty, unstaged = GitChangeList.Empty, untracked = GitChangeList.Empty)
+        val directory = SessionWorkspace.Directory(workspace, repoDir)
+        val fullGitCalls = AtomicInteger()
         val locations = DefaultFileLocationsSource(
             sessions = flowOf(emptyList()), workspaces = flowOf(listOf(workspace)), linuxReady = flowOf(false),
             mounts = { flowOf(emptyList()) }, resolveSession = { SessionWorkspace.Private },
             resolveWorkspace = { directory }, mountAvailable = { true },
-            gitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
-            workspaceGitStatus = { GitInspectResult.Success(status) }, titles = LocationTitles("资料", "会话", "Linux"),
+            gitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
+            workspaceGitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
+            titles = LocationTitles("资料", "会话", "Linux"),
         )
         val items = locations.observeLibraryLocations().first { it.last().gitBranch != null }
         assertEquals(listOf("kb", "sessions", "workspace:project"), items.map { it.id })
         assertTrue(items.last().capabilities.git)
         assertFalse(items.last().capabilities.terminal)
         assertEquals("main", items.last().gitBranch)
-        assertEquals(0, items.last().gitChangeCount ?: -1)
+        assertNull(items.last().gitChangeCount)
+        assertEquals(0, fullGitCalls.get())
     }
 
     @Test fun `Git 状态未返回时位置列表先行发出`() = runBlocking {
@@ -154,16 +167,20 @@ class DefaultFileLocationsSourceTest {
     }
 
     @Test fun `刷新 Git 状态后位置补发新分支`() = runBlocking {
+        val repoDir = temp.newFolder("refresh-project").apply {
+            File(this, ".git").mkdirs()
+            File(this, ".git/HEAD").writeText("ref: refs/heads/main\n")
+        }
         val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
-        val directory = SessionWorkspace.Directory(workspace, File("/fictional/project"))
-        var branch = "main"
+        val directory = SessionWorkspace.Directory(workspace, repoDir)
+        val fullGitCalls = AtomicInteger()
         val locations = DefaultFileLocationsSource(
             sessions = flowOf(listOf(SessionEntity("bound", "agent", createdAt = 1, updatedAt = 1))),
             workspaces = flowOf(listOf(workspace)), linuxReady = flowOf(false),
             mounts = { flowOf(emptyList()) }, resolveSession = { directory },
             resolveWorkspace = { directory }, mountAvailable = { true },
-            gitStatus = { GitInspectResult.Success(status(branch)) },
-            workspaceGitStatus = { GitInspectResult.Success(status(branch)) },
+            gitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
+            workspaceGitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
             titles = LocationTitles("资料", "会话", "Linux"),
         )
         val seen = java.util.concurrent.CopyOnWriteArrayList<String?>()
@@ -171,29 +188,94 @@ class DefaultFileLocationsSourceTest {
             locations.observeSessionLocations("bound").collect { seen += it.singleOrNull()?.gitBranch }
         }
         withTimeout(5_000) { while ("main" !in seen) delay(10) }
-        branch = "feature"
+        File(repoDir, ".git/HEAD").writeText("ref: refs/heads/feature\n")
         locations.refreshGitStatus()
         withTimeout(5_000) { while ("feature" !in seen) delay(10) }
         job.cancel()
+        assertEquals(0, fullGitCalls.get())
     }
 
     @Test fun `游离 HEAD 位置带短提交号`() = runBlocking {
+        val repoDir = temp.newFolder("detached-project").apply {
+            File(this, ".git").mkdirs()
+            File(this, ".git/HEAD").writeText("0123456789abcdef0123456789abcdef01234567\n")
+        }
         val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
-        val directory = SessionWorkspace.Directory(workspace, File("/fictional/project"))
-        val detached = status(null).copy(detached = true, head = "0123456789abcdef")
+        val directory = SessionWorkspace.Directory(workspace, repoDir)
+        val fullGitCalls = AtomicInteger()
         val locations = DefaultFileLocationsSource(
             sessions = flowOf(listOf(SessionEntity("bound", "agent", createdAt = 1, updatedAt = 1))),
             workspaces = flowOf(listOf(workspace)), linuxReady = flowOf(false),
             mounts = { flowOf(emptyList()) }, resolveSession = { directory },
             resolveWorkspace = { directory }, mountAvailable = { true },
-            gitStatus = { GitInspectResult.Success(detached) },
-            workspaceGitStatus = { GitInspectResult.Success(detached) },
+            gitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
+            workspaceGitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
             titles = LocationTitles("资料", "会话", "Linux"),
         )
         val item = withTimeout(5_000) { locations.observeSessionLocations("bound").first { it.single().capabilities.git } }.single()
         assertTrue(item.gitDetached)
         assertEquals("0123456", item.gitHeadShortSha)
         assertEquals(null, item.gitBranch)
+        assertEquals(0, fullGitCalls.get())
+    }
+
+    @Test fun `缓存命中时同时展示分支与变更数且分支切换后以最新HEAD为准`() = runBlocking {
+        val repoDir = temp.newFolder("cached-project").apply {
+            File(this, ".git").mkdirs()
+            File(this, ".git/HEAD").writeText("ref: refs/heads/main\n")
+        }
+        val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
+        val directory = SessionWorkspace.Directory(workspace, repoDir)
+        val fullGitCalls = AtomicInteger()
+        val cachedStatus = status("main").copy(
+            unstaged = GitChangeList(listOf(GitFileChange("README.md", GitChangeKind.MODIFIED))),
+        )
+        val locations = DefaultFileLocationsSource(
+            sessions = flowOf(emptyList()), workspaces = flowOf(listOf(workspace)), linuxReady = flowOf(false),
+            mounts = { flowOf(emptyList()) }, resolveSession = { SessionWorkspace.Private },
+            resolveWorkspace = { directory }, mountAvailable = { true },
+            gitStatus = { fullGitCalls.incrementAndGet(); awaitCancellation() },
+            workspaceGitStatus = { fullGitCalls.incrementAndGet(); awaitCancellation() },
+            cachedWorkspaceGitStatus = { GitInspectResult.Success(cachedStatus) },
+            titles = LocationTitles("资料", "会话", "Linux"),
+        )
+        val first = withTimeout(5_000) { locations.observeLibraryLocations().first() }.last()
+        assertTrue(first.capabilities.git)
+        assertEquals("main", first.gitBranch)
+        assertEquals(1, first.gitChangeCount)
+
+        // 磁盘切到新分支后刷新：展示最新分支名且不再复用旧分支变更数。
+        File(repoDir, ".git/HEAD").writeText("ref: refs/heads/dev\n")
+        locations.refreshGitStatus()
+        val updated = withTimeout(5_000) { locations.observeLibraryLocations().first { it.last().gitBranch == "dev" } }.last()
+        assertTrue(updated.capabilities.git)
+        assertEquals("dev", updated.gitBranch)
+        assertNull(updated.gitChangeCount)
+        assertEquals(0, fullGitCalls.get())
+    }
+
+    @Test fun `worktree指针文件由纯Kotlin读取分支且不派生完整Git检查`() = runBlocking {
+        val backing = temp.newFolder("worktree-backing", "worktrees", "wt-a").apply {
+            File(this, "HEAD").writeText("ref: refs/heads/wt/feature\n")
+        }
+        val wtDir = temp.newFolder("worktree-dir").apply {
+            File(this, ".git").writeText("gitdir: ${backing.absolutePath}\n")
+        }
+        val workspace = WorkspaceEntity("wt", WorkspaceEntity.KIND_PROJECT, "分支目录", "wt", 1)
+        val directory = SessionWorkspace.Directory(workspace, wtDir)
+        val fullGitCalls = AtomicInteger()
+        val locations = DefaultFileLocationsSource(
+            sessions = flowOf(emptyList()), workspaces = flowOf(listOf(workspace)), linuxReady = flowOf(false),
+            mounts = { flowOf(emptyList()) }, resolveSession = { SessionWorkspace.Private },
+            resolveWorkspace = { directory }, mountAvailable = { true },
+            gitStatus = { fullGitCalls.incrementAndGet(); awaitCancellation() },
+            workspaceGitStatus = { fullGitCalls.incrementAndGet(); awaitCancellation() },
+            titles = LocationTitles("资料", "会话", "Linux"),
+        )
+        val item = withTimeout(5_000) { locations.observeLibraryLocations().first { it.last().capabilities.git } }.last()
+        assertEquals("wt/feature", item.gitBranch)
+        assertFalse(item.gitDetached)
+        assertEquals(0, fullGitCalls.get())
     }
 
     @Test fun `置顶校验只取位置 ID 不读取 Git 状态`() = runBlocking {

@@ -159,6 +159,47 @@ class CanvasSessionStateTest {
         assertThat(outcomes).containsExactly(CandidateBatchOutcome(succeeded = 1, failed = 1))
     }
 
+    @Test
+    fun `全屏画布延迟缩略图预热调度器在命中精确或短SHA缓存时跳过并在关闭后只刷新最新一次`() {
+        val fullSha = "0123456789abcdef1111222233334444555566667777888899990000aaaabbbb"
+        val shortSha = thumbnailShortSha16(fullSha)
+        val cachedKeys = mutableSetOf(
+            CanvasThumbnailKey("s1", "c1", 1, true, shortSha),
+        )
+        val prewarmed = mutableListOf<DeferredCanvasThumbnailPrewarm>()
+        val scheduler = DeferredCanvasThumbnailPrewarmScheduler(
+            hasCachedThumbnail = { it in cachedKeys },
+            prewarm = { prewarmed += it },
+        )
+
+        // 1. 命中磁盘槽位 16 位短 SHA 缓存：不登记，不触发预热。
+        scheduler.recordLoaded(
+            DeferredCanvasThumbnailPrewarm("s1", "c1", 1, true, "<p>v1</p>", fullSha),
+        )
+        assertThat(scheduler.hasPending()).isFalse()
+        assertThat(scheduler.flushOnClose()).isFalse()
+        assertThat(prewarmed).isEmpty()
+
+        // 2. 内容发生变化（新 SHA 未命中缓存）：全屏打开期间不立即预热，多次切换版本仅保留最新。
+        val newShaV2 = "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66667777888899990000"
+        val newShaV3 = "ffff9999eeee8888dddd7777cccc6666bbbb5555aaaa44443333222211110000"
+        scheduler.recordLoaded(
+            DeferredCanvasThumbnailPrewarm("s1", "c1", 2, true, "<p>v2</p>", newShaV2),
+        )
+        scheduler.recordLoaded(
+            DeferredCanvasThumbnailPrewarm("s1", "c1", 3, true, "<p>v3</p>", newShaV3),
+        )
+        assertThat(prewarmed).isEmpty()
+        assertThat(scheduler.hasPending()).isTrue()
+
+        // 3. 关闭全屏释放交互 WebView 后再执行一次延迟预热，且二次 flush 幂等。
+        assertThat(scheduler.flushOnClose()).isTrue()
+        assertThat(scheduler.flushOnClose()).isFalse()
+        assertThat(prewarmed).containsExactly(
+            DeferredCanvasThumbnailPrewarm("s1", "c1", 3, true, "<p>v3</p>", newShaV3),
+        )
+    }
+
     private fun sampleCanvas(id: String) = CanvasMetadata(
         id = id,
         title = "Canvas $id",

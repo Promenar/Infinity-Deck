@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -42,10 +43,12 @@ import com.promenar.infinity.ui.common.InfinityFullscreenDialog
 import com.promenar.infinity.ui.renderer.rememberRichContentPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 会话产物异步字段的细粒度状态容器：每个异步变化字段持有独立的 Compose Snapshot 状态，
@@ -565,7 +568,12 @@ fun CanvasSessionHost(
             },
         )
     }
-    CompositionLocalProvider(LocalCanvasSession provides access) { content() }
+    val canvasOverlayOpen = openedIdState.value != null || openedFileState.value != null
+    CompositionLocalProvider(
+        LocalCanvasSession provides access,
+        com.promenar.infinity.ui.common.motion.LocalMotionPaused provides
+            (canvasOverlayOpen || com.promenar.infinity.ui.common.motion.LocalMotionPaused.current),
+    ) { content() }
     openedIdState.value?.let { id ->
         CanvasFullscreenDialogHost(
             sessionId = sessionId,
@@ -591,6 +599,49 @@ fun CanvasSessionHost(
     }
 }
 
+/** 全屏交互画布关闭后待延迟执行的缩略图刷新请求，避免与全屏交互 WebView 并存争抢 GPU 与显存。 */
+internal data class DeferredCanvasThumbnailPrewarm(
+    val sessionId: String,
+    val canvasId: String,
+    val version: Int,
+    val isDark: Boolean,
+    val html: String,
+    val contentSha256: String,
+)
+
+/**
+ * 全屏画布打开期间的缩略图延迟调度器：
+ * - 若当前 `(sessionId, canvasId, version, isDark, sha)` 或其 16 位磁盘槽位键已命中内存缓存，则无需刷新；
+ * - 若未命中（例如新建或工作区外部修改导致内容 SHA 变化），先暂存最新请求，待全屏关闭销毁交互 WebView 后再触发一次预热。
+ */
+internal class DeferredCanvasThumbnailPrewarmScheduler(
+    private val hasCachedThumbnail: (CanvasThumbnailKey) -> Boolean,
+    private val prewarm: (DeferredCanvasThumbnailPrewarm) -> Unit,
+) {
+    private var pending: DeferredCanvasThumbnailPrewarm? = null
+
+    fun recordLoaded(request: DeferredCanvasThumbnailPrewarm) {
+        val exactKey = CanvasThumbnailKey(
+            sessionId = request.sessionId,
+            canvasId = request.canvasId,
+            version = request.version,
+            isDark = request.isDark,
+            contentSha256 = request.contentSha256,
+        )
+        val shortKey = exactKey.copy(contentSha256 = thumbnailShortSha16(request.contentSha256))
+        pending = if (hasCachedThumbnail(exactKey) || hasCachedThumbnail(shortKey)) null else request
+    }
+
+    fun flushOnClose(): Boolean {
+        val next = pending ?: return false
+        pending = null
+        prewarm(next)
+        return true
+    }
+
+    fun hasPending(): Boolean = pending != null
+}
+
 @Composable
 private fun CanvasFullscreenDialogHost(
     sessionId: String,
@@ -611,6 +662,27 @@ private fun CanvasFullscreenDialogHost(
     val latestRevisionKey = metadata?.currentVersion.takeIf { selectedVersion == null }
     var document by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<CanvasDocument?>(null) }
     var error by remember(id, selectedVersion, latestRevisionKey) { mutableStateOf<String?>(null) }
+    val deferredThumbnailPrewarm = remember(thumbnailController) {
+        DeferredCanvasThumbnailPrewarmScheduler(
+            hasCachedThumbnail = { key -> thumbnailController?.peek(key) != null },
+            prewarm = { req ->
+                thumbnailController?.prewarm(
+                    sessionId = req.sessionId,
+                    canvasId = req.canvasId,
+                    version = req.version,
+                    isDark = req.isDark,
+                    html = req.html,
+                    contentSha256 = req.contentSha256,
+                )
+            },
+        )
+    }
+    DisposableEffect(deferredThumbnailPrewarm) {
+        onDispose {
+            // 全屏交互 WebView 释放后再按需补刷缩略图，避免全屏打开瞬间拉起第 2 个离屏 WebView 导致显存翻倍。
+            deferredThumbnailPrewarm.flushOnClose()
+        }
+    }
     LaunchedEffect(id, selectedVersion, latestRevisionKey, sessionState.loaded) {
         if (!sessionState.loaded) return@LaunchedEffect
         try {
@@ -619,14 +691,17 @@ private fun CanvasFullscreenDialogHost(
             document = loaded
             if (loaded == null) {
                 error = loadError
-            } else {
-                thumbnailController?.prewarm(
-                    sessionId = sessionId,
-                    canvasId = id,
-                    version = loaded.version,
-                    isDark = isDark,
-                    html = loaded.html,
-                    contentSha256 = canvasContentSha256(loaded.html),
+            } else if (thumbnailController != null) {
+                val contentSha256 = withContext(Dispatchers.Default) { canvasContentSha256(loaded.html) }
+                deferredThumbnailPrewarm.recordLoaded(
+                    DeferredCanvasThumbnailPrewarm(
+                        sessionId = sessionId,
+                        canvasId = id,
+                        version = loaded.version,
+                        isDark = isDark,
+                        html = loaded.html,
+                        contentSha256 = contentSha256,
+                    ),
                 )
             }
         } catch (cancelled: CancellationException) {

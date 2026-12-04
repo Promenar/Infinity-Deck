@@ -1,0 +1,85 @@
+# Infinity Deck ART Baseline Profile (Human-Readable Profile)
+# 覆盖冷启动、主导航、首页、会话首帧、Markdown 解析排版、资料/设置页与 Compose 运行时热点，
+# 随 Release APK 编译为二进制 baseline.prof，由 androidx.profileinstaller 在首次启动安装后触发 AOT 预编译。
+
+# ─── 1. 应用入口、渠道能力与启动编排 ───
+Lcom/promenar/infinity/InfinityApplication*;
+HSPLcom/promenar/infinity/InfinityApplication*;->**(**)**
+Lcom/promenar/infinity/MainActivity*;
+HSPLcom/promenar/infinity/MainActivity*;->**(**)**
+Lcom/promenar/infinity/AppBrand*;
+HSPLcom/promenar/infinity/AppBrand*;->**(**)**
+Lcom/promenar/infinity/distribution/**;
+HSPLcom/promenar/infinity/distribution/**;->**(**)**
+Lcom/promenar/infinity/startup/**;
+HSPLcom/promenar/infinity/startup/**;->**(**)**
+
+# ─── 2. 导航骨架 ───
+Lcom/promenar/infinity/navigation/**;
+HSPLcom/promenar/infinity/navigation/**;->**(**)**
+
+# ─── 3. 主题与共享 UI 原语（含 MarkdownText 与 Markdown 媒体渲染） ───
+Lcom/promenar/infinity/ui/theme/**;
+HSPLcom/promenar/infinity/ui/theme/**;->**(**)**
+Lcom/promenar/infinity/ui/common/**;
+HSPLcom/promenar/infinity/ui/common/**;->**(**)**
+
+# ─── 4. 首页与主标签页 ───
+Lcom/promenar/infinity/ui/hub/**;
+HSPLcom/promenar/infinity/ui/hub/**;->**(**)**
+
+# ─── 5. 会话页（消息流、Markdown 气泡、浮岛与检视器） ───
+Lcom/promenar/infinity/ui/chat/**;
+HSPLcom/promenar/infinity/ui/chat/**;->**(**)**
+
+# ─── 6. Markdown 解析与 Compose 渲染库 ───
+Lcom/mikepenz/markdown/**;
+HPLcom/mikepenz/markdown/**;->**(**)**
+Lorg/intellij/markdown/**;
+HPLorg/intellij/markdown/**;->**(**)**
+
+# ─── 7. 资料、设置与交互画布页面 ───
+Lcom/promenar/infinity/ui/library/**;
+HPLcom/promenar/infinity/ui/library/**;->**(**)**
+Lcom/promenar/infinity/ui/settings/**;
+HPLcom/promenar/infinity/ui/settings/**;->**(**)**
+Lcom/promenar/infinity/ui/canvas/**;
+HPLcom/promenar/infinity/ui/canvas/**;->**(**)**
+Lcom/promenar/infinity/ui/renderer/**;
+HPLcom/promenar/infinity/ui/renderer/**;->**(**)**
+
+# ─── 8. 数据与存储核心（Room、仓储、服务商与核心实体） ───
+Lcom/promenar/infinity/data/local/**;
+HSPLcom/promenar/infinity/data/local/**;->**(**)**
+Lcom/promenar/infinity/data/repository/**;
+HSPLcom/promenar/infinity/data/repository/**;->**(**)**
+Lcom/promenar/infinity/data/manager/**;
+HSPLcom/promenar/infinity/data/manager/**;->**(**)**
+Lcom/promenar/infinity/data/model/**;
+HSPLcom/promenar/infinity/data/model/**;->**(**)**
+
+# ─── 9. Jetpack Compose / Navigation / Room 核心运行时热点 ───
+Landroidx/compose/runtime/**;
+HSPLandroidx/compose/runtime/**;->**(**)**
+Landroidx/compose/ui/node/**;
+HSPLandroidx/compose/ui/node/**;->**(**)**
+Landroidx/compose/ui/layout/**;
+HSPLandroidx/compose/ui/layout/**;->**(**)**
+Landroidx/compose/ui/graphics/**;
+HSPLandroidx/compose/ui/graphics/**;->**(**)**
+Landroidx/compose/ui/text/**;
+HSPLandroidx/compose/ui/text/**;->**(**)**
+Landroidx/compose/ui/platform/**;
+HSPLandroidx/compose/ui/platform/**;->**(**)**
+Landroidx/compose/foundation/lazy/**;
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**
+Landroidx/compose/foundation/layout/**;
+HSPLandroidx/compose/foundation/layout/**;->**(**)**
+Landroidx/compose/foundation/text/**;
+HPLandroidx/compose/foundation/text/**;->**(**)**
+Landroidx/compose/material3/**;
+HSPLandroidx/compose/material3/**;->**(**)**
+Landroidx/navigation/**;
+HSPLandroidx/navigation/**;->**(**)**
+Landroidx/room/**;
+HSPLandroidx/room/**;->**(**)**

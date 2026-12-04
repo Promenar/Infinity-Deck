@@ -196,6 +196,53 @@ class SensitiveDataRedactorTest {
     }
 
     @Test
+    fun `快速预检不改变无敏感文本且对大小写与不可见字符变体零漏脱敏`() {
+        // 高频诊断无敏感短文本应原样返回且零分配。
+        val benignSamples = listOf(
+            "prepare_ms", "first_byte_ms", "first_text_ms", "openai", "gpt-4o",
+            "END_TURN", "provider::model", "session-1", "search_files",
+            "550e8400-e29b-41d4-a716-44665544abcd", "v1.2.3",
+        )
+        for (sample in benignSamples) {
+            assertThat(SensitiveDataRedactor.redactSecretsOnly(sample)).isSameInstanceAs(sample)
+            assertThat(SensitiveDataRedactor.redactMessage(sample)).isSameInstanceAs(sample)
+        }
+        // 末段为 12 位纯数字的 UUID 仍由 opaqueSecret 精确脱敏。
+        assertThat(SensitiveDataRedactor.redactSecretsOnly("550e8400-e29b-41d4-a716-446655440000"))
+            .isEqualTo("550e8400-e29b-41d4-a716-[omitted]")
+
+        // 各类前缀大小写变体、NBSP 空白、零宽字符拼接与编码路径均必须完整脱敏。
+        val secretSamples = listOf(
+            "SK-uppercase-openai-key",
+            "GhP_mixedCaseGithubToken",
+            "GITHUB_PAT_upper_pat_1234",
+            "XoXb-slack-token-1234",
+            "aIzAsyGoogleKey123456",
+            "aKiAABCDEFGHIJKLMNOP",
+            "eYjPrefixToken123456",
+            "Bearer\u00A0nbsp-separated-secret",
+            "Be\u200Barer zero-width-secret",
+            "BASIC\tbasic-tab-secret",
+            "t_o_k_e_n: underscore-split-secret",
+            "my_Api-Key = hyphen-secret",
+            "plain-ten-digits 1234567890",
+            "opaque-32-chars AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+            "/project/.ENV.production",
+            "/home/user/.git-credentials",
+            "/home/user/.npmrc",
+            "/certs/server.PEM",
+            "/certs/client.pfx",
+            "/project/%2eenv",
+            "user:pass-inline@host.example",
+        )
+        for (sample in secretSamples) {
+            val redacted = SensitiveDataRedactor.redactSecretsOnly(sample)
+            assertThat(redacted).isNotEqualTo(sample)
+            assertThat(redacted).contains("[omitted]")
+        }
+    }
+
+    @Test
     fun `https validator accepts only absolute https URLs`() {
         assertThat(HttpsUrlValidator.isAllowed("https://example.invalid/v1")).isTrue()
         assertThat(HttpsUrlValidator.isAllowed("HTTPS://example.invalid/v1")).isTrue()

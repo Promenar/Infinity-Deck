@@ -211,13 +211,19 @@ fun UserSettingsHomeScreen(
             onExportDiagnostics = exportDiagnostics,
         )
 
-    UserSettingsHomeScreenContent(
-        state = state,
-        actions = actions,
-        languageAnchor = languageAnchor,
-        aboutAnchor = aboutAnchor,
-        profileAnchor = profileAnchor,
-    )
+    val settingsOverlayOpen = showProfileMenu || showNameEditor || showLanguageDialog || showAbout
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.promenar.infinity.ui.common.motion.LocalMotionPaused provides
+            (settingsOverlayOpen || com.promenar.infinity.ui.common.motion.LocalMotionPaused.current),
+    ) {
+        UserSettingsHomeScreenContent(
+            state = state,
+            actions = actions,
+            languageAnchor = languageAnchor,
+            aboutAnchor = aboutAnchor,
+            profileAnchor = profileAnchor,
+        )
+    }
 
     if (showAbout) {
         val websiteUrl = stringResource(R.string.settings_website_url)

@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.chat
 
 import android.graphics.BlendMode
 import android.graphics.Paint
-import android.graphics.Path
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -28,11 +27,14 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.motion.LedBatch
 import com.promenar.infinity.ui.common.motion.MobiusProjector
 import com.promenar.infinity.ui.common.motion.MotionPalette
+import com.promenar.infinity.ui.common.motion.QuadList
 import com.promenar.infinity.ui.common.motion.Tau
 import com.promenar.infinity.ui.common.motion.beadLevel
 import com.promenar.infinity.ui.common.motion.burstAmount
 import com.promenar.infinity.ui.common.motion.fibonacciSphere
+import com.promenar.infinity.ui.common.motion.mobiusUnitTangent
 import com.promenar.infinity.ui.common.motion.motionHash
+import com.promenar.infinity.ui.common.motion.pow14
 import com.promenar.infinity.ui.common.motion.rememberMotionClock
 import com.promenar.infinity.ui.common.motion.rememberMotionPalette
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
@@ -42,7 +44,6 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +78,8 @@ private class EmptyChatScene(val style: EmptyChatStyle) {
     val ripples = ArrayList<FloatArray>()
     val sphere: FloatArray by lazy { fibonacciSphere(GlobeBeads) }
     val beads = LedBatch(levels = 8, glowFrom = 4)
-    val buckets = Array(15) { Path() }
+    val buckets = Array(15) { QuadList() }
+    val tangent = FloatArray(2)
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 返回距上一帧的秒数；首帧为 0。 */
@@ -134,9 +136,7 @@ internal fun LedEmptyChat(
             val px = pointer?.root?.get(0)?.let { (it - origin[0]) / density } ?: Float.NaN
             val py = pointer?.root?.get(1)?.let { (it - origin[1]) / density } ?: Float.NaN
             val tapped = scene.gesture.update(px, py, time, delta)
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.saveLayerAlpha(0f, 0f, size.width, size.height, (255 * dim).toInt())
+            fun drawCurrentStyle() {
                 when (style) {
                     EmptyChatStyle.LED_WORDMARK -> if (mask != null) drawLedWordmark(scene, mask, centerY, time, delta, tapped, palette)
                     EmptyChatStyle.MOBIUS -> drawMobiusFlow(scene, centerY, time, delta, tapped, palette, particleScale)
@@ -145,7 +145,17 @@ internal fun LedEmptyChat(
                     EmptyChatStyle.LED_GLOBE -> drawLedGlobe(scene, centerY, time, delta, tapped, palette, particleScale)
                     EmptyChatStyle.LED_MORPH, EmptyChatStyle.FLOW -> Unit
                 }
-                native.restore()
+            }
+            if (dim >= 0.999f) {
+                // 全不透明稳态跳过离屏 saveLayerAlpha，避免每帧分配全屏离屏 FBO。
+                drawCurrentStyle()
+            } else {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.saveLayerAlpha(0f, 0f, size.width, size.height, (255 * dim).toInt())
+                    drawCurrentStyle()
+                    native.restore()
+                }
             }
         }
     }
@@ -216,7 +226,7 @@ private fun DrawScope.drawLedWordmark(scene: EmptyChatScene, mask: WordmarkMask,
         val y = oy + r * pitch
         if (mask.at(x / k, (y - offsetY) / k) <= 100) continue
         val id = r * cols + c
-        val band = (0.5f + 0.5f * sin(c * 0.2f - scene.bandClock * 2.2f)).pow(14)
+        val band = pow14(0.5f + 0.5f * sin(c * 0.2f - scene.bandClock * 2.2f))
         var level = beadLevel(id, t, band, 0.32f)
         for (ripple in scene.ripples) {
             val radius = (t - ripple[0]) * 260 * k
@@ -237,13 +247,13 @@ private fun DrawScope.drawMobiusFlow(scene: EmptyChatScene, centerY: Float, t: F
     val view = mobiusView(scene, centerY, t)
     val p = scene.point
     val depthBands = 5
-    scene.buckets.forEach { it.rewind() }
+    scene.buckets.forEach { it.clear() }
     for (i in 0 until flow.count) {
         view.project(flow.u[i], flow.v[i] * view.halfWidth, p, flow.spread[i])
         val di = min(depthBands - 1, (p[2] * depthBands).toInt())
         val ci = min(2, ((cos(flow.u[i]) + 1) / 2 * 3).toInt())
-        val s = (0.5f + 0.9f * p[2] + if (flow.edge[i]) 0.35f else 0f) * k
-        scene.buckets[ci * depthBands + di].addRect(p[0] - s / 2, p[1] - s / 2, p[0] + s / 2, p[1] + s / 2, Path.Direction.CW)
+        val half = (0.5f + 0.9f * p[2] + if (flow.edge[i]) 0.35f else 0f) * k * 0.5f
+        scene.buckets[ci * depthBands + di].add(p[0] - half, p[1] - half, p[0] + half, p[1] + half)
     }
     val colors = listOf(palette.a, palette.mid, palette.b)
     drawIntoCanvas { canvas ->
@@ -251,10 +261,11 @@ private fun DrawScope.drawMobiusFlow(scene: EmptyChatScene, centerY: Float, t: F
         val paint = scene.fill
         paint.blendMode = if (palette.dark) BlendMode.PLUS else BlendMode.SRC_OVER
         for (idx in 0 until 15) {
-            if (scene.buckets[idx].isEmpty) continue
+            val bucket = scene.buckets[idx]
+            if (bucket.isEmpty) continue
             val di = idx % depthBands
             paint.color = colors[idx / depthBands].copy(alpha = 0.22f + 0.78f * (di + 0.5f) / depthBands).toArgb()
-            native.drawPath(scene.buckets[idx], paint)
+            bucket.drawRects(native, paint)
         }
         val dust = scene.dust ?: FloatArray(DustCount * 3).also { array ->
             val random = Random(17)
@@ -285,15 +296,32 @@ private fun DrawScope.drawMobiusLed(scene: EmptyChatScene, centerY: Float, t: Fl
     val columns = mobiusLedColumns(particleScale)
     val lanes = MobiusLedLanes
     val p = scene.point
+    val tangent = scene.tangent
+    val halfWidth = view.halfWidth
+    val bandPhase = scene.bandClock * 1.6f
+    val cosBand = cos(bandPhase)
+    val sinBand = sin(bandPhase)
     scene.beads.reset()
-    for (i in 0 until columns) for (j in 0 until lanes) {
+    for (i in 0 until columns) {
         val u = mobiusLedU(i, columns)
-        val v = mobiusLedV(j) * view.halfWidth
-        val id = i * lanes + j
-        view.project(u, v, p, 0.6f)
-        val level = beadLevel(id, t, (0.5f + 0.5f * sin(2 * u - scene.bandClock * 1.6f)).pow(14))
-        val s = (0.8f + 0.9f * p[2]) * k
-        scene.beads.dot(if (level > 0.5f && motionHash(id.toFloat(), 4.4f) < 0.06f) 1 else 0, level * (0.35f + 0.65f * p[2]), p[0], p[1], s, s * 1.8f)
+        val su = sin(u)
+        val cu = cos(u)
+        val sa = sin(u * 0.5f)
+        val ca = cos(u * 0.5f)
+        mobiusUnitTangent(su, cu, tangent)
+        val unitTx = tangent[0]
+        val unitTy = tangent[1]
+        val sin2U = 2f * su * cu
+        val cos2U = cu * cu - su * su
+        val band = pow14(0.5f + 0.5f * (sin2U * cosBand - cos2U * sinBand))
+        for (j in 0 until lanes) {
+            val v = mobiusLedV(j) * halfWidth
+            val id = i * lanes + j
+            view.projectPrecomputed(su, cu, sa, ca, unitTx, unitTy, v, p, 0.6f)
+            val level = beadLevel(id, t, band)
+            val s = (0.8f + 0.9f * p[2]) * k
+            scene.beads.dot(if (level > 0.5f && motionHash(id.toFloat(), 4.4f) < 0.06f) 1 else 0, level * (0.35f + 0.65f * p[2]), p[0], p[1], s, s * 1.8f)
+        }
     }
     flushBeads(scene, palette)
 }
@@ -324,7 +352,7 @@ private fun DrawScope.drawMorph(scene: EmptyChatScene, mask: WordmarkMask, cente
     )
     val p = scene.point
     val levels = 5
-    scene.buckets.forEach { it.rewind() }
+    scene.buckets.forEach { it.clear() }
     for (i in 0 until morph.count) {
         view.project(morph.u[i], morph.v[i] * view.halfWidth, p)
         val e = morph.particleProgress(i)
@@ -335,16 +363,18 @@ private fun DrawScope.drawMorph(scene: EmptyChatScene, mask: WordmarkMask, cente
         val x = wx + (p[0] - wx) * e + cos(angle) * swirl
         val y = wy + (p[1] - wy) * e + sin(angle) * swirl
         val alpha = 0.95f * (1 - e) + (0.25f + 0.75f * p[2]) * e
-        val s = (1.1f * (1 - e) + (0.5f + 0.9f * p[2]) * e) * k
-        scene.buckets[morph.hue[i] * levels + min(levels - 1, (alpha * levels).toInt())].addRect(x - s / 2, y - s / 2, x + s / 2, y + s / 2, Path.Direction.CW)
+        val half = (1.1f * (1 - e) + (0.5f + 0.9f * p[2]) * e) * k * 0.5f
+        scene.buckets[morph.hue[i] * levels + min(levels - 1, (alpha * levels).toInt())].add(x - half, y - half, x + half, y + half)
     }
     drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
         val paint = scene.fill
         paint.blendMode = if (palette.dark) BlendMode.PLUS else BlendMode.SRC_OVER
         for (idx in 0 until levels * 2) {
-            if (scene.buckets[idx].isEmpty) continue
+            val bucket = scene.buckets[idx]
+            if (bucket.isEmpty) continue
             paint.color = (if (idx < levels) palette.a else palette.b).copy(alpha = (idx % levels + 0.5f) / levels).toArgb()
-            canvas.nativeCanvas.drawPath(scene.buckets[idx], paint)
+            bucket.drawRects(native, paint)
         }
     }
 }
@@ -382,8 +412,12 @@ private fun DrawScope.drawLedGlobe(scene: EmptyChatScene, centerY: Float, t: Flo
         val z = points[i * 3 + 2]
         val d1 = y * n1y + z * n1z
         val d2 = x * n2x + y * n2y + z * n2z
-        val b1 = exp(-(d1 / 0.13f).pow(2)) * (0.5f + 0.5f * sin(2 * atan2(z, x) - scene.bandClock * 2)).pow(3)
-        val b2 = exp(-(d2 / 0.13f).pow(2)) * (0.5f + 0.5f * sin(2 * atan2(y, x) + scene.bandClock * 1.7f)).pow(3)
+        val u1 = d1 / 0.13f
+        val u2 = d2 / 0.13f
+        val w1 = 0.5f + 0.5f * sin(2 * atan2(z, x) - scene.bandClock * 2)
+        val w2 = 0.5f + 0.5f * sin(2 * atan2(y, x) + scene.bandClock * 1.7f)
+        val b1 = exp(-u1 * u1) * w1 * w1 * w1
+        val b2 = exp(-u2 * u2) * w2 * w2 * w2
         val level = beadLevel(i, t, maxOf(b1, b2), 0.16f)
         val x1 = x * cosYaw + z * sinYaw
         val z1 = -x * sinYaw + z * cosYaw

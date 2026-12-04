@@ -3,7 +3,6 @@ package com.promenar.infinity.ui.chat
 import android.graphics.BlendMode
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -55,11 +54,11 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** 呼吸节奏：2.6 秒一个周期，0..1。 */
 internal fun composerBreath(timeSeconds: Float): Float = 0.5f - 0.5f * cos(2 * PI.toFloat() * timeSeconds / 2.6f)
@@ -79,11 +78,30 @@ internal const val ComposerInputRowEndDp = 10f
 /** 单行输入文字的中心距浮岛底边：底部留白 8dp + 工具行 40dp + 输入行 48dp 里文字下方 9dp + 半个 22sp 行高。 */
 internal const val ComposerInputRowCenterDp = 68f
 
-/** 浮岛外圈与描边所需的可复用绘制状态；API 33+ 非预览环境缓存 AGSL 环带着色器。 */
+/** 浮岛外圈与描边所需的可复用绘制状态；API 33+ 非预览环境缓存 AGSL 环带着色器，同时缓存贴边斜向渐变。 */
 internal class ComposerOutlinePaints(val inspection: Boolean = false) {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     var ringShader: Shader? = null
     var ringBrush: ShaderBrush? = null
+    private var edgeShaderW = Float.NaN
+    private var edgeShaderH = Float.NaN
+    private var edgeShaderColorA = 0
+    private var edgeShaderColorB = 0
+    private var edgeShader: LinearGradient? = null
+
+    fun edgeGradient(width: Float, height: Float, colorA: Int, colorB: Int): LinearGradient {
+        val cached = edgeShader
+        if (cached != null && edgeShaderW == width && edgeShaderH == height && edgeShaderColorA == colorA && edgeShaderColorB == colorB) {
+            return cached
+        }
+        return LinearGradient(0f, 0f, width, height, colorA, colorB, Shader.TileMode.CLAMP).also {
+            edgeShaderW = width
+            edgeShaderH = height
+            edgeShaderColorA = colorA
+            edgeShaderColorB = colorB
+            edgeShader = it
+        }
+    }
 }
 
 /** 贴着浮岛边缘的无模糊光圈，画在浮岛底色之下；[colorB] 不同时为主色到第三色的斜向渐变。 */
@@ -113,8 +131,10 @@ internal fun DrawScope.drawEdgeStroke(alpha: Float, width: Float, cornerPx: Floa
     if (alpha <= 0.004f) return
     val paint = paints.stroke
     val inset = width * density / 2
-    paint.shader = if (colorA == colorB) null else LinearGradient(0f, 0f, size.width, size.height, colorA.toArgb(), colorB.toArgb(), Shader.TileMode.CLAMP)
-    paint.color = colorA.toArgb()
+    val argbA = colorA.toArgb()
+    val argbB = colorB.toArgb()
+    paint.shader = if (argbA == argbB) null else paints.edgeGradient(size.width, size.height, argbA, argbB)
+    paint.color = argbA
     paint.alpha = (255 * clamp01(alpha)).roundToInt()
     paint.strokeWidth = width * density
     drawIntoCanvas { it.nativeCanvas.drawRoundRect(inset, inset, size.width - inset, size.height - inset, cornerPx - inset, cornerPx - inset, paint) }
@@ -175,19 +195,51 @@ internal fun DrawScope.drawPhaseBorder(gen: Float, time: Float, motion: Generati
     }
 }
 
+/**
+ * 零每帧分配的二维点坐标平铺缓冲：每点存 (x, y) 两个 float。
+ * 配合 `Paint.Style.STROKE + Paint.Cap.ROUND` 与 `Canvas.drawPoints` 走原生 GPU 抗锯齿圆点批量绘制，
+ * 彻底替代每帧 `Path.addCircle` 的 CPU 软光栅路径建边。
+ */
+internal class PointList(initialCapacity: Int = 64) {
+    var data = FloatArray(initialCapacity.coerceAtLeast(1) * 2)
+        private set
+    var count = 0
+        private set
+
+    val isEmpty: Boolean get() = count == 0
+
+    fun clear() {
+        count = 0
+    }
+
+    fun add(x: Float, y: Float) {
+        val offset = count * 2
+        if (offset + 2 > data.size) data = data.copyOf(data.size * 2)
+        data[offset] = x
+        data[offset + 1] = y
+        count++
+    }
+}
+
 /** 浮岛内灯效的可复用绘制对象。 */
 internal class ComposerLightsPainter {
     val leds4 = LedBatch(levels = 4, glowFrom = 1)
     val leds5 = LedBatch(levels = 5, glowFrom = 2)
     val leds6 = LedBatch(levels = 6, glowFrom = 3)
-    val holes = Array(7) { Path() }
-    val holePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val holes = Array(7) { PointList() }
+    val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     val ledX = FloatArray(6)
     val ledY = FloatArray(6)
     val ledLevel = FloatArray(6)
     val ledWarm = BooleanArray(6)
     val packets = FloatArray(15)
+    /** 扫光点阵各光带的帧级预计算中心与权重缓冲，避免在网格内层循环重复计算。 */
+    val sweepBandBx = FloatArray(SweepGridSpec.MaxBands)
+    val sweepBandWeight = FloatArray(SweepGridSpec.MaxBands)
     var screenLit = FloatArray(0)
     var screenAmber = BooleanArray(0)
     /** 点阵屏读数的字符缓冲，逐帧复用。 */
@@ -196,6 +248,42 @@ internal class ComposerLightsPainter {
     var trailAt = FloatArray(0)
     /** 上一帧写入头的位置（格），用来补记这一帧走过的灯珠。 */
     var lastHead = 0f
+
+    /** 按 (rgb24, radius) 缓存原点 (0, 0) 的全不透明径向渐变，消除每帧 RadialGradient 分配。 */
+    private val meshGlowRgb = IntArray(8)
+    private val meshGlowRadiusBits = IntArray(8)
+    private val meshGlowShaders = arrayOfNulls<RadialGradient>(8)
+    private var meshGlowCount = 0
+    private var meshGlowCursor = 0
+
+    fun meshGlowShader(color: Color, radius: Float): RadialGradient {
+        val rgb = color.toArgb() and 0x00FFFFFF
+        val rBits = radius.toBits()
+        for (i in 0 until meshGlowCount) {
+            if (meshGlowRgb[i] == rgb && meshGlowRadiusBits[i] == rBits) {
+                return meshGlowShaders[i]!!
+            }
+        }
+        val shader = RadialGradient(
+            0f,
+            0f,
+            radius,
+            rgb or (0xFF shl 24),
+            rgb,
+            Shader.TileMode.CLAMP,
+        )
+        val slot = if (meshGlowCount < meshGlowShaders.size) {
+            meshGlowCount++
+        } else {
+            val idx = meshGlowCursor
+            meshGlowCursor = (meshGlowCursor + 1) % meshGlowShaders.size
+            idx
+        }
+        meshGlowRgb[slot] = rgb
+        meshGlowRadiusBits[slot] = rBits
+        meshGlowShaders[slot] = shader
+        return shader
+    }
 }
 
 /**
@@ -234,10 +322,11 @@ internal fun ComposerIslandLights(state: ComposerGlowState, style: ComposerGlowS
  * 首字前只有一颗 LINK 灯在网后呼吸；流式时网后 ACT 灯按速率乱闪；工具执行时一颗第三色灯在网后来回寻道；
  * 等待审批时网后整排第三色灯慢闪；重试时只剩一颗灯等间隔闪。
  */
-private fun DrawScope.drawMesh(canvas: ComposeCanvas, phase: GenerationMotionPhase, alpha: Float, t: Float, state: ComposerGlowState, palette: MotionPalette, p: ComposerLightsPainter) {
+internal fun DrawScope.drawMesh(canvas: ComposeCanvas, phase: GenerationMotionPhase, alpha: Float, t: Float, state: ComposerGlowState, palette: MotionPalette, p: ComposerLightsPainter) {
     val k = density
     val w = size.width
     val h = size.height
+    if (w <= 0f || h <= 0f) return
     val (sx, sy) = composerStopCenter(w, h, k)
     // 运行坞在浮岛顶层时，网罩只铺在输入区。
     val top = state.lightsTop.coerceIn(0f, h)
@@ -266,35 +355,48 @@ private fun DrawScope.drawMesh(canvas: ComposeCanvas, phase: GenerationMotionPha
         }
     }
     val native = canvas.nativeCanvas
-    val radius = 22 * k
+    val radius = 22f * k
     val warmColor = palette.phaseAccent(phase)
-    for (i in 0 until 6) {
-        val level = p.ledLevel[i]
-        if (level <= 0f) continue
-        val color = if (p.ledWarm[i]) warmColor else palette.a
-        p.glowPaint.shader = RadialGradient(p.ledX[i], p.ledY[i], radius, color.copy(alpha = clamp01((if (palette.dark) 0.22f else 0.16f) * level * alpha)).toArgb(), color.copy(alpha = 0f).toArgb(), Shader.TileMode.CLAMP)
-        native.drawCircle(p.ledX[i], p.ledY[i], radius, p.glowPaint)
+    val glowBaseAlpha = if (palette.dark) 0.22f else 0.16f
+    if (radius > 0f) {
+        for (i in 0 until 6) {
+            val level = p.ledLevel[i]
+            if (level <= 0f) continue
+            val color = if (p.ledWarm[i]) warmColor else palette.a
+            p.glowPaint.shader = p.meshGlowShader(color, radius)
+            p.glowPaint.alpha = (clamp01(glowBaseAlpha * level * alpha) * 255f).roundToInt().coerceIn(0, 255)
+            native.save()
+            native.translate(p.ledX[i], p.ledY[i])
+            native.drawCircle(0f, 0f, radius, p.glowPaint)
+            native.restore()
+        }
     }
     val pitch = 4.2f * k
     val holeRadius = 0.85f * k
-    val sigma2 = 2 * (8 * k).pow(2)
+    val stopR = 21f * k
+    val stopR2 = stopR * stopR
+    val sigma = 8f * k
+    val invSigma2 = 1f / (2f * sigma * sigma)
+    val invW = 1f / w
     val base = if (phase == GenerationMotionPhase.RETRY) 0.05f else 0.1f
-    p.holes.forEach { it.rewind() }
+    p.holes.forEach { it.clear() }
     var row = 0
-    var y = top + pitch / 2
+    var y = top + pitch * 0.5f
     while (y < h) {
-        var x = if (row % 2 == 1) pitch / 2 else 0f
+        var x = if (row % 2 == 1) pitch * 0.5f else 0f
         while (x < w) {
-            val fade = smoothStep(0.32f, 0.6f, x / w)
-            if (fade > 0f && hypot(x - sx, y - sy) >= 21 * k) {
+            val fade = smoothStep(0.32f, 0.6f, x * invW)
+            val sdx = x - sx
+            val sdy = y - sy
+            if (fade > 0f && sdx * sdx + sdy * sdy >= stopR2) {
                 var v = base
                 for (i in 0 until 6) if (p.ledLevel[i] > 0f) {
                     val dx = x - p.ledX[i]
                     val dy = y - p.ledY[i]
-                    v += p.ledLevel[i] * exp(-(dx * dx + dy * dy) / sigma2)
+                    v += p.ledLevel[i] * exp(-(dx * dx + dy * dy) * invSigma2)
                 }
                 v = min(1f, v) * fade
-                if (v >= 0.03f) p.holes[min(6, (v * 7).toInt())].addCircle(x, y, holeRadius, Path.Direction.CW)
+                if (v >= 0.03f) p.holes[min(6, (v * 7).toInt())].add(x, y)
             }
             x += pitch
         }
@@ -304,11 +406,15 @@ private fun DrawScope.drawMesh(canvas: ComposeCanvas, phase: GenerationMotionPha
     val holeColor = if (warm) warmColor else palette.a
     val hotColor = if (!warm) palette.hot else if (palette.dark) lerp(warmColor, InfinityPureWhite, 0.45f) else warmColor
     p.holePaint.blendMode = BlendMode.SRC_OVER
+    p.holePaint.style = Paint.Style.STROKE
+    p.holePaint.strokeCap = Paint.Cap.ROUND
+    p.holePaint.strokeWidth = holeRadius * 2f
     for (i in 0 until 7) {
-        if (p.holes[i].isEmpty) continue
+        val bucket = p.holes[i]
+        if (bucket.isEmpty) continue
         val color = if (i >= 5) hotColor else holeColor
         p.holePaint.color = color.copy(alpha = clamp01((i + 0.5f) / 7 * (if (palette.dark) 0.95f else 0.85f) * alpha)).toArgb()
-        native.drawPath(p.holes[i], p.holePaint)
+        native.drawPoints(bucket.data, 0, bucket.count * 2, p.holePaint)
     }
 }
 
@@ -849,6 +955,16 @@ private fun DrawScope.drawSweepGrid(canvas: ComposeCanvas, phase: GenerationMoti
         p.lastHead = advanceWriteTrail(p.trailAt, p.lastHead, state.writeHead, t)
     }
     val pulse = if (slowBlink(t) > 0.5f) 0.9f else 0.25f
+    val stopR = 21f * k
+    val stopR2 = stopR * stopR
+    val invBand = 1f / band
+    val bandCutoff = band * 2.5f
+    if (streaming) {
+        for (j in 0 until SweepGridSpec.MaxBands) {
+            p.sweepBandWeight[j] = sweepBandWeight(level, j)
+            p.sweepBandBx[j] = -40f * k + span * fract(state.sweepPhase + j.toFloat() / SweepGridSpec.MaxBands)
+        }
+    }
     val leds = p.leds6
     leds.reset()
     var row = firstRow
@@ -858,8 +974,10 @@ private fun DrawScope.drawSweepGrid(canvas: ComposeCanvas, phase: GenerationMoti
         var c = 0
         while (x < w) {
             val cell = row * cols + c
-            val ds = hypot(x - sx, y - sy)
-            if (ds < 21 * k) {
+            val sdx = x - sx
+            val sdy = y - sy
+            val ds2 = sdx * sdx + sdy * sdy
+            if (ds2 < stopR2) {
                 x += pitch
                 c++
                 continue
@@ -867,17 +985,21 @@ private fun DrawScope.drawSweepGrid(canvas: ComposeCanvas, phase: GenerationMoti
             var intensity: Float
             val isAmber: Boolean
             if (phase == GenerationMotionPhase.APPROVAL) {
-                intensity = pulse * exp(-(ds - 21 * k) / (40 * k))
+                val ds = sqrt(ds2)
+                intensity = pulse * exp(-(ds - stopR) / (40f * k))
                 isAmber = true
             } else {
                 val slanted = (y - cy) * slant
                 intensity = 0f
                 if (streaming) {
                     for (j in 0 until SweepGridSpec.MaxBands) {
-                        val weight = sweepBandWeight(level, j)
+                        val weight = p.sweepBandWeight[j]
                         if (weight <= 0f) continue
-                        val d = x - (-40 * k + span * fract(state.sweepPhase + j.toFloat() / SweepGridSpec.MaxBands)) + slanted
-                        if (abs(d) < band * 2.5f) intensity = max(intensity, weight * peak * exp(-(d / band).pow(2)))
+                        val d = x - p.sweepBandBx[j] + slanted
+                        if (abs(d) < bandCutoff) {
+                            val u = d * invBand
+                            intensity = max(intensity, weight * peak * exp(-u * u))
+                        }
                     }
                     val writeRow = row - firstRow
                     if (writeRow < SweepGridSpec.WriteRows) {
@@ -886,7 +1008,10 @@ private fun DrawScope.drawSweepGrid(canvas: ComposeCanvas, phase: GenerationMoti
                     }
                 } else {
                     val d = (x - bx) + slanted
-                    intensity = if (abs(d) < band * 2.5f) peak * exp(-(d / band).pow(2)) else 0f
+                    intensity = if (abs(d) < bandCutoff) {
+                        val u = d * invBand
+                        peak * exp(-u * u)
+                    } else 0f
                 }
                 if (intensity > 0.1f && flicker > 0f && motionHash(cell.toFloat(), floor(t * 30)) < flicker) intensity *= 0.3f
                 if (intensity < 0.1f && sparkle > 0f && motionHash(cell.toFloat(), floor(t * 4 + motionHash(cell.toFloat(), 3f) * 4)) < sparkle) intensity = 0.6f

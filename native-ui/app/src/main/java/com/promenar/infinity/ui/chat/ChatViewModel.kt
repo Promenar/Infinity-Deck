@@ -429,6 +429,8 @@ class ChatViewModel(
         { id, text, documents -> (application as InfinityApplication).estimateDraftDocumentBudget(id, text, documents) },
     private val documentWorkspaceSaver: com.promenar.infinity.data.document.DocumentWorkspaceSaver =
         (application as InfinityApplication).documentWorkspaceSaver,
+    private val tokenEstimateDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val tokenEstimateDebounceMs: Long = 80L,
 ) : ViewModel() {
 
     private val store = (application as InfinityApplication).chatStore
@@ -1046,6 +1048,8 @@ class ChatViewModel(
             updateTokenIndicator(session, isGenerating)
         } else {
             tokenEstimateJob?.cancel()
+            lastTokenEstimateSession = null
+            lastTokenEstimateGenerating = null
         }
         val visibleMessages = session?.messages.orEmpty().let { messages ->
             if (replacingMessageIds.isEmpty()) messages else messages.filterNot { it.id in replacingMessageIds }
@@ -1155,7 +1159,7 @@ class ChatViewModel(
                 if (sessionId != null) contextCompactionService.observe(sessionId).collect { progress ->
                     _compressionState.value = projectCompressionProgress(sessionId, progress)
                     if (!progress.isRunning && progress.result != null) {
-                        store.getSession(sessionId)?.let { updateTokenIndicator(it) }
+                        store.getSession(sessionId)?.let { updateTokenIndicator(it, force = true) }
                     }
                 }
             }
@@ -4395,8 +4399,14 @@ class ChatViewModel(
         }
 
     private var tokenEstimateJob: Job? = null
+    private var lastTokenEstimateSession: Session? = null
+    private var lastTokenEstimateGenerating: Boolean? = null
 
-    private fun updateTokenIndicator(session: Session, isGenerating: Boolean = _isGenerating.value) {
+    private fun updateTokenIndicator(
+        session: Session,
+        isGenerating: Boolean = _isGenerating.value,
+        force: Boolean = false,
+    ) {
         _tokenIndicatorState.update { previous ->
             previous.copy(
                 isGenerating = isGenerating,
@@ -4404,9 +4414,17 @@ class ChatViewModel(
                 keepRecentTurns = session.inferenceParams.resolvedKeepRecentTurns,
             )
         }
+        // 流式叠加正文或瞬态 UI 提示变化不影响上下文估算；同一会话快照与生成状态未变化时直接跳过。
+        if (!force && session === lastTokenEstimateSession && isGenerating == lastTokenEstimateGenerating) {
+            return
+        }
+        lastTokenEstimateSession = session
+        lastTokenEstimateGenerating = isGenerating
         tokenEstimateJob?.cancel()
-        tokenEstimateJob = viewModelScope.launch {
+        tokenEstimateJob = viewModelScope.launch(tokenEstimateDispatcher) {
             try {
+                // 轻量防抖：高速切换会话或连续刷新时避免在转场首帧立即抢占 CPU。
+                if (tokenEstimateDebounceMs > 0L) delay(tokenEstimateDebounceMs)
                 val estimate = contextUsageEstimator(session.id)
                 if (_currentSessionId.value != session.id) return@launch
                 _tokenIndicatorState.value = TokenIndicatorState(

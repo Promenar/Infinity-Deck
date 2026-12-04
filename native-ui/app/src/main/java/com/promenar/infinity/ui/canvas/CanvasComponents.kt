@@ -489,6 +489,7 @@ fun CanvasFullscreenContent(
                         interactive = true,
                         readOnly = isHistory,
                         onInsertText = if (isHistory) ({ _: String -> }) else onInsertText,
+                        showLoadingIndicator = true,
                     )
                 }
             }

@@ -1400,6 +1400,8 @@ class ChatViewModelTest {
             },
             workspaceLookupOverride = { id -> workspaceRecords[id] },
             workspaceSwitchNoticeTextOverride = { from, to -> "切换：$from → $to" },
+            tokenEstimateDispatcher = testDispatcher,
+            tokenEstimateDebounceMs = 0L,
         )
         this.documentReader = documentReader
     }
@@ -4432,6 +4434,160 @@ class ChatViewModelTest {
             assertThat(viewModel.uiState.value.streamingMessageId).isNull()
         } finally {
             presentationStore.finish(sessionId, "task-race")
+        }
+    }
+
+    @Test
+    fun `上下文估算默认切到后台线程且高频切换会话经防抖仅估算最终会话`() = runTest {
+        val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
+        val mainThreadName = Thread.currentThread().name
+        val testConfigResolver = AgentConfigResolver(app.getSharedPreferences("infinity_settings", 0))
+        val testToolResolver = com.promenar.infinity.data.generation.DefaultSessionToolResolver(
+            app.getSharedPreferences("infinity_settings", 0),
+            null,
+        )
+        val testDraftEstimator: suspend (String, String, List<MessageDocumentAttachment>) -> com.promenar.infinity.data.generation.DraftDocumentBudget = { id, text, documents ->
+            val session = app.chatStore.getSession(id)!!
+            com.promenar.infinity.data.generation.DraftDocumentBudgetEvaluator.evaluate(
+                session,
+                com.promenar.infinity.data.generation.DraftBudgetContext(
+                    session.modelId.orEmpty(),
+                    PromptRequest(model = "model", messages = emptyList()),
+                    com.promenar.infinity.data.generation.PromptWindow(128000, 256),
+                ),
+                text,
+                documents,
+            )
+        }
+        fun createIsolatedVm(
+            estimator: suspend (String) -> com.promenar.infinity.data.generation.ContextUsageEstimate,
+            dispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+            debounceMs: Long,
+        ): ChatViewModel = if (dispatcher == null) {
+            ChatViewModel(
+                application = app,
+                sessionRepository = stubSessionRepo,
+                messageRepository = stubMessageRepo,
+                agentRepository = stubAgentRepo,
+                llmProvider = fakeLlmProvider,
+                providerRequestRouter = fakeProviderRouter,
+                providerResolutionDispatcher = testDispatcher,
+                localLlmProviderFactory = { fakeLlmProvider },
+                configResolver = testConfigResolver,
+                sessionToolResolver = testToolResolver,
+                fullContextDocumentReader = documentReader,
+                branchSessionUseCase = messageBranchUseCase,
+                generationCoordinatorOverride = generationCoordinator,
+                generationPresentationStoreOverride = presentationStore,
+                composerQueueStoreOverride = queuePort,
+                panelMessageListenerOverride = panelListener,
+                panelMessageScopeOverride = generationScope,
+                composerDraftRecoveryOverride = recoveryStore,
+                notificationPermissionGateway = { notificationPermissionState },
+                stringResourceResolverOverride = { "res-$it" },
+                sessionWorkspaceRootOverride = { "test-workspace-root" to "/test/workspace" },
+                sshOwnerCloser = {},
+                sshOwnerPauser = {},
+                sshOwnerResumer = {},
+                sshCleanupDispatcher = testDispatcher,
+                contextCompactionService = compactionService,
+                contextUsageEstimator = estimator,
+                draftDocumentBudgetEstimator = testDraftEstimator,
+                tokenEstimateDebounceMs = debounceMs,
+            )
+        } else {
+            ChatViewModel(
+                application = app,
+                sessionRepository = stubSessionRepo,
+                messageRepository = stubMessageRepo,
+                agentRepository = stubAgentRepo,
+                llmProvider = fakeLlmProvider,
+                providerRequestRouter = fakeProviderRouter,
+                providerResolutionDispatcher = testDispatcher,
+                localLlmProviderFactory = { fakeLlmProvider },
+                configResolver = testConfigResolver,
+                sessionToolResolver = testToolResolver,
+                fullContextDocumentReader = documentReader,
+                branchSessionUseCase = messageBranchUseCase,
+                generationCoordinatorOverride = generationCoordinator,
+                generationPresentationStoreOverride = presentationStore,
+                composerQueueStoreOverride = queuePort,
+                panelMessageListenerOverride = panelListener,
+                panelMessageScopeOverride = generationScope,
+                composerDraftRecoveryOverride = recoveryStore,
+                notificationPermissionGateway = { notificationPermissionState },
+                stringResourceResolverOverride = { "res-$it" },
+                sessionWorkspaceRootOverride = { "test-workspace-root" to "/test/workspace" },
+                sshOwnerCloser = {},
+                sshOwnerPauser = {},
+                sshOwnerResumer = {},
+                sshCleanupDispatcher = testDispatcher,
+                contextCompactionService = compactionService,
+                contextUsageEstimator = estimator,
+                draftDocumentBudgetEstimator = testDraftEstimator,
+                tokenEstimateDispatcher = dispatcher,
+                tokenEstimateDebounceMs = debounceMs,
+            )
+        }
+
+        val observedThreads = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val backgroundVm = createIsolatedVm(
+            estimator = { sessionId ->
+                observedThreads += Thread.currentThread().name
+                com.promenar.infinity.data.generation.ContextUsageEstimate(
+                    if (sessionId == "bg-session") 321 else 0,
+                    0, 0, 0, 0, 128000,
+                )
+            },
+            dispatcher = null,
+            debounceMs = 0L,
+        )
+        try {
+            val bgSession = Session(id = "bg-session", agentId = "a1", title = "后台估算", createdAt = 1L, updatedAt = 1L)
+            savedSessions.add(bgSession)
+            app.chatStore.upsertSession(bgSession)
+            backgroundVm.loadSession("bg-session")
+            awaitReal { backgroundVm.tokenIndicatorState.value.used == 321 }
+            assertThat(observedThreads).isNotEmpty()
+            assertThat(observedThreads.last()).isNotEqualTo(mainThreadName)
+        } finally {
+            val job = backgroundVm.viewModelScope.coroutineContext.job
+            ViewModelStore().also { it.put("bg", backgroundVm) }.clear()
+            job.join()
+        }
+
+        // 防抖验证：快速连续切换三个会话，仅在 80ms 窗口结束后为最终会话执行一次估算。
+        val debouncedCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val debounceDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val debouncedVm = createIsolatedVm(
+            estimator = { sessionId ->
+                debouncedCalls += sessionId
+                com.promenar.infinity.data.generation.ContextUsageEstimate(77, 0, 0, 0, 0, 128000)
+            },
+            dispatcher = debounceDispatcher,
+            debounceMs = 80L,
+        )
+        try {
+            listOf("deb-1", "deb-2", "deb-3").forEach { id ->
+                val session = Session(id = id, agentId = "a1", title = id, createdAt = 1L, updatedAt = 1L)
+                savedSessions.add(session)
+                app.chatStore.upsertSession(session)
+            }
+            debouncedVm.loadSession("deb-1")
+            debouncedVm.loadSession("deb-2")
+            debouncedVm.loadSession("deb-3")
+            testScheduler.advanceTimeBy(79L)
+            testScheduler.runCurrent()
+            assertThat(debouncedCalls).isEmpty()
+
+            testScheduler.advanceTimeBy(1L)
+            testScheduler.runCurrent()
+            assertThat(debouncedCalls).containsExactly("deb-3")
+            assertThat(debouncedVm.tokenIndicatorState.value.used).isEqualTo(77)
+        } finally {
+            val job = debouncedVm.viewModelScope.coroutineContext.job
+            ViewModelStore().also { it.put("deb", debouncedVm) }.clear()
+            job.join()
         }
     }
 }

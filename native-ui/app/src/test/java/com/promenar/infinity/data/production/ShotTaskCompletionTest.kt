@@ -4,6 +4,12 @@ import com.promenar.infinity.data.mediagen.queue.MediaTaskCodec
 import com.promenar.infinity.data.mediagen.queue.PersistentMediaTask
 import com.promenar.infinity.domain.mediagen.*
 import com.promenar.infinity.domain.mediagen.InputRole as MediaRole
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -78,6 +84,134 @@ class ShotTaskCompletionTest {
         assertThrows(IllegalArgumentException::class.java) {
             ProductionUserEngine.apply(ProductionSnapshot(production.copy(id = "other"), 1, ManifestSync.InSync), 1, ProductionUserAction.RegisterGeneratedTask(task()), 2)
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `空闲队列启动后仅执行一次初始对账并彻底挂起零轮询`() = runTest {
+        val queue = PlanningQueue()
+        val store = PlanningStore()
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(queue, store, reconcileProgress = { progressCalls.incrementAndGet() })
+        val job = registrar.start(this)
+        runCurrent()
+        assertEquals(1, progressCalls.get())
+
+        // 长时间空闲不应产生任何周期轮询。
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, progressCalls.get())
+
+        // 非制作来源任务不应唤醒制作对账轮询。
+        val nonProduction = MediaTask(
+            id = "chat-img",
+            request = MediaGenerationRequest(planningChannel().id, GenerationMode.TEXT, "普通生图", emptyList(), "chat:session-1", sessionId = "s", outputDir = "out"),
+            state = MediaTaskState.RUNNING,
+        )
+        queue.tasks.value = listOf(nonProduction)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, progressCalls.get())
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `新增活跃制作任务自动唤醒并在完成登记后停止轮询`() = runTest {
+        val queue = PlanningQueue()
+        val store = PlanningStore()
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(queue, store, reconcileProgress = { progressCalls.incrementAndGet() })
+        val job = registrar.start(this)
+        runCurrent()
+        assertEquals(1, progressCalls.get())
+
+        // 新制作任务入队：立刻唤醒并按 2 秒节拍推进。
+        val running = task().copy(state = MediaTaskState.RUNNING, outputPaths = emptyList())
+        queue.tasks.value = listOf(running)
+        runCurrent()
+        assertEquals(2, progressCalls.get())
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(4, progressCalls.get())
+
+        // 任务完成后立即唤醒登记并归于空闲休眠。
+        queue.tasks.value = listOf(task())
+        runCurrent()
+        assertEquals(1, store.production.shot().takes.size)
+        val countAfterDone = progressCalls.get()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(countAfterDone, progressCalls.get())
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `登记失败进入pending按节拍重试且恢复成功后停止轮询`() = runTest {
+        val crowded = production.mapShot("S1E01", "SC01-01") { shot -> shot.copy(takes = List(30) { Take("take-$it", "takes/$it.mp4", TakeSource("service"), 1) }) }
+        val completed = task()
+        val queue = PlanningQueue().also { it.tasks.value = listOf(completed) }
+        val store = PlanningStore(crowded)
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(queue, store, reconcileProgress = { progressCalls.incrementAndGet() })
+        val job = registrar.start(this)
+        runCurrent()
+        assertEquals(setOf("task"), registrar.pending.value)
+        assertEquals(1, progressCalls.get())
+
+        // pending 期间按 2 秒节拍持续重试。
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(2, progressCalls.get())
+
+        // 释放容量后下一拍登记成功并清空 pending。
+        store.production = production
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(registrar.pending.value.isEmpty())
+        assertEquals(1, store.production.shot().takes.size)
+
+        val countAfterRecovered = progressCalls.get()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(countAfterRecovered, progressCalls.get())
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `外部唤醒信号与待处理工作状态可驱动衔接链推进并在结束后休眠`() = runTest {
+        val queue = PlanningQueue()
+        val store = PlanningStore()
+        val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val activeChain = AtomicBoolean(false)
+        val progressCalls = AtomicInteger()
+        val registrar = ShotTaskCompletionRegistrar(
+            queue = queue,
+            store = store,
+            reconcileProgress = { progressCalls.incrementAndGet() },
+            wakeSignals = wake,
+            hasPendingWork = { activeChain.get() },
+        )
+        val job = registrar.start(this)
+        runCurrent()
+        assertEquals(1, progressCalls.get())
+
+        // 模拟外部写入新衔接链并唤醒。
+        activeChain.set(true)
+        wake.tryEmit(Unit)
+        runCurrent()
+        assertEquals(2, progressCalls.get())
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(4, progressCalls.get())
+
+        // 衔接链进入终态后彻底停止轮询。
+        activeChain.set(false)
+        advanceTimeBy(2_000)
+        runCurrent()
+        val countAfterSettled = progressCalls.get()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(countAfterSettled, progressCalls.get())
+        job.cancel()
     }
 
 }

@@ -108,25 +108,152 @@ internal fun registerShotTask(production: Production, task: MediaTask, now: Long
     return if (isDerived) updated.autoActivatePostProcessIfNeeded() else updated
 }
 
-/** 首轮即扫持久任务；登记失败按任务隔离重试，取消不吞掉。 */
-class ShotTaskCompletionRegistrar(private val queue: MediaGenerationQueue, private val store: ShotGenerationStore, private val reconcileProgress: suspend () -> Unit = {}) {
-    private val registered = mutableSetOf<String>()
+/** 首轮即扫持久任务；登记失败按任务隔离重试，取消不吞掉。空闲时挂起等待队列变更或外部唤醒，避免空轮询扫盘。 */
+class ShotTaskCompletionRegistrar(
+    private val queue: MediaGenerationQueue,
+    private val store: ShotGenerationStore,
+    private val reconcileProgress: suspend () -> Unit = {},
+    private val pollIntervalMs: Long = 2_000L,
+    private val wakeSignals: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
+    private val hasPendingWork: () -> Boolean = { false },
+) {
+    private val registered = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val _pending = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
     val pending: kotlinx.coroutines.flow.StateFlow<Set<String>> = _pending
-    suspend fun reconcile(): Set<String> = buildSet {
+
+    suspend fun reconcile(): Set<String> = reconcileWithSnapshot().first
+
+    private suspend fun reconcileWithSnapshot(): Pair<Set<String>, List<MediaTask>> {
         reconcileProgress()
-        queue.observeTasks().first().filter { it.id !in registered && it.state == MediaTaskState.COMPLETED && (ProductionSourceRef.parse(it.request.sourceRef) != null || ProductionAssetSourceRef.parse(it.request.sourceRef) != null) && it.request.productionContext?.chainId == null }.forEach { task ->
-            try { if (!store.register(task)) add(task.id) else registered += task.id }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { add(task.id) }
+        val tasks = queue.observeTasks().first()
+        val pendingIds = buildSet {
+            tasks.filter(::isRegistrableCompletedTask).forEach { task ->
+                try {
+                    if (!store.register(task)) add(task.id) else registered += task.id
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    add(task.id)
+                }
+            }
         }
-    }.also { _pending.value = it }
+        _pending.value = pendingIds
+        return pendingIds to tasks
+    }
+
     fun start(scope: CoroutineScope): Job = scope.launch {
-        // 周期检查同时覆盖清单冲突解除、项目重新绑定与队列未再发射的情况。
-        while (isActive) {
-            try { reconcile() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-            delay(2_000)
+        // 用 conflated 通道合并队列状态变更与外部唤醒信号；无活跃任务且无待重试项时彻底挂起，零轮询、零扫盘。
+        val triggers = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val latestTasks = java.util.concurrent.atomic.AtomicReference<List<MediaTask>?>(null)
+        val lastReconciledTasks = java.util.concurrent.atomic.AtomicReference<List<MediaTask>?>(null)
+        var lastChainStates: Map<String, MediaTaskState> = emptyMap()
+
+        val collector = launch {
+            var firstEmission = true
+            queue.observeTasks().collect { tasks ->
+                val previousChainStates = lastChainStates
+                val currentChainStates = chainTaskStates(tasks)
+                lastChainStates = currentChainStates
+                latestTasks.set(tasks)
+                if (firstEmission) {
+                    firstEmission = false
+                    val reconciled = lastReconciledTasks.get()
+                    if (reconciled != null && tasks != reconciled && (
+                        needsReconcileForTasks(tasks, previousChainStates, currentChainStates) ||
+                            _pending.value.isNotEmpty() ||
+                            hasPendingWork()
+                    )) {
+                        triggers.trySend(Unit)
+                    }
+                } else if (
+                    needsReconcileForTasks(tasks, previousChainStates, currentChainStates) ||
+                    _pending.value.isNotEmpty() ||
+                    hasPendingWork()
+                ) {
+                    triggers.trySend(Unit)
+                }
+            }
         }
+        val wakeCollector = launch {
+            wakeSignals.collect { triggers.trySend(Unit) }
+        }
+        try {
+            // 启动后执行一次初始对账，覆盖断线重启恢复、未登记终态任务与历史终态文件审计。
+            runReconcileSafely(lastReconciledTasks, latestTasks)
+            while (isActive) {
+                val snapshot = latestTasks.get() ?: lastReconciledTasks.get().orEmpty()
+                if (shouldContinuePolling(snapshot)) {
+                    // 有活跃制作任务、待重试 pending 项或进行中衔接链时按固定节拍推进；期间队列变化可提前唤醒。
+                    withTimeoutOrNull(pollIntervalMs) {
+                        triggers.receive()
+                    }
+                } else {
+                    // 队列空闲且无待处理项：挂起等待下一次相关制作任务变更或外部唤醒。
+                    triggers.receive()
+                }
+                runReconcileSafely(lastReconciledTasks, latestTasks)
+            }
+        } finally {
+            collector.cancel()
+            wakeCollector.cancel()
+            triggers.close()
+        }
+    }
+
+    private suspend fun runReconcileSafely(
+        lastReconciledTasks: java.util.concurrent.atomic.AtomicReference<List<MediaTask>?>,
+        latestTasks: java.util.concurrent.atomic.AtomicReference<List<MediaTask>?>,
+    ) {
+        try {
+            val (_, tasks) = reconcileWithSnapshot()
+            lastReconciledTasks.set(tasks)
+            latestTasks.compareAndSet(null, tasks)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun isProductionTask(task: MediaTask): Boolean =
+        task.request.productionContext != null ||
+            ProductionSourceRef.parse(task.request.sourceRef) != null ||
+            ProductionAssetSourceRef.parse(task.request.sourceRef) != null
+
+    private fun isRegistrableCompletedTask(task: MediaTask): Boolean =
+        task.id !in registered &&
+            task.state == MediaTaskState.COMPLETED &&
+            task.request.productionContext?.chainId == null &&
+            (ProductionSourceRef.parse(task.request.sourceRef) != null ||
+                ProductionAssetSourceRef.parse(task.request.sourceRef) != null)
+
+    private fun chainTaskStates(tasks: List<MediaTask>): Map<String, MediaTaskState> = buildMap {
+        for (task in tasks) {
+            if (task.request.productionContext?.chainId != null) {
+                put(task.id, task.state)
+            }
+        }
+    }
+
+    private fun needsReconcileForTasks(
+        tasks: List<MediaTask>,
+        previousChainStates: Map<String, MediaTaskState>,
+        currentChainStates: Map<String, MediaTaskState>,
+    ): Boolean = currentChainStates != previousChainStates ||
+        tasks.any { isRegistrableCompletedTask(it) || (isProductionTask(it) && it.state in ACTIVE_TASK_STATES) }
+
+    private fun shouldContinuePolling(tasks: List<MediaTask>): Boolean =
+        _pending.value.isNotEmpty() ||
+            hasPendingWork() ||
+            tasks.any { isRegistrableCompletedTask(it) || (isProductionTask(it) && it.state in ACTIVE_TASK_STATES) }
+
+    private companion object {
+        val ACTIVE_TASK_STATES = setOf(
+            MediaTaskState.AWAITING_APPROVAL,
+            MediaTaskState.QUEUED,
+            MediaTaskState.SUBMITTING,
+            MediaTaskState.RUNNING,
+            MediaTaskState.DOWNLOADING,
+        )
     }
 }
 
