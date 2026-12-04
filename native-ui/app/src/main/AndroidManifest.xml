@@ -38,6 +38,11 @@
         android:theme="@style/Theme.AppCompat.NoActionBar"
         android:usesCleartextTraffic="true">
 
+        <!-- 允许 Release 包经 ADB shell 进行零开销 Perfetto/simpleperf 性能采样（Google Play 合规）。 -->
+        <profileable
+            android:enabled="true"
+            android:shell="true" />
+
         <!-- 可选 ROM 原生 RichTap 框架共享库（不存在时静默忽略，零第三方闭源依赖）。 -->
         <uses-library
             android:name="richtap-api"

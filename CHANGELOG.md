@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.89.8-beta] - 2026-12-05
+
+- **开启 Release 零开销性能采样声明（[AndroidManifest.xml](native-ui/app/src/main/AndroidManifest.xml)）**：
+  - 在 `<application>` 中声明官方 `<profileable android:enabled="true" android:shell="true" />`，支持在 R8 正式签名包上直接通过 ADB shell 运行 Perfetto 与 `simpleperf` 采样，不引入任何运行时开销或调试权限暴露。
+
 ## [0.89.7-beta] - 2026-12-04
 
 - **根治会话模型选择面板等底部上滑面板快速上滑陷入循环上下抖动（[InfinityBottomSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt)、[InfinityBottomSheetContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/InfinityBottomSheetContractTest.kt)）**：
