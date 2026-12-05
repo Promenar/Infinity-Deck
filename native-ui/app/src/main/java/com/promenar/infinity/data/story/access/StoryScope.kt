@@ -1,0 +1,54 @@
+package com.promenar.infinity.data.story.access
+
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import java.util.Collections
+
+sealed interface StoryReader {
+    data object Director : StoryReader
+    data object Player : StoryReader
+    data object Gm : StoryReader
+    data class Character(val participantId: String) : StoryReader
+}
+
+internal val StoryReader.key: String
+    get() = when (this) {
+        StoryReader.Director -> "DIRECTOR"
+        StoryReader.Player -> "PLAYER"
+        StoryReader.Gm -> "GM"
+        is StoryReader.Character -> participantId
+    }
+
+/** 在同一 Room 读事务内取得的分支、席位与出站授权快照。 */
+class StoryScope internal constructor(
+    internal val room: StoryRoomEntity,
+    chain: List<MessageEntity>,
+    participants: List<SessionParticipantEntity>,
+    val viewer: StoryReader,
+    val speaker: StoryReader,
+    outputAudience: List<String>?,
+    val access: StoryAccessPolicy.AudiencePolicy,
+) {
+    val sessionId: String get() = room.sessionId
+    val activeHeadMessageId: String? get() = room.activeHeadMessageId
+    val headRevision: Long get() = room.headRevision
+    val policyRevision: Long get() = room.policyRevision
+    internal val activeChain: List<MessageEntity> = Collections.unmodifiableList(chain.toList())
+    val activeAncestorIds: Set<String> = Collections.unmodifiableSet(chain.mapTo(linkedSetOf()) { it.id })
+    val outputAudience: List<String>? = outputAudience?.let { Collections.unmodifiableList(it.toList()) }
+    internal val participants = participants.associateBy { it.id }
+    internal val messagesById = chain.associateBy { it.id }
+    internal val chainOrder = chain.mapIndexed { index, message -> message.id to index }.toMap()
+    internal val gmSeat = participants.singleOrNull { it.kind == "GM" && it.presence == "PRESENT" }
+    internal val audienceKey: String get() = outputAudience?.joinToString(",") ?: "PUBLIC"
+
+    fun allows(visibleToJson: String?): Boolean = access.isAllowedForStage(visibleToJson, speaker, outputAudience)
+    fun stageMessageIds(): List<String> = stageMessages().map { it.id }
+
+    internal fun stageMessages(): List<MessageEntity> = activeChain.filter {
+        it.content.isNotBlank() && allows(it.visibleToJson)
+    }
+}
+
+internal fun StoryRoomEntity.allowsDirector(): Boolean = !spoilerLocked || unlockedAt != null || concludedAt != null

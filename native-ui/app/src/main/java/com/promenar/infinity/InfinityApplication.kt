@@ -41,6 +41,17 @@ import com.promenar.infinity.data.repository.ToolExecutionLedger
 import com.promenar.infinity.data.local.db.SessionMountNormalizationCallback
 import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
 import com.promenar.infinity.data.backup.BackupRuntime
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
+import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.orchestration.RoutedStoryLlmGateway
+import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
+import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.orchestration.StoryTurnEmbedding
+import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.backup.RestoreRelayActivity
 import com.promenar.infinity.data.backup.AndroidRestoreJournalAuthenticator
@@ -2563,6 +2574,45 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     private var localProviderOverride: String? = null
     val llmProvider: LlmProvider get() = buildCredentialResolvingProvider()
 
+    val storyCatalogRepository: StoryCatalogRepository by lazy {
+        StoryCatalogRepository(database, File(filesDir, "avatars"))
+    }
+    val storyRoomManager: StoryRoomManager by lazy { StoryRoomManager(database, storyCatalogRepository) }
+    val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }
+    val storyRetrievalService: StoryRetrievalService by lazy { StoryRetrievalService(database) }
+    val storyGraphService: StoryGraphService by lazy { StoryGraphService(database) }
+    val storyTurnContextBuilder: StoryTurnContextBuilder by lazy {
+        StoryTurnContextBuilder(database, storyRetrievalService, storyGraphService)
+    }
+    val storyRoomOrchestrator: StoryRoomOrchestrator by lazy {
+        StoryRoomOrchestrator(
+            database,
+            RoutedStoryLlmGateway(
+                com.promenar.infinity.data.generation.ChatProviderRouteGate(providerRequestRouter),
+                defaultModelId = { getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null) },
+                localProviderFactory = { modelId -> generationLocalProviders.create(modelId) },
+                tailnetGate = tailnetConnectGate,
+            ),
+            storyAccessPolicy,
+            storyTurnContextBuilder,
+            postTurnProcessor = StoryPostTurnProcessor(
+                database, generationScope, storyAccessPolicy, storyRetrievalService, storyGraphService,
+                embed = embed@ { text ->
+                    val client = embeddingClient.frozenForIndex()
+                    val key = client.vectorSpaceKey() ?: return@embed null
+                    val localGeneration = client.localModelGeneration()
+                    val vector = client.embedDocuments(listOf(text)).embeddings.singleOrNull() ?: return@embed null
+                    if (key == client.vectorSpaceKey() && localGeneration == client.localModelGeneration()) {
+                        StoryTurnEmbedding(key, vector)
+                    } else null
+                },
+            ),
+        )
+    }
+    val storyRoomSnapshotService: StoryRoomSnapshotService by lazy {
+        StoryRoomSnapshotService(database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState)
+    }
+
     private var _unifiedLlmClient: com.promenar.infinity.data.remote.UnifiedLlmClient? = null
     val unifiedLlmClient: com.promenar.infinity.data.remote.UnifiedLlmClient?
         get() = _unifiedLlmClient ?: buildUnifiedLlmClient().also { _unifiedLlmClient = it }
@@ -2852,6 +2902,15 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     startForegroundScheduleTicker()
                 }
                 startupIssueManager.recover(StartupStep.MODEL_CATALOG, StartupIssueScope.subsystem(StartupSubsystem.MODEL_CATALOG)) { startModelCatalogUpdates() }
+                generationScope.launch(Dispatchers.IO) {
+                    try {
+                        storyRoomOrchestrator.recoverInterruptedRuns()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        InfinityLogger.logError("StoryRunRecovery", failure)
+                    }
+                }
                 _startupState.value = BackupStartupState.Ready
                 productionReviewDispatcher.reconcileAll()
                 withContext(Dispatchers.IO) { productionMediaRuntime.install() }

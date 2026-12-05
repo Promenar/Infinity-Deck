@@ -1,0 +1,1025 @@
+package com.promenar.infinity.ui.story
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.TheaterComedy
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.R
+import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.LorebookEntity
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.infinityDomainColors
+
+@Composable
+internal fun TheaterHubScreen(
+    selectedRoomId: String?,
+    onSelectRoomInPane: (String?) -> Unit,
+    onOpenRoomFullScreen: (String) -> Unit,
+    onCreateRoom: () -> Unit,
+    onEditCharacter: (String?) -> Unit,
+    onEditPersona: (String?) -> Unit,
+    onEditLorebook: (String?) -> Unit,
+    onOpenDefaultModels: () -> Unit,
+    widePaneMode: Boolean,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val app = context.applicationContext as InfinityApplication
+    val vm: TheaterHubViewModel = viewModel(factory = TheaterHubViewModel.Factory(app))
+    val state by vm.uiState.collectAsState()
+    val notice = LocalInfinityNoticeController.current
+    val scheme = MaterialTheme.colorScheme
+
+    var searchExpanded by remember { mutableStateOf(false) }
+    var showAgentImportSheet by remember { mutableStateOf(false) }
+
+    val cardFilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("无法读取文件")
+            val isPng = bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+            vm.previewImportBytes(bytes, isPng) { err ->
+                notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_import_failed, err))
+            }
+        }.onFailure { err ->
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_import_failed, err.message ?: ""))
+        }
+    }
+
+    val lorebookPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("无法读取文件")
+            vm.importLorebookJson(
+                json = text,
+                onSuccess = { title ->
+                    notice?.show(InfinityNoticeSeverity.SUCCESS, resources.getString(R.string.theater_import_success, title))
+                },
+                onError = { err ->
+                    notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_import_failed, err))
+                },
+            )
+        }.onFailure { err ->
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.theater_import_failed, err.message ?: ""))
+        }
+    }
+
+    val openRoom: (String) -> Unit = { id ->
+        if (widePaneMode) onSelectRoomInPane(id) else onOpenRoomFullScreen(id)
+    }
+
+    val listPane: @Composable (Modifier) -> Unit = { paneMod ->
+        Column(
+            modifier = paneMod
+                .fillMaxHeight()
+                .background(scheme.background)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .testTag("theater_hub_root"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.theater_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityIconButton(
+                    onClick = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) vm.setSearchQuery("")
+                    },
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_search_cd),
+                ) {
+                    Icon(
+                        imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                InfinityIconButton(
+                    onClick = {
+                        when (state.subTab) {
+                            TheaterHubSubTab.ROOMS -> onCreateRoom()
+                            TheaterHubSubTab.CHARACTERS -> onEditCharacter(null)
+                            TheaterHubSubTab.SETTINGS -> onEditLorebook(null)
+                        }
+                    },
+                    variant = InfinityIconButtonVariant.Primary,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_new_room_cd),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            AnimatedVisibility(
+                visible = searchExpanded,
+                enter = InfinityMotion.expandIn,
+                exit = InfinityMotion.shrinkOut,
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    InfinityTextField(
+                        value = state.searchQuery,
+                        onValueChange = vm::setSearchQuery,
+                        placeholder = { Text(stringResource(R.string.theater_search_hint)) },
+                        singleLine = true,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                InfinitySegmentedControl(
+                    segments = listOf(
+                        InfinitySegment(TheaterHubSubTab.ROOMS, stringResource(R.string.theater_tab_rooms), count = state.rooms.size),
+                        InfinitySegment(TheaterHubSubTab.CHARACTERS, stringResource(R.string.theater_tab_characters), count = state.characters.size),
+                        InfinitySegment(TheaterHubSubTab.SETTINGS, stringResource(R.string.theater_tab_settings)),
+                    ),
+                    selected = state.subTab,
+                    onSelect = vm::selectSubTab,
+                    fillWidth = true,
+                    compact = true,
+                )
+            }
+
+            when (state.subTab) {
+                TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
+                    rooms = state.rooms,
+                    selectedRoomId = if (widePaneMode) selectedRoomId else null,
+                    onOpenRoom = openRoom,
+                    onImportCard = { cardFilePicker.launch(arrayOf("image/png", "application/json", "*/*")) },
+                    onCreateRoom = onCreateRoom,
+                    modifier = Modifier.weight(1f),
+                )
+
+                TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
+                    characters = state.characters,
+                    allTags = state.allCharacterTags,
+                    selectedTag = state.selectedTag,
+                    onSelectTag = vm::selectTag,
+                    onImportCard = { cardFilePicker.launch(arrayOf("image/png", "application/json", "*/*")) },
+                    onImportFromAgent = {
+                        vm.refreshDailyAgents()
+                        showAgentImportSheet = true
+                    },
+                    onCreateCharacter = { onEditCharacter(null) },
+                    onEditCharacter = { onEditCharacter(it) },
+                    modifier = Modifier.weight(1f),
+                )
+
+                TheaterHubSubTab.SETTINGS -> TheaterSetupListPane(
+                    personas = state.personas,
+                    lorebooks = state.lorebooks,
+                    onCreatePersona = { onEditPersona(null) },
+                    onEditPersona = { onEditPersona(it) },
+                    onImportLorebook = { lorebookPicker.launch(arrayOf("application/json", "*/*")) },
+                    onCreateLorebook = { onEditLorebook(null) },
+                    onEditLorebook = { onEditLorebook(it) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (widePaneMode && maxWidth >= 680.dp) {
+            val activeRoomId = selectedRoomId?.takeIf { id -> state.rooms.any { it.sessionId == id } }
+                ?: state.rooms.firstOrNull()?.sessionId
+            Row(modifier = Modifier.fillMaxSize()) {
+                listPane(Modifier.width(304.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(scheme.outlineVariant.copy(alpha = 0.45f)),
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (activeRoomId != null) {
+                        TheaterRoomRoute(
+                            sessionId = activeRoomId,
+                            onNavigateBack = { onSelectRoomInPane(null) },
+                            onOpenDefaultModels = onOpenDefaultModels,
+                            showBackButton = false,
+                            embeddedInWidePane = true,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(scheme.background)
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.TheaterComedy,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(40.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_select_room_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_action_new_room),
+                                    onClick = onCreateRoom,
+                                    variant = InfinityButtonVariant.Primary,
+                                    icon = Icons.Rounded.Add,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            listPane(Modifier.fillMaxWidth())
+        }
+    }
+
+    // SillyTavern Card Import Preview BottomSheet (matching Frame 2B)
+    val pending = state.pendingImport
+    InfinityBottomSheet(
+        show = pending != null,
+        onDismiss = vm::dismissImportPreview,
+        title = pending?.let { stringResource(R.string.theater_import_preview_title, it.decoded.card.name) },
+        height = InfinitySheetHeight.Content,
+    ) {
+        if (pending != null) {
+            val domain = MaterialTheme.infinityDomainColors
+            val card = pending.decoded.card
+            val greetingsCount = 1 + card.alternateGreetings.size
+            val loreCount = card.characterBook?.entries?.size ?: 0
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TheaterActorAvatar(name = card.name, seed = card.name, size = 48.dp, highlighted = true)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(card.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            TheaterTagBadge(
+                                text = "${pending.decoded.specVersion.name} ${if (pending.isPng) "PNG" else "JSON"}",
+                                accent = domain.success,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.theater_import_greetings_summary, greetingsCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (loreCount > 0) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.theater_import_embed_lore_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = stringResource(R.string.theater_import_embed_lore_desc, loreCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = pending.importEmbeddedLorebook,
+                            onCheckedChange = vm::setImportEmbeddedLorebook,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InfinityButton(
+                        text = stringResource(R.string.common_btn_cancel),
+                        onClick = vm::dismissImportPreview,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        modifier = Modifier.weight(0.75f),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.theater_import_confirm),
+                        onClick = {
+                            vm.confirmPendingImport(
+                                onSuccess = { importedName ->
+                                    notice?.show(
+                                        InfinityNoticeSeverity.SUCCESS,
+                                        resources.getString(R.string.theater_import_success, importedName),
+                                    )
+                                },
+                                onError = { err ->
+                                    notice?.show(
+                                        InfinityNoticeSeverity.ERROR,
+                                        resources.getString(R.string.theater_import_failed, err),
+                                    )
+                                },
+                            )
+                        },
+                        enabled = !state.busy,
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Check,
+                        modifier = Modifier.weight(1.25f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+
+    // Import from Daily Agent Sheet
+    InfinityBottomSheet(
+        show = showAgentImportSheet,
+        onDismiss = { showAgentImportSheet = false },
+        title = stringResource(R.string.theater_action_import_agent),
+        height = InfinitySheetHeight.Content,
+        scrollContent = true,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.dailyAgents.forEach { agent ->
+                InfinityButton(
+                    text = agent.name,
+                    onClick = {
+                        showAgentImportSheet = false
+                        vm.importCharacterFromAgent(
+                            agent = agent,
+                            onSuccess = { importedName ->
+                                notice?.show(
+                                    InfinityNoticeSeverity.SUCCESS,
+                                    resources.getString(R.string.theater_import_success, importedName),
+                                )
+                            },
+                            onError = { err ->
+                                notice?.show(InfinityNoticeSeverity.ERROR, err)
+                            },
+                        )
+                    },
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.SmartToy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun TheaterRoomsListPane(
+    rooms: List<StoryRoomOverviewItem>,
+    selectedRoomId: String?,
+    onOpenRoom: (String) -> Unit,
+    onImportCard: () -> Unit,
+    onCreateRoom: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (rooms.isEmpty()) {
+            item(key = "rooms-empty") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    shape = InfinityShapeTokens.Large,
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.theater_empty_rooms_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_empty_rooms_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
+            item(key = "rooms-section") {
+                InfinitySettingsSection(title = stringResource(R.string.theater_section_all_rooms), bottomSpacing = 0.dp) {
+                    rooms.forEachIndexed { idx, room ->
+                        if (idx > 0) InfinityGroupDivider()
+                        TheaterRoomRow(
+                            room = room,
+                            selected = room.sessionId == selectedRoomId,
+                            onClick = { onOpenRoom(room.sessionId) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "rooms-quick-actions") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_import_card),
+                    onClick = onImportCard,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.UploadFile,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_new_room),
+                    onClick = onCreateRoom,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Add,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TheaterRoomRow(
+    room: StoryRoomOverviewItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val isDirector = room.perspectiveMode == "DIRECTOR"
+    val modeBadge = when {
+        isDirector -> stringResource(R.string.theater_badge_director)
+        room.spoilerLocked -> stringResource(R.string.theater_badge_player_locked)
+        else -> stringResource(R.string.theater_badge_player)
+    }
+    val modeIcon = when {
+        isDirector -> Icons.Rounded.Visibility
+        room.spoilerLocked -> Icons.Rounded.Lock
+        else -> Icons.Rounded.VisibilityOff
+    }
+    val modeAccent = when {
+        isDirector -> scheme.primary
+        room.spoilerLocked -> domain.warning
+        else -> domain.info
+    }
+    val scheduleText = stringResource(schedulingLabelRes(room.schedulingMode))
+    val metaSegments = buildList {
+        add(scheduleText)
+        add(stringResource(R.string.theater_room_cast_count, room.participants.size))
+        if (room.hasGuestAgent) add(stringResource(R.string.theater_room_has_guest))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (selected) Modifier.background(scheme.primary.copy(alpha = 0.12f)) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        TheaterStackedAvatars(
+            items = room.participants.map {
+                TheaterAvatarSpec(it.id, it.name, it.avatarPath, it.avatarColor, it.kind == "GM")
+            },
+            size = 28.dp,
+            ringColor = if (selected) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceContainerLow,
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = room.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = theaterRelativeTime(room.updatedAt),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TheaterTagBadge(text = modeBadge, accent = modeAccent, icon = modeIcon)
+                InfinityMetaLine(
+                    segments = metaSegments,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = room.messagePreview?.takeIf(String::isNotBlank) ?: stringResource(R.string.theater_room_no_preview),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TheaterCharactersListPane(
+    characters: List<CharacterCardEntity>,
+    allTags: List<String>,
+    selectedTag: String?,
+    onSelectTag: (String?) -> Unit,
+    onImportCard: () -> Unit,
+    onImportFromAgent: () -> Unit,
+    onCreateCharacter: () -> Unit,
+    onEditCharacter: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (allTags.isNotEmpty()) {
+            item(key = "char-tags") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    InfinityFilterChip(
+                        selected = selectedTag == null,
+                        onClick = { onSelectTag(null) },
+                        label = { Text(stringResource(R.string.theater_filter_all)) },
+                    )
+                    allTags.forEach { tag ->
+                        InfinityFilterChip(
+                            selected = selectedTag.equals(tag, ignoreCase = true),
+                            onClick = { onSelectTag(tag) },
+                            label = { Text(tag) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "char-actions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_import_png_json),
+                    onClick = onImportCard,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.UploadFile,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_import_agent),
+                    onClick = onImportFromAgent,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.SmartToy,
+                    modifier = Modifier.weight(0.95f),
+                )
+            }
+        }
+
+        if (characters.isEmpty()) {
+            item(key = "char-empty") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.theater_empty_characters_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_empty_characters_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        InfinityButton(
+                            text = stringResource(R.string.theater_action_new_character),
+                            onClick = onCreateCharacter,
+                            variant = InfinityButtonVariant.Primary,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Add,
+                        )
+                    }
+                }
+            }
+        } else {
+            item(key = "char-list") {
+                BettboxListGroup {
+                    characters.forEachIndexed { idx, card ->
+                        if (idx > 0) InfinityGroupDivider()
+                        val tags = parseCardTags(card.tagsJson)
+                        val badges = buildList {
+                            card.modelId?.takeIf(String::isNotBlank)?.let { add(it.substringAfterLast('/')) }
+                            card.voiceId?.takeIf(String::isNotBlank)?.let { add(it) }
+                            addAll(tags.take(3))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { onEditCharacter(card.id) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TheaterActorAvatar(name = card.name, avatarPath = card.avatarPath, seed = card.id, size = 42.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = card.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (card.secretNotes.isNotBlank()) {
+                                        Icon(
+                                            Icons.Rounded.Lock,
+                                            contentDescription = stringResource(R.string.theater_badge_has_secret),
+                                            tint = domain.warning,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                }
+                                val summary = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }
+                                if (summary.isNotBlank()) {
+                                    Text(
+                                        text = summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (badges.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        badges.forEach { badge ->
+                                            TheaterTagBadge(text = badge, accent = scheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun TheaterSetupListPane(
+    personas: List<PlayerPersonaEntity>,
+    lorebooks: List<LorebookEntity>,
+    onCreatePersona: () -> Unit,
+    onEditPersona: (String) -> Unit,
+    onImportLorebook: () -> Unit,
+    onCreateLorebook: () -> Unit,
+    onEditLorebook: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "personas-header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.theater_section_personas),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_new_persona),
+                    onClick = onCreatePersona,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Add,
+                )
+            }
+        }
+
+        item(key = "personas-list") {
+            if (personas.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.theater_empty_personas_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                BettboxListGroup {
+                    personas.forEachIndexed { idx, persona ->
+                        if (idx > 0) InfinityGroupDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { onEditPersona(persona.id) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TheaterActorAvatar(name = persona.name, avatarPath = persona.avatarPath, seed = persona.id, size = 36.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = persona.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                    )
+                                    if (persona.defaultSlot == 1) {
+                                        TheaterTagBadge(text = stringResource(R.string.theater_badge_default), accent = scheme.primary)
+                                    }
+                                }
+                                if (persona.description.isNotBlank()) {
+                                    Text(
+                                        text = persona.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "lorebooks-header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.theater_section_lorebooks),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_import_lorebook),
+                        onClick = onImportLorebook,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.UploadFile,
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_new_lorebook),
+                        onClick = onCreateLorebook,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Add,
+                    )
+                }
+            }
+        }
+
+        item(key = "lorebooks-list") {
+            if (lorebooks.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.theater_empty_lorebooks_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                BettboxListGroup {
+                    lorebooks.forEachIndexed { idx, book ->
+                        if (idx > 0) InfinityGroupDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { onEditLorebook(book.id) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = null,
+                                tint = if (book.semanticEnabled) domain.success else scheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = book.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = book.description.ifBlank {
+                                        stringResource(R.string.theater_lorebook_meta, book.scanDepth)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}

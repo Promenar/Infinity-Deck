@@ -1,0 +1,403 @@
+package com.promenar.infinity.ui.story
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.promenar.infinity.R
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.parseAgentColor
+import com.promenar.infinity.ui.theme.InfinityAvatarInitialInk
+import com.promenar.infinity.ui.theme.InfinityKgEntityDark
+import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
+import com.promenar.infinity.ui.theme.InfinityObsidianMenuSelected
+import com.promenar.infinity.ui.theme.InfinityObsidianSolidChip
+import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlin.math.abs
+
+@Immutable
+internal data class TheaterObsidianPalette(
+    val isDark: Boolean,
+    val canvas: Color,
+    val chrome: Color,
+    val card: Color,
+    val chip: Color,
+    val selectedBubble: Color,
+    val hairline: Color,
+    val topGlint: Color,
+)
+
+@Composable
+internal fun rememberTheaterObsidianPalette(): TheaterObsidianPalette {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    return if (isDark) {
+        TheaterObsidianPalette(
+            isDark = true,
+            canvas = InfinityPureBlack,
+            chrome = InfinityObsidianSolidContainer,
+            card = InfinityObsidianDialogContainer,
+            chip = InfinityObsidianSolidChip,
+            selectedBubble = InfinityObsidianMenuSelected,
+            hairline = InfinityPureWhite.copy(alpha = 0.11f),
+            topGlint = InfinityPureWhite.copy(alpha = 0.14f),
+        )
+    } else {
+        TheaterObsidianPalette(
+            isDark = false,
+            canvas = scheme.background,
+            chrome = scheme.surfaceContainerLowest,
+            card = scheme.surfaceContainerLow,
+            chip = scheme.surfaceContainer,
+            selectedBubble = scheme.primaryContainer.copy(alpha = 0.55f),
+            hairline = scheme.outlineVariant.copy(alpha = 0.55f),
+            topGlint = Color.Transparent,
+        )
+    }
+}
+
+internal fun theaterActorAccent(seed: String, hexOverride: String? = null, isGm: Boolean = false): Color {
+    hexOverride?.let(::parseAgentColor)?.let { return it }
+    if (isGm) return InfinityKgEntityDark[5]
+    val idx = abs(seed.hashCode()) % InfinityKgEntityDark.size
+    return InfinityKgEntityDark[idx]
+}
+
+internal fun theaterActorInitial(name: String, isGm: Boolean = false): String {
+    if (isGm) return "GM"
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return "?"
+    val afterDot = trimmed.substringAfter('·', "").trim()
+    val source = if (afterDot.isNotEmpty()) afterDot else trimmed
+    return source.take(1).uppercase(Locale.ROOT)
+}
+
+@Composable
+internal fun TheaterActorAvatar(
+    name: String,
+    avatarPath: String? = null,
+    avatarColor: String? = null,
+    seed: String = name,
+    isGm: Boolean = false,
+    size: Dp = 36.dp,
+    highlighted: Boolean = false,
+    cutoutRingColor: Color? = null,
+    modifier: Modifier = Modifier,
+) {
+    val accent = theaterActorAccent(seed, avatarColor, isGm)
+    val topColor = lerp(InfinityObsidianSolidContainer, accent, 0.78f)
+    val bottomColor = lerp(InfinityObsidianSolidContainer, accent, 0.44f)
+    val borderMod = when {
+        highlighted -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+        cutoutRingColor != null -> Modifier.border(2.dp, cutoutRingColor, CircleShape)
+        else -> Modifier.border(1.dp, InfinityPureWhite.copy(alpha = 0.22f), CircleShape)
+    }
+    val hasLocalFile = !avatarPath.isNullOrBlank() && File(avatarPath).isFile
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(topColor, bottomColor)))
+            .then(borderMod),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (hasLocalFile) {
+            AsyncImage(
+                model = File(avatarPath!!),
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape),
+            )
+        } else if (isGm) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = name,
+                tint = InfinityAvatarInitialInk,
+                modifier = Modifier.size(size * 0.52f),
+            )
+        } else {
+            Text(
+                text = theaterActorInitial(name, isGm = false),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = (size.value * 0.38f).sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = InfinityAvatarInitialInk,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TheaterStackedAvatars(
+    items: List<TheaterAvatarSpec>,
+    size: Dp = 28.dp,
+    ringColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier: Modifier = Modifier,
+) {
+    val shown = items.take(3)
+    val step = size * 0.56f
+    Box(
+        modifier = modifier
+            .width(size + step * (shown.size - 1).coerceAtLeast(0))
+            .height(size),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        shown.forEachIndexed { idx, actor ->
+            Box(modifier = Modifier.offset(x = step * idx)) {
+                TheaterActorAvatar(
+                    name = actor.name,
+                    avatarPath = actor.avatarPath,
+                    avatarColor = actor.avatarColor,
+                    seed = actor.seed,
+                    isGm = actor.isGm,
+                    size = size,
+                    cutoutRingColor = ringColor,
+                )
+            }
+        }
+    }
+}
+
+@Immutable
+internal data class TheaterAvatarSpec(
+    val seed: String,
+    val name: String,
+    val avatarPath: String? = null,
+    val avatarColor: String? = null,
+    val isGm: Boolean = false,
+)
+
+@Composable
+internal fun TheaterTagBadge(
+    text: String,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(InfinityShapeTokens.Small)
+            .background(accent.copy(alpha = 0.14f))
+            .border(0.75.dp, accent.copy(alpha = 0.32f), InfinityShapeTokens.Small)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@StringRes
+internal fun schedulingLabelRes(mode: String): Int = when (mode) {
+    "ROUND_ROBIN" -> R.string.theater_schedule_round_robin
+    "NATURAL" -> R.string.theater_schedule_natural
+    "GM_LED" -> R.string.theater_schedule_gm_led
+    else -> R.string.theater_schedule_manual
+}
+
+@StringRes
+internal fun schedulingShortLabelRes(mode: String): Int = when (mode) {
+    "ROUND_ROBIN" -> R.string.theater_schedule_short_round_robin
+    "NATURAL" -> R.string.theater_schedule_short_natural
+    "GM_LED" -> R.string.theater_schedule_short_gm_led
+    else -> R.string.theater_schedule_short_manual
+}
+
+internal fun theaterRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (timestampMs <= 0L) return ""
+    val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
+    val today = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val sameDay = target.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+        target.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
+    return if (sameDay) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestampMs))
+    } else {
+        SimpleDateFormat("M/d", Locale.getDefault()).format(Date(timestampMs))
+    }
+}
+
+private val diceJson = Json { ignoreUnknownKeys = true }
+
+@Composable
+internal fun TheaterDiceRollCard(
+    roll: StoryDiceRollEntity,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val domain = MaterialTheme.infinityDomainColors
+    val parsed = runCatching { diceJson.parseToJsonElement(roll.resultJson).jsonObject }.getOrNull()
+    val input = runCatching { diceJson.parseToJsonElement(roll.inputJson).jsonObject }.getOrNull()
+    val expression = parsed?.get("expression")?.jsonPrimitive?.contentOrNull
+        ?: input?.get("expression")?.jsonPrimitive?.contentOrNull
+        ?: "d20"
+    val total = parsed?.get("total")?.jsonPrimitive?.longOrNull
+        ?: parsed?.get("selected")?.jsonObject?.get("total")?.jsonPrimitive?.longOrNull
+    val dc = parsed?.get("dc")?.jsonPrimitive?.longOrNull ?: input?.get("dc")?.jsonPrimitive?.longOrNull
+    val skill = parsed?.get("skillValue")?.jsonPrimitive?.longOrNull
+        ?: parsed?.get("skill_value")?.jsonPrimitive?.longOrNull
+        ?: input?.get("skill_value")?.jsonPrimitive?.longOrNull
+    val success = parsed?.get("success")?.jsonPrimitive?.booleanOrNull
+    val critical = parsed?.get("critical")?.jsonPrimitive?.contentOrNull
+    val isSecret = roll.visibleToJson != null
+
+    val accent = when {
+        critical == "SUCCESS" || success == true -> domain.success
+        critical == "FAILURE" || success == false -> MaterialTheme.colorScheme.error
+        isSecret -> domain.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val prefix = if (isSecret) {
+        stringResource(R.string.theater_dice_secret_prefix)
+    } else {
+        stringResource(R.string.theater_dice_public_prefix)
+    }
+    val outcomeText = when {
+        critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
+        critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
+        success == true -> stringResource(R.string.theater_dice_success)
+        success == false -> stringResource(R.string.theater_dice_failure)
+        else -> null
+    }
+    val thresholdText = when {
+        dc != null -> "DC $dc"
+        skill != null -> "/ $skill"
+        else -> null
+    }
+    val rollSummary = buildString {
+        append(expression)
+        if (total != null) append(" = $total")
+        if (thresholdText != null) append(" $thresholdText")
+        if (outcomeText != null) append("（$outcomeText）")
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = InfinityShapeTokens.Medium,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isSecret) Icons.Rounded.Lock else Icons.Rounded.Casino,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(15.dp),
+            )
+            InfinityMetaLine(
+                segments = listOf(prefix, rollSummary),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = accent,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TheaterHiddenDiceStrip(
+    count: Int,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    if (count <= 0) return
+    val warning = MaterialTheme.infinityDomainColors.warning
+    Surface(
+        modifier = modifier,
+        shape = InfinityShapeTokens.Medium,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, warning.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = warning,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = if (count == 1) {
+                    stringResource(R.string.theater_hidden_secret_dice)
+                } else {
+                    stringResource(R.string.theater_hidden_secret_dice_multi, count)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = warning,
+            )
+        }
+    }
+}

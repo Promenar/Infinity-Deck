@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -23,9 +24,15 @@ import kotlinx.serialization.Serializable
             childColumns = ["session_id", "parent_message_id"],
             onDelete = ForeignKey.CASCADE,
         ),
+        ForeignKey(
+            entity = SessionParticipantEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["story_participant_id"],
+        ),
     ],
     indices = [
         Index("session_id"),
+        Index("story_participant_id"),
         Index("session_id", "created_at"),
         Index(value = ["session_id", "id"], unique = true),
         Index(value = ["session_id", "parent_message_id"]),
@@ -94,4 +101,10 @@ data class MessageEntity(
     val turnContext: String? = null,
     @ColumnInfo(name = "request_instruction")
     val requestInstruction: String? = null,
+    @ColumnInfo(name = "story_author_kind")
+    val storyAuthorKind: String? = null,
+    @ColumnInfo(name = "story_participant_id")
+    val storyParticipantId: String? = null,
+    @ColumnInfo(name = "visible_to_json")
+    val visibleToJson: String? = null,
 )

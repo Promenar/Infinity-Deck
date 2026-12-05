@@ -8,8 +8,8 @@ import kotlinx.serialization.json.contentOrNull
 /** 知识库使用 __system__ 所属会话；workspaces.kind 描述用户选择目录的后端。 */
 internal object BackupLayerPolicy {
     const val KNOWLEDGE_AGENT = "__system__"
-    val CORE_TABLES = setOf("workspaces", "agents", "agent_rule_revisions", "long_term_memories", "parameter_schemes", "mcp_servers", "custom_skills", "workspace_seq", "ssh_hosts", "keychain_entries", "keychain_usage", "productions", "media_generation_tasks", "media_generation_usage", SftpMountBackupPolicy.TABLE)
-    val SESSION_TABLES = setOf("sessions", "messages", "attachments", "artifacts", "context_summaries", "task_nodes", "state_board_versions", "session_productions")
+    val CORE_TABLES = setOf("workspaces", "agents", "agent_rule_revisions", "long_term_memories", "parameter_schemes", "mcp_servers", "custom_skills", "workspace_seq", "ssh_hosts", "keychain_entries", "keychain_usage", "productions", "media_generation_tasks", "media_generation_usage", SftpMountBackupPolicy.TABLE) + StoryBackupPolicy.libraryTables
+    val SESSION_TABLES = setOf("sessions", "messages", "attachments", "artifacts", "context_summaries", "task_nodes", "state_board_versions", "session_productions") + StoryBackupPolicy.roomTables
     fun tableLayer(table: String, declared: BackupLayer? = null): BackupLayer? = when (table) {
         "long_term_memories" -> declared?.takeIf { it in setOf(BackupLayer.CORE, BackupLayer.KNOWLEDGE, BackupLayer.SESSIONS) }
         in CORE_TABLES -> BackupLayer.CORE
@@ -41,6 +41,7 @@ internal object BackupLayerPolicy {
                 else -> fileLayer(string(row, "root_ref"))
             }
         }
+        private val storyLorebookRooms = tables["session_lorebooks"].orEmpty().associate { string(it, "id") to string(it, "session_id") }
         private val edgeCollections = tables["kg_edges"].orEmpty().associate { string(it, "id") to string(it, "collection_id") }
         fun layer(table: String, row: JsonObject): BackupLayer {
             if (table == "long_term_memories") return string(row, "owner_session_id")?.let(::sessionLayer) ?: BackupLayer.CORE
@@ -74,6 +75,7 @@ internal object BackupLayerPolicy {
             val knowledge = when (table) {
                 "sessions" -> string(row, "id") in owners
                 "attachments" -> string(row, "message_id") in messages
+                "story_lore_embeddings" -> storyLorebookRooms[string(row, "binding_id")] in owners
                 else -> string(row, "session_id") in owners
             }
             return if (knowledge) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS

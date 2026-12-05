@@ -3,7 +3,10 @@ package com.promenar.infinity.data.backup
 import android.content.ContentValues
 import android.database.Cursor
 import androidx.room.withTransaction
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V40_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
+import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.resetSessionSamplingJson
 import com.promenar.infinity.data.local.db.legacyPrivateAgent
 import com.promenar.infinity.data.local.db.migrateLegacyRetrievalConfig
@@ -125,9 +128,7 @@ class RoomBackupDataSource(
             } }
             val pref = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES))
             bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + json.encodeToString(pref).toByteArray().size
-            val avatarReferences = payload.rows("agents").asSequence().mapNotNull { BackupLayerPolicy.string(it, "avatar_path") }.filter(String::isNotBlank).toSet() +
-                pref.entries.filter { it.namespace == "settings" && it.key == "user_avatar" }.map { it.value }.filter(String::isNotBlank)
-            avatarReferences.filterNot { AvatarBackupFiles.isDangling(avatarRoot, it) }.forEach { raw ->
+            AvatarBackupFiles.references(payload, pref).distinct().filterNot { AvatarBackupFiles.isDangling(avatarRoot, it) }.forEach { raw ->
                 try {
                     val path = Paths.get(raw).toAbsolutePath().normalize()
                     val trusted = avatarRoot?.toAbsolutePath()?.normalize() ?: throw BackupValidationException("头像目录未配置")
@@ -187,7 +188,7 @@ class RoomBackupDataSource(
             Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(index))
             Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(cursor.getDouble(index))
             Cursor.FIELD_TYPE_STRING -> JsonPrimitive(cursor.getString(index))
-            Cursor.FIELD_TYPE_BLOB -> if (table == "vectors" && name == "embedding")
+            Cursor.FIELD_TYPE_BLOB -> if (isPortableBlob(table, name))
                 JsonPrimitive(java.util.Base64.getEncoder().encodeToString(cursor.getBlob(index)))
             else throw BackupValidationException("备份表包含不支持的 BLOB 字段")
             else -> throw BackupValidationException("备份表包含不支持的字段")
@@ -282,6 +283,7 @@ class RoomBackupDataSource(
             FILE_TABLE -> " WHERE workspace_root_uuid $relation (SELECT workspace_root_uuid FROM sessions WHERE agent_id = '__system__' AND workspace_root_uuid IS NOT NULL)"
             "sessions" -> " WHERE id $relation ($owner)"
             "attachments" -> " WHERE message_id IN (SELECT id FROM messages WHERE session_id $relation ($owner))"
+            "story_lore_embeddings" -> " WHERE binding_id IN (SELECT id FROM session_lorebooks WHERE session_id $relation ($owner))"
             else -> " WHERE session_id $relation ($owner)"
         }
     }
@@ -306,7 +308,9 @@ class RoomBackupDataSource(
         val root = Files.createTempDirectory(directory, "snapshot-")
         try {
             requireWorkspaceMutationJournalRecovered()
-            var payload = database.withTransaction { readDiskPayload(root, layers, mediaHistoryOnly = true) }
+            var payload = database.withTransaction {
+                readDiskPayload(root, layers, mediaHistoryOnly = true)
+            }
             SftpMountBackupPolicy.validate(payload)
             val policy = BackupLayerPolicy.Index(payload.tables)
             var prefs = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES, includeVoiceprints = encrypted))
@@ -461,7 +465,7 @@ class RoomBackupDataSource(
             // 工作区与技能先占预算，照片仅使用余量，避免可选照片挤占既有备份内容。
             val skillBytes = skillSnapshot?.files.orEmpty().values.sumOf { it.size.toLong() }
             val skillEntries = skillSnapshot?.let { it.files.size + it.metadata.directories.size } ?: 0
-            val avatarReferenceBudget = (databaseAndFiles.first.rows("agents").size + 1) * 512L
+            val avatarReferenceBudget = AvatarBackupFiles.references(databaseAndFiles.first, safePreferences).count() * 512L
             val avatarSnapshot = AvatarBackupFiles.snapshot(
                 databaseAndFiles.first, safePreferences, avatarRoot,
                 BackupPackageLimits.MAX_IN_MEMORY_BYTES - coreTotal - skillBytes - avatarReferenceBudget,
@@ -516,12 +520,13 @@ class RoomBackupDataSource(
         val imported = parseValidatedDatabase(validated)
         if (imported.tables.keys != backupTables().toSet()) throw BackupValidationException("数据库 payload 表清单不完整或包含未知表")
         validateRowsAgainstRoomSchema(imported)
+        StoryBackupPolicy.validate(imported)
         val avatarPlan = AvatarBackupFiles.planRestoreBlobs(
             imported, parseValidatedPreferences(validated), validated.avatarBlobs(),
             avatarRoot, validated.manifest.formatVersion >= 3,
         )
         val layerSet = validated.manifest.layers?.keys
-        val importedPayload = avatarPlan.payload
+        val importedPayload = StoryBackupPolicy.interruptImportedRuns(avatarPlan.payload)
         val localRoot = if (layerSet != null) Files.createTempDirectory(restoreParent, ".merge-") else null
         try {
         val local = localRoot?.let { database.withTransaction { readDiskPayload(it) } }
@@ -562,9 +567,13 @@ class RoomBackupDataSource(
         val plannedSkills = validated.skills?.let {
             (skillRestore ?: throw BackupValidationException("技能恢复根目录未配置")).plan(restoreId)
         }
-        val plannedAvatars = avatarPlan.blobs.takeIf { avatarRoot != null && (layerSet != null || it.isNotEmpty()) }?.let {
-            requireAvatarRestore().plan(restoreId)
+        val avatarPartition = when {
+            avatarRoot != null && localRoot != null ->
+                AvatarBackupFiles.withRetainedFiles(payload, avatarPlan.blobs, avatarRoot, localRoot)
+            avatarPlan.blobs.isNotEmpty() -> SkillBackupPartition(emptyMap(), SkillBackupMetadata(), avatarPlan.blobs)
+            else -> null
         }
+        val plannedAvatars = avatarPartition?.let { requireAvatarRestore().plan(restoreId) }
         preferences.preflightRestore(restoreId, beforePreferences, preferenceSnapshot)
         val eligibleIds = eligibleSecretIds(preferenceSnapshot.providerIds + beforePreferences.providerIds) + validated.secrets.keys
         val includeSecretLayer = validated.manifest.containsSecrets
@@ -616,7 +625,7 @@ class RoomBackupDataSource(
 
             record.avatars?.let { planned ->
                 record = record.copy(avatars = requireAvatarRestore().stage(
-                    restoreId, SkillBackupPartition(emptyMap(), SkillBackupMetadata(), avatarPlan.blobs), planned, finalRoot,
+                    restoreId, checkNotNull(avatarPartition), planned, finalRoot,
                 ))
                 journal.write(record)
                 crashHook.hit(RestoreCrashPoint.AVATARS_STAGED)
@@ -641,6 +650,9 @@ class RoomBackupDataSource(
                     buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
                 }
                 graphIds.forEach { com.promenar.infinity.data.rag.KgCollectionRepository(database).refreshNaturalOrder(it) }
+                sqlite.query("PRAGMA foreign_key_check").use { cursor ->
+                    if (cursor.moveToFirst()) throw BackupValidationException("恢复后外键校验失败: ${cursor.getString(0)}")
+                }
                 record.skills?.let { skillRestore!!.commit(restoreId, it) }
                 record.avatars?.let { requireAvatarRestore().commit(restoreId, it) }
                 preferences.commitPrepared(restoreId)
@@ -763,7 +775,7 @@ class RoomBackupDataSource(
                         Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(index))
                         Cursor.FIELD_TYPE_FLOAT -> JsonPrimitive(cursor.getDouble(index))
                         Cursor.FIELD_TYPE_STRING -> JsonPrimitive(cursor.getString(index))
-                        Cursor.FIELD_TYPE_BLOB -> if (table == "vectors" && name == "embedding") JsonPrimitive(java.util.Base64.getEncoder().encodeToString(cursor.getBlob(index)))
+                        Cursor.FIELD_TYPE_BLOB -> if (isPortableBlob(table, name)) JsonPrimitive(java.util.Base64.getEncoder().encodeToString(cursor.getBlob(index)))
                             else throw BackupValidationException("用户源表不允许未声明的 BLOB 字段: $name")
                         else -> throw BackupValidationException("无法备份数据库字段: $name")
                     }
@@ -938,6 +950,7 @@ class RoomBackupDataSource(
     override suspend fun validateStaged(validated: ValidatedBackup) = withContext(Dispatchers.IO) {
         requireCanonicalRestoreContent(validated)
         val payload = parseValidatedDatabase(validated)
+        validateAvatarPartition(validated)
         validatePayload(payload, validated.fileBlobs(), allowMissingWorkspaceRoots = validated.manifest.layers != null)
         val prefs = parseValidatedPreferences(validated)
         validateSecrets(validated.secrets, prefs.providerIds)
@@ -987,7 +1000,7 @@ class RoomBackupDataSource(
                 if (validated.manifest.databaseSchemaVersion < 19) KEYCHAIN_TABLES else emptySet()
             return parsed.copy(tables = parsed.tables + optionalTables.filter { it in backupTables() && it !in parsed.tables }.associateWith { emptyList() })
         }
-        if (validated.manifest.databaseSchemaVersion !in setOf(13, 14, 15, 16, 17, 18, 19, 20, DATABASE_SCHEMA_VERSION)) throw BackupValidationException("数据库备份版本不兼容")
+        if (validated.manifest.databaseSchemaVersion !in 13..DATABASE_SCHEMA_VERSION) throw BackupValidationException("数据库备份版本不兼容")
         val allTableEntries = validated.manifest.entries.filter { it.path.startsWith("database/") }.groupBy { it.path.split('/')[1] }
         if (allTableEntries.keys.any { it !in backupTables() }) throw BackupValidationException("备份包含当前应用不支持的数据表")
         if (allTableEntries[SftpMountBackupPolicy.TABLE].orEmpty().any { it.layer != BackupLayer.CORE }) {
@@ -1009,6 +1022,7 @@ class RoomBackupDataSource(
                 !(table in KEYCHAIN_TABLES && validated.manifest.databaseSchemaVersion < 19) &&
                 !(table in setOf("productions", "session_productions") && validated.manifest.databaseSchemaVersion < 20) &&
                 !(table in MediaQueueBackupPolicy.tables && validated.manifest.databaseSchemaVersion < 21) &&
+                !(table in StoryBackupPolicy.tables && validated.manifest.databaseSchemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) &&
                 !(table == "kg_folder_settings" && validated.manifest.databaseSchemaVersion < 15)) {
                 throw BackupValidationException("备份层缺少数据表: $table")
             }
@@ -1024,7 +1038,10 @@ class RoomBackupDataSource(
                 if (index.layer(table, row) != entry.layer) throw BackupValidationException("数据库记录与层归属不一致")
             }
         } }
-        return filterFolderSettings(if (validated.manifest.databaseSchemaVersion < 17) upgradeRetrievalPermissions(payload) else payload)
+        val upgraded = if (validated.manifest.databaseSchemaVersion < 17) upgradeRetrievalPermissions(payload) else payload
+        return filterFolderSettings(
+            if (validated.manifest.databaseSchemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) StoryBackupPolicy.upgradeLegacy(upgraded) else upgraded,
+        )
     }
 
     private fun validKgSetting(row: JsonObject, files: Map<String, JsonObject>): Boolean {
@@ -1088,6 +1105,15 @@ class RoomBackupDataSource(
                 } else policy.layer(table, row) !in layers
             }, imported.rows(table))
         }.toMutableMap()
+        // 来源库被覆盖时，未选会话继续保有房间快照，只解除已不存在的来源链接。
+        StoryBackupPolicy.sourceLinks.forEach { link ->
+            val sources = tables.getValue(link.library).mapTo(hashSetOf()) { it.requiredString("id") }
+            tables[link.table] = BackupDatabaseRows.map(tables.getValue(link.table)) { row ->
+                if (row.optionalString(link.column)?.let { it !in sources } == true) {
+                    BackupLayerPolicy.clear(row, link.column)
+                } else row
+            }
+        }
         // 保留未替换会话仍引用的本地项目，避免只恢复核心层时产生悬空绑定。
         val projectIds = tables.getValue("productions").map { it.requiredString("id") }.toSet()
         val neededProjects = tables.getValue("session_productions").map { it.requiredString("production_id") }.toSet() - projectIds
@@ -1128,7 +1154,7 @@ class RoomBackupDataSource(
         sessionsBefore.forEach { row ->
             // 知识库系统会话归属虚拟智能体，agents 表中本就没有对应行。
             val agentId = row.requiredString("agent_id")
-            if (agentId != BackupLayerPolicy.KNOWLEDGE_AGENT && agentId !in agentIds) record("session_agent_unavailable")
+            if (!hasVirtualAgent(row) && agentId !in agentIds) record("session_agent_unavailable")
             if (row.optionalString("workspace_id")?.let { it !in workspaceIds } == true) record("directory_workspace_unavailable")
             if (row.optionalString("workspace_root_uuid")?.let { it !in fileIds } == true) record("session_workspace_unavailable")
         }
@@ -1170,8 +1196,7 @@ class RoomBackupDataSource(
             if (columns.isEmpty()) throw BackupValidationException("备份表缺少主键")
             Deletion(columns, local.rows(table).asSequence().filter { previous.layer(table, it) in layers }
                 .map { row -> columns.map { column ->
-                    if (table == "keychain_usage" && column == "id") row.requiredLong(column).toString()
-                    else row.requiredString(column)
+                    row.optionalString(column) ?: throw BackupValidationException("$table 缺少主键 $column")
                 } }.toList())
         }
         val selected = payload.copy(tables = payload.tables.mapValues { (table, rows) ->
@@ -1187,6 +1212,15 @@ class RoomBackupDataSource(
         val retainedArtifacts = payload.rows("artifacts").asSequence().filter { next.layer("artifacts", it) !in layers }.map { row ->
             arrayOf<Any?>(row.optionalString("workspace_path"), row.requiredString("id"))
         }.toList()
+        // 先冻结保留房间的来源链接，父层逐行替换会触发 SQLite 的 SET NULL。
+        val retainedStoryLinks = StoryBackupPolicy.sourceLinks.associateWith { link ->
+            payload.rows(link.table).asSequence().filter { next.layer(link.table, it) !in layers }.map { row ->
+                arrayOf<Any?>(row.optionalString(link.column), row.requiredString(link.key))
+            }.toList()
+        }
+        deletions.getValue("story_rooms").keys.forEach { key ->
+            sqlite.execSQL("UPDATE story_rooms SET active_head_message_id = NULL WHERE session_id = ?", key.toTypedArray())
+        }
         // 图谱按备份内容整体替换，向量保留未选层；先冻结并清除依赖，再插入合并结果。
         sqlite.execSQL("DELETE FROM kg_jit_cache_sources")
         sqlite.execSQL("DELETE FROM kg_jit_cache")
@@ -1204,6 +1238,9 @@ class RoomBackupDataSource(
             deletion.keys.forEach { sqlite.execSQL(statement, it.toTypedArray()) }
         }
         insertPayload(selected)
+        retainedStoryLinks.forEach { (link, rows) ->
+            rows.forEach { sqlite.execSQL("UPDATE `${link.table}` SET `${link.column}` = ? WHERE `${link.key}` = ?", it) }
+        }
         payload.rows(FILE_TABLE).forEach { row ->
             sqlite.execSQL("UPDATE workspace_files SET vectorized_at=?,kg_extracted_at=? WHERE uuid=?", arrayOf<Any?>(
                 (row["vectorized_at"] as? JsonPrimitive)?.longOrNull,
@@ -1232,17 +1269,21 @@ class RoomBackupDataSource(
         } catch (error: IllegalArgumentException) {
             throw BackupValidationException("数据库 payload 无效", error)
         }
-        val original = if (originalPayload.schemaVersion in 1..20) {
-            if (MediaQueueBackupPolicy.tables.any { originalPayload.tables[it].orEmpty().isNotEmpty() })
-                throw BackupValidationException("历史备份不应包含媒体任务数据")
-            originalPayload.copy(tables = originalPayload.tables + MediaQueueBackupPolicy.tables.associateWith { emptyList() })
+        if (originalPayload.schemaVersion !in 1..DATABASE_SCHEMA_VERSION) throw BackupValidationException("数据库备份版本不兼容")
+        val portablePayload = if (originalPayload.schemaVersion < StoryBackupPolicy.FIRST_PORTABLE_VERSION) {
+            StoryBackupPolicy.upgradeLegacy(originalPayload)
         } else originalPayload
+        val original = if (portablePayload.schemaVersion in 1..20) {
+            if (MediaQueueBackupPolicy.tables.any { portablePayload.tables[it].orEmpty().isNotEmpty() })
+                throw BackupValidationException("历史备份不应包含媒体任务数据")
+            portablePayload.copy(tables = portablePayload.tables + MediaQueueBackupPolicy.tables.associateWith { emptyList() })
+        } else portablePayload
         val decoded = if (original.schemaVersion in 1..19) {
             if (listOf("productions", "session_productions").any { original.tables[it].orEmpty().isNotEmpty() }) throw BackupValidationException("历史备份不应包含制作项目数据")
             original.copy(tables = original.tables + mapOf("productions" to emptyList(), "session_productions" to emptyList()))
         } else original
         val upgraded = when (decoded.schemaVersion) {
-            DATABASE_SCHEMA_VERSION, 18, 19, 20 -> return filterFolderSettings(decoded.copy(schemaVersion = DATABASE_SCHEMA_VERSION))
+            DATABASE_SCHEMA_VERSION, 18, 19, 20, 21 -> return filterFolderSettings(decoded.copy(schemaVersion = DATABASE_SCHEMA_VERSION))
             17 -> return filterFolderSettings(withTimelineTables(decoded))
             16 -> return filterFolderSettings(withTimelineTables(upgradeRetrievalPermissions(decoded)))
             14, 15 -> decoded
@@ -1487,6 +1528,7 @@ class RoomBackupDataSource(
             throw BackupValidationException("数据库 payload 表清单不完整或包含派生表")
         }
         validateRowsAgainstRoomSchema(payload)
+        StoryBackupPolicy.validate(payload)
         validateUnique(payload, "agents", "id")
         validateUnique(payload, "sessions", "id")
         validateUnique(payload, "messages", "id")
@@ -1543,7 +1585,7 @@ class RoomBackupDataSource(
         val taskIds = payload.ids("task_nodes", "id")
         // 知识库系统会话归属虚拟智能体 __system__，agents 表中没有对应行。
         if (!allowUnavailableAgents) payload.rows("sessions")
-            .filter { it.requiredString("agent_id") != BackupLayerPolicy.KNOWLEDGE_AGENT }
+            .filterNot(::hasVirtualAgent)
             .forEach { requireReference(it, "agent_id", agents, "Agent") }
         val messageRows = payload.rows("messages")
         val messageById = messageRows.associate { it.requiredString("id") to it.requiredString("session_id") }
@@ -1690,9 +1732,8 @@ class RoomBackupDataSource(
         val identityHash = sqlite.query(
             "SELECT identity_hash FROM room_master_table WHERE id = 42"
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        val expectedIdentity = com.promenar.infinity.data.local.db.GeneratedCurrentRoomSchemas.schemas[39]?.identityHash
-        if (sqlite.version != 39 || expectedIdentity == null || identityHash != expectedIdentity) {
-            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v39")
+        if (sqlite.version != 40 || identityHash != INFINITY_SCHEMA_V40_IDENTITY_HASH) {
+            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v40")
         }
         roomBackupTables().forEach { table ->
             val columns = sqlite.query("PRAGMA table_info(`$table`)").use { cursor ->
@@ -1729,6 +1770,35 @@ class RoomBackupDataSource(
                 val keys = payload.rows(table).map { row -> pkColumns.map { row.getValue(it.name).toString() } }
                 if (keys.size != keys.toSet().size) throw BackupValidationException("$table Room 主键重复")
             }
+        }
+    }
+
+    private fun hasVirtualAgent(row: JsonObject): Boolean =
+        row.requiredString("agent_id") == BackupLayerPolicy.KNOWLEDGE_AGENT ||
+            (row.requiredString("agent_id") == THEATER_SENTINEL_AGENT_ID && row.optionalString("session_mode") == THEATER_SESSION_MODE)
+
+    private fun isPortableBlob(table: String, column: String): Boolean =
+        column == "embedding" && table in EMBEDDING_BLOB_TABLES
+
+    private fun sortSessionsParentFirst(rows: List<JsonObject>): List<JsonObject> {
+        val ids = rows.mapTo(hashSetOf()) { it.requiredString("id") }
+        val children = mutableMapOf<String, MutableList<Int>>()
+        val available = ArrayDeque<Int>()
+        rows.forEachIndexed { index, row ->
+            val parent = row.optionalString("parent_session_id")
+            if (parent != null && parent in ids) children.getOrPut(parent) { mutableListOf() } += index
+            else available.add(index)
+        }
+        val order = ArrayList<Int>(rows.size)
+        while (available.isNotEmpty()) {
+            val index = available.removeFirst()
+            order += index
+            children[rows[index].requiredString("id")]?.let(available::addAll)
+        }
+        if (order.size != rows.size) throw BackupValidationException("会话分支的父会话存在环")
+        return object : AbstractList<JsonObject>() {
+            override val size get() = order.size
+            override fun get(index: Int) = rows[order[index]]
         }
     }
 
@@ -1777,7 +1847,7 @@ class RoomBackupDataSource(
                 primitive.isString
             column.affinity.contains("REAL") || column.affinity.contains("FLOA") || column.affinity.contains("DOUB") ->
                 !primitive.isString && primitive.doubleOrNull != null
-            column.affinity.contains("BLOB") && table == "vectors" && column.name == "embedding" ->
+            column.affinity.contains("BLOB") && isPortableBlob(table, column.name) ->
                 primitive.isString && runCatching { java.util.Base64.getDecoder().decode(primitive.content) }.isSuccess
             column.affinity.contains("BLOB") || column.affinity.isBlank() -> false
             else -> !primitive.isString && primitive.doubleOrNull != null
@@ -1945,16 +2015,18 @@ class RoomBackupDataSource(
 
     private fun clearAllRestorableTables() {
         val sqlite = database.openHelper.writableDatabase
+        sqlite.execSQL("UPDATE story_rooms SET active_head_message_id = NULL WHERE active_head_message_id IS NOT NULL")
         (DERIVED_DELETE_ORDER + roomBackupTables().reversed()).filterNot { it in MediaQueueBackupPolicy.tables }.forEach { sqlite.execSQL("DELETE FROM `$it`") }
     }
 
     private fun insertPayload(payload: DatabaseBackupPayload) {
         val sqlite = database.openHelper.writableDatabase
         roomBackupTables().forEach { table ->
-            val rows = if (table == "messages") {
-                sortMessagesParentFirst(payload.rows(table))
-            } else {
-                payload.rows(table)
+            val source = payload.rows(table)
+            val rows = when (table) {
+                "sessions" -> sortSessionsParentFirst(source)
+                "messages" -> sortMessagesParentFirst(source)
+                else -> source
             }
             rows.forEach { row ->
                 val values = ContentValues(row.size)
@@ -1962,7 +2034,7 @@ class RoomBackupDataSource(
                     when (value) {
                         JsonNull -> values.putNull(column)
                         is JsonPrimitive -> when {
-                            value.isString && table == "vectors" && column == "embedding" -> values.put(column, java.util.Base64.getDecoder().decode(value.content))
+                            value.isString && isPortableBlob(table, column) -> values.put(column, java.util.Base64.getDecoder().decode(value.content))
                             value.isString -> values.put(column, value.content)
                             value.booleanOrNull != null -> values.put(column, if (value.booleanOrNull == true) 1L else 0L)
                             value.content.contains('.') || value.content.contains('e', true) ->
@@ -2159,20 +2231,21 @@ class RoomBackupDataSource(
     }
 
     private fun validateAvatarPartition(validated: ValidatedBackup) {
-        if (validated.manifest.layers != null) {
-            AvatarBackupFiles.validateSizes(validated.avatarBlobs().mapValues { it.value.size })
-            return
-        }
+        val files = validated.avatarBlobs()
         val entries = validated.manifest.entries.filter { it.path.startsWith(AvatarBackupFiles.PREFIX) }
-        if (entries.map { it.path.removePrefix(AvatarBackupFiles.PREFIX) }.toSet() != validated.avatars.keys ||
-            entries.size != validated.avatars.size || validated.manifest.formatVersion < 3 && entries.isNotEmpty()
+        if (entries.map { it.path.removePrefix(AvatarBackupFiles.PREFIX) }.toSet() != files.keys ||
+            entries.size != files.size || validated.manifest.formatVersion < 3 && entries.isNotEmpty()
         ) throw BackupValidationException("头像分区与清单不一致")
-        AvatarBackupFiles.validateSizes(validated.avatars.mapValues { it.value.size.toLong() })
-        entries.forEach { entry ->
-            val bytes = validated.avatars.getValue(entry.path.removePrefix(AvatarBackupFiles.PREFIX))
-            if (entry.sizeBytes != bytes.size.toLong() || entry.sha256 != sha256(bytes)) {
-                throw BackupValidationException("头像文件大小或摘要不一致")
+        try {
+            AvatarBackupFiles.validateSizes(files.mapValues { it.value.size })
+            entries.forEach { entry ->
+                val blob = files.getValue(entry.path.removePrefix(AvatarBackupFiles.PREFIX))
+                if (entry.sizeBytes != blob.size || entry.sha256 != BackupStreams.digest(blob)) {
+                    throw BackupValidationException("头像文件大小或摘要不一致")
+                }
             }
+        } catch (error: java.io.IOException) {
+            throw BackupValidationException("暂存头像无法读取", error)
         }
     }
 
@@ -2563,8 +2636,22 @@ class RoomBackupDataSource(
         val INSERT_ORDER = listOf(
             WORKSPACE_TABLE,
             "agents",
+            "character_cards",
+            "player_personas",
+            "lorebooks",
+            "lorebook_entries",
             "sessions",
+            "session_participants",
             "messages",
+            "story_rooms",
+            "session_lorebooks",
+            "story_lore_embeddings",
+            "story_runs",
+            "story_turn_commits",
+            "story_state_board_versions",
+            "story_dice_rolls",
+            "story_artifacts",
+            "story_artifact_sources",
             "attachments",
             "artifacts",
             "context_summaries",
@@ -2597,7 +2684,6 @@ class RoomBackupDataSource(
             "workspace_seq",
             "knowledge_citations",
         )
-        val DELETE_ORDER = INSERT_ORDER.reversed()
         val DERIVED_DELETE_ORDER = listOf(
             "memory_embedding_cache",
             "mcp_tool_snapshots", "workspace_mutations", "tool_execution_ledger", "file_versions", "vectorization_tasks",
@@ -2607,5 +2693,6 @@ class RoomBackupDataSource(
         val KEYCHAIN_TABLES = setOf("ssh_hosts", "keychain_entries", "keychain_usage")
         val GRAPH_TABLES = setOf("kg_collections", "kg_nodes", "kg_edges", "kg_evidence", "kg_collection_members") + TIMELINE_TABLES
         val GRAPH_VECTOR_TABLES = GRAPH_TABLES + "vectors"
+        val EMBEDDING_BLOB_TABLES = setOf("vectors", "story_lore_embeddings", "story_artifacts")
     }
 }

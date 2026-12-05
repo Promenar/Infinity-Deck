@@ -1,0 +1,297 @@
+package com.promenar.infinity.data.story.orchestration
+
+import androidx.room.withTransaction
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.graph.StoryGraphProjection
+import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.lore.LorebookCodec
+import com.promenar.infinity.data.story.lore.LorebookFormat
+import com.promenar.infinity.data.story.lore.StoryJson
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.storage.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.*
+
+data class StoryRoomOverviewItem(
+    val sessionId: String,
+    val title: String,
+    val participants: List<StoryParticipantPreview>,
+    val perspectiveMode: String,
+    val spoilerLocked: Boolean,
+    val messagePreview: String?,
+    val updatedAt: Long,
+    val schedulingMode: String = "MANUAL",
+    val hasGuestAgent: Boolean = false,
+)
+
+data class StoryParticipantPreview(
+    val id: String, val name: String, val kind: String,
+    val avatarPath: String?, val avatarIcon: String?, val avatarColor: String?,
+)
+
+data class StorySpeechOverride(val speechModelId: String?, val voiceId: String?)
+
+sealed interface StoryTimelineItem {
+    val createdAt: Long
+
+    data class Visible(
+        val messageId: String,
+        val parentMessageId: String?,
+        val authorKind: String,
+        val participantId: String?,
+        val authorName: String,
+        val avatarPath: String?,
+        val avatarIcon: String?,
+        val avatarColor: String?,
+        val content: String,
+        val privateAudienceNames: List<String>?,
+        override val createdAt: Long,
+        val diceRolls: List<StoryDiceRollEntity>,
+        val speechOverride: StorySpeechOverride?,
+        val siblingMessageIds: List<String>,
+        val canReroll: Boolean,
+        val hiddenDiceCount: Int = 0,
+    ) : StoryTimelineItem
+
+    data class HiddenPrivateEvent(
+        val participantNames: List<String>,
+        override val createdAt: Long,
+        val hiddenDiceCount: Int = 0,
+    ) : StoryTimelineItem
+}
+
+data class StoryRoomSnapshot(
+    val room: StoryRoomEntity,
+    val session: SessionEntity,
+    val participants: List<SessionParticipantEntity>,
+    val lorebooks: List<SessionLorebookEntity>,
+    val timeline: List<StoryTimelineItem>,
+    val stateBoard: StoryProjectedStateBoard,
+    val graph: StoryGraphProjection,
+)
+
+class StoryRoomSnapshotService(
+    private val db: InfinityDatabase,
+    private val access: StoryAccessPolicy = StoryAccessPolicy(db),
+    private val graph: StoryGraphService = StoryGraphService(db),
+    private val liveState: Flow<StoryOrchestratorLiveState> = flowOf(StoryOrchestratorLiveState()),
+) {
+    private val rooms = db.storyRoomDao()
+    private val artifacts = db.storyArtifactDao()
+    private val store = StoryRunStore(db, access, System::currentTimeMillis)
+
+    fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
+        db.invalidationTracker.createFlow("story_rooms", "sessions", "session_participants", "messages")
+            .map {
+                db.withTransaction {
+                    // 单一失效信号触发整份事务快照，避免合并多个异步表值时混入上一次授权。
+                    val sessions = rooms.listTheaterSessions()
+                    sessions.mapNotNull { session ->
+                        val room = rooms.getRoom(session.id) ?: return@mapNotNull null
+                        val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) {
+                            StoryReader.Director
+                        } else StoryReader.Player
+                        val scope = access.openScope(session.id, viewer, StoryReader.Player)
+                        val availableCast = scope.participants.values.filter { it.isAvailable() }
+                        StoryRoomOverviewItem(session.id, session.title, availableCast
+                            .map { actor ->
+                                val snapshot = actor.snapshot()
+                                StoryParticipantPreview(actor.id, actor.displayName, actor.kind, actor.avatarPath,
+                                    snapshot.avatarIcon, snapshot.avatarColor)
+                            }, room.perspectiveMode, room.spoilerLocked && !room.allowsDirector(),
+                            visiblePreview(scope)?.take(180), maxOf(room.updatedAt, session.updatedAt),
+                            schedulingMode = room.schedulingMode,
+                            hasGuestAgent = availableCast.any { it.sourceAgentId != null })
+                    }
+                }
+            }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    fun observeRoomSnapshot(sessionId: String, viewer: StoryReader): Flow<StoryRoomSnapshot?> =
+        db.invalidationTracker.createFlow(
+            "story_rooms", "sessions", "session_participants", "session_lorebooks", "messages",
+            "story_turn_commits", "story_dice_rolls", "story_state_board_versions", "story_artifacts", "story_artifact_sources",
+        ).map {
+            db.withTransaction {
+                val scope = viewerScope(sessionId, viewer) ?: return@withTransaction null
+                val session = rooms.getSession(sessionId) ?: return@withTransaction null
+                val all = rooms.getMessages(sessionId)
+                val visibleIds = all.filter { scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+                    .mapTo(hashSetOf()) { it.id }
+                val siblings = all.groupBy { it.parentMessageId }
+                val rolls = artifacts.getAllDiceRolls(sessionId).groupBy { it.anchorMessageId }
+                val timeline = scope.activeChain.filter { it.content.isNotBlank() }.mapNotNull { message ->
+                    timelineItem(scope, message, visibleIds, siblings[message.parentMessageId].orEmpty(), rolls[message.id].orEmpty())
+                }
+                val presentedRoom = if (viewer == StoryReader.Director) scope.room else scope.room.copy(
+                    activeHeadMessageId = scope.room.activeHeadMessageId?.takeIf(visibleIds::contains),
+                    playerSnapshotJson = storySnapshotJson.encodeToString(scope.room.playerSnapshot().copy(secretNotes = "")),
+                )
+                StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
+                    scope.participants.values.map { it.forViewer(viewer) },
+                    rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) },
+                    timeline, projectBoard(scope), projectGraph(scope))
+            }
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    fun observeLiveState(sessionId: String, viewer: StoryReader): Flow<StoryOrchestratorLiveState> =
+        combine(liveState, db.invalidationTracker.createFlow("story_rooms", "session_participants")) { live, _ ->
+            if (live.activeSessionId != sessionId && live.errorSessionId != sessionId) {
+                return@combine StoryOrchestratorLiveState()
+            }
+            db.withTransaction {
+                val scope = viewerScope(sessionId, viewer) ?: return@withTransaction StoryOrchestratorLiveState()
+                val current = live.streamingHeadRevision == null ||
+                    (live.streamingHeadRevision == scope.headRevision && live.streamingPolicyRevision == scope.policyRevision)
+                if (current && scope.access.isVisibleToReader(live.streamingVisibleToJson, viewer)) live else live.copy(
+                    activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
+                )
+            }
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    private suspend fun viewerScope(sessionId: String, viewer: StoryReader): StoryScope? {
+        val room = rooms.getRoom(sessionId) ?: return null
+        val cast = rooms.getParticipants(sessionId)
+        val authorized = when (viewer) {
+            StoryReader.Director -> room.perspectiveMode == "DIRECTOR" && room.allowsDirector()
+            StoryReader.Gm -> presentGm(cast) != null
+            StoryReader.Player -> true
+            is StoryReader.Character -> cast.any { it.id == viewer.participantId && it.kind == "CHARACTER" && it.isAvailable() }
+        }
+        return if (authorized) access.openScope(sessionId, viewer, StoryReader.Player) else null
+    }
+
+    private fun visiblePreview(scope: StoryScope) = scope.activeChain.lastOrNull {
+        it.content.isNotBlank() && scope.access.isVisibleToReader(it.visibleToJson, scope.viewer)
+    }?.content
+
+    private suspend fun timelineItem(
+        scope: StoryScope, message: MessageEntity, visibleIds: Set<String>,
+        siblings: List<MessageEntity>, rolls: List<StoryDiceRollEntity>,
+    ): StoryTimelineItem? {
+        val author = scope.authorDisplayName(message)
+        val audience = try {
+            scope.access.decode(message.visibleToJson)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val names = audience?.mapNotNull(scope::audienceDisplayName)?.distinct()
+        val projectedDice = rolls.mapNotNull { access.projectDice(scope, it) }
+        val hiddenDiceCount = projectedDice.count { it is StoryDiceUi.Hidden }
+        if (message.id !in visibleIds) {
+            return if (scope.viewer == StoryReader.Player && message.storyAuthorKind in setOf("GM", "CHARACTER")) {
+                StoryTimelineItem.HiddenPrivateEvent((listOf(author) + names.orEmpty()).distinct(), message.createdAt, hiddenDiceCount)
+            } else null
+        }
+
+        val actor = scope.participants[message.storyParticipantId]
+        val snapshot = actor?.snapshot()
+        val commit = artifacts.getTurnCommit(scope.sessionId, message.id)
+        val dice = projectedDice.mapNotNull { (it as? StoryDiceUi.Visible)?.roll }
+        return StoryTimelineItem.Visible(
+            message.id, message.parentMessageId?.takeIf(visibleIds::contains), requireNotNull(message.storyAuthorKind),
+            actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
+            snapshot?.avatarIcon, snapshot?.avatarColor, message.content, names, message.createdAt,
+            dice, commit?.takeIf { it.speechModelId != null || it.voiceId != null }
+                ?.let { StorySpeechOverride(it.speechModelId, it.voiceId) },
+            siblings.filter { it.id != message.id && it.content.isNotBlank() && it.id in visibleIds }.map { it.id },
+            actor?.isAvailable() == true,
+            hiddenDiceCount = hiddenDiceCount,
+        )
+    }
+
+    private suspend fun projectBoard(scope: StoryScope): StoryProjectedStateBoard {
+        val board = store.boardFor(scope)
+        val viewer = when (val reader = scope.viewer) {
+            StoryReader.Director -> StoryStateViewer.DIRECTOR
+            StoryReader.Gm -> StoryStateViewer.GM
+            StoryReader.Player -> StoryStateViewer.PLAYER
+            is StoryReader.Character -> StoryStateViewer.CHARACTER(reader.participantId)
+        }
+        fun permits(acl: StoryFieldAcl): Boolean = try {
+            scope.access.isVisibleToReader(acl.audienceJson(scope), scope.viewer)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        if (viewer == StoryStateViewer.GM) {
+            return StoryStateBoardProjector.projectForViewer(filterBoardForStage(board, ::permits), viewer)
+        }
+        fun normalize(acl: StoryFieldAcl): StoryFieldAcl =
+            if (permits(acl)) acl else StoryFieldAcl(StoryVisibility.SECRET)
+        fun StoryBoardPartition.normalized() = copy(fieldAcl = this.board.fields.associate {
+            it.key to normalize(effectiveAcl(it.key))
+        })
+        val normalized = board.copy(shared = board.shared.normalized(), cards = board.cards.map {
+            val acl = normalize(StoryFieldAcl(it.visibility, it.visibleTo))
+            it.copy(visibility = acl.visibility, visibleTo = acl.visibleTo).withPartition(it.toPartition().normalized())
+        })
+        val projected = StoryStateBoardProjector.projectForViewer(normalized, viewer)
+        if (viewer != StoryStateViewer.PLAYER) return projected
+        return projected.copy(shared = projected.shared.copy(
+            hiddenFieldCount = normalized.shared.board.fields.size - projected.shared.fields.size,
+        ))
+    }
+
+    private suspend fun projectGraph(scope: StoryScope): StoryGraphProjection {
+        val graphAudiences = artifacts.getArtifacts(scope.sessionId, "GRAPH")
+            .filter { it.anchorMessageId in scope.activeAncestorIds }.map { it.visibleToJson }
+        val lanes = listOf(null) + (scope.activeChain.map { it.visibleToJson } + graphAudiences).mapNotNull {
+            if (scope.access.isVisibleToReader(it, scope.viewer)) {
+                runCatching { scope.access.decode(it)?.sorted() }.getOrNull()
+            } else null
+        }.distinct()
+        val projections = lanes.mapNotNull { audience ->
+            val speaker = when {
+                audience == null -> StoryReader.Player
+                scope.viewer != StoryReader.Director -> scope.viewer.takeIf { it.key in audience }
+                else -> audience.firstOrNull()?.let {
+                    when (it) {
+                        "PLAYER" -> StoryReader.Player
+                        "GM" -> StoryReader.Gm
+                        else -> StoryReader.Character(it)
+                    }
+                }
+            } ?: return@mapNotNull null
+            val stage = StoryScope(scope.room, scope.activeChain, scope.participants.values.toList(),
+                scope.viewer, speaker, audience, scope.access)
+            graph.query(stage, stage.stageMessages().takeLast(24).joinToString("\n") { it.content.take(1000) })
+        }
+        return StoryGraphProjection(projections.flatMap { it.nodes }.distinct(),
+            projections.flatMap { it.edges }.distinct(), projections.flatMap { it.paths }.distinct())
+    }
+
+    private fun SessionParticipantEntity.forViewer(viewer: StoryReader): SessionParticipantEntity {
+        if (viewer == StoryReader.Director) return this
+        val display = snapshot()
+        return copy(secretNotes = "", promptOverride = null,
+            characterSnapshotJson = storySnapshotJson.encodeToString(StoryActorSnapshot(
+                avatarIcon = display.avatarIcon, avatarColor = display.avatarColor, retired = display.retired,
+            )))
+    }
+
+    private val emptyJson = JsonObject(emptyMap())
+
+    private fun SessionLorebookEntity.forViewer(scope: StoryScope): SessionLorebookEntity? {
+        if (scope.viewer == StoryReader.Director) return this
+        return runCatching {
+            val book = LorebookCodec.decode(bookSnapshotJson)
+            val acl = StoryJson.decode(entryAclMapJson).jsonObject
+            val entries = book.entries.filter { entry ->
+                val encoded = acl[entry.id]
+                when (encoded) {
+                    JsonNull -> entry.visibleRoles == null
+                    is JsonArray -> entry.visibleRoles != null && scope.access.isVisibleToReader(encoded.toString(), scope.viewer)
+                    else -> false
+                }
+            }.map { it.copy(visibleRoles = null, rawSpecJson = emptyJson, rawExtensionsJson = emptyJson) }
+            copy(bookSnapshotJson = LorebookCodec.encode(book.copy(entries = entries, rawSpecJson = emptyJson,
+                rawExtensionsJson = emptyJson, rawEnvelopeJson = emptyJson),
+                LorebookFormat.WORLD_INFO_OBJECT),
+                entryAclMapJson = JsonObject(entries.associate { it.id to JsonNull }).toString())
+        }.getOrNull()
+    }
+}

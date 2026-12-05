@@ -1,0 +1,480 @@
+package com.promenar.infinity.data.story.orchestration
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.access.StoryTestRoom
+import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.context.StoryStateProjection
+import com.promenar.infinity.data.story.graph.StoryGraphFact
+import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
+import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.state.StoryFieldAcl
+import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.StoryVisibility
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.data.story.storage.StoryRunEntity
+import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [33])
+class StoryRoomOrchestratorTest : StoryTestRoom() {
+    private val rooms get() = db.storyRoomDao()
+    private val artifacts get() = db.storyArtifactDao()
+    private val gateway = FakeGateway()
+
+    @Test fun playerRelayCommitsInOrderWithVoiceDiceAndState() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("接力", listOf(
+            actor("甲").copy(modelId = "story-model", speechModelId = "tts-model", voiceId = "actor-voice"),
+            actor("乙"),
+        ), scheduling = StoryScheduling.ROUND_ROBIN, maxAutoReplies = 3, opening = "场景"))
+        val id = room.sessionId
+        val cast = rooms.getParticipants(id)
+        val observed = mutableListOf<Int>()
+        gateway.reply = { index, _ ->
+            assertFalse(db.inTransaction())
+            val prior = rooms.getRunByRequestKey(id, "first")!!
+            observed += artifacts.getRunCommits(id, prior.id).size
+            when (index) {
+                0 -> tools(die(), define())
+                1 -> finish("第一段")
+                2 -> finish("第二段")
+                else -> finish("第三段")
+            }
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val run = orchestrator.sendPlayerMessage(id, "继续", requestKey = "first")
+        assertEquals(listOf(1, 1, 2, 3), observed)
+        assertEquals("COMPLETED", run.status)
+        assertEquals(4, run.committedSteps)
+        val commits = artifacts.getRunCommits(id, run.id)
+        assertEquals(listOf(0, 1, 2, 3), commits.map { it.stepIndex })
+        val lines = commits.map { rooms.getMessage(id, it.messageId)!! }
+        assertEquals(listOf("PLAYER", "CHARACTER", "CHARACTER", "CHARACTER"), lines.map { it.storyAuthorKind })
+        assertEquals(listOf(null, cast[0].id, cast[1].id, cast[0].id), lines.map { it.storyParticipantId })
+        assertEquals("story-model", lines[1].modelId)
+        assertEquals("tts-model", commits[1].speechModelId)
+        assertEquals("actor-voice", commits[1].voiceId)
+        assertEquals(1, artifacts.getDiceRolls(id, lines[1].id).size)
+        assertTrue(artifacts.getStateVersion(id, lines[1].id)!!.snapshotJson.contains("旗帜"))
+        assertEquals(lines.last().id, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertEquals(room.headRevision + 4, rooms.getRoom(id)!!.headRevision)
+        assertEquals("第三段", rooms.getSession(id)!!.lastMessage)
+        assertEquals(run, orchestrator.sendPlayerMessage(id, "再次发送", requestKey = "first"))
+        assertEquals(4, gateway.requests.size)
+        assertTrue(rooms.getActiveRuns().isEmpty())
+    }
+
+    @Test fun slotIsGlobalDuplicateIsIdempotentAndCancelDropsPendingArtifacts() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("接力", listOf(actor("甲"), actor("乙")),
+            scheduling = StoryScheduling.ROUND_ROBIN, maxAutoReplies = 3))
+        val id = room.sessionId
+        val other = room("另一房间")
+        val blocked = CompletableDeferred<Unit>()
+        gateway.reply = reply@ { index, _ ->
+            when (index) {
+                0 -> { tools(die()); return@reply }
+                1 -> { finish("已提交"); return@reply }
+                2 -> { tools(die(), define()); return@reply }
+            }
+            emit(StoryLlmEvent.TextDelta("未提交"))
+            blocked.complete(Unit)
+            awaitCancellation()
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val concurrent = StoryRoomOrchestrator(db, gateway)
+        val work = async { orchestrator.sendPlayerMessage(id, "接力", requestKey = "original") }
+        withTimeout(5_000) { blocked.await() }
+        assertEquals("RUNNING", concurrent.sendPlayerMessage(id, "重复", requestKey = "original").status)
+        assertTrue(runCatching { concurrent.injectNarration(other.sessionId, "冲突") }.exceptionOrNull() is StoryRunBusyException)
+        orchestrator.cancelActiveRun(other.sessionId)
+        assertFalse(work.isCompleted)
+        orchestrator.cancelActiveRun(id)
+        work.join()
+        assertTrue(work.isCancelled)
+        val cancelled = rooms.getRunByRequestKey(id, "original")!!
+        assertEquals("CANCELLED", cancelled.status)
+        assertNull(cancelled.ownerToken)
+        val commits = artifacts.getRunCommits(id, cancelled.id)
+        assertEquals(2, commits.size)
+        assertEquals("已提交", rooms.getMessage(id, commits.last().messageId)!!.content)
+        assertEquals(1, artifacts.getAllDiceRolls(id).size)
+        assertEquals("INITIAL", artifacts.getLatestStateVersion(id)!!.source)
+        assertTrue(rooms.getActiveRuns().isEmpty())
+        val next = concurrent.injectNarration(other.sessionId, "新运行")
+        assertTrue(next.fence > cancelled.fence)
+        assertEquals("COMPLETED", next.status)
+    }
+
+    @Test fun rejectsStaleOwnerFenceHeadAndPolicyAndRecoversOnlyResidualRuns() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val actor = rooms.getParticipants(id).single()
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        for (kind in listOf("owner", "fence", "head", "policy")) {
+            val before = rooms.getRoom(id)!!
+            gateway.reply = { _, _ ->
+                val active = rooms.getActiveRuns().single()
+                when (kind) {
+                    "owner" -> rooms.updateRun(active.copy(ownerToken = "replacement-owner"))
+                    "fence" -> rooms.updateRun(active.copy(fence = active.fence + 1))
+                    "head" -> rooms.updateRoom(before.copy(headRevision = before.headRevision + 1))
+                    "policy" -> rooms.updateRoom(before.copy(policyRevision = before.policyRevision + 1))
+                }
+                finish("越过围栏")
+            }
+            val result = orchestrator.triggerActorTurn(id, actor.id, requestKey = kind)
+            assertEquals(before.activeHeadMessageId, rooms.getRoom(id)!!.activeHeadMessageId)
+            assertTrue(artifacts.getRunCommits(id, result.id).isEmpty())
+            if (kind == "owner" || kind == "fence") {
+                assertEquals(result.id, rooms.getActiveRuns().single().id)
+                orchestrator.recoverInterruptedRuns()
+            } else assertEquals("FAILED", result.status)
+            assertTrue(rooms.getActiveRuns().isEmpty())
+        }
+        val before = rooms.getRoom(id)!!
+        val lingering = StoryRunEntity("interrupted", id, "interrupted", "{}", "ACTOR", "RUNNING",
+            activeSlot = "THEATER_GLOBAL", ownerToken = "stale", fence = 99,
+            expectedHeadRevision = before.headRevision, expectedPolicyRevision = before.policyRevision,
+            checkpointJson = "{}", createdAt = 1, updatedAt = 1)
+        rooms.insertRun(lingering)
+        assertTrue(runCatching { orchestrator.injectNarration(id, "不能占槽") }.exceptionOrNull() is StoryRunBusyException)
+        orchestrator.recoverInterruptedRuns()
+        assertEquals("CANCELLED", rooms.getRun(id, lingering.id)!!.status)
+        assertNull(rooms.getRun(id, lingering.id)!!.ownerToken)
+        assertTrue(orchestrator.injectNarration(id, "恢复后").fence > lingering.fence)
+    }
+
+    @Test fun middleRerollUsesOnlyParentPrefixAndRestoresOldBranchWhenSwitchedBack() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val actor = rooms.getParticipants(id).single()
+        val a1 = message(id, "城门从这里开始", room.activeHeadMessageId)
+        val b1 = message(id, "城门旧线B1", a1.id, "CHARACTER", actor.id)
+        val c1 = message(id, "城门旧线C1", b1.id)
+        val access = StoryAccessPolicy(db)
+        val reader = StoryReader.Character(actor.id)
+        val oldScope = access.openScope(id, reader, reader)
+        val retrieval = StoryRetrievalService(db)
+        val graph = StoryGraphService(db)
+        retrieval.storeMemory(oldScope, "old", listOf(b1.id), "城门旧线词法")
+        retrieval.storeState(oldScope, "城门", "状态", "城门旧线状态记忆", listOf(c1.id))
+        retrieval.storeSummary(oldScope, listOf(room.activeHeadMessageId!!, a1.id), "城门旧线摘要")
+        graph.record(oldScope, listOf(c1.id), listOf(StoryGraphFact("城门", "出现", "城门旧线图谱")))
+        stateAt(a1, "城门父节点状态板")
+        stateAt(b1, "城门旧线状态板")
+        artifacts.insertDiceRoll(StoryDiceRollEntity("old-die", id, b1.id, "roll", "CHARACTER", actor.id,
+            "{}", """{"total":20}""", createdAt = 1))
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+
+        gateway.reply = { _, _ -> emit(StoryLlmEvent.Error("合成失败")) }
+        assertEquals("FAILED", orchestrator.rerollMessage(id, b1.id, StoryReader.Player, "failure").status)
+        assertEquals(c1.id, rooms.getRoom(id)!!.activeHeadMessageId)
+        val entered = CompletableDeferred<Unit>()
+        gateway.reply = { _, _ -> entered.complete(Unit); awaitCancellation() }
+        val cancelled = async { orchestrator.rerollMessage(id, b1.id, StoryReader.Player, "cancelled") }
+        withTimeout(5_000) { entered.await() }
+        orchestrator.cancelActiveRun(id)
+        cancelled.join()
+        assertEquals(c1.id, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertEquals(1, artifacts.getDiceRolls(id, b1.id).size)
+
+        gateway.reply = { _, request ->
+            val context = request.messages.joinToString { it.content }
+            assertTrue(context.contains("城门父节点状态板"))
+            assertFalse(context.contains("旧线"))
+            finish("城门新线B2")
+        }
+        val run = orchestrator.rerollMessage(id, b1.id, StoryReader.Player, "replacement")
+        assertEquals("COMPLETED", run.status)
+        val b2 = rooms.getMessage(id, rooms.getRoom(id)!!.activeHeadMessageId!!)!!
+        assertEquals(a1.id, b2.parentMessageId)
+        assertEquals(b1.storyParticipantId, b2.storyParticipantId)
+        assertEquals(b1.visibleToJson, b2.visibleToJson)
+        assertEquals(setOf(b1.id, b2.id), rooms.getChildrenMessages(id, a1.id).map { it.id }.toSet())
+        val newScope = access.openScope(id, reader, reader)
+        assertTrue(retrieval.searchMemory(newScope, "城门旧线词法").isEmpty())
+        assertTrue(retrieval.latestState(newScope).isEmpty())
+        assertNull(retrieval.findSummary(newScope))
+        assertTrue(graph.query(newScope, "城门").edges.isEmpty())
+        assertTrue(StoryStateProjection(db).format(newScope).contains("城门父节点状态板"))
+        val service = StoryRoomSnapshotService(db)
+        val newSnapshot = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertTrue(newSnapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().all { it.diceRolls.isEmpty() })
+        assertEquals(listOf(b1.id), newSnapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().last().siblingMessageIds)
+
+        orchestrator.switchBranchHead(id, c1.id)
+        val restored = access.openScope(id, reader, reader)
+        assertEquals("城门旧线词法", retrieval.searchMemory(restored, "城门旧线词法").single().text)
+        assertEquals("城门旧线状态记忆", retrieval.latestState(restored).single().value)
+        assertEquals("城门旧线摘要", retrieval.findSummary(restored)!!.text)
+        assertEquals("城门旧线图谱", graph.query(restored, "城门").edges.single().target)
+        assertTrue(StoryStateProjection(db).format(restored).contains("城门旧线状态板"))
+        val oldSnapshot = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertEquals("old-die", oldSnapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+            .single { it.messageId == b1.id }.diceRolls.single().id)
+    }
+
+    @Test fun gmJudgmentAndFailedPrivatePlanStayIsolatedWhileExplicitPrivateChatWorks() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true), actor("甲")),
+            scheduling = StoryScheduling.GM_LED, perspective = StoryPerspective.DIRECTOR, opening = "开场"))
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).single { it.kind == "CHARACTER" }
+        gateway.reply = { index, request ->
+            when (index) {
+                0 -> tools(die(secret = true), define("私密字段"))
+                1 -> finish("只给GM的20点")
+                2 -> {
+                    assertFalse(request.messages.joinToString { it.content }.contains("私密字段"))
+                    assertFalse(request.messages.joinToString { it.content }.contains("只给GM"))
+                    emit(StoryLlmEvent.TextDelta("GM公开叙事"))
+                    tools(ProtocolToolCall("plan", "propose_next_speakers",
+                        """{"steps":[{"participant_id":"${npc.id}","audience":"WHISPER","visible_to":["${npc.id}","GM"]}]}"""))
+                }
+                3 -> {
+                    assertTrue(request.messages.last().content.contains("接力计划被拒绝"))
+                    emit(StoryLlmEvent.Completed)
+                }
+                else -> finish("显式私聊答复")
+            }
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val gmRun = orchestrator.sendPlayerMessage(id, "请继续")
+        assertEquals("COMPLETED", gmRun.status)
+        assertEquals(4, gateway.requests.size)
+        val hiddenAnchor = artifacts.getRunCommits(id, gmRun.id)[1].messageId
+        val gmScope = StoryAccessPolicy(db).openScope(id, StoryReader.Gm, StoryReader.Gm, listOf("GM"))
+        StoryGraphService(db).record(gmScope, listOf(hiddenAnchor),
+            listOf(StoryGraphFact("只给GM的20点", "揭示", "暗线")))
+        val service = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+        val director = service.observeRoomSnapshot(id, StoryReader.Director).first()!!
+        val player = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertEquals("GM公开叙事", player.session.lastMessage)
+        assertEquals(1, director.timeline.filterIsInstance<StoryTimelineItem.Visible>().sumOf { it.diceRolls.size })
+        assertEquals(0, player.timeline.filterIsInstance<StoryTimelineItem.Visible>().sumOf { it.diceRolls.size })
+        assertEquals(1, player.timeline.filterIsInstance<StoryTimelineItem.HiddenPrivateEvent>().size)
+        assertEquals(1, player.stateBoard.shared.hiddenFieldCount)
+        assertEquals("暗线", director.graph.edges.single().target)
+        assertTrue(player.graph.edges.isEmpty())
+        assertFalse(player.toString().contains("私密字段"))
+        assertTrue(director.stateBoard.toString().contains("私密字段"))
+
+        val narration = orchestrator.injectNarration(id, "旁白事件")
+        val anchor = artifacts.getRunCommits(id, narration.id).single()
+        assertEquals("NARRATOR", rooms.getMessage(id, anchor.messageId)!!.storyAuthorKind)
+        val private = orchestrator.sendPlayerMessage(id, "显式私聊", listOf(npc.id), npc.id)
+        assertEquals("COMPLETED", private.status)
+        val last = service.observeRoomSnapshot(id, StoryReader.Player).first()!!.timeline.last() as StoryTimelineItem.Visible
+        assertEquals("显式私聊答复", last.content)
+        assertNotNull(last.privateAudienceNames)
+    }
+
+    @Test fun gmPlanExecutesValidPublicQueueAndObservesManualStateWrite() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true), actor("甲"), actor("乙")),
+            scheduling = StoryScheduling.GM_LED, maxAutoReplies = 3))
+        val id = room.sessionId
+        val cast = rooms.getParticipants(id).filter { it.kind == "CHARACTER" }
+        gateway.reply = { index, _ ->
+            when (index) {
+                0 -> emit(StoryLlmEvent.Completed)
+                1 -> tools(ProtocolToolCall("plan", "propose_next_speakers",
+                    """{"steps":[{"participant_id":"${cast[1].id}","audience":"PUBLIC"},{"participant_id":"${cast[0].id}","audience":"PUBLIC"}]}"""))
+                2 -> finish("控场叙事")
+                3 -> finish("乙先发言")
+                else -> finish("甲接力")
+            }
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val run = orchestrator.sendPlayerMessage(id, "走起")
+        val commits = artifacts.getRunCommits(id, run.id)
+        assertEquals(listOf("控场叙事", "乙先发言", "甲接力"),
+            commits.drop(1).map { rooms.getMessage(id, it.messageId)!!.content })
+        val revision = rooms.getRoom(id)!!.policyRevision
+        val service = StoryRoomSnapshotService(db)
+        val initial = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        val update = async(start = CoroutineStart.UNDISPATCHED) {
+            service.observeRoomSnapshot(id, StoryReader.Player).first { it != null && it.room.policyRevision > revision }
+        }
+        val envelope = StoryStateBoardEnvelope().let { it.copy(shared = it.shared.copy(
+            board = it.shared.board.copy(title = "手改状态板"),
+        )) }
+        assertEquals("MANUAL", orchestrator.applyManualStateBoard(id, envelope).source)
+        assertEquals("手改状态板", withTimeout(5_000) { update.await() }!!.stateBoard.shared.title)
+        assertEquals(initial.room.headRevision, rooms.getRoom(id)!!.headRevision)
+    }
+
+    @Test fun privateDraftIsProjectedAndRevokedBeforeAConflictedCommit() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("流式私聊", listOf(actor("主持", true)),
+            perspective = StoryPerspective.DIRECTOR))
+        val id = room.sessionId
+        val gm = rooms.getParticipants(id).single()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        gateway.reply = { _, _ ->
+            emit(StoryLlmEvent.TextDelta("私聊草稿"))
+            entered.complete(Unit)
+            release.await()
+            emit(StoryLlmEvent.Completed)
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val service = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+        val pending = async { orchestrator.triggerActorTurn(id, gm.id, listOf("GM")) }
+        withTimeout(5_000) { entered.await() }
+        val director = service.observeLiveState(id, StoryReader.Director)
+        assertEquals("私聊草稿", director.first().streamingText)
+        val player = service.observeLiveState(id, StoryReader.Player).first()
+        assertTrue(player.streamingText.isBlank())
+        assertNull(player.activeSpeakerParticipantId)
+
+        orchestrator.switchBranchHead(id, room.activeHeadMessageId!!)
+        assertTrue(director.first().streamingText.isBlank())
+        release.complete(Unit)
+        assertEquals("FAILED", withTimeout(5_000) { pending.await() }.status)
+        assertEquals(room.activeHeadMessageId, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertTrue(service.observeRoomSnapshot(id, StoryReader.Director).first()!!.timeline.isEmpty())
+    }
+
+    @Test fun foreignStateLaneCannotRestorePublicFieldsAndGmCannotSeePlayerOnlyFields() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("状态隔离", listOf(actor("主持", true), actor("甲")),
+            perspective = StoryPerspective.DIRECTOR))
+        val id = room.sessionId
+        val gm = rooms.getParticipants(id).single { it.kind == "GM" }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val blank = StoryStateBoardEnvelope()
+        fun field(key: String, value: String) = StateField(key, key, "text", JsonPrimitive(value))
+        val authorized = blank.copy(shared = blank.shared.copy(
+            board = blank.shared.board.copy(fields = listOf(field("gm", "独立判定"), field("player", "玩家专属"))),
+            fieldAcl = mapOf("gm" to StoryFieldAcl(StoryVisibility.SECRET),
+                "player" to StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER"))),
+        ))
+        orchestrator.applyManualStateBoard(id, authorized)
+        val hidden = message(id, "私聊", room.activeHeadMessageId, "GM", gm.id, listOf("GM"))
+        val polluted = authorized.copy(shared = authorized.shared.copy(
+            board = authorized.shared.board.copy(fields = authorized.shared.board.fields + field("old", "隐藏锚点携带旧的公共字段")),
+        ))
+        artifacts.insertStateVersion(StoryStateBoardVersionEntity("hidden-state", id, hidden.id, "TURN",
+            Json.encodeToString(polluted), 1))
+        val target = message(id, "原发言", hidden.id, "GM", gm.id)
+        gateway.reply = { index, request ->
+            if (index == 0) tools(ProtocolToolCall("read", "state_get", """{"target":"shared"}"""), define())
+            else {
+                assertFalse(request.messages.joinToString { it.content }.contains("隐藏锚点"))
+                finish("重说")
+            }
+        }
+        assertEquals("COMPLETED", orchestrator.rerollMessage(id, target.id, StoryReader.Player).status)
+        val service = StoryRoomSnapshotService(db)
+        val player = service.observeRoomSnapshot(id, StoryReader.Player).first()!!.stateBoard
+        assertEquals(setOf("player", "flag"), player.shared.fields.map { it.key }.toSet())
+        assertEquals(1, player.shared.hiddenFieldCount)
+        val gmView = service.observeRoomSnapshot(id, StoryReader.Gm).first()!!.stateBoard
+        assertEquals(setOf("gm", "flag"), gmView.shared.fields.map { it.key }.toSet())
+    }
+
+    @Test fun policyChangeStopsToolReplayBeforeAnotherProviderRequest() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val actor = rooms.getParticipants(id).single()
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        gateway.reply = { _, _ ->
+            entered.complete(Unit)
+            release.await()
+            tools(ProtocolToolCall("read", "state_get", """{"target":"shared"}"""))
+        }
+        val pending = async { orchestrator.triggerActorTurn(id, actor.id) }
+        withTimeout(5_000) { entered.await() }
+        orchestrator.applyManualStateBoard(id, StoryStateBoardEnvelope())
+        release.complete(Unit)
+        val run = withTimeout(5_000) { pending.await() }
+        assertEquals("FAILED", run.status)
+        assertEquals(1, gateway.requests.size)
+        assertTrue(artifacts.getRunCommits(id, run.id).isEmpty())
+    }
+
+    @Test fun postTurnFallsBackToLexicalAndRejectedWriteCannotCrossBranchRevision() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val actor = rooms.getParticipants(id).single()
+        val access = StoryAccessPolicy(db)
+        val retrieval = StoryRetrievalService(db)
+        val graph = StoryGraphService(db)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val extractions = AtomicInteger()
+        val processor = StoryPostTurnProcessor(db, this, access, retrieval, graph, embed = {
+            if (it == "另一个结果") {
+                entered.complete(Unit)
+                release.await()
+            }
+            error("向量服务不可用")
+        }, extract = {
+            extractions.incrementAndGet()
+            StoryPostTurnExtraction()
+        })
+        val orchestrator = StoryRoomOrchestrator(db, gateway, postTurnProcessor = processor)
+        gateway.reply = { index, _ -> finish(if (index == 0) "词法回退结果" else "另一个结果") }
+        orchestrator.triggerActorTurn(id, actor.id)
+        val reader = StoryReader.Character(actor.id)
+        withTimeout(5_000) {
+            while (retrieval.searchMemory(access.openScope(id, reader, reader), "词法").isEmpty()) delay(10)
+        }
+        coroutineContext.job.children.toList().joinAll()
+        orchestrator.triggerActorTurn(id, actor.id)
+        withTimeout(5_000) { entered.await() }
+        orchestrator.switchBranchHead(id, room.activeHeadMessageId!!)
+        release.complete(Unit)
+        coroutineContext.job.children.toList().joinAll()
+        assertEquals(1, artifacts.getArtifacts(id, "MEMORY").size)
+        assertEquals(1, extractions.get())
+    }
+
+    private suspend fun stateAt(message: MessageEntity, title: String) {
+        val initial = StoryStateBoardEnvelope()
+        val board = initial.copy(shared = initial.shared.copy(board = initial.shared.board.copy(title = title)))
+        artifacts.insertStateVersion(StoryStateBoardVersionEntity("state-${message.id}", message.sessionId, message.id,
+            "TURN", Json.encodeToString(board), 1))
+    }
+
+    private fun die(secret: Boolean = false) =
+        ProtocolToolCall("roll", "roll_dice", """{"expression":"1d20","secret":$secret}""")
+
+    private fun define(label: String = "旗帜") = ProtocolToolCall("define", "state_define",
+        """{"target":"shared","title":"战场","fields":[{"key":"flag","label":"$label","type":"text","value":"立起"}]}""")
+
+    private class FakeGateway : StoryLlmGateway {
+        val requests = CopyOnWriteArrayList<StoryLlmRequest>()
+        var reply: suspend FlowCollector<StoryLlmEvent>.(Int, StoryLlmRequest) -> Unit = { _, _ -> finish("回应") }
+        override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> = flow {
+            requests += request
+            reply(requests.lastIndex, request)
+        }
+        override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+    }
+
+    private companion object {
+        suspend fun FlowCollector<StoryLlmEvent>.finish(content: String) {
+            emit(StoryLlmEvent.TextDelta(content))
+            emit(StoryLlmEvent.Completed)
+        }
+
+        suspend fun FlowCollector<StoryLlmEvent>.tools(vararg calls: ProtocolToolCall) {
+            calls.forEach { emit(StoryLlmEvent.ToolCall(it)) }
+            emit(StoryLlmEvent.Completed)
+        }
+    }
+}

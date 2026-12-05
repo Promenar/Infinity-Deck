@@ -1423,7 +1423,7 @@ class RoomBackupDataSourceTest {
         seedCompleteGraph()
         insertMemory("memory-1", sourceSessionId = "deleted-session")
         val snapshot = newDataSource().snapshot(CANONICAL_CONTENT)
-        assertThat(snapshot.databaseSchemaVersion).isEqualTo(21)
+        assertThat(snapshot.databaseSchemaVersion).isEqualTo(DATABASE_BACKUP_SCHEMA_VERSION)
         db.clearAllTables()
         newDataSource().restore(validated(snapshot))
         db.openHelper.writableDatabase.query("SELECT * FROM long_term_memories WHERE id=?", arrayOf(memoryId("memory-1"))).use {
@@ -1671,6 +1671,58 @@ class RoomBackupDataSourceTest {
         assertThat(restoredGit.token("github.com")).isEqualTo("synthetic-token".toByteArray())
         assertThat(secrets.get(SecretCatalog.automaticBackupPassword)).isEqualTo("never-export".toByteArray())
         snapshot.wipe()
+    }
+
+    @Test
+    fun `从 v39 导出的便携备份缺少剧场共享列仍能恢复旧会话`() = runBlocking {
+        seedCompleteGraph()
+        val source = newDataSource()
+        val snapshot = source.snapshot(CANONICAL_CONTENT)
+        try {
+            val payload = Json.parseToJsonElement(snapshot.database.toString(Charsets.UTF_8)).jsonObject
+            val tables = (payload.getValue("tables").jsonObject - StoryBackupPolicy.tables).toMutableMap()
+            val v40Columns = mapOf(
+                "sessions" to setOf("session_mode"),
+                "messages" to setOf("story_author_kind", "story_participant_id", "visible_to_json"),
+            )
+            for ((table, columns) in v40Columns) {
+                tables[table] = JsonArray(tables.getValue(table).jsonArray.map { JsonObject(it.jsonObject - columns) })
+            }
+            val v39Bytes = JsonObject(payload + mapOf("schemaVersion" to JsonPrimitive(21), "tables" to JsonObject(tables)))
+                .toString().toByteArray()
+            db.clearAllTables()
+            validated(snapshot.copy(databaseSchemaVersion = 21, database = v39Bytes)).use { source.restore(it) }
+            assertThat(db.sessionDao().getById("session-1")).isNotNull()
+            assertThat(db.sessionDao().getById("session-1")?.sessionMode).isNull()
+            assertThat(db.messageDao().getById("message-1")).isNotNull()
+            assertThat(db.messageDao().getById("message-1")?.storyAuthorKind).isNull()
+        } finally {
+            snapshot.wipe()
+        }
+    }
+
+    @Test
+    fun `当前便携备份缺少剧场表时拒绝并保留本机房间`() = runBlocking {
+        emptyWorkspaceBackup().wipe()
+        val source = newDataSource()
+        val rooms = db.storyRoomDao()
+        rooms.createRoom(
+            SessionEntity("story-room", "ignored", createdAt = 1, updatedAt = 1),
+            com.promenar.infinity.data.story.storage.StoryRoomEntity(
+                "story-room", playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+                schedulingMode = "MANUAL", createdAt = 1, updatedAt = 1,
+            ),
+        )
+        val snapshot = source.snapshot(CANONICAL_CONTENT)
+        try {
+            val payload = Json.parseToJsonElement(snapshot.database.decodeToString()).jsonObject
+            val tables = payload.getValue("tables").jsonObject - "story_rooms"
+            val incomplete = JsonObject(payload + ("tables" to JsonObject(tables))).toString().encodeToByteArray()
+            assertFails { source.restore(validated(snapshot, database = incomplete)) }
+            assertThat(rooms.getRoom("story-room")).isNotNull()
+        } finally {
+            snapshot.wipe()
+        }
     }
 
     @Test
@@ -2214,8 +2266,8 @@ class RoomBackupDataSourceTest {
             val text = snapshot.database.toString(Charsets.UTF_8)
             val payload = Json.parseToJsonElement(text).jsonObject
 
-            assertThat(snapshot.databaseSchemaVersion).isEqualTo(21)
-            assertThat(payload.getValue("schemaVersion").jsonPrimitive.content).isEqualTo("21")
+            assertThat(snapshot.databaseSchemaVersion).isEqualTo(DATABASE_BACKUP_SCHEMA_VERSION)
+            assertThat(payload.getValue("schemaVersion").jsonPrimitive.content).isEqualTo(DATABASE_BACKUP_SCHEMA_VERSION.toString())
 
             listOf(
                 "workspaces", "agents", "sessions", "messages", "attachments", "artifacts", "context_summaries",
@@ -4181,7 +4233,7 @@ class RoomBackupDataSourceTest {
     }
 }
 
-private class FakePreferenceStore private constructor(
+internal class FakePreferenceStore private constructor(
     private val state: State,
 ) : TransactionalBackupPreferenceStore {
     constructor(snapshot: BackupPreferenceSnapshot) : this(State(snapshot))
@@ -4256,7 +4308,7 @@ private class FakePreferenceStore private constructor(
     )
 }
 
-private class FakeSecretStore private constructor(private val state: State) : TransactionalBackupSecretStore {
+internal class FakeSecretStore private constructor(private val state: State) : TransactionalBackupSecretStore {
     constructor() : this(State())
     private val values get() = state.values
     private val prepared get() = state.prepared

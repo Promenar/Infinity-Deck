@@ -3,15 +3,15 @@ package com.promenar.infinity.data.local.db
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
 
-/** 所有业务表合同均由已提交的导出 schema 生成，不从测试源集加载数据。 */
+/** 历史合同由导出 Schema 生成，v40 在冻结的 v39 结构上应用剧场增量。 */
 internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity: String?): Boolean {
-    val expected = GeneratedCurrentRoomSchemas.schemas[version] ?: return false
+    val expected = (if (version == 40) storyRoomSchema else GeneratedCurrentRoomSchemas.schemas[version]) ?: return false
     if (identity != expected.identityHash) return false
     return expected.tables.all { table ->
         val actualSql = rawQuery(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table.name),
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return@all false
-        val actualColumns = readColumns(table.name).associateBy { it.name }
+        val actualColumns = readColumns(table.name).map { it.normalized() }.associateBy { it.name }
         val expectedColumns = table.columns.map { column ->
             // FTS4 不在 table_info 中暴露声明类型与非空约束，下面另外核对完整建表声明。
             val visible = if (table.ftsCreateSql == null) column else column.copy(type = "", notNull = false)
@@ -25,6 +25,36 @@ internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity:
     }
 }
 
+/** 共享表继承冻结的 v39 合同。仅在独立内存库执行新增 DDL，探测源库始终只读。 */
+private val storyRoomSchema: ExportedRoomSchema by lazy {
+    val previous = GeneratedCurrentRoomSchemas.schemas.getValue(39)
+    SQLiteDatabase.create(null).use { scratch ->
+        scratch.execSQL("CREATE TABLE sessions (updated_at INTEGER)")
+        scratch.execSQL("CREATE TABLE messages (id TEXT)")
+        applyStorySchema(scratch::execSQL)
+        val sharedColumnsByTable = storySharedColumns.groupBy({ it.first }, { it.second })
+        val sharedTables = previous.tables.map { table ->
+            val addedColumns = sharedColumnsByTable[table.name] ?: return@map table
+            table.copy(
+                columns = table.columns + scratch.readColumns(table.name).filter { it.name in addedColumns },
+                indices = table.indices + scratch.readExportedIndices(table.name),
+                foreignKeys = table.foreignKeys + scratch.readForeignKeys(table.name),
+            )
+        }
+        val newTables = scratch.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('sessions', 'messages')", null,
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        ExportedRoomSchema(INFINITY_SCHEMA_V40_IDENTITY_HASH, sharedTables + newTables.map { name ->
+            ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
+        })
+    }
+}
+
+private fun SQLiteDatabase.readExportedIndices(table: String): List<ExportedRoomIndex> =
+    checkNotNull(readIndices(table)).map { (shape, sql) ->
+        ExportedRoomIndex(shape.name, shape.unique, shape.columns.map { checkNotNull(it) }, shape.orders, sql)
+    }
+
 private fun SQLiteDatabase.readColumns(table: String): List<ExportedRoomColumn> =
     rawQuery("PRAGMA table_info(${quotedIdentifier(table)})", null).use { cursor ->
         buildList {
@@ -35,7 +65,7 @@ private fun SQLiteDatabase.readColumns(table: String): List<ExportedRoomColumn> 
                     notNull = cursor.getInt(cursor.getColumnIndexOrThrow("notnull")) != 0,
                     primaryKeyPosition = cursor.getInt(cursor.getColumnIndexOrThrow("pk")),
                     defaultValue = cursor.getString(cursor.getColumnIndexOrThrow("dflt_value")),
-                ).normalized())
+                ))
             }
         }
     }
@@ -49,18 +79,18 @@ private fun ExportedRoomColumn.normalized() = copy(
     },
 )
 
-private fun SQLiteDatabase.hasExpectedIndices(table: ExportedRoomTable): Boolean {
-    val actual = rawQuery("PRAGMA index_list(${quotedIdentifier(table.name)})", null).use { cursor ->
+private fun SQLiteDatabase.readIndices(table: String): List<Pair<IndexShape, String>>? =
+    rawQuery("PRAGMA index_list(${quotedIdentifier(table)})", null).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
                 val origin = cursor.getString(cursor.getColumnIndexOrThrow("origin"))
                 // 主键位置由列合同校验；额外 UNIQUE 约束不能冒充导出的命名索引。
                 if (origin == "pk") continue
-                if (origin != "c") return false
+                if (origin != "c") return null
                 val name = cursor.getString(cursor.getColumnIndexOrThrow("name"))
                 val sql = rawQuery(
                     "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", arrayOf(name),
-                ).use { index -> if (index.moveToFirst()) index.getString(0) else null } ?: return false
+                ).use { index -> if (index.moveToFirst()) index.getString(0) else null } ?: return null
                 val columns = rawQuery("PRAGMA index_xinfo(${quotedIdentifier(name)})", null).use { info ->
                     buildList {
                         while (info.moveToNext()) {
@@ -77,10 +107,13 @@ private fun SQLiteDatabase.hasExpectedIndices(table: ExportedRoomTable): Boolean
                     name, cursor.getInt(cursor.getColumnIndexOrThrow("unique")) != 0,
                     columns.map { it.second }, columns.map { it.third },
                     cursor.getInt(cursor.getColumnIndexOrThrow("partial")) != 0, indexPredicate(sql),
-                ))
+                ) to sql)
             }
         }
     }
+
+private fun SQLiteDatabase.hasExpectedIndices(table: ExportedRoomTable): Boolean {
+    val actual = readIndices(table.name)?.map { it.first } ?: return false
     val expected = table.indices.map { index ->
         val predicate = indexPredicate(index.createSql)
         IndexShape(

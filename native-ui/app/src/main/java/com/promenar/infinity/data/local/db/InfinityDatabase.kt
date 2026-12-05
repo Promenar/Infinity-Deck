@@ -67,9 +67,43 @@ import com.promenar.infinity.data.local.db.entity.VectorizationTaskEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceSeqEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceMutationEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.story.storage.CharacterCardDao
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.LorebookDao
+import com.promenar.infinity.data.story.storage.LorebookEntity
+import com.promenar.infinity.data.story.storage.LorebookEntryEntity
+import com.promenar.infinity.data.story.storage.PlayerPersonaDao
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.data.story.storage.SessionLorebookEntity
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.StoryArtifactDao
+import com.promenar.infinity.data.story.storage.StoryArtifactEntity
+import com.promenar.infinity.data.story.storage.StoryArtifactSourceEntity
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.data.story.storage.StoryLoreEmbeddingEntity
+import com.promenar.infinity.data.story.storage.StoryRoomDao
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.data.story.storage.StoryRunEntity
+import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
+import com.promenar.infinity.data.story.storage.StoryStorage
+import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
 
 @Database(
     entities = [
+        CharacterCardEntity::class,
+        LorebookEntity::class,
+        LorebookEntryEntity::class,
+        PlayerPersonaEntity::class,
+        SessionLorebookEntity::class,
+        SessionParticipantEntity::class,
+        StoryArtifactEntity::class,
+        StoryArtifactSourceEntity::class,
+        StoryDiceRollEntity::class,
+        StoryLoreEmbeddingEntity::class,
+        StoryRoomEntity::class,
+        StoryRunEntity::class,
+        StoryStateBoardVersionEntity::class,
+        StoryTurnCommitEntity::class,
         com.promenar.infinity.data.local.db.entity.ScheduledTaskEntity::class,
         AgentEntity::class,
         com.promenar.infinity.data.mediagen.queue.MediaTaskEntity::class,
@@ -120,16 +154,21 @@ import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
         com.promenar.infinity.data.local.db.entity.ProductionEntity::class,
         com.promenar.infinity.data.local.db.entity.SessionProductionEntity::class,
     ],
-    version = 39,
+    version = 40,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
-abstract class InfinityDatabase : RoomDatabase() {
+abstract class InfinityDatabase : RoomDatabase(), StoryStorage {
     abstract fun mediaGenerationDao(): com.promenar.infinity.data.mediagen.queue.MediaGenerationDao
     abstract fun knowledgeCitationDao(): com.promenar.infinity.data.library.ask.KnowledgeCitationDao
     abstract fun longTermMemoryDao(): com.promenar.infinity.data.memory.LongTermMemoryDao
     abstract fun scheduledTaskDao(): com.promenar.infinity.data.local.db.dao.ScheduledTaskDao
     abstract fun agentDao(): AgentDao
+    abstract override fun characterCardDao(): CharacterCardDao
+    abstract override fun playerPersonaDao(): PlayerPersonaDao
+    abstract override fun lorebookDao(): LorebookDao
+    abstract override fun storyRoomDao(): StoryRoomDao
+    abstract override fun storyArtifactDao(): StoryArtifactDao
     abstract fun sessionDao(): SessionDao
     abstract fun sessionDeletionDao(): SessionDeletionDao
     abstract fun messageDao(): MessageDao

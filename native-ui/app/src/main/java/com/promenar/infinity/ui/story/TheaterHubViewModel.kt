@@ -1,0 +1,323 @@
+package com.promenar.infinity.ui.story
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.interop.CardSpecVersion
+import com.promenar.infinity.data.story.interop.ImportedCharacterCard
+import com.promenar.infinity.data.story.interop.SillyTavernCardCodec
+import com.promenar.infinity.data.story.interop.SillyTavernPngCodec
+import com.promenar.infinity.data.story.lore.LorebookFormat
+import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.LorebookEntity
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+
+internal enum class TheaterHubSubTab { ROOMS, CHARACTERS, SETTINGS }
+
+internal data class PendingCharacterImport(
+    val sourceBytes: ByteArray?,
+    val sourceJson: String?,
+    val isPng: Boolean,
+    val decoded: ImportedCharacterCard,
+    val importEmbeddedLorebook: Boolean = true,
+)
+
+internal data class TheaterHubUiState(
+    val subTab: TheaterHubSubTab = TheaterHubSubTab.ROOMS,
+    val searchQuery: String = "",
+    val selectedTag: String? = null,
+    val rooms: List<StoryRoomOverviewItem> = emptyList(),
+    val characters: List<CharacterCardEntity> = emptyList(),
+    val allCharacterTags: List<String> = emptyList(),
+    val personas: List<PlayerPersonaEntity> = emptyList(),
+    val lorebooks: List<LorebookEntity> = emptyList(),
+    val dailyAgents: List<AgentEntity> = emptyList(),
+    val pendingImport: PendingCharacterImport? = null,
+    val busy: Boolean = false,
+)
+
+internal class TheaterHubViewModel(
+    private val catalog: StoryCatalogRepository,
+    private val roomManager: StoryRoomManager,
+    private val snapshotService: StoryRoomSnapshotService,
+    private val loadAgents: suspend () -> List<AgentEntity>,
+) : ViewModel() {
+
+    private val subTab = MutableStateFlow(TheaterHubSubTab.ROOMS)
+    private val searchQuery = MutableStateFlow("")
+    private val selectedTag = MutableStateFlow<String?>(null)
+    private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
+    private val pendingImport = MutableStateFlow<PendingCharacterImport?>(null)
+    private val busy = MutableStateFlow(false)
+
+    private val baseData = combine(
+        snapshotService.observeRoomsOverview(),
+        catalog.observeCharacters(),
+        catalog.observePersonas(),
+        catalog.observeLorebooks(),
+        dailyAgents,
+    ) { rooms, characters, personas, lorebooks, agents ->
+        HubRawData(rooms, characters, personas, lorebooks, agents)
+    }
+
+    private val uiFilters = combine(
+        subTab,
+        searchQuery,
+        selectedTag,
+        pendingImport,
+        busy,
+    ) { tab, query, tag, pending, isBusy ->
+        HubUiFilterState(tab, query, tag, pending, isBusy)
+    }
+
+    val uiState: StateFlow<TheaterHubUiState> = combine(baseData, uiFilters) { raw, filters ->
+        val q = filters.query.trim()
+        val filteredRooms = if (q.isEmpty()) raw.rooms else raw.rooms.filter { room ->
+            room.title.contains(q, ignoreCase = true) ||
+                room.messagePreview.orEmpty().contains(q, ignoreCase = true) ||
+                room.participants.any { it.name.contains(q, ignoreCase = true) }
+        }
+        val allTags = raw.characters
+            .flatMap { parseCardTags(it.tagsJson) }
+            .distinct()
+            .sorted()
+            .take(12)
+        val filteredCharacters = raw.characters.filter { card ->
+            val tags = parseCardTags(card.tagsJson)
+            val tagOk = filters.tag == null || tags.any { it.equals(filters.tag, ignoreCase = true) }
+            val queryOk = q.isEmpty() ||
+                card.name.contains(q, ignoreCase = true) ||
+                card.descriptionShort.contains(q, ignoreCase = true) ||
+                card.description.contains(q, ignoreCase = true) ||
+                tags.any { it.contains(q, ignoreCase = true) }
+            tagOk && queryOk
+        }
+        val filteredPersonas = if (q.isEmpty()) raw.personas else raw.personas.filter {
+            it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+        }
+        val filteredLorebooks = if (q.isEmpty()) raw.lorebooks else raw.lorebooks.filter {
+            it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+        }
+        TheaterHubUiState(
+            subTab = filters.tab,
+            searchQuery = filters.query,
+            selectedTag = filters.tag,
+            rooms = filteredRooms,
+            characters = filteredCharacters,
+            allCharacterTags = allTags,
+            personas = filteredPersonas,
+            lorebooks = filteredLorebooks,
+            dailyAgents = raw.agents,
+            pendingImport = filters.pending,
+            busy = filters.busy,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterHubUiState())
+
+    init {
+        refreshDailyAgents()
+    }
+
+    fun selectSubTab(tab: TheaterHubSubTab) {
+        subTab.value = tab
+    }
+
+    fun setSearchQuery(query: String) {
+        searchQuery.value = query
+    }
+
+    fun selectTag(tag: String?) {
+        selectedTag.value = if (selectedTag.value == tag) null else tag
+    }
+
+    fun refreshDailyAgents() {
+        viewModelScope.launch {
+            dailyAgents.value = withContext(Dispatchers.IO) { runCatching { loadAgents() }.getOrDefault(emptyList()) }
+        }
+    }
+
+    fun previewImportBytes(bytes: ByteArray, isPng: Boolean, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val decoded = withContext(Dispatchers.IO) {
+                    if (isPng) SillyTavernPngCodec.readCardFromPng(bytes)
+                    else SillyTavernCardCodec.decode(bytes.toString(Charsets.UTF_8))
+                }
+                pendingImport.value = PendingCharacterImport(
+                    sourceBytes = if (isPng) bytes else null,
+                    sourceJson = if (isPng) null else bytes.toString(Charsets.UTF_8),
+                    isPng = isPng,
+                    decoded = decoded,
+                    importEmbeddedLorebook = decoded.card.characterBook != null,
+                )
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun setImportEmbeddedLorebook(enabled: Boolean) {
+        pendingImport.value = pendingImport.value?.copy(importEmbeddedLorebook = enabled)
+    }
+
+    fun dismissImportPreview() {
+        pendingImport.value = null
+    }
+
+    fun confirmPendingImport(onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        val pending = pendingImport.value ?: return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    if (pending.isPng && pending.sourceBytes != null) {
+                        catalog.importCharacterPng(pending.sourceBytes, pending.importEmbeddedLorebook)
+                    } else {
+                        catalog.importCharacterJson(pending.sourceJson.orEmpty(), pending.importEmbeddedLorebook)
+                    }
+                }
+                pendingImport.value = null
+                onSuccess(result.character.name)
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun importCharacterFromAgent(agent: AgentEntity, onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val created = withContext(Dispatchers.IO) { catalog.importCharacterFromAgent(agent) }
+                onSuccess(created.name)
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun duplicateCharacter(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.copyCharacter(id) } }
+    }
+
+    fun deleteCharacter(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.deleteCharacter(id) } }
+    }
+
+    fun exportCharacterBytes(
+        id: String,
+        asPng: Boolean,
+        onReady: (ByteArray) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    if (asPng) catalog.exportCharacterPng(id, includeSecrets = false)
+                    else catalog.exportCharacterJson(id, CardSpecVersion.V3, includeSecrets = false).toByteArray(Charsets.UTF_8)
+                }
+                onReady(bytes)
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun setDefaultPersona(id: String?) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.setDefaultPersona(id) } }
+    }
+
+    fun deletePersona(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.deletePersona(id) } }
+    }
+
+    fun importLorebookJson(json: String, onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val imported = withContext(Dispatchers.IO) { catalog.importLorebook(json) }
+                onSuccess(imported.book.name ?: "世界书")
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun exportLorebookJson(id: String, onReady: (String) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) { catalog.exportLorebook(id, LorebookFormat.WORLD_INFO_OBJECT) }
+                onReady(json)
+            } catch (e: Exception) {
+                onError(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteLorebook(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.deleteLorebook(id) } }
+    }
+
+    fun deleteRoom(sessionId: String, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId) } }
+            onDeleted()
+        }
+    }
+
+    private data class HubRawData(
+        val rooms: List<StoryRoomOverviewItem>,
+        val characters: List<CharacterCardEntity>,
+        val personas: List<PlayerPersonaEntity>,
+        val lorebooks: List<LorebookEntity>,
+        val agents: List<AgentEntity>,
+    )
+
+    private data class HubUiFilterState(
+        val tab: TheaterHubSubTab,
+        val query: String,
+        val tag: String?,
+        val pending: PendingCharacterImport?,
+        val busy: Boolean,
+    )
+
+    class Factory(private val app: InfinityApplication) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = TheaterHubViewModel(
+            catalog = app.storyCatalogRepository,
+            roomManager = app.storyRoomManager,
+            snapshotService = app.storyRoomSnapshotService,
+            loadAgents = { app.database.agentDao().getAll() },
+        ) as T
+    }
+}
+
+internal fun parseCardTags(tagsJson: String): List<String> = runCatching {
+    Json.parseToJsonElement(tagsJson).jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+}.getOrDefault(emptyList())

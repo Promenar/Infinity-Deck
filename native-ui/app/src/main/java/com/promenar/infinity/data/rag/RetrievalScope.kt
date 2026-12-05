@@ -2,6 +2,7 @@ package com.promenar.infinity.data.rag
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.dao.VectorDao
 import com.promenar.infinity.data.local.db.entity.VectorEntity
 import com.promenar.infinity.data.model.ConversationScope
@@ -144,7 +145,7 @@ class RetrievalScopeResolver(private val database: InfinityDatabase) {
                 "(agent_id = ? OR agent_id NOT IN (${reach.privateAgentIds.joinToString { "?" }}))" to
                     listOf(reach.agentId) + reach.privateAgentIds
         }
-        database.query(SimpleSQLiteQuery("SELECT COUNT(*), COUNT(DISTINCT agent_id) FROM sessions WHERE $where", args.toTypedArray()))
+        database.query(SimpleSQLiteQuery("SELECT COUNT(*), COUNT(DISTINCT agent_id) FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND ($where)", args.toTypedArray()))
             .use { cursor ->
                 if (cursor.moveToFirst()) ConversationReachStats(cursor.getInt(0), cursor.getInt(1)) else ConversationReachStats(0, 0)
             }
@@ -152,7 +153,7 @@ class RetrievalScopeResolver(private val database: InfinityDatabase) {
 
     private fun knowledgeBaseRoots(): List<String> = database.query(
         SimpleSQLiteQuery(
-            "SELECT DISTINCT workspace_root_uuid FROM sessions WHERE agent_id = ? AND workspace_root_uuid IS NOT NULL AND workspace_root_uuid != ''",
+            "SELECT DISTINCT workspace_root_uuid FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND agent_id = ? AND workspace_root_uuid IS NOT NULL AND workspace_root_uuid != ''",
             arrayOf(KNOWLEDGE_BASE_AGENT_ID),
         ),
     ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }

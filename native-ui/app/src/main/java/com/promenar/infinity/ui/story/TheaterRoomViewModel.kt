@@ -1,0 +1,475 @@
+package com.promenar.infinity.ui.story
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.state.StateBoard
+import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.access.allowsDirector
+import com.promenar.infinity.data.story.catalog.StoryActorKind
+import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
+import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.state.PublicStoryField
+import com.promenar.infinity.data.story.state.StoryActorStateCard
+import com.promenar.infinity.data.story.state.StoryFieldAcl
+import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.StoryVisibility
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.StoryArtifactDao
+import com.promenar.infinity.data.story.storage.StoryRoomDao
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal enum class TheaterComposerMode { PUBLIC, PRIVATE, NARRATOR }
+internal enum class TheaterInspectorTab { STATE, CAST, GRAPH }
+
+internal data class TheaterRoomUiState(
+    val loading: Boolean = true,
+    val viewer: StoryReader = StoryReader.Player,
+    val snapshot: StoryRoomSnapshot? = null,
+    val liveState: StoryOrchestratorLiveState = StoryOrchestratorLiveState(),
+    val composerMode: TheaterComposerMode = TheaterComposerMode.PUBLIC,
+    val draftText: String = "",
+    val privateTargetIds: Set<String> = emptySet(),
+    val cueParticipantId: String? = null,
+    val libraryCharacters: List<CharacterCardEntity> = emptyList(),
+    val dailyAgents: List<AgentEntity> = emptyList(),
+) {
+    val isDirectorView: Boolean get() = viewer == StoryReader.Director
+    val isSpoilerLocked: Boolean get() = snapshot?.room?.let { it.spoilerLocked && !it.allowsDirector() } == true
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class TheaterRoomViewModel(
+    val sessionId: String,
+    private val catalog: StoryCatalogRepository,
+    private val roomManager: StoryRoomManager,
+    private val snapshotService: StoryRoomSnapshotService,
+    private val orchestrator: StoryRoomOrchestrator,
+    private val roomDao: StoryRoomDao,
+    private val artifactDao: StoryArtifactDao,
+    private val loadAgents: suspend () -> List<AgentEntity>,
+) : ViewModel() {
+
+    private val composerMode = MutableStateFlow(TheaterComposerMode.PUBLIC)
+    private val draftText = MutableStateFlow("")
+    private val privateTargetIds = MutableStateFlow<Set<String>>(emptySet())
+    private val cueParticipantId = MutableStateFlow<String?>(null)
+    private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
+
+    private val viewerFlow = roomDao.observeRoom(sessionId)
+        .map { room -> effectiveViewer(room) }
+        .distinctUntilChanged()
+
+    private val snapshotFlow = viewerFlow.flatMapLatest { viewer ->
+        if (viewer == null) flowOf(RoomProjectionBundle(StoryReader.Player, null, StoryOrchestratorLiveState()))
+        else combine(
+            snapshotService.observeRoomSnapshot(sessionId, viewer),
+            snapshotService.observeLiveState(sessionId, viewer),
+        ) { snap, live -> RoomProjectionBundle(viewer, snap, live) }
+    }
+
+    private val composerStateFlow = combine(
+        composerMode,
+        draftText,
+        privateTargetIds,
+        cueParticipantId,
+    ) { mode, draft, targets, cue ->
+        ComposerInputs(mode, draft, targets, cue)
+    }
+
+    val uiState: StateFlow<TheaterRoomUiState> = combine(
+        snapshotFlow,
+        composerStateFlow,
+        catalog.observeCharacters(),
+        dailyAgents,
+    ) { projection, composer, chars, agents ->
+        val snapshot = projection.snapshot
+        val validIds = snapshot?.participants.orEmpty()
+            .filter { it.presence == "PRESENT" }
+            .mapTo(hashSetOf()) { it.id }
+        val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }
+        val filteredCue = composer.cue?.takeIf { it in validIds }
+        TheaterRoomUiState(
+            loading = false,
+            viewer = projection.viewer,
+            snapshot = snapshot,
+            liveState = projection.live,
+            composerMode = composer.mode,
+            draftText = composer.draft,
+            privateTargetIds = filteredTargets,
+            cueParticipantId = filteredCue,
+            libraryCharacters = chars,
+            dailyAgents = agents,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterRoomUiState())
+
+    init {
+        viewModelScope.launch {
+            dailyAgents.value = withContext(Dispatchers.IO) { runCatching { loadAgents() }.getOrDefault(emptyList()) }
+        }
+    }
+
+    fun setDraftText(text: String) {
+        draftText.value = text
+    }
+
+    fun setComposerMode(mode: TheaterComposerMode) {
+        composerMode.value = mode
+        if (mode == TheaterComposerMode.PRIVATE && privateTargetIds.value.isEmpty()) {
+            val firstPresent = uiState.value.snapshot?.participants
+                ?.firstOrNull { it.presence == "PRESENT" && it.kind == "CHARACTER" }
+                ?: uiState.value.snapshot?.participants?.firstOrNull { it.presence == "PRESENT" }
+            firstPresent?.let { privateTargetIds.value = setOf(it.id) }
+        }
+    }
+
+    fun togglePrivateTarget(participantId: String) {
+        val current = privateTargetIds.value.toMutableSet()
+        if (!current.add(participantId) && current.size > 1) {
+            current.remove(participantId)
+        }
+        privateTargetIds.value = current
+    }
+
+    fun onCueActorClicked(participantId: String, onError: (String) -> Unit) {
+        val state = uiState.value
+        if (state.composerMode == TheaterComposerMode.PRIVATE) {
+            togglePrivateTarget(participantId)
+            return
+        }
+        if (state.draftText.isBlank()) {
+            triggerActor(participantId, onError)
+        } else {
+            cueParticipantId.value = if (cueParticipantId.value == participantId) null else participantId
+        }
+    }
+
+    fun send(onError: (String) -> Unit) {
+        val state = uiState.value
+        val content = state.draftText.trim()
+        if (content.isEmpty()) return
+        val mode = state.composerMode
+        val targets = state.privateTargetIds.toList()
+        val explicitTarget = state.cueParticipantId
+        if (mode == TheaterComposerMode.PRIVATE && targets.isEmpty()) {
+            onError("请先选择至少一位私聊对象")
+            return
+        }
+        draftText.value = ""
+        cueParticipantId.value = null
+        viewModelScope.launch {
+            runCatching {
+                when (mode) {
+                    TheaterComposerMode.PUBLIC -> orchestrator.sendPlayerMessage(
+                        sessionId = sessionId,
+                        content = content,
+                        audience = null,
+                        explicitTargetParticipantId = explicitTarget,
+                    )
+                    TheaterComposerMode.PRIVATE -> orchestrator.sendPlayerMessage(
+                        sessionId = sessionId,
+                        content = content,
+                        audience = targets,
+                        explicitTargetParticipantId = targets.singleOrNull(),
+                    )
+                    TheaterComposerMode.NARRATOR -> orchestrator.injectNarration(
+                        sessionId = sessionId,
+                        content = content,
+                        triggerRelay = false,
+                    )
+                }
+            }.onFailure { err ->
+                draftText.value = content
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun triggerActor(participantId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.triggerActorTurn(sessionId, participantId)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun reroll(messageId: String, onError: (String) -> Unit) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.rerollMessage(sessionId, messageId, viewer)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun switchBranch(targetMessageId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.switchBranchHead(sessionId, targetMessageId)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun cancelRun() {
+        viewModelScope.launch {
+            runCatching { orchestrator.cancelActiveRun(sessionId) }
+        }
+    }
+
+    fun setPerspective(perspective: StoryPerspective, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.setPerspective(sessionId, perspective) }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun concludeAndUnlock(onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.concludeAndUnlock(sessionId)
+                    roomManager.setPerspective(sessionId, StoryPerspective.DIRECTOR)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomSettings(
+        scheduling: StoryScheduling? = null,
+        maxAutoReplies: Int? = null,
+        allowBackstageActions: Boolean? = null,
+        allowSelfStateWrite: Boolean? = null,
+        onError: (String) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateSettings(
+                        sessionId = sessionId,
+                        scheduling = scheduling,
+                        maxAutoReplies = maxAutoReplies,
+                        allowBackstageActions = allowBackstageActions,
+                        allowSelfStateWrite = allowSelfStateWrite,
+                    )
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun setParticipantPresence(participantId: String, present: Boolean, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.setParticipantPresence(sessionId, participantId, present) }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun removeParticipant(participantId: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.removeParticipant(sessionId, participantId) }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun addCharacterFromLibrary(cardId: String, kind: StoryActorKind = StoryActorKind.CHARACTER, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val draft = catalog.buildCharacterParticipantSnapshot(cardId, kind)
+                    roomManager.addParticipant(sessionId, draft)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun addGuestAgent(agent: AgentEntity, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val draft = catalog.buildGuestParticipantSnapshot(agent)
+                    roomManager.addParticipant(sessionId, draft)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun addOrEditManualStateField(
+        targetOwnerId: String?,
+        key: String,
+        label: String,
+        type: String,
+        rawValue: String,
+        meterMax: Double?,
+        secret: Boolean,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val value: JsonElement = when (type) {
+                    "number" -> JsonPrimitive(rawValue.trim().toDouble())
+                    "meter" -> buildJsonObject {
+                        val cur = rawValue.trim().toDouble()
+                        val max = (meterMax ?: maxOf(cur, 100.0)).coerceAtLeast(1.0)
+                        put("current", cur.coerceIn(0.0, max))
+                        put("max", max)
+                    }
+                    "list" -> Json.parseToJsonElement(
+                        rawValue.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty)
+                            .joinToString(",", "[", "]") { JsonPrimitive(it).toString() },
+                    )
+                    else -> JsonPrimitive(rawValue.trim())
+                }
+                val newField = StateField(key = key.trim(), label = label.trim(), type = type, value = value, updatedAt = now)
+                withContext(Dispatchers.IO) {
+                    val latest = artifactDao.getLatestStateVersion(sessionId)
+                    val envelope = latest?.let {
+                        runCatching { stateJson.decodeFromString<StoryStateBoardEnvelope>(it.snapshotJson) }.getOrNull()
+                    } ?: StoryStateBoardEnvelope()
+                    val aclEntry = if (secret) StoryFieldAcl(StoryVisibility.SECRET, listOf("GM")) else PublicStoryField
+
+                    val updated = if (targetOwnerId == null) {
+                        val oldFields = envelope.shared.board.fields.filterNot { it.key == newField.key } + newField
+                        val nextBoard = StateBoardEngine.define(
+                            envelope.shared.board.copy(fields = oldFields),
+                            envelope.shared.board.title.ifBlank { "公共场景" },
+                            oldFields,
+                            now,
+                        ).let { b -> b.copy(manualKeys = (b.manualKeys + newField.key).distinct()) }
+                        val nextAcl = envelope.shared.fieldAcl.toMutableMap().apply {
+                            if (secret) put(newField.key, aclEntry) else remove(newField.key)
+                        }
+                        envelope.copy(shared = envelope.shared.copy(board = nextBoard, fieldAcl = nextAcl))
+                    } else {
+                        val existingIdx = envelope.cards.indexOfFirst { it.ownerId == targetOwnerId }
+                        val participants = roomDao.getParticipants(sessionId)
+                        val title = participants.firstOrNull { it.id == targetOwnerId }?.displayName ?: targetOwnerId
+                        val card = if (existingIdx >= 0) envelope.cards[existingIdx] else StoryActorStateCard(
+                            id = targetOwnerId, ownerId = targetOwnerId, board = StateBoard(title, emptyList()),
+                        )
+                        val oldFields = card.board.fields.filterNot { it.key == newField.key } + newField
+                        val nextBoard = StateBoardEngine.define(
+                            card.board.copy(fields = oldFields),
+                            card.board.title.ifBlank { title },
+                            oldFields,
+                            now,
+                        ).let { b -> b.copy(manualKeys = (b.manualKeys + newField.key).distinct()) }
+                        val nextAcl = card.fieldAcl.toMutableMap().apply {
+                            if (secret) put(newField.key, aclEntry) else remove(newField.key)
+                        }
+                        val nextCard = card.copy(board = nextBoard, fieldAcl = nextAcl)
+                        val nextCards = if (existingIdx >= 0) {
+                            envelope.cards.toMutableList().apply { set(existingIdx, nextCard) }
+                        } else {
+                            envelope.cards + nextCard
+                        }
+                        envelope.copy(cards = nextCards)
+                    }
+                    orchestrator.applyManualStateBoard(sessionId, updated)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteRoom(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { roomManager.deleteRoom(sessionId) } }
+            onDeleted()
+        }
+    }
+
+    private fun effectiveViewer(room: StoryRoomEntity?): StoryReader? {
+        room ?: return null
+        return if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) {
+            StoryReader.Director
+        } else {
+            StoryReader.Player
+        }
+    }
+
+    private data class RoomProjectionBundle(
+        val viewer: StoryReader,
+        val snapshot: StoryRoomSnapshot?,
+        val live: StoryOrchestratorLiveState,
+    )
+
+    private data class ComposerInputs(
+        val mode: TheaterComposerMode,
+        val draft: String,
+        val targets: Set<String>,
+        val cue: String?,
+    )
+
+    class Factory(
+        private val app: InfinityApplication,
+        private val sessionId: String,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = TheaterRoomViewModel(
+            sessionId = sessionId,
+            catalog = app.storyCatalogRepository,
+            roomManager = app.storyRoomManager,
+            snapshotService = app.storyRoomSnapshotService,
+            orchestrator = app.storyRoomOrchestrator,
+            roomDao = app.database.storyRoomDao(),
+            artifactDao = app.database.storyArtifactDao(),
+            loadAgents = { app.database.agentDao().getAll() },
+        ) as T
+    }
+
+    companion object {
+        private val stateJson = Json { ignoreUnknownKeys = true }
+    }
+}

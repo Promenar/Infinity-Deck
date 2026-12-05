@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.entity.ContextSummaryEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
@@ -34,6 +35,7 @@ interface SessionDao {
         // 提问状态仅由账本事务切换；旧快照既不能清掉当前请求，也不能复活已关闭的请求。
         val preserveQuestion = existing.loopStatus in questionState || session.loopStatus in questionState
         updateRow(session.copy(runMode = existing.runMode,
+            sessionMode = existing.sessionMode,
             parentSessionId = existing.parentSessionId,
             branchPlanJson = existing.branchPlanJson,
             worktreeDirectory = existing.worktreeDirectory,
@@ -61,17 +63,32 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE id = :sessionId")
     suspend fun deleteRowById(sessionId: String)
 
-    @Query("SELECT * FROM sessions WHERE id = :sessionId")
+    @Query("SELECT * FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE")
     suspend fun getById(sessionId: String): SessionEntity?
 
-    @Query("SELECT * FROM sessions WHERE id = :sessionId")
+    @Query("SELECT * FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE")
     fun observeById(sessionId: String): Flow<SessionEntity?>
 
-    @Query("SELECT * FROM sessions ORDER BY updated_at DESC")
+    @Query("SELECT * FROM sessions WHERE $SINGLE_SESSION_PREDICATE ORDER BY updated_at DESC")
     fun observeAll(): Flow<List<SessionEntity>>
 
-    @Query("SELECT * FROM sessions ORDER BY updated_at DESC")
+    @Query("SELECT * FROM sessions WHERE $SINGLE_SESSION_PREDICATE ORDER BY updated_at DESC")
     suspend fun getAll(): List<SessionEntity>
+
+    @Query("SELECT * FROM sessions WHERE session_mode = 'theater' ORDER BY updated_at DESC, id")
+    suspend fun getTheaterSessions(): List<SessionEntity>
+
+    @Query("SELECT * FROM sessions WHERE session_mode = 'theater' ORDER BY updated_at DESC, id")
+    fun observeTheaterSessions(): Flow<List<SessionEntity>>
+
+    @Query("SELECT * FROM sessions ORDER BY updated_at DESC")
+    suspend fun getAllForBackup(): List<SessionEntity>
+
+    @Query("SELECT * FROM sessions WHERE agent_id = :agentId AND $SINGLE_SESSION_PREDICATE ORDER BY updated_at DESC")
+    suspend fun getByAgentId(agentId: String): List<SessionEntity>
+
+    @Query("SELECT * FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND instr(lower(title), lower(:keyword)) > 0 ORDER BY updated_at DESC")
+    suspend fun searchSessions(keyword: String): List<SessionEntity>
 
     @Query("UPDATE sessions SET run_mode = :runMode, updated_at = :updatedAt WHERE id = :sessionId")
     suspend fun updateRunMode(sessionId: String, runMode: String, updatedAt: Long): Int
@@ -80,10 +97,10 @@ interface SessionDao {
     @Query("UPDATE sessions SET run_mode = :runMode WHERE id = :sessionId AND run_mode IS NULL")
     suspend fun initializeRunMode(sessionId: String, runMode: String): Int
 
-    @Query("SELECT COUNT(*) FROM sessions WHERE run_mode = 'LINUX'")
+    @Query("SELECT COUNT(*) FROM sessions WHERE run_mode = 'LINUX' AND $SINGLE_SESSION_PREDICATE")
     suspend fun countLinuxSessions(): Int
 
-    @Query("SELECT * FROM sessions WHERE is_pinned = 1 ORDER BY updated_at DESC")
+    @Query("SELECT * FROM sessions WHERE is_pinned = 1 AND $SINGLE_SESSION_PREDICATE ORDER BY updated_at DESC")
     fun observePinned(): Flow<List<SessionEntity>>
 
     @Query("UPDATE sessions SET title = :title, updated_at = :updatedAt WHERE id = :sessionId")
@@ -127,18 +144,18 @@ interface SessionDao {
         updatedAt: Long,
     ): Int
 
-    @Query("SELECT * FROM sessions WHERE approval_request IS NOT NULL OR loop_status = 'waiting_for_approval'")
+    @Query("SELECT * FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND (approval_request IS NOT NULL OR loop_status = 'waiting_for_approval')")
     suspend fun getWithToolApprovalState(): List<SessionEntity>
 
     /** 系统触发排队时轮询，只判断是否存在待批准的工具调用。 */
-    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE approval_request IS NOT NULL AND approval_request != '')")
+    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND approval_request IS NOT NULL AND approval_request != '')")
     suspend fun hasPendingApproval(): Boolean
 
-    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE (approval_request IS NOT NULL AND approval_request != '') OR loop_status IN ('waiting_for_input', 'input_answered'))")
+    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND ((approval_request IS NOT NULL AND approval_request != '') OR loop_status IN ('waiting_for_input', 'input_answered')))")
     suspend fun hasPendingUserInteraction(): Boolean
 
     /** 单个会话是否在等待批准、等待回答或已回答待续跑；系统轮按会话判断，不被其它会话阻挡。 */
-    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE id = :sessionId AND ((approval_request IS NOT NULL AND approval_request != '') OR loop_status IN ('waiting_for_input', 'input_answered')))")
+    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE AND ((approval_request IS NOT NULL AND approval_request != '') OR loop_status IN ('waiting_for_input', 'input_answered')))")
     suspend fun hasPendingUserInteraction(sessionId: String): Boolean
 
     @Query("UPDATE sessions SET options = :options, rag_options = :ragOptions, updated_at = :updatedAt WHERE id = :sessionId")

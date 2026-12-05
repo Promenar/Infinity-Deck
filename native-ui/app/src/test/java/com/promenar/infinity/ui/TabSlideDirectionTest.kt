@@ -5,14 +5,18 @@ import org.junit.Test
 
 class TabSlideDirectionTest {
     @Test
-    fun `按会话、存储空间、设置的顺序判断滑动方向`() {
+    fun `按对话、剧场、资料、设置的顺序判断滑动方向`() {
+        assertThat(tabSlideDirection(AppTab.CHAT, AppTab.THEATER)).isEqualTo(1)
+        assertThat(tabSlideDirection(AppTab.THEATER, AppTab.LIBRARY)).isEqualTo(1)
         assertThat(tabSlideDirection(AppTab.CHAT, AppTab.LIBRARY)).isEqualTo(1)
         assertThat(tabSlideDirection(AppTab.CHAT, AppTab.SETTINGS)).isEqualTo(1)
         assertThat(tabSlideDirection(AppTab.LIBRARY, AppTab.SETTINGS)).isEqualTo(1)
         assertThat(tabSlideDirection(AppTab.SETTINGS, AppTab.LIBRARY)).isEqualTo(-1)
+        assertThat(tabSlideDirection(AppTab.LIBRARY, AppTab.THEATER)).isEqualTo(-1)
         // 跨两个标签仍只是一个方向，不放大位移。
         assertThat(tabSlideDirection(AppTab.SETTINGS, AppTab.CHAT)).isEqualTo(-1)
         assertThat(tabSlideDirection(AppTab.LIBRARY, AppTab.LIBRARY)).isEqualTo(0)
+        assertThat(tabSlideDirection(AppTab.THEATER, AppTab.THEATER)).isEqualTo(0)
     }
 
     @Test
@@ -33,6 +37,7 @@ class TabSlideDirectionTest {
         assertThat(bottomDockVisible(AppTab.LIBRARY, listOf("overview", "doc:1"), libraryTwoPane = true)).isTrue()
         // 离开资料页时保留的资料层级不影响其它标签。
         assertThat(bottomDockVisible(AppTab.CHAT, listOf("doc:1"), libraryTwoPane = false)).isTrue()
+        assertThat(bottomDockVisible(AppTab.THEATER, listOf("doc:1"), libraryTwoPane = false)).isTrue()
         assertThat(bottomDockVisible(AppTab.SETTINGS, listOf("doc:1"), libraryTwoPane = false)).isTrue()
     }
 

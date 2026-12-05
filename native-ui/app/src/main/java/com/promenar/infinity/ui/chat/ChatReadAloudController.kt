@@ -23,9 +23,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.CloudHttpException
+import com.promenar.infinity.data.mediagen.cloud.CloudMediaModel
 import com.promenar.infinity.data.mediagen.cloud.CloudMediaModelSource
 import com.promenar.infinity.data.mediagen.cloud.GeminiMediaGenerationBackend
 import com.promenar.infinity.data.model.CloudMediaApi
+import com.promenar.infinity.data.model.MediaModelSettings
 import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.InfinityNoticeAction
@@ -40,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class SpeechOverride(val speechModelId: String? = null, val voiceId: String? = null)
 
 /** 气泡朗读按钮状态。 */
 enum class ReadAloudPhase { IDLE, LOADING, PLAYING }
@@ -135,6 +139,7 @@ internal class ChatReadAloudController(
     private val noticeController: () -> InfinityNoticeController?,
     private val onOpenDefaultModels: () -> Unit,
     private val coordinator: MediaPlaybackCoordinator = MediaPlaybackCoordinator.Shared,
+    private val playerFactory: () -> ExoPlayer = { ExoPlayer.Builder(context.applicationContext).build() },
 ) {
     private val playbackId = "chat-read-aloud"
     private val cacheDir = File(context.cacheDir, "chat_read_aloud")
@@ -177,7 +182,30 @@ internal class ChatReadAloudController(
         }
     }
 
-    fun toggle(messageId: String, rawBodyMarkdown: String) {
+    fun toggle(messageId: String, rawBodyMarkdown: String) =
+        toggle(messageId, rawBodyMarkdown, null)
+
+    fun toggleStory(
+        messageId: String,
+        rawBodyMarkdown: String,
+        authorized: Boolean,
+        isSecretDiceOnly: Boolean,
+        speechOverride: SpeechOverride?,
+    ) {
+        if (!authorized || isSecretDiceOnly) {
+            stop()
+            noticeController()?.show(InfinityNoticeSeverity.INFO, "无权查看该内容")
+            return
+        }
+        toggle(messageId, rawBodyMarkdown, speechOverride ?: SpeechOverride())
+    }
+
+    fun onVisibilityNarrowed(visibleMessageIds: Set<String>) {
+        val active = uiState.activeMessageId
+        if (active != null && active !in visibleMessageIds) stop()
+    }
+
+    private fun toggle(messageId: String, rawBodyMarkdown: String, speechOverride: SpeechOverride?) {
         val current = uiState
         if (current.activeMessageId == messageId && current.phase != ReadAloudPhase.IDLE) {
             stop()
@@ -194,8 +222,9 @@ internal class ChatReadAloudController(
             return
         }
 
+        val overrideModel = speechOverride?.speechModelId?.trim()?.takeIf(String::isNotEmpty)?.let(::speechModel)
         val defaultSpeechId = providerManager.speechModelId.value.trim()
-        if (defaultSpeechId.isEmpty()) {
+        if (overrideModel == null && defaultSpeechId.isEmpty()) {
             noticeController()?.show(
                 severity = InfinityNoticeSeverity.INFO,
                 message = context.getString(R.string.chat_read_aloud_no_model),
@@ -207,12 +236,8 @@ internal class ChatReadAloudController(
             return
         }
 
-        val modelInfo = providerManager.providerModels.value.firstOrNull { it.id == defaultSpeechId && it.enabled }
-        val settings = modelInfo?.effectiveMediaSettings()
-        val cloudModel = modelInfo?.let { cloudModels.find("cloud:${it.id}") }
-        if (modelInfo == null || settings == null || cloudModel == null ||
-            settings.group != MediaGroup.SPEECH || settings.api !in READ_ALOUD_APIS
-        ) {
+        val selected = overrideModel ?: speechModel(defaultSpeechId)
+        if (selected == null) {
             noticeController()?.show(
                 severity = InfinityNoticeSeverity.ERROR,
                 message = context.getString(
@@ -227,8 +252,9 @@ internal class ChatReadAloudController(
             return
         }
 
-        val voice = settings.options.voiceId.trim()
-        val cacheKey = cacheKey(cleanText, cloudModel.providerId, cloudModel.modelId, voice)
+        val (cloudModel, settings) = selected
+        val voice = speechOverride?.voiceId?.trim()?.takeIf(String::isNotEmpty) ?: settings.options.voiceId.trim()
+        val cacheKey = cacheKey(cleanText, cloudModel.providerId, cloudModel.modelId, voice, story = speechOverride != null)
         val hit = cachedFiles[cacheKey]?.takeIf { it.isFile && it.length() > 0L }
         if (hit != null) {
             playFile(messageId, hit)
@@ -241,6 +267,7 @@ internal class ChatReadAloudController(
                 val result = backend().synthesizeSpeechDirect(
                     model = cloudModel,
                     text = cleanText,
+                    voiceOverride = voice.takeIf { speechOverride != null },
                 )
                 val file = withContext(Dispatchers.IO) {
                     if (!cacheDir.exists()) cacheDir.mkdirs()
@@ -265,6 +292,14 @@ internal class ChatReadAloudController(
                 )
             }
         }
+    }
+
+    private fun speechModel(id: String): Pair<CloudMediaModel, MediaModelSettings>? {
+        val info = providerManager.providerModels.value.firstOrNull { it.id == id && it.enabled } ?: return null
+        val settings = info.effectiveMediaSettings()
+        val cloudModel = cloudModels.find("cloud:${info.id}")
+        if (settings == null || cloudModel == null || settings.group != MediaGroup.SPEECH || settings.api !in READ_ALOUD_APIS) return null
+        return cloudModel to settings
     }
 
     fun stop() {
@@ -299,9 +334,7 @@ internal class ChatReadAloudController(
         coordinator.onStarted(playbackId)
     }
 
-    private fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
-        .build()
-        .also { created ->
+    private fun ensurePlayer(): ExoPlayer = player ?: playerFactory().also { created ->
             created.setAudioAttributes(AudioAttributes.DEFAULT, true)
             created.setHandleAudioBecomingNoisy(true)
             created.addListener(playerListener)
@@ -311,11 +344,14 @@ internal class ChatReadAloudController(
             player = created
         }
 
-    private fun cacheKey(text: String, providerId: String, modelId: String, voice: String): String {
-        val raw = "$providerId|$modelId|$voice|$text"
-        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+    private fun cacheKey(text: String, providerId: String, modelId: String, voice: String, story: Boolean): String {
+        // 剧场允许自定义音色 ID，以长度界定各字段，保留单智能体的既有缓存文件名。
+        val raw = if (story) listOf(providerId, modelId, voice, text).joinToString("") { "${it.length}:$it" }
+            else "$providerId|$modelId|$voice|$text"
+        val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
             .take(24)
+        return if (story) "story-$hash" else hash
     }
 
     private fun trimCache() {

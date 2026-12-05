@@ -111,8 +111,20 @@ object NavDestinations {
     const val VISUAL_LAB = "visual_lab?path={path}"
     /** 视觉实验室的一个版本：整页渲染，不进设置右列；record 为 true 时以录制模式打开。 */
     const val LAB_VERSION = "lab_version/{versionId}?record={record}"
+    const val THEATER_ROOM = "theater_room/{sessionId}"
+    const val THEATER_CREATE_ROOM = "theater_create_room"
+    const val THEATER_CHARACTER_EDIT = "theater_character_edit?cardId={cardId}"
+    const val THEATER_PERSONA_EDIT = "theater_persona_edit?personaId={personaId}"
+    const val THEATER_LOREBOOK_EDIT = "theater_lorebook_edit?bookId={bookId}"
 
     fun chatHero(sessionId: String) = "chat_hero/$sessionId"
+    fun theaterRoom(sessionId: String) = "theater_room/${android.net.Uri.encode(sessionId)}"
+    fun theaterCharacterEdit(cardId: String? = null) =
+        if (cardId == null) "theater_character_edit" else "theater_character_edit?cardId=${android.net.Uri.encode(cardId)}"
+    fun theaterPersonaEdit(personaId: String? = null) =
+        if (personaId == null) "theater_persona_edit" else "theater_persona_edit?personaId=${android.net.Uri.encode(personaId)}"
+    fun theaterLorebookEdit(bookId: String? = null) =
+        if (bookId == null) "theater_lorebook_edit" else "theater_lorebook_edit?bookId=${android.net.Uri.encode(bookId)}"
     fun agentEdit(agentId: String) = "agent_edit/$agentId"
     fun providerForm(providerId: String? = null) =
         if (providerId != null) "provider_form?providerId=$providerId" else "provider_form"
@@ -426,6 +438,68 @@ fun InfinityNavGraph(
         composablePage(NavDestinations.SSH_TERMINAL) { entry ->
             val alias = entry.arguments?.getString("alias").orEmpty()
             com.promenar.infinity.ui.ssh.SshTerminalScreen(alias, onBack = { navController.popBackStackFrom(entry) })
+        }
+
+        composablePage(
+            route = NavDestinations.THEATER_ROOM,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val sessionId = backStackEntry.arguments?.getString("sessionId").orEmpty()
+            com.promenar.infinity.ui.story.TheaterRoomRoute(
+                sessionId = sessionId,
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+                onOpenDefaultModels = {
+                    navController.navigate(NavDestinations.DEFAULT_MODELS) { launchSingleTop = true }
+                },
+            )
+        }
+
+        composablePage(NavDestinations.THEATER_CREATE_ROOM) { backStackEntry ->
+            com.promenar.infinity.ui.story.CreateTheaterRoomScreen(
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+                onRoomCreated = { roomId ->
+                    mainTabs.theaterRoomId = roomId
+                    mainTabs.selectTab(com.promenar.infinity.ui.AppTab.THEATER)
+                    if (settingsTwoPane) {
+                        navController.popBackStackFrom(backStackEntry)
+                    } else {
+                        navController.navigate(NavDestinations.theaterRoom(roomId)) {
+                            popUpTo(NavDestinations.THEATER_CREATE_ROOM) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                },
+            )
+        }
+
+        composablePage(
+            route = NavDestinations.THEATER_CHARACTER_EDIT,
+            arguments = listOf(navArgument("cardId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { backStackEntry ->
+            com.promenar.infinity.ui.story.TheaterCharacterEditorScreen(
+                cardId = backStackEntry.arguments?.getString("cardId"),
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+            )
+        }
+
+        composablePage(
+            route = NavDestinations.THEATER_PERSONA_EDIT,
+            arguments = listOf(navArgument("personaId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { backStackEntry ->
+            com.promenar.infinity.ui.story.TheaterPersonaEditorScreen(
+                personaId = backStackEntry.arguments?.getString("personaId"),
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+            )
+        }
+
+        composablePage(
+            route = NavDestinations.THEATER_LOREBOOK_EDIT,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { backStackEntry ->
+            com.promenar.infinity.ui.story.TheaterLorebookEditorScreen(
+                bookId = backStackEntry.arguments?.getString("bookId"),
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+            )
         }
     }
 }

@@ -8,6 +8,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import kotlinx.coroutines.flow.Flow
 import com.promenar.infinity.domain.repository.CacheUsageAggregate
@@ -242,11 +243,13 @@ interface MessageDao {
     suspend fun historyCountAfter(sessionId: String, cursor: String, internalNames: List<String>): Int
 
     @Query("""SELECT * FROM messages WHERE session_id = :sessionId AND (name IS NULL OR name NOT IN (:internalNames))
+        AND session_id IN (SELECT id FROM sessions WHERE $SINGLE_SESSION_PREDICATE)
         AND (:role IS NULL OR role = :role) AND content LIKE :pattern ESCAPE '\'
         ORDER BY created_at DESC, rowid DESC LIMIT :limit""")
     suspend fun searchHistory(sessionId: String, pattern: String, role: String?, limit: Int, internalNames: List<String>): List<MessageEntity>
 
     @Query("""SELECT COUNT(*) FROM messages WHERE session_id = :sessionId AND (name IS NULL OR name NOT IN (:internalNames))
+        AND session_id IN (SELECT id FROM sessions WHERE $SINGLE_SESSION_PREDICATE)
         AND (:role IS NULL OR role = :role) AND content LIKE :pattern ESCAPE '\'""")
     suspend fun countHistoryMatches(sessionId: String, pattern: String, role: String?, internalNames: List<String>): Int
 

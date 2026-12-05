@@ -5,6 +5,8 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.promenar.infinity.data.local.db.NON_SINGLE_SESSION_IDS
+import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.entity.VectorEntity
 import com.promenar.infinity.data.library.LibraryChunkRow
 import com.promenar.infinity.domain.library.ConversationFragment
@@ -22,14 +24,24 @@ private const val STATE_MEMORY_ROW = "(substr(COALESCE(vectors.metadata, ''), 1,
 private const val TURN_MEMORY_ROW = "($MEMORY_ROW OR $STATE_MEMORY_ROW)"
 private const val MEMORY_TURN_PRESENT = "((vectors.start_message_id IS NULL OR EXISTS (SELECT 1 FROM messages turn_message WHERE turn_message.id = vectors.start_message_id)) AND (vectors.end_message_id IS NULL OR EXISTS (SELECT 1 FROM messages turn_message WHERE turn_message.id = vectors.end_message_id)))"
 private const val MEMORY_VISIBLE = "(NOT ($TURN_MEMORY_ROW) OR $MEMORY_TURN_PRESENT)"
-private const val ACTIVE_VECTOR = "(vectors.stale = 0 AND $ACTIVE_FILE_VECTOR AND $MEMORY_VISIBLE)"
-private const val ACTIVE_VECTOR_ALIAS = "(vectors.stale = 0 AND $ACTIVE_FILE_VECTOR_ALIAS AND $MEMORY_VISIBLE)"
+// 资料库保留历史孤儿片段。模式过滤只排除仍存在的非单智能体会话。
+private const val SINGLE_VECTOR_SESSION = "NOT EXISTS (SELECT 1 FROM sessions source_session WHERE source_session.id = vectors.session_id AND NOT $SINGLE_SESSION_PREDICATE)"
+private const val SINGLE_VECTOR_SOURCE = """
+    ((vectors.doc_id IS NOT NULL AND NOT $TURN_MEMORY_ROW) OR NOT EXISTS (
+        SELECT 1 FROM messages source_message
+        WHERE source_message.id IN (vectors.start_message_id, vectors.end_message_id)
+          AND source_message.session_id IN ($NON_SINGLE_SESSION_IDS)
+    ))
+"""
+internal const val SINGLE_VECTOR_DOMAIN = "($SINGLE_VECTOR_SESSION AND $SINGLE_VECTOR_SOURCE)"
+private const val ACTIVE_VECTOR = "(vectors.stale = 0 AND $ACTIVE_FILE_VECTOR AND $MEMORY_VISIBLE AND $SINGLE_VECTOR_DOMAIN)"
+private const val ACTIVE_VECTOR_ALIAS = "(vectors.stale = 0 AND $ACTIVE_FILE_VECTOR_ALIAS AND $MEMORY_VISIBLE AND $SINGLE_VECTOR_DOMAIN)"
 
 // 检索范围过滤（见 data/rag/RetrievalScope.kt）：对话行按所属会话的助手判定，文档行按工作区根与显式文档判定。
 private const val TYPE_IS = "substr(vectors.metadata, 1, length('{\"type\":\"') + length(:type) + 1) = '{\"type\":\"' || :type || '\"'"
 private const val CONVERSATION_ROW = "vectors.doc_id IS NULL AND vectors.stale = 0"
-private const val SESSIONS_OF_AGENT = "vectors.session_id IN (SELECT id FROM sessions WHERE agent_id = :agentId)"
-private const val SESSIONS_OF_SHARED_AGENTS = "vectors.session_id IN (SELECT id FROM sessions WHERE agent_id = :agentId OR agent_id NOT IN (:privateAgentIds))"
+private const val SESSIONS_OF_AGENT = "vectors.session_id IN (SELECT id FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND agent_id = :agentId)"
+private const val SESSIONS_OF_SHARED_AGENTS = "vectors.session_id IN (SELECT id FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND (agent_id = :agentId OR agent_id NOT IN (:privateAgentIds)))"
 private const val DOCUMENT_ROW = "vectors.doc_id IS NOT NULL AND vectors.stale = 0"
 private const val DOCUMENT_IN_SCOPE = "(COALESCE(vectors.file_uuid, vectors.doc_id) IN (:documentIds) OR EXISTS (SELECT 1 FROM workspace_files AS scope_file WHERE scope_file.workspace_root_uuid IN (:rootUuids) AND scope_file.in_recycle_bin = 0 AND scope_file.uuid = COALESCE(vectors.file_uuid, vectors.doc_id)))"
 private const val FTS_JOIN = "SELECT vectors.* FROM vectors_fts JOIN vectors ON vectors.rowid = vectors_fts.rowid WHERE vectors_fts MATCH :query AND "
@@ -53,7 +65,7 @@ interface VectorDao {
         " ORDER BY vectors.created_at DESC, vectors.id DESC LIMIT 100")
     fun observeLibraryFragments(sessionId: String): Flow<List<ConversationFragment>>
 
-    @Query("SELECT session_id FROM vectors WHERE id = :id AND " + MEMORY_ROW + " LIMIT 1")
+    @Query("SELECT session_id FROM vectors WHERE id = :id AND " + MEMORY_ROW + " AND " + SINGLE_VECTOR_DOMAIN + " LIMIT 1")
     suspend fun getLibraryFragmentSession(id: String): String?
 
     @Query("DELETE FROM vectors WHERE id = :id AND " + MEMORY_ROW)
@@ -63,7 +75,7 @@ interface VectorDao {
     suspend fun clearLibraryFragments(sessionId: String): Int
 
     @Query("""SELECT id, content, metadata, created_at AS createdAt FROM vectors
-        WHERE stale = 0 AND (file_uuid = :documentId OR (file_uuid IS NULL AND doc_id = :documentId))
+        WHERE stale = 0 AND $SINGLE_VECTOR_DOMAIN AND (file_uuid = :documentId OR (file_uuid IS NULL AND doc_id = :documentId))
         ORDER BY created_at, id""")
     suspend fun getLibraryDocumentChunks(documentId: String): List<LibraryChunkRow>
 
@@ -112,6 +124,7 @@ interface VectorDao {
     @Query("""
         SELECT vectors.* FROM vectors
         WHERE vectors.stale = 0
+          AND $SINGLE_VECTOR_DOMAIN
           AND EXISTS (
             SELECT 1 FROM workspace_files AS file
             WHERE file.workspace_root_uuid = :workspaceRootUuid
@@ -147,6 +160,7 @@ interface VectorDao {
         JOIN vectors ON vectors.rowid = vectors_fts.rowid
         WHERE vectors_fts MATCH :query
           AND vectors.stale = 0
+          AND $SINGLE_VECTOR_DOMAIN
           AND EXISTS (
               SELECT 1 FROM workspace_files AS file
               WHERE file.workspace_root_uuid = :workspaceRootUuid
@@ -168,7 +182,7 @@ interface VectorDao {
     @Query("SELECT vectors.* FROM vectors_fts JOIN vectors ON vectors.rowid = vectors_fts.rowid WHERE vectors_fts MATCH :query AND vectors.doc_id IN (:docIds) AND " + ACTIVE_VECTOR_ALIAS)
     suspend fun searchFtsByDocIds(query: String, docIds: List<String>): List<VectorEntity>
 
-    @Query("SELECT vectors.* FROM vectors_fts JOIN vectors ON vectors.rowid = vectors_fts.rowid WHERE vectors_fts MATCH :query AND vectors.doc_id IS NULL AND vectors.stale = 0 AND " + MEMORY_VISIBLE)
+    @Query("SELECT vectors.* FROM vectors_fts JOIN vectors ON vectors.rowid = vectors_fts.rowid WHERE vectors_fts MATCH :query AND vectors.doc_id IS NULL AND vectors.stale = 0 AND " + MEMORY_VISIBLE + " AND " + SINGLE_VECTOR_DOMAIN)
     suspend fun searchFtsExcludeDocs(query: String): List<VectorEntity>
 
     @Query("SELECT * FROM vectors WHERE content LIKE '%' || :keyword || '%' AND " + ACTIVE_VECTOR)
@@ -183,19 +197,19 @@ interface VectorDao {
     @Query("SELECT session_id, COUNT(*) as count FROM vectors WHERE session_id IS NOT NULL AND " + ACTIVE_VECTOR + " GROUP BY session_id ORDER BY count DESC LIMIT :limit")
     suspend fun countBySession(limit: Int = 10): List<SessionCount>
 
-    @Query("SELECT * FROM vectors WHERE file_uuid = :fileUuid AND stale = 0 AND file_uuid IN (SELECT uuid FROM workspace_files WHERE in_recycle_bin = 0) ORDER BY updated_at")
+    @Query("SELECT * FROM vectors WHERE file_uuid = :fileUuid AND stale = 0 AND $SINGLE_VECTOR_DOMAIN AND file_uuid IN (SELECT uuid FROM workspace_files WHERE in_recycle_bin = 0) ORDER BY updated_at")
     suspend fun getActiveChunks(fileUuid: String): List<VectorEntity>
 
     @Query("DELETE FROM vectors WHERE stale = 1 AND updated_at < :cutoff")
     suspend fun cleanupStaleChunks(cutoff: Long)
 
-    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND start_message_id = :messageId AND " + MEMORY_ROW)
+    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND start_message_id = :messageId AND $SINGLE_VECTOR_DOMAIN AND " + MEMORY_ROW)
     suspend fun getMemoryByUserMessage(sessionId: String, messageId: String): List<VectorEntity>
 
-    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND end_message_id = :messageId AND " + MEMORY_ROW)
+    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND end_message_id = :messageId AND $SINGLE_VECTOR_DOMAIN AND " + MEMORY_ROW)
     suspend fun getMemoryByAssistantMessage(sessionId: String, messageId: String): List<VectorEntity>
 
-    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND end_message_id = :messageId AND " + STATE_MEMORY_ROW)
+    @Query("SELECT * FROM vectors WHERE session_id = :sessionId AND end_message_id = :messageId AND $SINGLE_VECTOR_DOMAIN AND " + STATE_MEMORY_ROW)
     suspend fun getStateMemoryByAssistantMessage(sessionId: String, messageId: String): List<VectorEntity>
 
     @Query("DELETE FROM vectors WHERE session_id = :sessionId AND end_message_id = :messageId AND " + STATE_MEMORY_ROW)

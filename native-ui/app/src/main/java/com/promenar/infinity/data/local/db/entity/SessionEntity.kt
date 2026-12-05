@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 // 按助手筛选会话用于“本助手 / 全部助手”检索范围。
-@Entity(tableName = "sessions", indices = [Index("agent_id")])
+@Entity(tableName = "sessions", indices = [Index("agent_id"), Index("session_mode", "updated_at")])
 data class SessionEntity(
     @PrimaryKey
     val id: String,
@@ -80,4 +80,6 @@ data class SessionEntity(
     val sessionAutoWakeCount: Int = 0,
     @ColumnInfo(name = "session_auto_processing_paused", defaultValue = "0")
     val sessionAutoProcessingPaused: Boolean = false,
+    @ColumnInfo(name = "session_mode")
+    val sessionMode: String? = null,
 )

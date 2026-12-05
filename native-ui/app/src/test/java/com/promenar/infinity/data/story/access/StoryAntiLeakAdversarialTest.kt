@@ -1,0 +1,217 @@
+package com.promenar.infinity.data.story.access
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.rag.ExtractedEdge
+import com.promenar.infinity.data.rag.ExtractionResult
+import com.promenar.infinity.data.state.StateBoard
+import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.context.*
+import com.promenar.infinity.data.story.graph.*
+import com.promenar.infinity.data.story.lore.*
+import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
+import com.promenar.infinity.data.story.retrieval.toStoryBlob
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.storage.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [33])
+class StoryAntiLeakAdversarialTest : StoryTestRoom() {
+    @Test fun `公开阶段即使发言者有权限也只能注入公开数据`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("甲"), actor("乙"), actor("老陈", true)))
+        val seats = db.storyRoomDao().getParticipants(room.sessionId)
+        val a = StoryReader.Character(seats.first { it.displayName == "甲" }.id)
+        val b = StoryReader.Character(seats.first { it.displayName == "乙" }.id)
+        val policy = StoryAccessPolicy(db)
+        val scope = policy.openScope(room.sessionId, StoryReader.Player, StoryReader.Gm)
+        val acl = """["GM"]"""
+        assertThat(scope.access.isVisibleToReader(acl, StoryReader.Gm)).isTrue()
+        assertThat(scope.access.isAllowedForStage(acl, StoryReader.Gm, null)).isFalse()
+        assertThat(scope.access.isAllowedForStage(acl, StoryReader.Gm, listOf("GM"))).isTrue()
+        assertThat(scope.access.isAllowedForStage(acl, StoryReader.Gm, listOf("GM", "PLAYER"))).isFalse()
+        val private = com.promenar.infinity.data.story.storage.StoryVisibilityCodec.encode(listOf(a.participantId), seats.map { it.id }.toSet())
+        assertThat(scope.access.isAllowedForStage(private, a, listOf(a.participantId))).isTrue()
+        assertThat(scope.access.isAllowedForStage(private, b, listOf(a.participantId))).isFalse()
+        assertThat(scope.access.isAllowedForStage("""[""]""", StoryReader.Gm, listOf("GM"))).isFalse()
+    }
+
+    @Test fun `成对双房间对无权观众逐项等价且有权私密阶段完整召回`() = runBlocking<Unit> {
+        val card = catalog.saveCharacter(CharacterCardEntity(
+            "b5ddacd4-b584-4f94-a917-fe43766d4ff2", "角色 A", systemPrompt = "{{char}}和{{user}}守住城门",
+            secretNotes = "秘种独白", createdAt = 1, updatedAt = 1,
+        ))
+        val commonBook = catalog.saveLorebook(Lorebook(listOf(
+            LorebookEntry("common", content = "公开地理", constant = true),
+            LorebookEntry("semantic", content = "语义地理"),
+        ), name = "城市"))
+        val privateBook = catalog.saveLorebook(Lorebook(listOf(
+            LorebookEntry("private", content = "秘种世界", constant = true, visibleRoles = listOf("card:${card.id}")),
+            LorebookEntry("unresolved", content = "秘种未解析", constant = true,
+                visibleRoles = listOf("GM", "card:afcf8375-e768-409e-a9de-0ce8de53980e")),
+        ), name = "幕后"))
+        val access = StoryAccessPolicy(db)
+        val retrieval = StoryRetrievalService(db)
+        val graph = StoryGraphService(db)
+        val builder = StoryTurnContextBuilder(db, retrieval, graph)
+        val options = StoryContextOptions(query = "城门 守卫", queryEmbedding = floatArrayOf(1f, 0f), embeddingModelKey = "vec")
+        val codec = db.storyArtifactDao()
+        val rooms = db.storyRoomDao()
+
+        suspend fun populate(withSecrets: Boolean): AdversarialRoom {
+            val aDraft = catalog.buildCharacterParticipantSnapshot(card.id).let {
+                if (withSecrets) it else it.copy(secretNotes = "")
+            }
+            val room = manager.createRoom(StoryRoomDraft(
+                "对抗房间", listOf(aDraft, actor("角色 B"), actor("主持人", true), actor("老陈")),
+                lorebookIds = if (withSecrets) listOf(commonBook.id, privateBook.id) else listOf(commonBook.id),
+                opening = "城门通向广场",
+            ))
+            val id = room.sessionId
+            val cast = rooms.getParticipants(id).associateBy { it.displayName }
+            val aId = cast.getValue("角色 A").id
+            val bId = cast.getValue("角色 B").id
+            val gmId = cast.getValue("主持人").id
+            val chenId = cast.getValue("老陈").id
+            val a = StoryReader.Character(aId)
+            val b = StoryReader.Character(bId)
+            val start = requireNotNull(room.activeHeadMessageId)
+            val semantic = commonBook.entries.single { it.content == "语义地理" }
+            val binding = rooms.getLorebookBindings(id).first()
+            rooms.saveLoreEmbeddings(listOf(StoryLoreEmbeddingEntity(
+                binding.id, binding.bindingRevision, semantic.id, "vec", floatArrayOf(1f, 0f).toStoryBlob(), 1,
+            )))
+            val public = message(id, "广场守卫守护城堡", start, "CHARACTER", bId)
+            val privateA = if (withSecrets) message(id, "城门 守卫 秘种暗语", public.id, "CHARACTER", aId, listOf(aId, "PLAYER")) else null
+            val privateGm = if (withSecrets) message(id, "城门 守卫 秘种幕后", privateA?.id, "GM", gmId, listOf("GM", chenId)) else null
+            val head = message(id, "询问城门", privateGm?.id ?: public.id)
+            val publicScope = access.openScope(id, StoryReader.Player, b)
+            retrieval.storeMemory(publicScope, "p1", listOf(start), "城门通向广场")
+            retrieval.storeMemory(publicScope, "p2", listOf(public.id), "守卫保护城堡")
+            retrieval.storeState(publicScope, "城门", "状态", "公开开启", listOf(public.id), commitMessageId = public.id)
+            graph.record(publicScope, listOf(start), listOf(StoryGraphFact("城门", "通向", "广场")), listOf(
+                StoryGraphNode("城门", listOf("正门")),
+            ))
+            graph.record(publicScope, listOf(public.id), listOf(StoryGraphFact("广场", "保护", "城堡")))
+            val publicField = StateField("都城", "都城", "text", JsonPrimitive("公开状态"))
+            val gmField = StateField("机关", "机关", "text", JsonPrimitive("秘种状态"))
+            val aCard = StoryActorStateCard(
+                "card-secret", aId, StoryVisibility.SECRET, listOf(aId), StateBoard("秘种状态卡", listOf(
+                    StateField("职责", "职责", "text", JsonPrimitive("秘种字段")),
+                )),
+            )
+            val state = StoryStateBoardEnvelope(
+                shared = StoryBoardPartition(
+                    StateBoard("状态板", if (withSecrets) listOf(publicField, gmField) else listOf(publicField)),
+                    if (withSecrets) mapOf(gmField.key to StoryFieldAcl(StoryVisibility.SECRET, listOf("GM"))) else emptyMap(),
+                ),
+                cards = if (withSecrets) listOf(aCard) else emptyList(),
+            )
+            codec.insertStateVersion(StoryStateBoardVersionEntity(
+                "state-$id", id, head.id, "TURN", Json.encodeToString(state), 1,
+            ))
+            if (privateA == null || privateGm == null) return AdversarialRoom(id, a, b)
+
+            val gmScope = access.openScope(id, StoryReader.Player, StoryReader.Gm, listOf("GM"))
+            val aScope = access.openScope(id, StoryReader.Player, a, listOf(aId))
+            retrieval.storeMemory(aScope, "p1", listOf(privateA.id), "城门 守卫 秘种记忆",
+                embedding = floatArrayOf(1f, 0f), embeddingModelKey = "vec")
+            retrieval.storeState(aScope, "城门", "状态", "秘种覆盖", listOf(privateA.id), commitMessageId = privateA.id)
+            retrieval.storeMemory(gmScope, "backstage", listOf(privateGm.id), "城门 守卫 秘种幕后记忆")
+            val aConversation = access.openScope(id, StoryReader.Player, a, listOf(aId, "PLAYER"))
+            val gmConversation = access.openScope(id, StoryReader.Player, StoryReader.Gm, listOf("GM", chenId))
+            assertThat(runCatching { graph.extractionInput(publicScope, listOf(start, privateA.id)) }.isFailure).isTrue()
+            assertThat(graph.extractAndRecord(aConversation, listOf(start, privateA.id)) { input ->
+                assertThat(input.lines()).hasSize(2)
+                assertThat(input).contains("角色 A")
+                assertThat(input).contains(aId)
+                ExtractionResult(emptyList(), listOf(ExtractedEdge("城门", "秘种地下室", "藏有")))
+            }).isTrue()
+            graph.record(gmConversation, listOf(start, privateGm.id), listOf(StoryGraphFact("广场", "藏有", "秘种幕后人物")))
+            val dice = StoryDiceRollEntity(
+                "dice-$id", id, head.id, "dice", "GM", gmId, "{}", """{"value":"秘种骰值"}""", """["GM"]""", 1,
+            )
+            codec.insertDiceRoll(dice)
+            assertThat(access.projectDice(gmScope, dice)).isEqualTo(StoryDiceUi.Hidden)
+            val gmReader = access.openScope(id, StoryReader.Gm, StoryReader.Gm, listOf("GM"))
+            assertThat((access.projectDice(gmReader, dice) as StoryDiceUi.Visible).roll.resultJson).contains("秘种骰值")
+            retrieval.storeSummary(gmScope, gmScope.stageMessages().map { it.id }, "秘种摘要：秘种幕后")
+            assertThat(graph.query(gmScope, options.query!!).nodes.map { it.name }).contains("秘种幕后人物")
+            assertThat(builder.build(gmScope, options).toString()).contains("秘种摘要")
+            return AdversarialRoom(id, a, b)
+        }
+
+        val clean = populate(false)
+        val dirty = populate(true)
+        suspend fun allPublic(room: AdversarialRoom, speaker: StoryReader): StoryTurnContext =
+            builder.build(access.openScope(room.id, StoryReader.Player, speaker), options)
+
+        for ((cleanSpeaker, dirtySpeaker) in listOf(
+            clean.b to dirty.b, StoryReader.Player to StoryReader.Player, StoryReader.Gm to StoryReader.Gm,
+        )) {
+            val before = allPublic(clean, cleanSpeaker)
+            val after = allPublic(dirty, dirtySpeaker)
+            assertThat(after).isEqualTo(before)
+            assertThat(after.toString()).doesNotContain("秘种")
+            assertThat(after.memory).hasSize(2)
+            assertThat(after.stateMemory.single().value).isEqualTo("公开开启")
+            assertThat(after.graph.paths.map { it.size }).contains(2)
+            assertThat(after.stateBoardText).contains("公开状态")
+            assertThat(after.lore.hits.map { it.reason }).containsExactly(LoreHitReason.CONSTANT, LoreHitReason.SEMANTIC)
+        }
+
+        val playerScope = access.openScope(dirty.id, StoryReader.Player, StoryReader.Player)
+        val ui = access.projectMessages(playerScope)
+        assertThat(ui.filterIsInstance<StoryMessageUi.HiddenPrivateEvent>().single().participantDisplayNames)
+            .containsExactly("主持人", "老陈")
+        assertThat(ui.toString()).doesNotContain("秘种幕后")
+        assertThat(ui.toString()).contains("秘种暗语")
+        val aSolo = builder.build(access.openScope(dirty.id, StoryReader.Player, dirty.a, listOf(dirty.a.participantId)), options)
+        for (secret in listOf("独白", "暗语", "记忆", "覆盖", "状态卡", "字段", "世界", "地下室")) {
+            assertThat(aSolo.toString()).contains("秘种$secret")
+        }
+        assertThat(aSolo.toString()).doesNotContain("秘种未解析")
+        assertThat(aSolo.toString()).doesNotContain("秘种幕后")
+        val aWithPlayer = builder.build(access.openScope(
+            dirty.id, StoryReader.Player, dirty.a, listOf("PLAYER", dirty.a.participantId),
+        ), options)
+        assertThat(aWithPlayer.messages.toString()).contains("秘种暗语")
+        assertThat(aWithPlayer.toString()).doesNotContain("秘种独白")
+        assertThat(aWithPlayer.toString()).doesNotContain("秘种世界")
+        val gm = builder.build(access.openScope(dirty.id, StoryReader.Player, StoryReader.Gm, listOf("GM")), options)
+        for (secret in listOf("幕后", "幕后记忆", "摘要", "状态", "幕后人物")) {
+            assertThat(gm.toString()).contains("秘种$secret")
+        }
+        assertThat(gm.toString()).doesNotContain("秘种世界")
+        assertThat(gm.toString()).doesNotContain("秘种未解析")
+
+        val mixed = codec.getArtifacts(dirty.id, "GRAPH").filter { codec.getArtifactSources(dirty.id, it.id).size == 2 }
+        assertThat(mixed.map { it.visibleToJson }).containsExactly(
+            StoryVisibilityCodec.encode(listOf("PLAYER", dirty.a.participantId),
+                rooms.getParticipants(dirty.id).map { it.id }.toSet()),
+            StoryVisibilityCodec.encode(listOf("GM", rooms.getParticipants(dirty.id).single { it.displayName == "老陈" }.id),
+                rooms.getParticipants(dirty.id).map { it.id }.toSet()),
+        )
+    }
+
+    @Test fun `私密阶段手工图谱不会把未分类事实提升为公开证据`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("甲"), actor("老陈", true)))
+        val access = StoryAccessPolicy(db)
+        val graph = StoryGraphService(db)
+        val anchor = listOf(requireNotNull(room.activeHeadMessageId))
+        val public = access.openScope(room.sessionId, StoryReader.Player, StoryReader.Gm)
+        val private = access.openScope(room.sessionId, StoryReader.Player, StoryReader.Gm, listOf("GM"))
+        graph.record(public, anchor, listOf(StoryGraphFact("城市", "通往", "广场")))
+        graph.record(private, anchor, listOf(StoryGraphFact("城市", "藏有", "秘种地下室")))
+        assertThat(graph.query(public, "城市").nodes.map { it.name }).containsExactly("城市", "广场")
+        assertThat(graph.query(private, "城市").nodes.map { it.name }).contains("秘种地下室")
+    }
+
+    private data class AdversarialRoom(val id: String, val a: StoryReader.Character, val b: StoryReader.Character)
+}

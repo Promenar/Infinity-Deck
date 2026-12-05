@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -61,6 +62,7 @@ import com.promenar.infinity.R
 
 enum class AppTab(@StringRes val titleRes: Int, val icon: ImageVector) {
     CHAT(R.string.nav_tab_chat, Icons.Rounded.ChatBubble),
+    THEATER(R.string.nav_tab_theater, Icons.Rounded.TheaterComedy),
     LIBRARY(R.string.nav_tab_library, Icons.Rounded.LocalLibrary),
     SETTINGS(R.string.nav_tab_settings, Icons.Rounded.Settings)
 }
@@ -70,7 +72,7 @@ internal fun shouldUseNavigationRail(width: androidx.compose.ui.unit.Dp): Boolea
 internal fun constrainedBodyWidth(available: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
     minOf(available, 960.dp)
 
-internal fun bottomNavigationTabWeight(selected: Boolean): Float = if (selected) 1.45f else 1f
+internal fun bottomNavigationTabWeight(selected: Boolean): Float = if (selected) 2.2f else 1f
 
 /** 标签切换的滑动方向：目标标签按 [AppTab] 顺序在后（右侧或下方）为 1，在前为 -1，同一标签为 0。 */
 internal fun tabSlideDirection(from: AppTab, to: AppTab): Int = to.ordinal.compareTo(from.ordinal).coerceIn(-1, 1)
@@ -97,8 +99,11 @@ class MainTabsState(
     hubExpanded: Boolean = false,
     libraryStack: List<String> = emptyList(),
     libraryExpanded: Boolean = false,
+    theaterRoomId: String? = null,
 ) {
     var selectedTab by mutableStateOf(selectedTab)
+    /** 宽屏剧场分栏当前选中的房间 ID。 */
+    var theaterRoomId by mutableStateOf(theaterRoomId)
 
     /** 宽屏设置右列的页面层级（具体路由，首项为根）；单列时为空。 */
     var settingsStack by mutableStateOf(settingsStack)
@@ -231,7 +236,7 @@ class MainTabsState(
             save = {
                 listOf(
                     it.selectedTab.name, it.settingsLastRoot, ArrayList(it.settingsStack), ArrayList(it.hubStack), it.hubExpanded,
-                    ArrayList(it.libraryStack), it.libraryExpanded,
+                    ArrayList(it.libraryStack), it.libraryExpanded, it.theaterRoomId,
                 )
             },
             restore = {
@@ -244,6 +249,7 @@ class MainTabsState(
                     hubExpanded = it[4] as Boolean,
                     libraryStack = it.getOrNull(5) as? List<String> ?: emptyList(),
                     libraryExpanded = it.getOrNull(6) as? Boolean ?: false,
+                    theaterRoomId = it.getOrNull(7) as? String,
                 )
             },
         )
@@ -315,6 +321,7 @@ fun MainTabScaffold(
     val density = androidx.compose.ui.platform.LocalDensity.current
     // 资料页两列与展开：可用条件与设置两列相同；展开进度与对话页同样驱动导航栏推出。
     val libraryTwoPane = com.promenar.infinity.ui.settings.settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
+    val theaterWidePane = libraryTwoPane
     val libraryTwoPaneShown = libraryTwoPane && selectedTab == AppTab.LIBRARY
     val libraryExpansion = remember { androidx.compose.animation.core.Animatable(if (state.libraryExpanded) 1f else 0f) }
     LaunchedEffect(libraryTwoPane) { if (!libraryTwoPane) state.collapseLibrary() }
@@ -356,13 +363,42 @@ fun MainTabScaffold(
                 },
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 label = "main-tab-content",
-            ) { tab -> NavigationBody(fullBleed = (tab == AppTab.CHAT && hubThreePane) || (tab == AppTab.LIBRARY && libraryTwoPane)) { when (tab) {
+            ) { tab -> NavigationBody(fullBleed = (tab == AppTab.CHAT && hubThreePane) || (tab == AppTab.LIBRARY && libraryTwoPane) || (tab == AppTab.THEATER && theaterWidePane)) { when (tab) {
                 AppTab.CHAT -> com.promenar.infinity.ui.hub.AgentHubScreen(
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToAgentEdit = onNavigateToAgentEdit,
                     onOpenLinuxEnvironment = { onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.LINUX_ENVIRONMENT) },
                     threePane = hubHost,
                 )
+                AppTab.THEATER -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (theaterWidePane) Modifier.padding(start = railWidth) else Modifier),
+                ) {
+                    com.promenar.infinity.ui.story.TheaterHubScreen(
+                        selectedRoomId = state.theaterRoomId,
+                        onSelectRoomInPane = { state.theaterRoomId = it },
+                        onOpenRoomFullScreen = { roomId ->
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterRoom(roomId))
+                        },
+                        onCreateRoom = {
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM)
+                        },
+                        onEditCharacter = { cardId ->
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterCharacterEdit(cardId))
+                        },
+                        onEditPersona = { personaId ->
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterPersonaEdit(personaId))
+                        },
+                        onEditLorebook = { bookId ->
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterLorebookEdit(bookId))
+                        },
+                        onOpenDefaultModels = {
+                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.DEFAULT_MODELS)
+                        },
+                        widePaneMode = theaterWidePane,
+                    )
+                }
                 AppTab.LIBRARY -> com.promenar.infinity.ui.library.LibraryScreen(
                     state = state,
                     layout = if (libraryTwoPane) {
@@ -644,14 +680,14 @@ private fun BettboxNavigationContent(
                 contentColor = contentColor,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = null,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     // 选中标签的文字随胶囊变宽一起展开，取消选中时先淡出再收起。
                     AnimatedVisibility(
@@ -662,7 +698,7 @@ private fun BettboxNavigationContent(
                             fadeOut(tween(InfinityMotion.DurationFadeOut)),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,

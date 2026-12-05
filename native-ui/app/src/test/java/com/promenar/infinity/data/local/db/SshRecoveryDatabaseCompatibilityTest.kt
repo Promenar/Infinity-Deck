@@ -82,13 +82,15 @@ class SshRecoveryDatabaseCompatibilityTest {
                 .allowMainThreadQueries().build().also { it.openHelper.writableDatabase }.close()
             val main = context.getDatabasePath("infinity_v2.db")
             SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READWRITE).use { sqlite ->
+                val currentVersion = sqlite.version
+                assertThat(currentVersion).isEqualTo(40)
                 sqlite.enableWriteAheadLogging()
                 sqlite.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { check(it.moveToFirst()) }
                 sqlite.version = 5
                 sqlite.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use {
                     check(it.moveToFirst() && it.getInt(0) == 0)
                 }
-                sqlite.version = 39
+                sqlite.version = currentVersion
                 RandomAccessFile(main, "r").use { file -> file.seek(60); assertThat(file.readInt()).isEqualTo(5) }
                 val before = sourceHashes(context)
                 assertThat(before.keys).contains("infinity_v2.db-wal")
@@ -104,12 +106,17 @@ class SshRecoveryDatabaseCompatibilityTest {
     }
 
     @Test
-    fun `WAL隔离副本的当前版本白名单包含完整v25至v39身份`() {
+    fun `WAL隔离副本的当前版本白名单包含完整v25至v40身份`() {
         val accepted = com.promenar.infinity.data.local.db.recovery.CURRENT_RECOVERY_SOURCE_IDENTITIES
-        val latest = com.promenar.infinity.data.local.db.recovery.CURRENT_V39_IDENTITY
-        assertThat(accepted).contains(39 to latest)
+        val current = com.promenar.infinity.data.local.db.recovery.CURRENT_V40_IDENTITY
+        val prior = com.promenar.infinity.data.local.db.recovery.CURRENT_V39_IDENTITY
+        assertThat(accepted).contains(40 to current)
+        assertThat(accepted).doesNotContain(40 to prior)
+        assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(40, current)).isTrue()
+        assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(40, prior)).isFalse()
+        assertThat(accepted).contains(39 to prior)
         assertThat(accepted).contains(38 to com.promenar.infinity.data.local.db.recovery.CURRENT_V38_IDENTITY)
-        assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(39, latest)).isTrue()
+        assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(39, prior)).isTrue()
         assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(39, "wrong-identity")).isFalse()
         assertThat(com.promenar.infinity.data.local.db.recovery.isTrustedCurrentRoomSchema(39,
             com.promenar.infinity.data.local.db.recovery.CURRENT_V38_IDENTITY)).isFalse()

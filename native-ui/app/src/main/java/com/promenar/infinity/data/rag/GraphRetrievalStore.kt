@@ -4,7 +4,10 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.promenar.infinity.data.local.db.KgIdentity
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.SINGLE_SESSION_PREDICATE
 import com.promenar.infinity.data.local.db.dao.ACTIVE_KG_EVIDENCE
+import com.promenar.infinity.data.local.db.dao.SINGLE_KG_EVIDENCE_SESSION
+import com.promenar.infinity.data.local.db.dao.SINGLE_VECTOR_DOMAIN
 import com.promenar.infinity.data.model.KgEdge
 import com.promenar.infinity.data.model.KgNode
 import com.promenar.infinity.data.model.KgPath
@@ -212,11 +215,11 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         val folderLiveDocs = "SELECT f.id FROM folder_tree f JOIN workspace_files w ON w.uuid=f.id WHERE w.in_recycle_bin=0 AND w.is_directory=0"
         val visibleDocs = when (documents) {
             null -> "$explicitLiveDocs UNION $folderLiveDocs UNION $liveFiles AND w.workspace_root_uuid IN " +
-                "(SELECT workspace_root_uuid FROM sessions WHERE id=(SELECT session_id FROM ctx)" +
-                (if (scope.globalKnowledge) " OR agent_id='__system__'" else "") + ")"
+                "(SELECT workspace_root_uuid FROM sessions WHERE $SINGLE_SESSION_PREDICATE AND (id=(SELECT session_id FROM ctx)" +
+                (if (scope.globalKnowledge) " OR agent_id='__system__'" else "") + "))"
             // 与向量检索一致：未登记到工作区的旧文档同样可见。
-            DocumentReach.All -> "$liveFiles UNION SELECT doc_id FROM kg_evidence WHERE doc_id IS NOT NULL AND doc_id NOT IN (SELECT uuid FROM workspace_files) " +
-                "UNION SELECT doc_id FROM vectors WHERE doc_id IS NOT NULL AND file_uuid IS NULL AND stale=0 AND doc_id NOT IN (SELECT uuid FROM workspace_files)"
+            DocumentReach.All -> "$liveFiles UNION SELECT p.doc_id FROM kg_evidence p WHERE p.doc_id IS NOT NULL AND p.doc_id NOT IN (SELECT uuid FROM workspace_files) AND $SINGLE_KG_EVIDENCE_SESSION " +
+                "UNION SELECT doc_id FROM vectors WHERE doc_id IS NOT NULL AND file_uuid IS NULL AND stale=0 AND doc_id NOT IN (SELECT uuid FROM workspace_files) AND $SINGLE_VECTOR_DOMAIN"
             is DocumentReach.Scoped -> "$explicitLiveDocs UNION $liveFiles AND w.workspace_root_uuid IN (${sqlList(documents.workspaceRootUuids)})"
         }
         val sql = "WITH RECURSIVE ctx(session_id,allow_conversation) AS (VALUES (?,?)), explicit_docs(id) AS ($values), " +

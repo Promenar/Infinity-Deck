@@ -5,13 +5,35 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.promenar.infinity.data.local.db.NON_SINGLE_SESSION_IDS
 import kotlinx.coroutines.flow.Flow
 import com.promenar.infinity.data.local.db.entity.KgEvidenceEntity
 import com.promenar.infinity.data.local.db.entity.KgJitCacheSourceEntity
 
+internal const val SINGLE_KG_EVIDENCE_SESSION = """
+    ((p.session_id IS NULL OR p.session_id NOT IN ($NON_SINGLE_SESSION_IDS))
+        AND NOT EXISTS (SELECT 1 FROM messages story_message
+            WHERE story_message.id = p.message_id AND story_message.session_id IN ($NON_SINGLE_SESSION_IDS)))
+"""
+
 // 已知工作区文档必须存活且版本相符；legacy 没有版本时按来源存活状态读取；
 // 会话图谱抽取的证据要求所属助手消息仍存在，删除聊天记录即不可见，撤销后恢复。
-internal const val ACTIVE_KG_EVIDENCE = "((p.message_id IS NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.id = p.message_id)) AND (p.doc_id IS NULL OR NOT EXISTS (SELECT 1 FROM workspace_files discarded WHERE discarded.uuid = p.doc_id AND (discarded.in_recycle_bin != 0 OR discarded.is_directory != 0))) AND (p.workspace_document = 0 OR EXISTS (SELECT 1 FROM workspace_files w WHERE w.uuid = p.doc_id AND w.in_recycle_bin = 0 AND (p.content_hash = '' OR p.content_hash = w.hash))) AND (p.source_type != 'jit' OR NOT EXISTS (SELECT 1 FROM kg_evidence dependency WHERE dependency.source_type = 'jit' AND dependency.task_id = p.task_id AND dependency.workspace_document = 1 AND NOT EXISTS (SELECT 1 FROM workspace_files input WHERE input.uuid = dependency.doc_id AND input.in_recycle_bin = 0 AND (dependency.content_hash = '' OR input.hash = dependency.content_hash)))))"
+internal const val ACTIVE_KG_EVIDENCE = """
+    ($SINGLE_KG_EVIDENCE_SESSION
+        AND (p.message_id IS NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.id = p.message_id))
+        AND (p.doc_id IS NULL OR NOT EXISTS (SELECT 1 FROM workspace_files discarded
+            WHERE discarded.uuid = p.doc_id AND (discarded.in_recycle_bin != 0 OR discarded.is_directory != 0)))
+        AND (p.workspace_document = 0 OR EXISTS (SELECT 1 FROM workspace_files w
+            WHERE w.uuid = p.doc_id AND w.in_recycle_bin = 0 AND (p.content_hash = '' OR p.content_hash = w.hash)))
+        AND (p.source_type != 'jit' OR NOT EXISTS (SELECT 1 FROM kg_evidence dependency
+            WHERE dependency.source_type = 'jit' AND dependency.task_id = p.task_id
+            AND (dependency.session_id IN ($NON_SINGLE_SESSION_IDS)
+                OR EXISTS (SELECT 1 FROM messages story_message
+                    WHERE story_message.id = dependency.message_id AND story_message.session_id IN ($NON_SINGLE_SESSION_IDS))
+                OR (dependency.workspace_document = 1 AND NOT EXISTS (SELECT 1 FROM workspace_files input
+                    WHERE input.uuid = dependency.doc_id AND input.in_recycle_bin = 0
+                    AND (dependency.content_hash = '' OR input.hash = dependency.content_hash)))))))
+"""
 
 @Dao
 interface KgEvidenceDao {
