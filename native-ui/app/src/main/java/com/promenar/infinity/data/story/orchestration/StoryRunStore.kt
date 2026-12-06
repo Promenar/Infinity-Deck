@@ -6,7 +6,10 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
+import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyId
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.state.StoryFieldAcl
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
@@ -65,14 +68,16 @@ internal class StoryRunStore(
         }
     }
 
-    fun scopeFromParent(scope: StoryScope, parentId: String?): StoryScope {
+    suspend fun scopeFromParent(scope: StoryScope, parentId: String?): StoryScope {
         if (parentId == scope.activeHeadMessageId) return scope
         val size = parentId?.let {
             checkNotNull(scope.chainOrder[it]) { "重说基点须属于活跃分支" } + 1
         } ?: 0
         // 保留真实活跃头及其修订供 requireCurrent 校验，只把父节点前缀交给投影器。
-        return StoryScope(scope.room, scope.activeChain.take(size), scope.participants.values.toList(),
-            scope.viewer, scope.speaker, scope.outputAudience, scope.access)
+        val chain = scope.activeChain.take(size)
+        val cast = castForBranch(scope.sessionId, chain, scope.participants.values.toList())
+        return StoryScope(scope.room, chain, cast, scope.viewer, scope.speaker, scope.outputAudience,
+            scope.access, storedParticipants = scope.storedParticipants)
     }
 
     suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope =
@@ -86,7 +91,7 @@ internal class StoryRunStore(
 
     private suspend fun verifyScope(scope: StoryScope, replacement: MessageEntity?) {
         access.requireCurrent(scope, verifyHistory = true)
-        check(rooms.getParticipants(scope.sessionId).associateBy { it.id } == scope.participants) {
+        check(rooms.getParticipants(scope.sessionId).associateBy { it.id } == scope.storedParticipants) {
             "剧场席位或授权已变化"
         }
         if (replacement != null) {
@@ -127,9 +132,18 @@ internal class StoryRunStore(
                 Json.encodeToString(buffer.board), message.createdAt,
             ))
         }
-        val next = moveHead(room, message)
+        if (replacement != null && scope != null) {
+            saveBranchCast(scope.storedParticipants, scope.participants.values, message.createdAt)
+        }
+        val changes = buffer?.presenceChanges.orEmpty()
+        val nextRoom = if (changes.isEmpty()) room else {
+            applyPresenceChanges(message, actor, changes)
+            room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
+        }
+        val next = moveHead(nextRoom, message)
         persisted.copy(
-            expectedHeadRevision = next.headRevision, committedSteps = persisted.committedSteps + 1,
+            expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,
+            committedSteps = persisted.committedSteps + 1,
             updatedAt = next.updatedAt,
         ).also {
             check(rooms.updateRun(it) == 1)
@@ -137,20 +151,78 @@ internal class StoryRunStore(
         }
     }
 
+    private suspend fun applyPresenceChanges(
+        message: MessageEntity, actor: SessionParticipantEntity?, changes: List<StoryPendingPresenceChange>,
+    ) {
+        val cast = rooms.getParticipants(message.sessionId)
+        check(message.visibleToJson == null && message.storyAuthorKind == "GM" &&
+            actor != null && presentGm(cast)?.id == actor.id && message.storyParticipantId == actor.id) {
+            "只有在场主持人可以在公开阶段更新席位"
+        }
+        val byId = cast.associateBy { it.id }
+        changes.forEach { change ->
+            val seat = checkNotNull(byId[change.participantId]) { "目标席位不存在" }
+            val old = seat.snapshot()
+            check(seat.kind == "CHARACTER" && !old.retired && change.note.length <= 160) { "目标席位或暂离备注无效" }
+            val note = change.note.takeUnless { change.present }.orEmpty()
+            val eventId = storyId()
+            val next = old.copy(
+                absenceNote = note,
+                absenceUpdatedBy = if (change.present) null else "GM",
+                presenceBaseline = old.presenceBaseline ?: StoryPresenceBaseline(
+                    seat.presence == "PRESENT", old.absenceNote, old.absenceUpdatedBy,
+                ),
+                presenceNoteArtifactId = eventId.takeUnless { change.present },
+            )
+            rooms.saveParticipant(seat.copy(
+                presence = if (change.present) "PRESENT" else "ABSENT",
+                characterSnapshotJson = storySnapshotJson.encodeToString(next),
+                updatedAt = message.createdAt,
+            ))
+            val event = StoryPresenceEvent(seat.id, seat.displayName, change.present, note, actor.displayName)
+            artifacts.insertArtifact(StoryArtifactEntity(
+                id = eventId, sessionId = message.sessionId, anchorMessageId = message.id,
+                kind = "PRESENCE_EVENT", scopeKey = "PUBLIC", itemKey = "presence:${seat.id}",
+                payloadJson = event.encodeForBranch(old.presenceRevision), createdAt = message.createdAt,
+            ))
+        }
+    }
+
     suspend fun switchHead(sessionId: String, targetId: String): StoryRoomEntity = db.withTransaction {
         val room = room(sessionId)
         val target = requireNotNull(rooms.getMessage(sessionId, targetId)) { "分支消息须属于当前房间" }
-        validateAncestry(target)
+        val chain = ancestry(target)
+        val cast = rooms.getParticipants(sessionId)
+        val projected = castForBranch(sessionId, chain, cast)
+        saveBranchCast(cast.associateBy { it.id }, projected, clock())
         moveHead(room, target)
     }
 
-    private suspend fun validateAncestry(target: MessageEntity) {
+    private suspend fun ancestry(target: MessageEntity): List<MessageEntity> {
+        val chain = mutableListOf(target)
         val visited = mutableSetOf(target.id)
         var parent = target.parentMessageId
         while (parent != null) {
             require(visited.add(parent)) { "剧场分支存在循环" }
-            parent = requireNotNull(rooms.getMessage(target.sessionId, parent)) { "剧场分支缺失祖先" }.parentMessageId
+            val previous = requireNotNull(rooms.getMessage(target.sessionId, parent)) { "剧场分支缺失祖先" }
+            chain += previous
+            parent = previous.parentMessageId
         }
+        return chain.asReversed()
+    }
+
+    private suspend fun castForBranch(
+        sessionId: String, chain: List<MessageEntity>, cast: List<SessionParticipantEntity>,
+    ): List<SessionParticipantEntity> {
+        if (cast.none { it.snapshot().presenceBaseline != null }) return cast
+        val history = StoryPresenceHistory(chain, artifacts.getArtifacts(sessionId, "PRESENCE_EVENT"))
+        return cast.map { history.projectSeat(it, chain.lastOrNull()?.id) }
+    }
+
+    private suspend fun saveBranchCast(
+        current: Map<String, SessionParticipantEntity>, projected: Collection<SessionParticipantEntity>, updatedAt: Long,
+    ) {
+        projected.filter { it != current[it.id] }.forEach { rooms.saveParticipant(it.copy(updatedAt = updatedAt)) }
     }
 
     suspend fun applyManualBoard(sessionId: String, envelope: StoryStateBoardEnvelope): StoryStateBoardVersionEntity =

@@ -21,6 +21,44 @@ class StoryToolBridgeTest {
         gmPresent: Boolean = true, self: Boolean = false, audience: List<String>? = null) =
         StoryToolContext(actor, if (gmPresent) listOf(a, b, gm) else listOf(a, b), audience, self)
 
+    @Test fun publicPresentGmCanChangeOnlyActiveCharacterSeats() {
+        val pending = StoryToolBuffer(initial)
+        fun change(ctx: StoryToolContext, args: String) =
+            bridge.execute(ctx, pending, ProtocolToolCall("presence", "set_actor_presence", args))
+        val valid = """{"participant_id":"${a.id}","presence":"ABSENT","note":"赴港"}"""
+        assertFalse(change(context(a), valid).ok)
+        assertFalse(change(context(gm, gmPresent = false), valid).ok)
+        assertFalse(change(context(gm, audience = listOf("GM")), valid).ok)
+        assertFalse(change(context(gm), valid.replace(a.id, gm.id)).ok)
+        assertFalse(change(context(gm), valid.replace(a.id, "missing")).ok)
+        assertFalse(change(context(gm), valid.replace("ABSENT", "UNKNOWN")).ok)
+        assertFalse(change(context(gm), valid.replace("赴港", "去".repeat(161))).ok)
+        assertFalse(change(context(gm), """{"participant_id":"${a.id}","presence":"ABSENT","secret":true}""").ok)
+        assertTrue(change(context(gm), valid).ok)
+        assertEquals("赴港", pending.presenceChanges.single().note)
+        assertTrue(change(context(gm), valid.replace("ABSENT", "PRESENT")).ok)
+        assertEquals("", pending.presenceChanges.single().note)
+        assertTrue(pending.presenceChanges.single().present)
+    }
+
+    @Test fun nextSpeakerPlanUsesPresenceChangesFromTheSameTurn() {
+        val ctx = context(gm).copy(gmRelay = true, remainingReplies = 2)
+        fun change(buffer: StoryToolBuffer, value: String) = bridge.execute(ctx, buffer, ProtocolToolCall(
+            "presence", "set_actor_presence", """{"participant_id":"${a.id}","presence":"$value"}""",
+        ))
+        fun plan(buffer: StoryToolBuffer) = bridge.execute(ctx, buffer, ProtocolToolCall(
+            "plan", "propose_next_speakers", """{"steps":[{"participant_id":"${a.id}","audience":"PUBLIC"}]}""",
+        ))
+        val absent = StoryToolBuffer(initial)
+        assertTrue(change(absent, "ABSENT").ok)
+        assertFalse(plan(absent).ok)
+        val returned = StoryToolBuffer(initial)
+        assertTrue(change(returned, "ABSENT").ok)
+        assertTrue(change(returned, "PRESENT").ok)
+        assertTrue(plan(returned).ok)
+        assertEquals(listOf(StorySpeakerStep(a.id)), returned.plan)
+    }
+
     @Test fun secretDiceRequiresGmOnlyStageAndCannotBeAuthorizedByArguments() {
         val pending = StoryToolBuffer(initial)
         val args = """{"expression":"1d20","dc":5}"""

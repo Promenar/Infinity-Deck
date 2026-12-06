@@ -25,13 +25,12 @@ class StoryRoomManager(
         require(draft.lorebookIds.distinct().size == draft.lorebookIds.size) { "房间世界书不能重复绑定" }
         val id = storyId()
         val now = clock()
-        val player = if (draft.playerPersonaId == null) catalog.getDefaultPersona()
-        else requireNotNull(catalog.getPersona(draft.playerPersonaId)) { "玩家人设不存在" }
+        val player = resolvePersona(draft.playerPersonaId)
         val participants = draft.participants.mapIndexed { index, actor -> participant(id, storyId(), index, actor, now) }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
         val room = StoryRoomEntity(
             id, player?.id, player?.avatarPath,
-            storySnapshotJson.encodeToString(StoryPlayerSnapshot(player?.name ?: "玩家", player?.description.orEmpty(), player?.secretNotes.orEmpty())),
+            storySnapshotJson.encodeToString(player.toSnapshot()),
             draft.perspective.name, spoilerLocked = draft.spoilerLocked,
             schedulingMode = draft.scheduling.name, maxAutoReplies = draft.maxAutoReplies,
             allowBackstageActions = draft.allowBackstageActions, allowSelfStateWrite = draft.allowSelfStateWrite,
@@ -41,6 +40,7 @@ class StoryRoomManager(
         val opening = draft.opening?.takeIf(String::isNotBlank)
         rooms.createRoom(SessionEntity(
             id, THEATER_SENTINEL_AGENT_ID, draft.title, lastMessage = opening,
+            modelId = draft.modelId?.takeIf(String::isNotBlank),
             createdAt = now, updatedAt = now, sessionMode = THEATER_SESSION_MODE,
         ), room)
         participants.forEach { rooms.saveParticipant(it) }
@@ -76,44 +76,192 @@ class StoryRoomManager(
     }
 
     suspend fun editParticipant(sessionId: String, id: String, actor: StoryParticipantDraft): SessionParticipantEntity =
-        changeParticipant(sessionId, id) { previous ->
+        changeParticipant(sessionId, id) { _, previous ->
             require(actor.kind.name == previous.kind) { "席位类型不可修改" }
             require(actor.characterCardId == null || actor.characterCardId == previous.characterCardId) { "席位来源角色卡不可修改" }
             require(actor.sourceAgentId == null || actor.sourceAgentId == previous.sourceAgentId) { "席位来源智能体不可修改" }
             require(actor.name.isNotBlank())
+            val oldSnapshot = previous.snapshot()
             previous.copy(
                 displayName = actor.name, avatarPath = actor.avatarPath,
-                characterSnapshotJson = storySnapshotJson.encodeToString(actor.snapshot()),
+                characterSnapshotJson = storySnapshotJson.encodeToString(actor.snapshot().copy(
+                    absenceNote = oldSnapshot.absenceNote, absenceUpdatedBy = oldSnapshot.absenceUpdatedBy,
+                    presenceRevision = oldSnapshot.presenceRevision, presenceBaseline = oldSnapshot.presenceBaseline,
+                    presenceNoteArtifactId = oldSnapshot.presenceNoteArtifactId,
+                )),
                 secretNotes = actor.secretNotes, promptOverride = actor.prompt,
                 modelId = actor.modelId, samplingJson = actor.samplingJson, speechModelId = actor.speechModelId, voiceId = actor.voiceId,
             )
         }
 
-    suspend fun setParticipantPresence(sessionId: String, id: String, present: Boolean): SessionParticipantEntity =
-        changeParticipant(sessionId, id) { it.copy(presence = if (present) "PRESENT" else "ABSENT") }
+    suspend fun updateParticipantInRoom(
+        sessionId: String,
+        participantId: String,
+        patch: StoryParticipantPatch,
+        writeBackToLibrary: Boolean = false,
+    ): SessionParticipantEntity = db.withTransaction {
+        val displayName = patch.displayName?.trim()
+        require(displayName == null || displayName.isNotEmpty()) { "席位名称不能为空" }
+        val updated = changeParticipant(sessionId, participantId) { room, previous ->
+            val old = previous.snapshot()
+            val edited = old.copy(
+                description = patch.description ?: old.description,
+                personality = patch.personality ?: old.personality,
+                scenario = patch.scenario ?: old.scenario,
+                messageExamples = patch.messageExamples ?: old.messageExamples,
+                postHistoryInstructions = patch.postHistoryInstructions ?: old.postHistoryInstructions,
+                systemPrompt = patch.systemPrompt ?: old.systemPrompt,
+            )
+            val presence = when (patch.present) {
+                true -> "PRESENT"
+                false -> {
+                    require(previous.kind != "GM") { "主持人（GM）席位不可设为暂离" }
+                    require(patch.absenceUpdatedBy in setOf("USER", "GM")) { "暂离操作者无效" }
+                    "ABSENT"
+                }
+                null -> previous.presence
+            }
+            val changesAbsence = patch.present != null || (presence == "ABSENT" && patch.absenceNote != null)
+            val snapshot = if (changesAbsence) {
+                val note = if (presence == "PRESENT") "" else (patch.absenceNote ?: old.absenceNote).trim().take(160)
+                val updatedBy = when (patch.present) {
+                    true -> null
+                    false -> patch.absenceUpdatedBy
+                    null -> old.absenceUpdatedBy
+                }
+                val inheritedNote = old.presenceNoteArtifactId.takeIf {
+                    previous.presence == "ABSENT" && presence == "ABSENT" &&
+                        note == old.absenceNote.trim().take(160)
+                }
+                edited.copy(
+                    absenceNote = note,
+                    absenceUpdatedBy = updatedBy,
+                    // 手动设置的在场状态对全房生效，沿用或原样提交的 GM 备注仍关联原分支。
+                    presenceRevision = Math.addExact(room.policyRevision, 1),
+                    presenceBaseline = inheritedNote?.let {
+                        StoryPresenceBaseline(false, old.presenceBaseline?.note.orEmpty(), updatedBy, it)
+                    },
+                    presenceNoteArtifactId = inheritedNote,
+                )
+            } else edited
+            previous.copy(
+                displayName = displayName ?: previous.displayName,
+                characterSnapshotJson = if (snapshot == old) previous.characterSnapshotJson else storySnapshotJson.encodeToString(snapshot),
+                secretNotes = patch.secretNotes ?: previous.secretNotes,
+                promptOverride = patch.systemPrompt ?: previous.promptOverride,
+                modelId = if (patch.updateModelId) patch.modelId?.takeIf(String::isNotBlank) else previous.modelId,
+                speechModelId = if (patch.updateSpeechModelId) patch.speechModelId?.takeIf(String::isNotBlank) else previous.speechModelId,
+                voiceId = if (patch.updateVoiceId) patch.voiceId?.takeIf(String::isNotBlank) else previous.voiceId,
+                presence = presence,
+            )
+        }
+        if (writeBackToLibrary) {
+            updated.characterCardId?.let { catalog.getCharacter(it) }?.let { card ->
+                val next = card.copy(
+                    name = displayName ?: card.name,
+                    description = patch.description ?: card.description,
+                    personality = patch.personality ?: card.personality,
+                    scenario = patch.scenario ?: card.scenario,
+                    messageExamples = patch.messageExamples ?: card.messageExamples,
+                    postHistoryInstructions = patch.postHistoryInstructions ?: card.postHistoryInstructions,
+                    systemPrompt = patch.systemPrompt ?: card.systemPrompt,
+                    secretNotes = patch.secretNotes ?: card.secretNotes,
+                    modelId = if (patch.updateModelId) updated.modelId else card.modelId,
+                    speechModelId = if (patch.updateSpeechModelId) updated.speechModelId else card.speechModelId,
+                    voiceId = if (patch.updateVoiceId) updated.voiceId else card.voiceId,
+                )
+                if (next != card) catalog.saveCharacter(next)
+            }
+        }
+        updated
+    }
 
-    /** 保留离开的席位行用于历史归因和 ACL，移除后的席位不能重新入场。 */
+    suspend fun setParticipantPresence(
+        sessionId: String,
+        id: String,
+        present: Boolean,
+        note: String = "",
+        updatedBy: String = "USER",
+    ): SessionParticipantEntity = updateParticipantInRoom(
+        sessionId, id, StoryParticipantPatch(present = present, absenceNote = note, absenceUpdatedBy = updatedBy),
+    )
+
+    /** 保留已移除席位的行，用于历史归因与访问控制。 */
     suspend fun removeParticipant(sessionId: String, id: String): SessionParticipantEntity =
-        changeParticipant(sessionId, id) {
-            it.copy(presence = "ABSENT", characterSnapshotJson = storySnapshotJson.encodeToString(it.snapshot().copy(retired = true)))
+        changeParticipant(sessionId, id) { _, previous ->
+            require(!hasStartedStoryTurns(rooms.getMessages(sessionId))) {
+                "剧情已展开，不能移除已有演员；可将角色设为暂离"
+            }
+            previous.copy(presence = "ABSENT",
+                characterSnapshotJson = storySnapshotJson.encodeToString(previous.snapshot().copy(retired = true)))
         }
 
     private suspend fun changeParticipant(
-        sessionId: String, id: String, change: (SessionParticipantEntity) -> SessionParticipantEntity,
+        sessionId: String,
+        id: String,
+        change: suspend (StoryRoomEntity, SessionParticipantEntity) -> SessionParticipantEntity,
     ): SessionParticipantEntity = db.withTransaction {
         val room = requireRoom(sessionId)
         val cast = getCast(sessionId)
-        val old = cast.first { it.id == id }
-        val next = change(old)
+        val old = requireNotNull(cast.find { it.id == id }) { "席位不存在或已移除" }
+        val next = change(room, old)
+        val remaining = cast.map { if (it.id == id) next else it }.filterNot { it.snapshot().retired }
+        validateCast(remaining, room.scheduling(), room.maxAutoReplies)
         if (next == old) return@withTransaction old
         val now = clock()
         val updated = next.copy(updatedAt = now)
-        val remaining = cast.map { if (it.id == id) updated else it }.filterNot { it.snapshot().retired }
-        validateCast(remaining, room.scheduling(), room.maxAutoReplies)
         rooms.saveParticipant(updated)
-        rooms.updateRoom(room.withPolicyChange(now))
+        savePolicyChange(room, now)
         updated
     }
+
+    suspend fun updateRoomModel(sessionId: String, modelId: String?): StoryRoomEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        val now = clock()
+        check(rooms.updateSessionModel(sessionId, modelId?.takeIf(String::isNotBlank), now) == 1)
+        savePolicyChange(room, now)
+    }
+
+    suspend fun switchRoomPlayerPersona(sessionId: String, personaId: String?): StoryRoomEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        val persona = resolvePersona(personaId)
+        savePolicyChange(room.copy(
+            sourcePlayerPersonaId = persona?.id,
+            playerAvatarPath = persona?.avatarPath,
+            playerSnapshotJson = storySnapshotJson.encodeToString(persona.toSnapshot()),
+        ), clock())
+    }
+
+    suspend fun updateRoomPlayerPersona(
+        sessionId: String,
+        name: String,
+        description: String,
+        secretNotes: String? = null,
+        writeBackToLibrary: Boolean = false,
+    ): StoryRoomEntity = db.withTransaction {
+        require(name.isNotBlank()) { "玩家人设名称不能为空" }
+        val room = requireRoom(sessionId)
+        val old = room.playerSnapshot()
+        val snapshot = old.copy(name = name, description = description, secretNotes = secretNotes ?: old.secretNotes)
+        if (writeBackToLibrary) {
+            room.sourcePlayerPersonaId?.let { catalog.getPersona(it) }?.let { persona ->
+                catalog.savePersona(persona.copy(
+                    name = name, description = description, secretNotes = secretNotes ?: persona.secretNotes,
+                ))
+            }
+        }
+        savePolicyChange(room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot)), clock())
+    }
+
+    private suspend fun resolvePersona(personaId: String?) = if (personaId == null) catalog.getDefaultPersona()
+    else requireNotNull(catalog.getPersona(personaId)) { "玩家人设不存在" }
+
+    private fun PlayerPersonaEntity?.toSnapshot() = StoryPlayerSnapshot(
+        this?.name ?: "玩家", this?.description.orEmpty(), this?.secretNotes.orEmpty(),
+    )
+
+    private suspend fun savePolicyChange(room: StoryRoomEntity, now: Long): StoryRoomEntity =
+        room.withPolicyChange(now).also { check(rooms.updateRoom(it) == 1) }
 
     suspend fun updateSettings(
         sessionId: String,
@@ -160,7 +308,7 @@ class StoryRoomManager(
     ): StoryRoomEntity = db.withTransaction {
         val room = requireRoom(sessionId)
         val next = change(room)
-        if (next == room) room else next.withPolicyChange(clock()).also { rooms.updateRoom(it) }
+        if (next == room) room else savePolicyChange(next, clock())
     }
 
     suspend fun deleteRoom(sessionId: String): Int = db.withTransaction {
@@ -187,6 +335,7 @@ class StoryRoomManager(
 
     private fun validateCast(cast: List<SessionParticipantEntity>, scheduling: StoryScheduling, maxAutoReplies: Int) {
         require(cast.size in 1..12) { "剧场须有 1 至 12 名演员" }
+        require(cast.any { it.presence == "PRESENT" }) { "剧场至少需保留 1 名在场演员" }
         require(maxAutoReplies in 1..8) { "自动接力上限须为 1 至 8" }
         val gmCount = cast.count { it.kind == "GM" && it.presence == "PRESENT" }
         require(gmCount <= 1) { "剧场最多有一名在场 GM" }

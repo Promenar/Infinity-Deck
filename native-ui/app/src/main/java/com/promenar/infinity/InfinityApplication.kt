@@ -43,6 +43,7 @@ import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
 import com.promenar.infinity.data.backup.BackupRuntime
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -2579,6 +2580,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val storyCatalogRepository: StoryCatalogRepository by lazy {
         StoryCatalogRepository(database, File(filesDir, "avatars"))
     }
+    val storyDefaultModelStore: StoryDefaultModelStore by lazy {
+        StoryDefaultModelStore(getSharedPreferences("infinity_settings", MODE_PRIVATE))
+    }
     val storyRoomManager: StoryRoomManager by lazy { StoryRoomManager(database, storyCatalogRepository) }
     val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }
     val storyRetrievalService: StoryRetrievalService by lazy { StoryRetrievalService(database) }
@@ -2594,6 +2598,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 defaultModelId = {
                     val manager = ProviderManager.getInstance()
                     resolveStoryDefaultChatModelId(
+                        theaterDefaultModelId = storyDefaultModelStore.current().chatModelId,
                         legacyModelId = getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null),
                         summaryModelId = manager.summaryModelId.value,
                         mainConfiguredModelId = manager::getMainConfiguredModelId,
@@ -2620,7 +2625,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
     val storyRoomSnapshotService: StoryRoomSnapshotService by lazy {
-        StoryRoomSnapshotService(database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState)
+        StoryRoomSnapshotService(
+            database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState, storyDefaultModelStore.state,
+        )
     }
 
     private var _unifiedLlmClient: com.promenar.infinity.data.remote.UnifiedLlmClient? = null

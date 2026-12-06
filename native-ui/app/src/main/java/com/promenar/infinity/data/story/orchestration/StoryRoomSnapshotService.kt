@@ -27,6 +27,19 @@ data class StoryRoomOverviewItem(
     val updatedAt: Long,
     val schedulingMode: String = "MANUAL",
     val hasGuestAgent: Boolean = false,
+    val lorebooks: List<StoryRoomLorebookInfo> = emptyList(),
+    val presentCount: Int = participants.size,
+    val absentCount: Int = 0,
+    val roomModelId: String? = null,
+)
+
+data class StoryRoomLorebookInfo(
+    val bindingId: String,
+    val sourceLorebookId: String?,
+    val title: String,
+    val entryCount: Int = 0,
+    val bindingRevision: Long = 1L,
+    val sourceExists: Boolean = false,
 )
 
 data class StoryParticipantPreview(
@@ -56,6 +69,7 @@ sealed interface StoryTimelineItem {
         val siblingMessageIds: List<String>,
         val canReroll: Boolean,
         val hiddenDiceCount: Int = 0,
+        val presenceEvents: List<StoryPresenceEvent> = emptyList(),
     ) : StoryTimelineItem
 
     data class HiddenPrivateEvent(
@@ -73,6 +87,8 @@ data class StoryRoomSnapshot(
     val timeline: List<StoryTimelineItem>,
     val stateBoard: StoryProjectedStateBoard,
     val graph: StoryGraphProjection,
+    val hasStoryTurns: Boolean = false,
+    val lorebookInfos: List<StoryRoomLorebookInfo> = emptyList(),
 )
 
 class StoryRoomSnapshotService(
@@ -80,13 +96,17 @@ class StoryRoomSnapshotService(
     private val access: StoryAccessPolicy = StoryAccessPolicy(db),
     private val graph: StoryGraphService = StoryGraphService(db),
     private val liveState: Flow<StoryOrchestratorLiveState> = flowOf(StoryOrchestratorLiveState()),
+    private val defaultModels: Flow<StoryDefaultModels> = flowOf(StoryDefaultModels()),
 ) {
     private val rooms = db.storyRoomDao()
+    private val lorebookDao = db.lorebookDao()
     private val artifacts = db.storyArtifactDao()
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
 
     fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
-        db.invalidationTracker.createFlow("story_rooms", "sessions", "session_participants", "messages")
+        db.invalidationTracker.createFlow(
+            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
+        )
             .map {
                 db.withTransaction {
                     // 单一失效信号触发整份事务快照，避免合并多个异步表值时混入上一次授权。
@@ -97,7 +117,9 @@ class StoryRoomSnapshotService(
                             StoryReader.Director
                         } else StoryReader.Player
                         val scope = access.openScope(session.id, viewer, StoryReader.Player)
-                        val availableCast = scope.participants.values.filter { it.isAvailable() }
+                        val cast = scope.participants.values.filterNot { it.snapshot().retired }
+                        val availableCast = cast.filter { it.presence == "PRESENT" }
+                        val bindings = rooms.getLorebookBindings(session.id).mapNotNull { it.forViewer(scope) }
                         StoryRoomOverviewItem(session.id, session.title, availableCast
                             .map { actor ->
                                 val snapshot = actor.snapshot()
@@ -106,16 +128,21 @@ class StoryRoomSnapshotService(
                             }, room.perspectiveMode, room.spoilerLocked && !room.allowsDirector(),
                             visiblePreview(scope)?.take(180), maxOf(room.updatedAt, session.updatedAt),
                             schedulingMode = room.schedulingMode,
-                            hasGuestAgent = availableCast.any { it.sourceAgentId != null })
+                            hasGuestAgent = availableCast.any { it.sourceAgentId != null },
+                            lorebooks = bindings.mapNotNull { it.info() },
+                            presentCount = availableCast.size,
+                            absentCount = cast.count { it.presence == "ABSENT" },
+                            roomModelId = session.modelId?.takeIf(String::isNotBlank),
+                        )
                     }
                 }
             }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun observeRoomSnapshot(sessionId: String, viewer: StoryReader): Flow<StoryRoomSnapshot?> =
         db.invalidationTracker.createFlow(
-            "story_rooms", "sessions", "session_participants", "session_lorebooks", "messages",
+            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
             "story_turn_commits", "story_dice_rolls", "story_state_board_versions", "story_artifacts", "story_artifact_sources",
-        ).map {
+        ).combine(defaultModels.map { it.speechModelId }.distinctUntilChanged()) { _, theaterSpeechModelId ->
             db.withTransaction {
                 val scope = viewerScope(sessionId, viewer) ?: return@withTransaction null
                 val session = rooms.getSession(sessionId) ?: return@withTransaction null
@@ -124,17 +151,29 @@ class StoryRoomSnapshotService(
                     .mapTo(hashSetOf()) { it.id }
                 val siblings = all.groupBy { it.parentMessageId }
                 val rolls = artifacts.getAllDiceRolls(sessionId).groupBy { it.anchorMessageId }
+                val presenceArtifacts = artifacts.getArtifacts(sessionId, "PRESENCE_EVENT")
+                val presenceHistory = StoryPresenceHistory(scope.activeChain, presenceArtifacts)
+                val presenceEvents = presenceArtifacts.filter {
+                    it.anchorMessageId in scope.activeAncestorIds && scope.access.isVisibleToReader(it.visibleToJson, viewer)
+                }.groupBy({ it.anchorMessageId }, { it.decodePresenceEvent() })
                 val timeline = scope.activeChain.filter { it.content.isNotBlank() }.mapNotNull { message ->
-                    timelineItem(scope, message, visibleIds, siblings[message.parentMessageId].orEmpty(), rolls[message.id].orEmpty())
+                    timelineItem(
+                        scope, message, visibleIds, siblings[message.parentMessageId].orEmpty(), rolls[message.id].orEmpty(),
+                        presenceEvents[message.id].orEmpty().filterNotNull().sortedBy { it.participantId },
+                        presenceHistory, theaterSpeechModelId,
+                    )
                 }
                 val presentedRoom = if (viewer == StoryReader.Director) scope.room else scope.room.copy(
                     activeHeadMessageId = scope.room.activeHeadMessageId?.takeIf(visibleIds::contains),
                     playerSnapshotJson = storySnapshotJson.encodeToString(scope.room.playerSnapshot().copy(secretNotes = "")),
                 )
+                val bindings = rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) }
                 StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
-                    scope.participants.values.map { it.forViewer(viewer) },
-                    rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) },
-                    timeline, projectBoard(scope), projectGraph(scope))
+                    scope.participants.values.map { it.forViewer(viewer) }, bindings,
+                    timeline, projectBoard(scope), projectGraph(scope),
+                    hasStoryTurns = hasStartedStoryTurns(all),
+                    lorebookInfos = bindings.mapNotNull { it.info() },
+                )
             }
         }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
@@ -183,6 +222,7 @@ class StoryRoomSnapshotService(
     private suspend fun timelineItem(
         scope: StoryScope, message: MessageEntity, visibleIds: Set<String>,
         siblings: List<MessageEntity>, rolls: List<StoryDiceRollEntity>,
+        presenceEvents: List<StoryPresenceEvent>, presenceHistory: StoryPresenceHistory, theaterSpeechModelId: String?,
     ): StoryTimelineItem? {
         val author = scope.authorDisplayName(message)
         val audience = try {
@@ -203,15 +243,20 @@ class StoryRoomSnapshotService(
         val snapshot = actor?.snapshot()
         val commit = artifacts.getTurnCommit(scope.sessionId, message.id)
         val dice = projectedDice.mapNotNull { (it as? StoryDiceUi.Visible)?.roll }
+        val speechModelId = commit?.speechModelId?.takeIf(String::isNotBlank)
+            ?: theaterSpeechModelId?.takeIf(String::isNotBlank)
+        val speechOverride = if (speechModelId != null || commit?.voiceId != null) {
+            StorySpeechOverride(speechModelId, commit?.voiceId)
+        } else null
         return StoryTimelineItem.Visible(
             message.id, message.parentMessageId?.takeIf(visibleIds::contains), requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
             snapshot?.avatarIcon, snapshot?.avatarColor, message.content, names, message.createdAt,
-            dice, commit?.takeIf { it.speechModelId != null || it.voiceId != null }
-                ?.let { StorySpeechOverride(it.speechModelId, it.voiceId) },
+            dice, speechOverride,
             siblings.filter { it.id != message.id && it.content.isNotBlank() && it.id in visibleIds }.map { it.id },
-            actor?.isAvailable() == true,
+            actor?.isAvailable() == true && presenceHistory.isAvailableAt(actor, message.parentMessageId),
             hiddenDiceCount = hiddenDiceCount,
+            presenceEvents = presenceEvents,
         )
     }
 
@@ -277,11 +322,19 @@ class StoryRoomSnapshotService(
 
     private fun SessionParticipantEntity.forViewer(viewer: StoryReader): SessionParticipantEntity {
         if (viewer == StoryReader.Director) return this
-        val display = snapshot()
-        return copy(secretNotes = "", promptOverride = null,
-            characterSnapshotJson = storySnapshotJson.encodeToString(StoryActorSnapshot(
-                avatarIcon = display.avatarIcon, avatarColor = display.avatarColor, retired = display.retired,
-            )))
+        val display = snapshot().copy(
+            systemPrompt = "", postHistoryInstructions = "", presenceRevision = 0, presenceBaseline = null,
+            presenceNoteArtifactId = null,
+        )
+        return copy(secretNotes = "", promptOverride = null, characterSnapshotJson = storySnapshotJson.encodeToString(display))
+    }
+
+    private suspend fun SessionLorebookEntity.info(): StoryRoomLorebookInfo? {
+        val book = runCatching { LorebookCodec.decode(bookSnapshotJson) }.getOrNull() ?: return null
+        return StoryRoomLorebookInfo(
+            id, sourceLorebookId, book.name?.takeIf(String::isNotBlank) ?: "未命名世界书",
+            book.entries.size, bindingRevision, sourceLorebookId?.let { lorebookDao.getById(it) } != null,
+        )
     }
 
     private val emptyJson = JsonObject(emptyMap())

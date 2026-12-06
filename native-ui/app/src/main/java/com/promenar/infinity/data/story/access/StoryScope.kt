@@ -29,6 +29,7 @@ class StoryScope internal constructor(
     val speaker: StoryReader,
     outputAudience: List<String>?,
     val access: StoryAccessPolicy.AudiencePolicy,
+    storedParticipants: Map<String, SessionParticipantEntity>? = null,
 ) {
     val sessionId: String get() = room.sessionId
     val activeHeadMessageId: String? get() = room.activeHeadMessageId
@@ -38,6 +39,7 @@ class StoryScope internal constructor(
     val activeAncestorIds: Set<String> = Collections.unmodifiableSet(chain.mapTo(linkedSetOf()) { it.id })
     val outputAudience: List<String>? = outputAudience?.let { Collections.unmodifiableList(it.toList()) }
     internal val participants = participants.associateBy { it.id }
+    internal val storedParticipants = storedParticipants ?: this.participants
     internal val messagesById = chain.associateBy { it.id }
     internal val chainOrder = chain.mapIndexed { index, message -> message.id to index }.toMap()
     internal val gmSeat = participants.singleOrNull { it.kind == "GM" && it.presence == "PRESENT" }

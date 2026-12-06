@@ -36,6 +36,169 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
 
+    @Test fun actorAndRouterUseRoomModelWithSeatAndTheaterOverrides() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("模型", listOf(
+            actor("甲").copy(modelId = "席位模型"), actor("乙"),
+        ), modelId = "房间模型", scheduling = StoryScheduling.NATURAL, maxAutoReplies = 1))
+        val id = room.sessionId
+        val (first, second) = rooms.getParticipants(id)
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        gateway.reply = { _, request ->
+            emit(StoryLlmEvent.ModelResolved(request.modelId ?: "剧场默认"))
+            finish("回应")
+        }
+        orchestrator.triggerActorTurn(id, first.id)
+        orchestrator.sendPlayerMessage(id, "继续")
+        manager.updateRoomModel(id, null)
+        orchestrator.triggerActorTurn(id, second.id)
+
+        assertEquals("席位模型", gateway.requests.first().modelId)
+        assertNull(gateway.requests.last().modelId)
+        assertEquals("房间模型", gateway.routerRequests.single().modelId)
+        assertEquals("席位模型", rooms.getMessages(id).first { it.storyParticipantId == first.id }.modelId)
+        assertEquals("剧场默认", rooms.getMessages(id).last().modelId)
+        manager.updateRoomModel(id, "房间模型")
+        orchestrator.triggerActorTurn(id, second.id)
+        assertEquals("房间模型", gateway.requests.last().modelId)
+        assertEquals("房间模型", rooms.getMessages(id).last().modelId)
+    }
+
+    @Test fun gmPresenceCommitsAtomicallyAndItsBannerFollowsTheBranch() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("控场", listOf(
+            actor("主持", true), actor("甲"), actor("乙").copy(secretNotes = "乙的隐藏设定"),
+        ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 2))
+        val id = room.sessionId
+        val (gm, remaining, departing) = rooms.getParticipants(id)
+        val note = "前往港城采购煤油"
+        gateway.reply = { index, request ->
+            when (index) {
+                0 -> {
+                    assertFalse(request.tools.any { it.function.name == "set_actor_presence" })
+                    emit(StoryLlmEvent.Completed)
+                }
+                1 -> {
+                    assertTrue(request.messages.first().content.contains(departing.id))
+                    tools(
+                        ProtocolToolCall("presence", "set_actor_presence",
+                            """{"participant_id":"${departing.id}","presence":"ABSENT","note":" $note "}"""),
+                        ProtocolToolCall("plan", "propose_next_speakers",
+                            """{"steps":[{"participant_id":"${remaining.id}","audience":"PUBLIC"}]}"""),
+                    )
+                }
+                2 -> {
+                    assertEquals("PRESENT", rooms.getParticipants(id).last().presence)
+                    assertTrue(artifacts.getArtifacts(id, "PRESENCE_EVENT").isEmpty())
+                    finish("主持安排启程")
+                }
+                3 -> {
+                    assertEquals("ABSENT", rooms.getParticipants(id).last().presence)
+                    assertEquals(1, artifacts.getArtifacts(id, "PRESENCE_EVENT").size)
+                    val roster = request.messages.single { "## 当前席位状态" in it.content }.content
+                        .substringAfter("## 当前席位状态").substringBefore("\n\n")
+                    assertTrue("在场：主持（GM）、甲（角色）" in roster)
+                    assertTrue("暂离：乙（$note）" in roster)
+                    assertFalse(listOf(gm, remaining, departing).any { it.id in roster })
+                    assertFalse(request.messages.any { "乙的隐藏设定" in it.content })
+                    finish("甲继续推进")
+                }
+                else -> {
+                    assertFalse(request.messages.any { note in it.content })
+                    finish("另一条分支")
+                }
+            }
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val run = orchestrator.sendPlayerMessage(id, "继续")
+        assertEquals("COMPLETED", run.status)
+        assertEquals(3, run.committedSteps)
+        assertEquals(room.policyRevision + 1, run.expectedPolicyRevision)
+        val absent = rooms.getParticipants(id).last()
+        assertEquals("GM", absent.profile().absenceUpdatedBy)
+        assertEquals(note, absent.profile().absenceNote)
+        val service = StoryRoomSnapshotService(db)
+        suspend fun snapshot() = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        fun StoryRoomSnapshot.visible() = timeline.filterIsInstance<StoryTimelineItem.Visible>()
+        val original = snapshot()
+        val gmLine = original.visible().single { it.participantId == gm.id }
+        assertEquals(listOf(StoryPresenceEvent(departing.id, "乙", false, note, "主持")), gmLine.presenceEvents)
+        assertTrue(original.hasStoryTurns)
+
+        val reroll = orchestrator.rerollMessage(id, gmLine.messageId, StoryReader.Player)
+        assertEquals("COMPLETED", reroll.status)
+        val otherBranch = snapshot().visible().last().messageId
+        assertTrue(snapshot().visible().all { it.presenceEvents.isEmpty() })
+        assertEquals("PRESENT", rooms.getParticipants(id).last().presence)
+        orchestrator.switchBranchHead(id, original.visible().last().messageId)
+        assertEquals(gmLine.presenceEvents, snapshot().visible().flatMap { it.presenceEvents })
+        assertEquals("ABSENT", rooms.getParticipants(id).last().presence)
+
+        val resubmitted = manager.setParticipantPresence(id, departing.id, false, " $note ")
+        assertEquals(note, resubmitted.profile().absenceNote)
+        val manual = manager.updateParticipantInRoom(id, departing.id, StoryParticipantPatch(present = false))
+        assertEquals(note, manual.profile().absenceNote)
+        orchestrator.switchBranchHead(id, otherBranch)
+        assertEquals("ABSENT", rooms.getParticipants(id).last().presence)
+        assertEquals("", snapshot().participants.last().profile().absenceNote)
+        assertTrue(snapshot().visible().all { it.presenceEvents.isEmpty() })
+        val forwarded = orchestrator.triggerActorTurn(id, remaining.id)
+        assertEquals("COMPLETED", forwarded.status)
+        assertTrue(gateway.requests.last().messages.any { "暂离：乙" in it.content })
+        assertFalse(gateway.requests.last().messages.any { note in it.content })
+        orchestrator.switchBranchHead(id, gmLine.messageId)
+        assertEquals(note, snapshot().participants.last().profile().absenceNote)
+
+        manager.setParticipantPresence(id, departing.id, true)
+        orchestrator.switchBranchHead(id, gmLine.messageId)
+        assertEquals("PRESENT", rooms.getParticipants(id).last().presence)
+        assertEquals(gmLine.presenceEvents, snapshot().visible().last().presenceEvents)
+    }
+
+    @Test fun rerollRejectsSpeakerAbsentAtTheParentEvenAfterGmReturnsThem() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("主持", true), actor("甲"))).sessionId
+        val (gm, npc) = rooms.getParticipants(id)
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        orchestrator.triggerActorTurn(id, npc.id)
+        val priorLine = rooms.getRoom(id)!!.activeHeadMessageId!!
+        manager.setParticipantPresence(id, npc.id, false, "出门")
+        gateway.reply = { index, _ ->
+            if (index == 1) tools(ProtocolToolCall(
+                "return", "set_actor_presence", """{"participant_id":"${npc.id}","presence":"PRESENT"}""",
+            )) else emit(StoryLlmEvent.Completed)
+        }
+        assertEquals("COMPLETED", orchestrator.triggerActorTurn(id, gm.id).status)
+        assertEquals("PRESENT", rooms.getParticipants(id).last().presence)
+        val before = rooms.getRoom(id)!!
+        val messagesBefore = rooms.getMessages(id)
+        val snapshot = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
+        val prior = snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().single { it.messageId == priorLine }
+        assertFalse(prior.canReroll)
+        val requestsBefore = gateway.requests.size
+        assertEquals("FAILED", orchestrator.rerollMessage(id, priorLine, StoryReader.Player).status)
+        assertEquals(requestsBefore, gateway.requests.size)
+        assertEquals(before.activeHeadMessageId, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertEquals(messagesBefore, rooms.getMessages(id))
+    }
+
+    @Test fun timelineSpeechUsesCommittedOverrideThenTheaterDefault() = runBlocking<Unit> {
+        val room = room(cast = listOf(
+            actor("甲").copy(speechModelId = "席位语音"), actor("乙").copy(voiceId = "席位音色"),
+        ))
+        val id = room.sessionId
+        val (first, second) = rooms.getParticipants(id)
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        orchestrator.triggerActorTurn(id, first.id)
+        orchestrator.triggerActorTurn(id, second.id)
+        val models = MutableStateFlow(StoryDefaultModels(speechModelId = "剧场语音"))
+        val service = StoryRoomSnapshotService(db, defaultModels = models)
+        val snapshots = service.observeRoomSnapshot(id, StoryReader.Player).filterNotNull()
+        val actors = snapshots.first().timeline.filterIsInstance<StoryTimelineItem.Visible>().filter { it.participantId != null }
+        assertEquals(StorySpeechOverride("席位语音", null), actors[0].speechOverride)
+        assertEquals(StorySpeechOverride("剧场语音", "席位音色"), actors[1].speechOverride)
+        models.value = StoryDefaultModels()
+        val withoutDefault = snapshots.first().timeline.filterIsInstance<StoryTimelineItem.Visible>()
+        assertEquals(StorySpeechOverride(null, "席位音色"), withoutDefault.last().speechOverride)
+    }
+
     @Test fun liveSnapshotSeparatesForeignRunAndPendingErrorInBothDirections() = runBlocking<Unit> {
         val failedRoomId = room("失败房间").sessionId
         val runningRoomId = room("运行房间").sessionId
@@ -556,12 +719,16 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
 
     private class FakeGateway : StoryLlmGateway {
         val requests = CopyOnWriteArrayList<StoryLlmRequest>()
+        val routerRequests = CopyOnWriteArrayList<StoryRouterRequest>()
         var reply: suspend FlowCollector<StoryLlmEvent>.(Int, StoryLlmRequest) -> Unit = { _, _ -> finish("回应") }
         override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> = flow {
             requests += request
             reply(requests.lastIndex, request)
         }
-        override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+        override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? {
+            routerRequests += request
+            return null
+        }
     }
 
     private companion object {

@@ -40,6 +40,7 @@ data class StoryRouterCandidate(val participantId: String, val displayName: Stri
 data class StoryRouterRequest(
     val publicMessages: List<ProtocolMessage>,
     val candidates: List<StoryRouterCandidate>,
+    val modelId: String? = null,
 )
 
 sealed interface StoryLlmEvent {
@@ -66,10 +67,22 @@ internal fun resolveStoryDefaultChatModelId(
     mainConfiguredModelId: () -> String?,
     providerModels: List<ModelInfo>,
     isRoutable: (String) -> Boolean,
+): String? = resolveStoryDefaultChatModelId(
+    null, legacyModelId, summaryModelId, mainConfiguredModelId, providerModels, isRoutable,
+)
+
+internal fun resolveStoryDefaultChatModelId(
+    theaterDefaultModelId: String? = null,
+    legacyModelId: String?,
+    summaryModelId: String?,
+    mainConfiguredModelId: () -> String?,
+    providerModels: List<ModelInfo>,
+    isRoutable: (String) -> Boolean,
 ): String? {
     fun canRoute(id: String) = id.isNotBlank() && isRoutable(id)
 
-    return legacyModelId?.takeIf(::canRoute)
+    return theaterDefaultModelId?.takeIf(::canRoute)
+        ?: legacyModelId?.takeIf(::canRoute)
         ?: summaryModelId?.takeIf(::canRoute)
         ?: mainConfiguredModelId()?.takeIf(::canRoute)
         ?: providerModels.asSequence()
@@ -183,7 +196,7 @@ class RoutedStoryLlmGateway internal constructor(
         val text = StringBuilder()
         var completed = false
         try {
-            stream(StoryLlmRequest("", null, listOf(instruction) + request.publicMessages, maxOutputTokens = 64)).collect {
+            stream(StoryLlmRequest("", request.modelId, listOf(instruction) + request.publicMessages, maxOutputTokens = 64)).collect {
                 when (it) {
                     is StoryLlmEvent.TextDelta -> if (text.length < 128) text.append(it.text.take(128))
                     StoryLlmEvent.Completed -> completed = true

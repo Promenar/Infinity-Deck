@@ -1,9 +1,13 @@
 package com.promenar.infinity.data.story.catalog
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryTestRoom
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.interop.*
 import com.promenar.infinity.data.story.lore.*
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
@@ -21,6 +25,21 @@ import java.util.zip.CRC32
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryCatalogRepositoryTest : StoryTestRoom() {
+    @Test fun `剧场默认模型可持久化并清除空白设置`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
+        val store = StoryDefaultModelStore(preferences)
+        store.setChatModelId("剧场聊天")
+        store.setSpeechModelId("剧场语音")
+        assertThat(store.state.value).isEqualTo(StoryDefaultModels("剧场聊天", "剧场语音"))
+        assertThat(StoryDefaultModelStore(preferences).current()).isEqualTo(store.state.value)
+        store.setChatModelId("  ")
+        store.setSpeechModelId(null)
+        assertThat(store.state.value).isEqualTo(StoryDefaultModels())
+        assertThat(preferences.contains(StoryDefaultModelStore.KEY_DEFAULT_CHAT_MODEL)).isFalse()
+        assertThat(preferences.contains(StoryDefaultModelStore.KEY_DEFAULT_SPEECH_MODEL)).isFalse()
+    }
+
     @Test fun `角色人设和世界书可独立编辑搜索和快照化`() = runBlocking<Unit> {
         val card = catalog.saveCharacter(CharacterCardEntity("card", "旅人", tagsJson = """["奇幻"]""", createdAt = 1, updatedAt = 1))
         val copy = catalog.copyCharacter(card.id)
@@ -115,29 +134,167 @@ class StoryCatalogRepositoryTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getMessages(room.sessionId)).isEmpty()
     }
 
-    @Test fun `席位退场重入和移除保留历史 创建失败回滚整房`() = runBlocking<Unit> {
-        val room = room(cast = listOf(actor("甲"), actor("乙"), actor("老陈", true)))
+    @Test fun `开演前可移除席位 开演后只能暂离 创建失败回滚整房`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("甲"), actor("乙"), actor("丙"), actor("主持", true)))
         val rooms = db.storyRoomDao()
         val seats = rooms.getParticipants(room.sessionId)
         val gm = seats.single { it.kind == "GM" }
-        val removable = seats.first { it.displayName == "乙" }
-        val history = message(room.sessionId, "乙的历史", room.activeHeadMessageId, "CHARACTER", removable.id)
-        val settings = manager.updateSettings(room.sessionId, scheduling = StoryScheduling.GM_LED, maxAutoReplies = 8,
-            allowBackstageActions = true, allowSelfStateWrite = true)
+        val removed = seats.first { it.displayName == "丙" }
+        val active = seats.first { it.displayName == "乙" }
+        val settings = manager.updateSettings(room.sessionId, scheduling = StoryScheduling.GM_LED)
         assertThat(runCatching { manager.setParticipantPresence(room.sessionId, gm.id, false) }.isFailure).isTrue()
-        manager.setParticipantPresence(room.sessionId, removable.id, false)
-        manager.setParticipantPresence(room.sessionId, removable.id, true)
-        manager.removeParticipant(room.sessionId, removable.id)
-        assertThat(manager.getCast(room.sessionId).map { it.id }).doesNotContain(removable.id)
-        assertThat(rooms.getMessage(room.sessionId, history.id)?.storyParticipantId).isEqualTo(removable.id)
-        assertThat(runCatching { manager.setParticipantPresence(room.sessionId, removable.id, true) }.isFailure).isTrue()
+        assertThat(manager.removeParticipant(room.sessionId, removed.id).snapshot().retired).isTrue()
+        assertThat(manager.getCast(room.sessionId).map { it.id }).doesNotContain(removed.id)
+        assertThat(runCatching { manager.setParticipantPresence(room.sessionId, removed.id, true) }.isFailure).isTrue()
+
+        val history = message(room.sessionId, "乙的历史", room.activeHeadMessageId, "CHARACTER", active.id)
+        val failure = runCatching { manager.removeParticipant(room.sessionId, active.id) }.exceptionOrNull()
+        assertThat(failure?.message).contains("可将角色设为暂离")
+        val absent = manager.setParticipantPresence(room.sessionId, active.id, false, "  前往港城  ")
+        assertThat(absent.presence).isEqualTo("ABSENT")
+        assertThat(absent.profile().absenceNote).isEqualTo("前往港城")
+        assertThat(absent.profile().absenceUpdatedBy).isEqualTo("USER")
+        val returned = manager.setParticipantPresence(room.sessionId, active.id, true)
+        assertThat(returned.profile().absenceNote).isEmpty()
+        assertThat(returned.profile().absenceUpdatedBy).isNull()
+        assertThat(rooms.getMessage(room.sessionId, history.id)?.storyParticipantId).isEqualTo(active.id)
         assertThat(rooms.getRoom(room.sessionId)!!.policyRevision).isGreaterThan(settings.policyRevision)
+        val solo = room()
+        val only = manager.getCast(solo.sessionId).single()
+        val lastSeatError = runCatching { manager.setParticipantPresence(solo.sessionId, only.id, false) }.exceptionOrNull()
+        assertThat(lastSeatError?.message).contains("至少需保留 1 名在场演员")
+        assertThat(manager.getCast(solo.sessionId).single().presence).isEqualTo("PRESENT")
 
         val before = db.sessionDao().getTheaterSessions().map { it.id }
         assertThat(runCatching {
             manager.createRoom(StoryRoomDraft("回滚", listOf(actor("甲")), lorebookIds = listOf("缺失世界书")))
         }.isFailure).isTrue()
         assertThat(db.sessionDao().getTheaterSessions().map { it.id }).isEqualTo(before)
+    }
+
+    @Test fun `房间补丁保留隐藏字段并按需写回资料库`() = runBlocking<Unit> {
+        val card = catalog.saveCharacter(CharacterCardEntity(
+            "card", "旅人", secretNotes = "角色秘密", createdAt = 1, updatedAt = 1,
+        ))
+        val persona = catalog.savePersona(PlayerPersonaEntity(
+            "p", "玩家甲", secretNotes = "玩家秘密", defaultSlot = 1, createdAt = 1, updatedAt = 1,
+        ))
+        val room = room(cast = listOf(actor("旅人").copy(
+            characterCardId = card.id, secretNotes = card.secretNotes, prompt = "原提示",
+            postHistoryInstructions = "原附加指令",
+        )))
+        val id = manager.getCast(room.sessionId).single().id
+        val edited = manager.updateParticipantInRoom(room.sessionId, id, StoryParticipantPatch(
+            displayName = " 游侠 ", description = "公开设定", personality = "谨慎", scenario = "雾港",
+            messageExamples = "你好", modelId = "角色模型", updateModelId = true,
+        ))
+        assertThat(edited.displayName).isEqualTo("游侠")
+        assertThat(edited.secretNotes).isEqualTo("角色秘密")
+        assertThat(edited.profile().systemPrompt).isEqualTo("原提示")
+        assertThat(edited.profile().postHistoryInstructions).isEqualTo("原附加指令")
+        assertThat(catalog.getCharacter(card.id)?.name).isEqualTo("旅人")
+
+        val projection = StoryRoomSnapshotService(db).observeRoomSnapshot(room.sessionId, StoryReader.Player).first()!!
+        val projected = projection.participants.single()
+        assertThat(projected.profile().description).isEqualTo("公开设定")
+        assertThat(projected.profile().personality).isEqualTo("谨慎")
+        assertThat(projected.profile().scenario).isEqualTo("雾港")
+        assertThat(projected.profile().messageExamples).isEqualTo("你好")
+        assertThat(projected.secretNotes).isEmpty()
+        assertThat(projected.promptOverride).isNull()
+        assertThat(projected.profile().systemPrompt).isEmpty()
+        assertThat(projected.profile().postHistoryInstructions).isEmpty()
+
+        val synced = manager.updateParticipantInRoom(room.sessionId, id, StoryParticipantPatch(
+            displayName = "新名字", systemPrompt = "新提示", updateModelId = true,
+            speechModelId = "语音", updateSpeechModelId = true, voiceId = "音色", updateVoiceId = true,
+        ), writeBackToLibrary = true)
+        assertThat(synced.promptOverride).isEqualTo("新提示")
+        assertThat(synced.profile().systemPrompt).isEqualTo("新提示")
+        assertThat(synced.modelId).isNull()
+        val libraryCard = catalog.getCharacter(card.id)!!
+        assertThat(libraryCard.name).isEqualTo("新名字")
+        assertThat(libraryCard.systemPrompt).isEqualTo("新提示")
+        assertThat(libraryCard.secretNotes).isEqualTo("角色秘密")
+        assertThat(libraryCard.speechModelId).isEqualTo("语音")
+        assertThat(libraryCard.voiceId).isEqualTo("音色")
+        assertThat(libraryCard.description).isEmpty()
+
+        val local = manager.updateRoomPlayerPersona(room.sessionId, "房内玩家", "房内描述")
+        assertThat(local.playerProfile()).isEqualTo(StoryPlayerProfile("房内玩家", "房内描述", "玩家秘密"))
+        assertThat(catalog.getPersona(persona.id)?.name).isEqualTo("玩家甲")
+        manager.updateRoomPlayerPersona(room.sessionId, "写回玩家", "新描述", writeBackToLibrary = true)
+        assertThat(catalog.getPersona(persona.id)?.name).isEqualTo("写回玩家")
+        assertThat(catalog.getPersona(persona.id)?.secretNotes).isEqualTo("玩家秘密")
+        val second = catalog.savePersona(PlayerPersonaEntity(
+            "p2", "玩家乙", avatarPath = "乙的头像", createdAt = 1, updatedAt = 1,
+        ))
+        val switched = manager.switchRoomPlayerPersona(room.sessionId, second.id)
+        assertThat(switched.playerProfile().name).isEqualTo("玩家乙")
+        assertThat(switched.playerAvatarPath).isEqualTo("乙的头像")
+        assertThat(manager.switchRoomPlayerPersona(room.sessionId, null).sourcePlayerPersonaId).isEqualTo(persona.id)
+    }
+
+    @Test fun `旧版全员暂离房间可在恢复在场时保留并热改旧快照`() = runBlocking<Unit> {
+        val room = room()
+        val seat = manager.getCast(room.sessionId).single()
+        db.storyRoomDao().saveParticipant(seat.copy(
+            presence = "ABSENT", secretNotes = "旧秘密",
+            characterSnapshotJson = """{"description":"旧设定","systemPrompt":"旧提示"}""",
+        ))
+        val updated = manager.updateParticipantInRoom(
+            room.sessionId, seat.id, StoryParticipantPatch(displayName = "新名字", present = true),
+        )
+        assertThat(updated.presence).isEqualTo("PRESENT")
+        assertThat(updated.displayName).isEqualTo("新名字")
+        assertThat(updated.profile().description).isEqualTo("旧设定")
+        assertThat(updated.profile().systemPrompt).isEqualTo("旧提示")
+        assertThat(updated.secretNotes).isEqualTo("旧秘密")
+    }
+
+    @Test fun `房间通用模型存入会话并可清除`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("房间", listOf(actor("甲")), modelId = "创建模型"))
+        val rooms = db.storyRoomDao()
+        assertThat(rooms.getSession(room.sessionId)?.modelId).isEqualTo("创建模型")
+        val updated = manager.updateRoomModel(room.sessionId, "新模型")
+        assertThat(updated.policyRevision).isEqualTo(room.policyRevision + 1)
+        assertThat(rooms.getSession(room.sessionId)?.modelId).isEqualTo("新模型")
+        val cleared = manager.updateRoomModel(room.sessionId, "  ")
+        assertThat(cleared.policyRevision).isEqualTo(updated.policyRevision + 1)
+        assertThat(rooms.getSession(room.sessionId)?.modelId).isNull()
+    }
+
+    @Test fun `多本世界书按视角统计词条并追踪来源和修订`() = runBlocking<Unit> {
+        val first = catalog.saveLorebook(Lorebook(listOf(
+            LorebookEntry("public", content = "公开地名"),
+            LorebookEntry("secret", content = "秘密地名", visibleRoles = listOf("GM")),
+        ), name = "雾港"))
+        val second = catalog.saveLorebook(Lorebook(listOf(LorebookEntry("second", content = "天气")), name = "远洋"))
+        val room = manager.createRoom(StoryRoomDraft(
+            "地图", listOf(actor("主持", true), actor("甲")), lorebookIds = listOf(first.id, second.id),
+            perspective = StoryPerspective.DIRECTOR, modelId = "房间模型",
+        ))
+        val id = room.sessionId
+        val service = StoryRoomSnapshotService(db)
+        suspend fun snapshot(viewer: StoryReader) = service.observeRoomSnapshot(id, viewer).first()!!
+        val player = snapshot(StoryReader.Player)
+        assertThat(player.hasStoryTurns).isFalse()
+        assertThat(player.lorebookInfos.map { it.title }).containsExactly("雾港", "远洋").inOrder()
+        assertThat(player.lorebookInfos.map { it.entryCount }).containsExactly(1, 1)
+        assertThat(snapshot(StoryReader.Director).lorebookInfos.first().entryCount).isEqualTo(2)
+        val binding = player.lorebookInfos.first()
+        assertThat(binding.sourceExists).isTrue()
+        catalog.refreshLorebookBinding(id, binding.bindingId)
+        assertThat(snapshot(StoryReader.Player).lorebookInfos.first().bindingRevision).isEqualTo(2)
+        catalog.deleteLorebook(first.id)
+        assertThat(snapshot(StoryReader.Player).lorebookInfos.first().sourceExists).isFalse()
+
+        manager.setParticipantPresence(id, manager.getCast(id).last().id, false, "出门")
+        val overview = service.observeRoomsOverview().first().single()
+        assertThat(overview.presentCount).isEqualTo(1)
+        assertThat(overview.absentCount).isEqualTo(1)
+        assertThat(overview.roomModelId).isEqualTo("房间模型")
+        assertThat(overview.lorebooks.map { it.title }).containsExactly("雾港", "远洋").inOrder()
     }
 
     private companion object {

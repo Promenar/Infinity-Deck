@@ -82,6 +82,7 @@ class StoryTurnContextBuilder(
                     add(expand(player.secretNotes))
                 }
                 add(loreText(LoreInsertionPosition.AFTER_CHAR))
+                add(formatCast(scope))
                 add(stateText)
                 if (memory.isNotEmpty()) add("## 剧场记忆\n" + memory.joinToString("\n") { it.text })
                 if (stateMemory.isNotEmpty()) add("## 状态记忆\n" + stateMemory.joinToString("\n") {
@@ -103,6 +104,32 @@ class StoryTurnContextBuilder(
             }
             StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary)
         }
+
+    private fun formatCast(scope: StoryScope): String {
+        val seats = scope.participants.values.sortedWith(compareBy({ it.sortIndex }, { it.displayName }))
+            .map { it to it.snapshot() }.filterNot { (_, snapshot) -> snapshot.retired }
+        fun publicText(text: String): String =
+            scope.participants.keys.fold(text) { value, id -> value.replace(id, "", ignoreCase = true) }
+
+        val (present, absent) = seats.partition { (seat, _) -> seat.presence == "PRESENT" }
+        return buildString {
+            appendLine("## 当前席位状态")
+            append("在场：")
+            append(present.joinToString("、") { (seat, _) ->
+                "${publicText(seat.displayName)}（${if (seat.kind == "GM") "GM" else "角色"}）"
+            }.ifEmpty { "无" })
+            if (absent.isNotEmpty()) {
+                appendLine()
+                append("暂离：")
+                appendLine(absent.joinToString("、") { (seat, snapshot) ->
+                    val name = publicText(seat.displayName)
+                    val note = publicText(snapshot.absenceNote)
+                    if (note.isBlank()) name else "$name（$note）"
+                })
+                append("暂离角色当前不在剧情现场，请勿描写其直接在场发言或面对面互动，除非剧情明确安排其回归现场。")
+            }
+        }
+    }
 
     private suspend fun matchLore(scope: StoryScope, history: List<String>, options: StoryContextOptions): LorebookMatch {
         val visible = mutableListOf<LorebookEntry>()

@@ -38,6 +38,7 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
         previousId: String?,
         publicContext: List<ProtocolMessage>,
         gateway: StoryLlmGateway,
+        modelId: String? = null,
         currentCast: suspend () -> List<SessionParticipantEntity>,
     ): SessionParticipantEntity? {
         val present = ordered(cast)
@@ -48,7 +49,7 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
             withTimeoutOrNull(routerTimeoutMillis) {
                 gateway.selectNextSpeaker(StoryRouterRequest(publicContext, present.map {
                     StoryRouterCandidate(it.id, it.displayName)
-                }))
+                }, modelId))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

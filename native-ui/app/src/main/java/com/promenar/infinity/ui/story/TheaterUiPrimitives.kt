@@ -4,10 +4,13 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -17,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +39,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,8 +47,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.promenar.infinity.R
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
+import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.parseAgentColor
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialInk
 import com.promenar.infinity.ui.theme.InfinityKgEntityDark
@@ -398,6 +411,99 @@ internal fun TheaterHiddenDiceStrip(
                 style = MaterialTheme.typography.labelMedium,
                 color = warning,
             )
+        }
+    }
+}
+
+@Composable
+internal fun TheaterSelectRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+internal fun TheaterModelPickerSheet(
+    show: Boolean,
+    title: String,
+    defaultLabel: String,
+    selectedModelId: String?,
+    models: List<ModelInfo>,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    InfinityBottomSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = title,
+        height = InfinitySheetHeight.Content,
+        scrollContent = true,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InfinityButton(
+                text = defaultLabel,
+                icon = if (selectedModelId.isNullOrBlank()) Icons.Rounded.Check else null,
+                onClick = {
+                    onSelect(null)
+                    onDismiss()
+                },
+                variant = if (selectedModelId.isNullOrBlank()) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
+                size = InfinityButtonSize.Compact,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            models.forEach { model ->
+                val isSelected = selectedModelId == model.id
+                val label = resolveModelDisplayName(model.id, models).ifBlank { model.name.ifBlank { model.id } }
+                InfinityButton(
+                    text = label,
+                    icon = if (isSelected) Icons.Rounded.Check else null,
+                    onClick = {
+                        onSelect(model.id)
+                        onDismiss()
+                    },
+                    variant = if (isSelected) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

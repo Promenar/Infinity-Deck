@@ -61,11 +61,14 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
@@ -109,6 +112,12 @@ internal fun CreateTheaterRoomScreen(
     val characters by app.storyCatalogRepository.observeCharacters().collectAsState(initial = emptyList())
     val personas by app.storyCatalogRepository.observePersonas().collectAsState(initial = emptyList())
     val lorebooks by app.storyCatalogRepository.observeLorebooks().collectAsState(initial = emptyList())
+    val theaterDefaults by app.storyDefaultModelStore.state.collectAsState()
+    val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
+    val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
+    val chatModels = remember(providerModels) {
+        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
+    }
     var dailyAgents by remember { mutableStateOf<List<AgentEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -122,6 +131,7 @@ internal fun CreateTheaterRoomScreen(
     val selectedCast = remember { mutableStateListOf<SelectedCastEntry>() }
     var selectedPersonaId by remember { mutableStateOf<String?>(null) }
     var selectedLorebookIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedRoomModelId by remember { mutableStateOf<String?>(null) }
     var scheduling by remember { mutableStateOf(StoryScheduling.MANUAL) }
     var maxAutoReplies by remember { mutableIntStateOf(3) }
     var allowBackstage by remember { mutableStateOf(false) }
@@ -132,6 +142,7 @@ internal fun CreateTheaterRoomScreen(
     var showAgentPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
     var showLorebookPicker by remember { mutableStateOf(false) }
+    var showRoomModelPicker by remember { mutableStateOf(false) }
 
     val hasGm = selectedCast.any { it.draft.kind == StoryActorKind.GM }
     LaunchedEffect(hasGm) {
@@ -371,6 +382,23 @@ internal fun CreateTheaterRoomScreen(
                     onClick = { showLorebookPicker = true },
                 )
                 InfinityGroupDivider()
+                val theaterDefaultDisplay = theaterDefaults.chatModelId?.takeIf(String::isNotBlank)
+                    ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+                val followTheaterLabel = if (theaterDefaultDisplay != null) {
+                    stringResource(R.string.theater_follow_theater_chat_model_named, theaterDefaultDisplay)
+                } else {
+                    stringResource(R.string.theater_follow_theater_chat_model)
+                }
+                val roomModelLabel = selectedRoomModelId?.takeIf(String::isNotBlank)
+                    ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+                    ?: followTheaterLabel
+                CreateMetaRow(
+                    title = stringResource(R.string.theater_room_chat_model),
+                    value = roomModelLabel,
+                    icon = Icons.Rounded.SmartToy,
+                    onClick = { showRoomModelPicker = true },
+                )
+                InfinityGroupDivider()
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -489,6 +517,7 @@ internal fun CreateTheaterRoomScreen(
                                         allowBackstageActions = allowBackstage,
                                         allowSelfStateWrite = allowSelfState,
                                         opening = opening.trim().takeIf(String::isNotBlank),
+                                        modelId = selectedRoomModelId,
                                     ),
                                 )
                             }
@@ -670,6 +699,22 @@ internal fun CreateTheaterRoomScreen(
             Spacer(Modifier.height(12.dp))
         }
     }
+
+    val theaterDefaultChatName = theaterDefaults.chatModelId?.takeIf(String::isNotBlank)
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+    TheaterModelPickerSheet(
+        show = showRoomModelPicker,
+        title = stringResource(R.string.theater_room_chat_model),
+        defaultLabel = if (theaterDefaultChatName != null) {
+            stringResource(R.string.theater_follow_theater_chat_model_named, theaterDefaultChatName)
+        } else {
+            stringResource(R.string.theater_follow_theater_chat_model)
+        },
+        selectedModelId = selectedRoomModelId,
+        models = chatModels,
+        onSelect = { selectedRoomModelId = it },
+        onDismiss = { showRoomModelPicker = false },
+    )
 }
 
 @Composable

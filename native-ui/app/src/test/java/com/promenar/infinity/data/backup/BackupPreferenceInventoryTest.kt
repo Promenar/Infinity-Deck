@@ -8,6 +8,13 @@ import java.nio.file.Path
 
 class BackupPreferenceInventoryTest {
     @Test
+    fun theaterDefaultModelsArePortableSettings() {
+        listOf("theater_default_model", "theater_default_speech_model").forEach { key ->
+            assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isTrue()
+        }
+    }
+
+    @Test
     fun `提供商代理选择按各自配置参与备份`() {
         assertThat(BackupPreferencePolicy.isAllowed("provider", "use_built_in_proxy")).isTrue()
         assertThat(BackupPreferencePolicy.isAllowed("settings", "extra_provider_0_use_built_in_proxy")).isTrue()
@@ -157,6 +164,7 @@ class BackupPreferenceInventoryTest {
             "data/rag/SessionGraphExtraction.kt#preferences" to "session_graph_stats",
             "data/rag/EmbeddingSetupHint.kt#prefs" to "infinity_settings",
             "data/repository/RolledBackSummaryUsageStore.kt#preferences" to "infinity_settings",
+            "data/story/catalog/StoryDefaultModelStore.kt#preferences" to "infinity_settings",
             "data/pet/PetPreferenceStore.kt#preferences" to "infinity_settings",
             "ui/settings/BackupViewModel.kt#prefs" to "infinity_backup_settings",
             "ui/settings/SettingsViewModel.kt#prefs" to "infinity_settings",

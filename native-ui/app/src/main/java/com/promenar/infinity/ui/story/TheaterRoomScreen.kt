@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
@@ -60,7 +62,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -85,15 +87,17 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
+import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.SpeechOverride
 import com.promenar.infinity.ui.chat.rememberChatReadAloudController
-import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
@@ -101,14 +105,10 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFilterChip
-import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
-import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -132,6 +132,7 @@ internal fun TheaterRoomRoute(
     onToggleListPane: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val app = context.applicationContext as InfinityApplication
     val vm: TheaterRoomViewModel = viewModel(
         key = "theater-room-$sessionId",
@@ -159,6 +160,9 @@ internal fun TheaterRoomRoute(
 
     val showError: (String) -> Unit = { msg ->
         notice?.show(InfinityNoticeSeverity.ERROR, msg)
+    }
+    val showSuccess: (String) -> Unit = { msg ->
+        notice?.show(InfinityNoticeSeverity.SUCCESS, msg)
     }
 
     LaunchedEffect(state.liveState.errorSeq, state.liveState.lastError) {
@@ -200,12 +204,63 @@ internal fun TheaterRoomRoute(
             onUpdateRoomSettings = { sched, cap, backstage, selfWrite ->
                 vm.updateRoomSettings(sched, cap, backstage, selfWrite, showError)
             },
-            onTogglePresence = { id, present -> vm.setParticipantPresence(id, present, showError) },
+            onTogglePresence = { id, present, note -> vm.setParticipantPresence(id, present, note, showError) },
+            onUpdateParticipantInRoom = { id, patch, writeBack, onDone ->
+                vm.updateParticipantInRoom(
+                    participantId = id,
+                    patch = patch,
+                    writeBackToLibrary = writeBack,
+                    onSuccess = { name ->
+                        showSuccess(resources.getString(R.string.theater_seat_saved_notice, name))
+                        onDone()
+                    },
+                    onError = showError,
+                )
+            },
             onRemoveParticipant = { id -> vm.removeParticipant(id, showError) },
             onAddCharacter = { cardId -> vm.addCharacterFromLibrary(cardId, onError = showError) },
             onAddGuestAgent = { agent -> vm.addGuestAgent(agent, showError) },
             onAddManualStateField = { ownerId, key, label, type, rawValue, maxVal, secret ->
                 vm.addOrEditManualStateField(ownerId, key, label, type, rawValue, maxVal, secret, showError)
+            },
+            onUpdateRoomModel = { modelId -> vm.updateRoomModel(modelId, showError) },
+            onBindLorebook = { bookId, title ->
+                vm.bindLorebook(
+                    bookId = bookId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_bound, title)) },
+                    onError = showError,
+                )
+            },
+            onUnbindLorebook = { bindingId, title ->
+                vm.unbindLorebook(
+                    bindingId = bindingId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_unbound, title)) },
+                    onError = showError,
+                )
+            },
+            onRefreshLorebook = { bindingId, title ->
+                vm.refreshLorebookBinding(
+                    bindingId = bindingId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_refreshed, title)) },
+                    onError = showError,
+                )
+            },
+            onSwitchPlayerPersona = { personaId ->
+                vm.switchRoomPlayerPersona(
+                    personaId = personaId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onError = showError,
+                )
+            },
+            onUpdatePlayerPersona = { name, desc, secret, writeBack ->
+                vm.updateRoomPlayerPersona(
+                    name = name,
+                    description = desc,
+                    secretNotes = secret,
+                    writeBackToLibrary = writeBack,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onError = showError,
+                )
             },
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
@@ -233,11 +288,18 @@ private fun TheaterRoomContent(
     onSwitchPerspective: (StoryPerspective) -> Unit,
     onConcludeAndUnlock: () -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
-    onTogglePresence: (String, Boolean) -> Unit,
+    onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
+    onUpdateParticipantInRoom: (participantId: String, patch: StoryParticipantPatch, writeBackToLibrary: Boolean, onDone: () -> Unit) -> Unit,
     onRemoveParticipant: (String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (com.promenar.infinity.data.local.db.entity.AgentEntity) -> Unit,
     onAddManualStateField: (String?, String, String, String, String, Double?, Boolean) -> Unit,
+    onUpdateRoomModel: (String?) -> Unit,
+    onBindLorebook: (bookId: String, title: String) -> Unit,
+    onUnbindLorebook: (bindingId: String, title: String) -> Unit,
+    onRefreshLorebook: (bindingId: String, title: String) -> Unit,
+    onSwitchPlayerPersona: (String?) -> Unit,
+    onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onDeleteRoom: () -> Unit,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -245,10 +307,10 @@ private fun TheaterRoomContent(
     val domain = MaterialTheme.infinityDomainColors
     val snapshot = state.snapshot
 
+    var inspectorTab by remember(snapshot?.room?.sessionId) { mutableStateOf(TheaterInspectorTab.STATE) }
     var inspectorSheetOpen by remember { mutableStateOf(false) }
     var dockedInspectorOpen by remember { mutableStateOf(true) }
     var optionsSheetOpen by remember { mutableStateOf(false) }
-    var pacingSheetOpen by remember { mutableStateOf(false) }
     var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
     var deleteConfirmOpen by remember { mutableStateOf(false) }
@@ -265,12 +327,29 @@ private fun TheaterRoomContent(
         }
     }
 
+    var openSettingsTarget by remember { mutableStateOf(false) }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas),
     ) {
         val canDockInspector = maxWidth >= 620.dp
+        val dockedInspectorWidth = if (maxWidth >= 680.dp) 320.dp else 300.dp
+        LaunchedEffect(openSettingsTarget, canDockInspector) {
+            if (openSettingsTarget) {
+                openSettingsTarget = false
+                inspectorTab = TheaterInspectorTab.SETTINGS
+                when {
+                    canDockInspector -> dockedInspectorOpen = true
+                    onToggleListPane != null && listPaneExpanded == true -> {
+                        dockedInspectorOpen = true
+                        onToggleListPane()
+                    }
+                    else -> inspectorSheetOpen = true
+                }
+            }
+        }
         Row(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -356,12 +435,23 @@ private fun TheaterRoomContent(
                                 else -> Icons.Rounded.VisibilityOff
                             }
                             TheaterTagBadge(text = badgeText, accent = badgeAccent, icon = badgeIcon)
+                            val loreInfos = snapshot?.lorebookInfos.orEmpty()
+                            if (loreInfos.isNotEmpty()) {
+                                val firstTitle = loreInfos.first().title
+                                val loreBadge = if (loreInfos.size > 1) "$firstTitle +${loreInfos.size - 1}" else firstTitle
+                                TheaterTagBadge(
+                                    text = loreBadge,
+                                    accent = domain.success,
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                )
+                            }
                             snapshot?.room?.schedulingMode?.let { mode ->
                                 Text(
                                     text = stringResource(schedulingLabelRes(mode)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -455,7 +545,8 @@ private fun TheaterRoomContent(
                 }
 
                 // Bottom Cue Bar + Composer Island
-                val presentActors = snapshot?.participants.orEmpty().filter { it.presence == "PRESENT" }
+                val presentActors = snapshot?.participants.orEmpty()
+                    .filter { it.presence == "PRESENT" && !it.profile().retired }
                 TheaterComposerDock(
                     presentActors = presentActors,
                     composerMode = state.composerMode,
@@ -488,20 +579,31 @@ private fun TheaterRoomContent(
                                 .background(palette.hairline),
                         )
                         TheaterInspectorPanel(
-                            stateBoard = snapshot.stateBoard,
-                            participants = snapshot.participants,
-                            graph = snapshot.graph,
+                            snapshot = snapshot,
+                            activeTab = inspectorTab,
+                            onSelectTab = { inspectorTab = it },
                             isDirectorView = state.isDirectorView,
                             libraryCharacters = state.libraryCharacters,
+                            libraryPersonas = state.libraryPersonas,
+                            libraryLorebooks = state.libraryLorebooks,
+                            theaterDefaultModels = state.theaterDefaultModels,
                             dailyAgents = state.dailyAgents,
                             onTogglePresence = onTogglePresence,
+                            onUpdateParticipantInRoom = onUpdateParticipantInRoom,
                             onRemoveParticipant = onRemoveParticipant,
                             onAddCharacter = onAddCharacter,
                             onAddGuestAgent = onAddGuestAgent,
                             onAddManualStateField = onAddManualStateField,
+                            onUpdateRoomModel = onUpdateRoomModel,
+                            onBindLorebook = onBindLorebook,
+                            onUnbindLorebook = onUnbindLorebook,
+                            onRefreshLorebook = onRefreshLorebook,
+                            onSwitchPlayerPersona = onSwitchPlayerPersona,
+                            onUpdatePlayerPersona = onUpdatePlayerPersona,
+                            onUpdateRoomSettings = onUpdateRoomSettings,
                             docked = true,
                             modifier = Modifier
-                                .width(300.dp)
+                                .width(dockedInspectorWidth)
                                 .background(palette.chrome)
                                 .windowInsetsPadding(WindowInsets.statusBars)
                                 .navigationBarsPadding(),
@@ -522,17 +624,28 @@ private fun TheaterRoomContent(
             dragGesturesEnabled = false,
         ) {
             TheaterInspectorPanel(
-                stateBoard = snapshot.stateBoard,
-                participants = snapshot.participants,
-                graph = snapshot.graph,
+                snapshot = snapshot,
+                activeTab = inspectorTab,
+                onSelectTab = { inspectorTab = it },
                 isDirectorView = state.isDirectorView,
                 libraryCharacters = state.libraryCharacters,
+                libraryPersonas = state.libraryPersonas,
+                libraryLorebooks = state.libraryLorebooks,
+                theaterDefaultModels = state.theaterDefaultModels,
                 dailyAgents = state.dailyAgents,
                 onTogglePresence = onTogglePresence,
+                onUpdateParticipantInRoom = onUpdateParticipantInRoom,
                 onRemoveParticipant = onRemoveParticipant,
                 onAddCharacter = onAddCharacter,
                 onAddGuestAgent = onAddGuestAgent,
                 onAddManualStateField = onAddManualStateField,
+                onUpdateRoomModel = onUpdateRoomModel,
+                onBindLorebook = onBindLorebook,
+                onUnbindLorebook = onUnbindLorebook,
+                onRefreshLorebook = onRefreshLorebook,
+                onSwitchPlayerPersona = onSwitchPlayerPersona,
+                onUpdatePlayerPersona = onUpdatePlayerPersona,
+                onUpdateRoomSettings = onUpdateRoomSettings,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -589,7 +702,7 @@ private fun TheaterRoomContent(
                 text = stringResource(R.string.theater_menu_room_settings),
                 onClick = {
                     optionsSheetOpen = false
-                    pacingSheetOpen = true
+                    openSettingsTarget = true
                 },
                 variant = InfinityButtonVariant.Surface,
                 icon = Icons.Rounded.Tune,
@@ -606,106 +719,6 @@ private fun TheaterRoomContent(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-        }
-    }
-
-    // Room Pacing Settings BottomSheet
-    if (snapshot != null) {
-        val room = snapshot.room
-        val hasPresentGm = snapshot.participants.any { it.kind == "GM" && it.presence == "PRESENT" }
-        InfinityBottomSheet(
-            show = pacingSheetOpen,
-            onDismiss = { pacingSheetOpen = false },
-            title = stringResource(R.string.theater_menu_room_settings),
-            height = InfinitySheetHeight.Content,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val modes = buildList {
-                    add(StoryScheduling.MANUAL)
-                    add(StoryScheduling.ROUND_ROBIN)
-                    add(StoryScheduling.NATURAL)
-                    if (hasPresentGm) add(StoryScheduling.GM_LED)
-                }
-                InfinitySegmentedControl(
-                    segments = modes.map { InfinitySegment(it, stringResource(schedulingShortLabelRes(it.name))) },
-                    selected = StoryScheduling.valueOf(room.schedulingMode),
-                    onSelect = { onUpdateRoomSettings(it, null, null, null) },
-                    fillWidth = true,
-                    compact = true,
-                )
-                BettboxListGroup {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.theater_max_auto_replies_label),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        InfinityInlineStepper(
-                            title = stringResource(R.string.theater_max_auto_replies_label),
-                            value = room.maxAutoReplies.toString(),
-                            onDecrease = {
-                                if (room.maxAutoReplies > 1) onUpdateRoomSettings(null, room.maxAutoReplies - 1, null, null)
-                            },
-                            onIncrease = {
-                                if (room.maxAutoReplies < 8) onUpdateRoomSettings(null, room.maxAutoReplies + 1, null, null)
-                            },
-                            canDecrease = room.maxAutoReplies > 1,
-                            canIncrease = room.maxAutoReplies < 8,
-                        )
-                    }
-                    InfinityGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.theater_allow_backstage_title), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(R.string.theater_allow_backstage_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = room.allowBackstageActions,
-                            onCheckedChange = { onUpdateRoomSettings(null, null, it, null) },
-                        )
-                    }
-                    InfinityGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.theater_allow_self_state_title), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(R.string.theater_allow_self_state_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = room.allowSelfStateWrite,
-                            onCheckedChange = { onUpdateRoomSettings(null, null, null, it) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
         }
     }
 
@@ -981,8 +994,54 @@ private fun VisibleTimelineRow(
                     Box(modifier = Modifier.padding(10.dp)) { bubbleContent() }
                 }
             } else {
-                bubbleContent()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item.presenceEvents.forEach { event ->
+                        PresenceEventBanner(event = event, fallbackOperator = item.authorName, palette = palette)
+                    }
+                    bubbleContent()
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun PresenceEventBanner(
+    event: StoryPresenceEvent,
+    fallbackOperator: String,
+    palette: TheaterObsidianPalette,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = if (event.present) domain.success else domain.warning
+    val operator = event.operatorName.ifBlank { fallbackOperator }
+    val text = when {
+        event.present -> stringResource(R.string.theater_presence_event_present, operator, event.actorName)
+        event.note.isNotBlank() -> stringResource(R.string.theater_presence_event_absent_note, operator, event.actorName, event.note)
+        else -> stringResource(R.string.theater_presence_event_absent, operator, event.actorName)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Large,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.DirectionsWalk,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import android.content.Context
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -9,17 +10,25 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.playerProfile
+import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.lore.Lorebook
+import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.orchestration.StoryLlmEvent
 import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryLlmRequest
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRouterRequest
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.ui.AppTab
 import com.promenar.infinity.ui.MainTabsState
 import java.io.File
@@ -186,5 +195,126 @@ class TheaterUiLogicTest {
         vm.triggerActor(actorId) {}
         val secondErr = withTimeout(5_000) { vm.uiState.first { it.liveState.errorSeq > seq1 && !it.liveState.lastError.isNullOrBlank() } }
         assertThat(secondErr.liveState.errorSeq).isGreaterThan(seq1)
+    }
+
+    @Test
+    fun `剧场大厅支持按多世界观筛选房间并同步剧场默认模型`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("theater_ui_logic_hub_test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val defaultStore = StoryDefaultModelStore(prefs)
+        val catalog = StoryCatalogRepository(db, avatarDir)
+        val manager = StoryRoomManager(db, catalog)
+        val bookA = catalog.saveLorebook(Lorebook(listOf(LorebookEntry("e1", content = "雾港设定")), name = "雾港克苏鲁"))
+        val bookB = catalog.saveLorebook(Lorebook(listOf(LorebookEntry("e2", content = "赛博设定")), name = "赛博新港"))
+        manager.createRoom(StoryRoomDraft("雾港第七夜", listOf(StoryParticipantDraft("艾琳")), lorebookIds = listOf(bookA.id)))
+        manager.createRoom(StoryRoomDraft("九号诊所", listOf(StoryParticipantDraft("义体医生")), lorebookIds = listOf(bookB.id)))
+
+        val vm = TheaterHubViewModel(
+            catalog = catalog,
+            roomManager = manager,
+            snapshotService = StoryRoomSnapshotService(db, defaultModels = defaultStore.state),
+            defaultModelStore = defaultStore,
+            loadAgents = { emptyList() },
+        )
+
+        val initial = withTimeout(5_000) { vm.uiState.first { it.rooms.size == 2 } }
+        assertThat(initial.roomLorebookFilters.map { it.title }).containsExactly("雾港克苏鲁", "赛博新港")
+        assertThat(initial.lorebookRoomCounts[bookA.id]).isEqualTo(1)
+        assertThat(initial.lorebookRoomCounts[bookB.id]).isEqualTo(1)
+
+        vm.selectLorebookFilter(bookA.id)
+        val filtered = withTimeout(5_000) { vm.uiState.first { it.rooms.size == 1 } }
+        assertThat(filtered.rooms.single().title).isEqualTo("雾港第七夜")
+        assertThat(filtered.totalRoomCount).isEqualTo(2)
+
+        vm.setDefaultChatModel("gemini-3.5-flash")
+        vm.setDefaultSpeechModel("tts-pro")
+        val updatedModels = withTimeout(5_000) {
+            vm.uiState.first { it.defaultModels.chatModelId == "gemini-3.5-flash" && it.defaultModels.speechModelId == "tts-pro" }
+        }
+        assertThat(updatedModels.defaultModels.chatModelId).isEqualTo("gemini-3.5-flash")
+        assertThat(updatedModels.defaultModels.speechModelId).isEqualTo("tts-pro")
+    }
+
+    @Test
+    fun `房间视图支持模型与世界书热更新以及玩家与NPC人设房内热改`() = runBlocking {
+        val catalog = StoryCatalogRepository(db, avatarDir)
+        val manager = StoryRoomManager(db, catalog)
+        val card = catalog.saveCharacter(CharacterCardEntity("card-1", "老陈", description = "原简介", createdAt = 1, updatedAt = 1))
+        val persona = catalog.savePersona(PlayerPersonaEntity("p-1", "林舟", description = "夜间记者", defaultSlot = 1, createdAt = 1, updatedAt = 1))
+        val book = catalog.saveLorebook(Lorebook(listOf(LorebookEntry("e1", content = "灯塔规则")), name = "灯塔手册"))
+        val room = manager.createRoom(
+            StoryRoomDraft(
+                title = "灯塔夜话",
+                participants = listOf(catalog.buildCharacterParticipantSnapshot(card.id), StoryParticipantDraft("艾琳")),
+                playerPersonaId = persona.id,
+                perspective = StoryPerspective.DIRECTOR,
+            ),
+        )
+        val gateway = object : StoryLlmGateway {
+            override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> =
+                flowOf(StoryLlmEvent.TextDelta("收到"), StoryLlmEvent.Completed)
+            override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway, StoryAccessPolicy(db))
+        val snapshotService = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+        val vm = TheaterRoomViewModel(
+            sessionId = room.sessionId,
+            catalog = catalog,
+            roomManager = manager,
+            snapshotService = snapshotService,
+            orchestrator = orchestrator,
+            roomDao = db.storyRoomDao(),
+            artifactDao = db.storyArtifactDao(),
+            loadAgents = { emptyList() },
+        )
+
+        val initial = withTimeout(5_000) { vm.uiState.first { it.snapshot != null } }
+        val chenSeat = initial.snapshot!!.participants.first { it.displayName == "老陈" }
+
+        vm.updateRoomModel("room-model-1") {}
+        val withModel = withTimeout(5_000) { vm.uiState.first { it.snapshot?.session?.modelId == "room-model-1" } }
+        assertThat(withModel.snapshot?.session?.modelId).isEqualTo("room-model-1")
+
+        val boundDone = CompletableDeferred<Unit>()
+        vm.bindLorebook(book.id, onSuccess = { boundDone.complete(Unit) }, onError = {})
+        withTimeout(5_000) { boundDone.await() }
+        val withBook = withTimeout(5_000) { vm.uiState.first { it.snapshot?.lorebookInfos?.size == 1 } }
+        assertThat(withBook.snapshot?.lorebookInfos?.single()?.title).isEqualTo("灯塔手册")
+
+        val personaDone = CompletableDeferred<Unit>()
+        vm.updateRoomPlayerPersona("林舟·受伤", "右臂包扎中", null, writeBackToLibrary = false, onSuccess = { personaDone.complete(Unit) }, onError = {})
+        withTimeout(5_000) { personaDone.await() }
+        val withPersona = withTimeout(5_000) { vm.uiState.first { it.snapshot?.room?.playerProfile()?.name == "林舟·受伤" } }
+        assertThat(withPersona.snapshot?.room?.playerProfile()?.description).isEqualTo("右臂包扎中")
+        assertThat(catalog.getPersona(persona.id)?.name).isEqualTo("林舟")
+
+        val seatDone = CompletableDeferred<Unit>()
+        vm.updateParticipantInRoom(
+            participantId = chenSeat.id,
+            patch = StoryParticipantPatch(
+                displayName = "守塔人·老陈",
+                description = "已出海采购煤油",
+                modelId = "npc-model-1",
+                updateModelId = true,
+                present = false,
+                absenceNote = "前往港城采购煤油",
+            ),
+            writeBackToLibrary = false,
+            onSuccess = { seatDone.complete(Unit) },
+            onError = {},
+        )
+        withTimeout(5_000) { seatDone.await() }
+        val afterSeat = withTimeout(5_000) {
+            vm.uiState.first { state ->
+                state.snapshot?.participants?.any { it.id == chenSeat.id && it.presence == "ABSENT" } == true
+            }
+        }
+        val updatedChen = afterSeat.snapshot!!.participants.first { it.id == chenSeat.id }
+        assertThat(updatedChen.displayName).isEqualTo("守塔人·老陈")
+        assertThat(updatedChen.modelId).isEqualTo("npc-model-1")
+        assertThat(updatedChen.profile().absenceNote).isEqualTo("前往港城采购煤油")
+        assertThat(catalog.getCharacter(card.id)?.name).isEqualTo("老陈")
     }
 }

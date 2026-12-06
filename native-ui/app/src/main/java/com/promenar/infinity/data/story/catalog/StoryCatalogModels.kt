@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.story.catalog
 
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.interop.ImportDiagnostics
 import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.storage.*
@@ -44,6 +45,27 @@ data class StoryRoomDraft(
     val allowBackstageActions: Boolean = false,
     val allowSelfStateWrite: Boolean = false,
     val opening: String? = null,
+    val modelId: String? = null,
+)
+
+data class StoryParticipantPatch(
+    val displayName: String? = null,
+    val description: String? = null,
+    val personality: String? = null,
+    val scenario: String? = null,
+    val messageExamples: String? = null,
+    val postHistoryInstructions: String? = null,
+    val systemPrompt: String? = null,
+    val secretNotes: String? = null,
+    val modelId: String? = null,
+    val updateModelId: Boolean = false,
+    val speechModelId: String? = null,
+    val updateSpeechModelId: Boolean = false,
+    val voiceId: String? = null,
+    val updateVoiceId: Boolean = false,
+    val present: Boolean? = null,
+    val absenceNote: String? = null,
+    val absenceUpdatedBy: String = "USER",
 )
 
 data class StoryCharacterImport(
@@ -65,6 +87,19 @@ internal data class StoryActorSnapshot(
     val avatarIcon: String? = null,
     val avatarColor: String? = null,
     val retired: Boolean = false,
+    val absenceNote: String = "",
+    val absenceUpdatedBy: String? = null,
+    val presenceRevision: Long = 0,
+    val presenceBaseline: StoryPresenceBaseline? = null,
+    val presenceNoteArtifactId: String? = null,
+)
+
+@Serializable
+internal data class StoryPresenceBaseline(
+    val present: Boolean,
+    val note: String,
+    val updatedBy: String?,
+    val inheritedNoteArtifactId: String? = null,
 )
 
 @Serializable
@@ -84,6 +119,35 @@ internal fun SessionParticipantEntity.snapshot(): StoryActorSnapshot =
 
 internal fun StoryRoomEntity.playerSnapshot(): StoryPlayerSnapshot =
     storySnapshotJson.decodeFromString(playerSnapshotJson)
+
+internal data class StoryParticipantProfile(
+    val description: String,
+    val personality: String,
+    val scenario: String,
+    val messageExamples: String,
+    val postHistoryInstructions: String,
+    val systemPrompt: String,
+    val avatarIcon: String?,
+    val avatarColor: String?,
+    val retired: Boolean,
+    val absenceNote: String,
+    val absenceUpdatedBy: String?,
+)
+
+internal fun SessionParticipantEntity.profile(): StoryParticipantProfile = snapshot().let {
+    StoryParticipantProfile(it.description, it.personality, it.scenario, it.messageExamples,
+        it.postHistoryInstructions, it.systemPrompt, it.avatarIcon, it.avatarColor, it.retired,
+        it.absenceNote, it.absenceUpdatedBy)
+}
+
+internal data class StoryPlayerProfile(val name: String, val description: String, val secretNotes: String)
+
+internal fun StoryRoomEntity.playerProfile(): StoryPlayerProfile = playerSnapshot().let {
+    StoryPlayerProfile(it.name, it.description, it.secretNotes)
+}
+
+internal fun hasStartedStoryTurns(messages: List<MessageEntity>): Boolean =
+    messages.any { it.parentMessageId != null || it.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") }
 
 internal fun playerName(room: StoryRoomEntity): String = room.playerSnapshot().name
 

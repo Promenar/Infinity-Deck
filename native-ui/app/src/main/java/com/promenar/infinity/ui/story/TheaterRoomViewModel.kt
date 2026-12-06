@@ -12,9 +12,12 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
@@ -25,6 +28,8 @@ import com.promenar.infinity.data.story.state.StoryFieldAcl
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
+import com.promenar.infinity.data.story.storage.LorebookEntity
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
@@ -48,7 +53,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal enum class TheaterComposerMode { PUBLIC, PRIVATE, NARRATOR }
-internal enum class TheaterInspectorTab { STATE, CAST, GRAPH }
+internal enum class TheaterInspectorTab { STATE, CAST, GRAPH, SETTINGS }
 
 internal data class TheaterRoomUiState(
     val loading: Boolean = true,
@@ -60,6 +65,9 @@ internal data class TheaterRoomUiState(
     val privateTargetIds: Set<String> = emptySet(),
     val cueParticipantId: String? = null,
     val libraryCharacters: List<CharacterCardEntity> = emptyList(),
+    val libraryPersonas: List<PlayerPersonaEntity> = emptyList(),
+    val libraryLorebooks: List<LorebookEntity> = emptyList(),
+    val theaterDefaultModels: StoryDefaultModels = StoryDefaultModels(),
     val dailyAgents: List<AgentEntity> = emptyList(),
 ) {
     val isDirectorView: Boolean get() = viewer == StoryReader.Director
@@ -76,6 +84,7 @@ internal class TheaterRoomViewModel(
     private val roomDao: StoryRoomDao,
     private val artifactDao: StoryArtifactDao,
     private val loadAgents: suspend () -> List<AgentEntity>,
+    private val defaultModelsFlow: StateFlow<StoryDefaultModels> = MutableStateFlow(StoryDefaultModels()),
 ) : ViewModel() {
 
     private val composerMode = MutableStateFlow(TheaterComposerMode.PUBLIC)
@@ -105,15 +114,24 @@ internal class TheaterRoomViewModel(
         ComposerInputs(mode, draft, targets, cue)
     }
 
+    private val libraryFlow = combine(
+        catalog.observeCharacters(),
+        catalog.observePersonas(),
+        catalog.observeLorebooks(),
+        defaultModelsFlow,
+        dailyAgents,
+    ) { chars, personas, lorebooks, defaultModels, agents ->
+        LibraryInputs(chars, personas, lorebooks, defaultModels, agents)
+    }
+
     val uiState: StateFlow<TheaterRoomUiState> = combine(
         snapshotFlow,
         composerStateFlow,
-        catalog.observeCharacters(),
-        dailyAgents,
-    ) { projection, composer, chars, agents ->
+        libraryFlow,
+    ) { projection, composer, library ->
         val snapshot = projection.snapshot
         val validIds = snapshot?.participants.orEmpty()
-            .filter { it.presence == "PRESENT" }
+            .filter { it.presence == "PRESENT" && !it.profile().retired }
             .mapTo(hashSetOf()) { it.id }
         val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }
         val filteredCue = composer.cue?.takeIf { it in validIds }
@@ -126,8 +144,11 @@ internal class TheaterRoomViewModel(
             draftText = composer.draft,
             privateTargetIds = filteredTargets,
             cueParticipantId = filteredCue,
-            libraryCharacters = chars,
-            dailyAgents = agents,
+            libraryCharacters = library.characters,
+            libraryPersonas = library.personas,
+            libraryLorebooks = library.lorebooks,
+            theaterDefaultModels = library.defaultModels,
+            dailyAgents = library.agents,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterRoomUiState())
 
@@ -144,9 +165,9 @@ internal class TheaterRoomViewModel(
     fun setComposerMode(mode: TheaterComposerMode) {
         composerMode.value = mode
         if (mode == TheaterComposerMode.PRIVATE && privateTargetIds.value.isEmpty()) {
-            val firstPresent = uiState.value.snapshot?.participants
-                ?.firstOrNull { it.presence == "PRESENT" && it.kind == "CHARACTER" }
-                ?: uiState.value.snapshot?.participants?.firstOrNull { it.presence == "PRESENT" }
+            val present = uiState.value.snapshot?.participants.orEmpty()
+                .filter { it.presence == "PRESENT" && !it.profile().retired }
+            val firstPresent = present.firstOrNull { it.kind == "CHARACTER" } ?: present.firstOrNull()
             firstPresent?.let { privateTargetIds.value = setOf(it.id) }
         }
     }
@@ -301,10 +322,116 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun setParticipantPresence(participantId: String, present: Boolean, onError: (String) -> Unit) {
+    fun setParticipantPresence(
+        participantId: String,
+        present: Boolean,
+        note: String = "",
+        onError: (String) -> Unit,
+    ) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { roomManager.setParticipantPresence(sessionId, participantId, present) }
+                withContext(Dispatchers.IO) {
+                    roomManager.setParticipantPresence(sessionId, participantId, present, note)
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateParticipantInRoom(
+        participantId: String,
+        patch: StoryParticipantPatch,
+        writeBackToLibrary: Boolean,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateParticipantInRoom(sessionId, participantId, patch, writeBackToLibrary)
+                }
+            }.onSuccess { updated ->
+                onSuccess(updated.displayName)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomModel(modelId: String?, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.updateRoomModel(sessionId, modelId) }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun bindLorebook(bookId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.bindLorebook(sessionId, bookId) }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun unbindLorebook(bindingId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.unbindLorebook(sessionId, bindingId) }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun refreshLorebookBinding(bindingId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.refreshLorebookBinding(sessionId, bindingId) }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun switchRoomPlayerPersona(personaId: String?, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { roomManager.switchRoomPlayerPersona(sessionId, personaId) }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomPlayerPersona(
+        name: String,
+        description: String,
+        secretNotes: String?,
+        writeBackToLibrary: Boolean,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateRoomPlayerPersona(sessionId, name, description, secretNotes, writeBackToLibrary)
+                }
+            }.onSuccess {
+                onSuccess()
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
@@ -456,6 +583,14 @@ internal class TheaterRoomViewModel(
         val cue: String?,
     )
 
+    private data class LibraryInputs(
+        val characters: List<CharacterCardEntity>,
+        val personas: List<PlayerPersonaEntity>,
+        val lorebooks: List<LorebookEntity>,
+        val defaultModels: StoryDefaultModels,
+        val agents: List<AgentEntity>,
+    )
+
     class Factory(
         private val app: InfinityApplication,
         private val sessionId: String,
@@ -470,6 +605,7 @@ internal class TheaterRoomViewModel(
             roomDao = app.database.storyRoomDao(),
             artifactDao = app.database.storyArtifactDao(),
             loadAgents = { app.database.agentDao().getAll() },
+            defaultModelsFlow = app.storyDefaultModelStore.state,
         ) as T
     }
 

@@ -5,6 +5,7 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.context.StoryContextOptions
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
@@ -257,9 +258,9 @@ class StoryRoomOrchestrator(
             }?.storyParticipantId
             repeat(max) { index ->
                 phase(StoryOrchestratorPhase.PLANNING)
-                val current = db.withTransaction {
+                val (current, roomModelId) = db.withTransaction {
                     lease = store.prepare(lease, acceptNewPolicy = true)
-                    scope()
+                    scope() to rooms.getSession(sessionId)?.modelId?.takeIf(String::isNotBlank)
                 }
                 val budget = minOf(max, current.room.maxAutoReplies)
                 if (current.room.schedulingMode != mode || index >= budget) return
@@ -272,7 +273,7 @@ class StoryRoomOrchestrator(
                         ProtocolMessage("user", "[${current.authorDisplayName(it)}] ${it.content}")
                     }
                     val text = if (index == 0) origin else current.stageMessages().lastOrNull()?.content.orEmpty()
-                    scheduler.natural(cast, text, selected.takeIf { index == 0 }, previous, public, gateway) {
+                    scheduler.natural(cast, text, selected.takeIf { index == 0 }, previous, public, gateway, modelId = roomModelId) {
                         rooms.getParticipants(sessionId)
                     }
                 } ?: return
@@ -309,15 +310,18 @@ class StoryRoomOrchestrator(
                         state.value.completedAutoReplies >= current.room.maxAutoReplies)) return@withTransaction null
                 require(current.outputAudience == null || speaker.key in current.outputAudience) { "发言席位须在私聊受众中" }
                 val scope = if (replacement == null) current else store.scopeFromParent(current, replacement.parentMessageId)
-                val toolContext = StoryToolContext(actor, cast, scope.outputAudience, scope.room.allowSelfStateWrite,
+                val effectiveCast = scope.participants.values.toList()
+                if (scope.participants[actorId]?.isAvailable() != true) return@withTransaction null
+                val roomModelId = rooms.getSession(sessionId)?.modelId?.takeIf(String::isNotBlank)
+                val toolContext = StoryToolContext(actor, effectiveCast, scope.outputAudience, scope.room.allowSelfStateWrite,
                     scope.room.allowBackstageActions, gmRelay, minOf(remaining, scope.room.maxAutoReplies - 1))
                 val tools = toolBridge.tools(toolContext)
                 val details = contextBuilder.build(scope, StoryContextOptions(stateToolsAvailable = tools.isNotEmpty()))
                 val history = details.messages.map { ProtocolMessage(it.role, it.content) }
-                val guidance = when {
+                val instruction = when {
                     gmJudgment -> "当前为仅 GM 可见的判定阶段。需要暗骰时调用 roll_dice；无需判定时结束本次生成。"
                     gmRelay -> {
-                        val candidates = JsonArray(cast.filter { it.kind == "CHARACTER" && it.isAvailable() }.map {
+                        val candidates = JsonArray(effectiveCast.filter { it.kind == "CHARACTER" && it.isAvailable() }.map {
                             buildJsonObject {
                                 put("participant_id", it.id)
                                 put("name", it.displayName)
@@ -329,8 +333,20 @@ class StoryRoomOrchestrator(
                     replacement != null -> "从当前剧情位置重新生成 ${actor.displayName} 的一条发言。"
                     else -> "以 ${actor.displayName} 的身份推进当前剧情，只生成该席位的一条发言。"
                 }
+                val guidance = if (toolContext.canManagePresence) {
+                    val roster = JsonArray(effectiveCast.filter { it.kind == "CHARACTER" && !it.snapshot().retired }.map {
+                        buildJsonObject {
+                            put("participant_id", it.id)
+                            put("name", it.displayName)
+                            put("presence", it.presence)
+                            put("note", it.snapshot().absenceNote)
+                        }
+                    })
+                    "$instruction\n剧情需要角色暂离或回归时，调用 set_actor_presence。角色席位：$roster"
+                } else instruction
+                val modelId = actor.modelId?.takeIf(String::isNotBlank) ?: roomModelId
                 PreparedActor(actor, scope, toolContext, StoryToolBuffer(store.boardFor(scope)),
-                    StoryLlmRequest(sessionId, actor.modelId, listOf(ProtocolMessage("system", guidance)) + history,
+                    StoryLlmRequest(sessionId, modelId, listOf(ProtocolMessage("system", guidance)) + history,
                         tools, actor.samplingJson))
             } ?: return null
             val (actor, scope, toolContext, pending, request) = prepared
@@ -346,10 +362,15 @@ class StoryRoomOrchestrator(
                 onText = { text -> state.update { it.copy(streamingText = text) } },
                 onTools = { phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
             )
-            val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard
+            val hasPresenceChanges = pending.presenceChanges.isNotEmpty()
+            val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard || hasPresenceChanges
             if (gmJudgment && generated.text.isBlank() && !effects) return ActorResult(actor.id, emptyList())
             val content = generated.text.ifBlank {
-                if (gmJudgment) "GM 私密判定" else throw StoryModelFailure("剧场模型未返回发言")
+                when {
+                    gmJudgment -> "GM 私密判定"
+                    hasPresenceChanges -> "主持人更新了席位状态"
+                    else -> throw StoryModelFailure("剧场模型未返回发言")
+                }
             }
             val parent = if (replacement != null) replacement.parentMessageId else scope.activeHeadMessageId
             val message = message(content, actor.kind, parent, visibleTo, actor.id, generated)

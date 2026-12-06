@@ -22,6 +22,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoryLlmGatewayTest {
+    @Test fun theaterDefaultPrecedesSystemModelsAndSkipsUnroutableValues() {
+        fun select(theater: String?, legacy: String?, summary: String?, main: String?) =
+            resolveStoryDefaultChatModelId(
+                theaterDefaultModelId = theater,
+                legacyModelId = legacy,
+                summaryModelId = summary,
+                mainConfiguredModelId = { main },
+                providerModels = listOf(listedModel("listed")),
+            ) { it != "stale" }
+
+        assertEquals("theater", select("theater", "legacy", "summary", "main"))
+        assertEquals("legacy", select("stale", "legacy", "summary", "main"))
+        assertEquals("summary", select("stale", "stale", "summary", "main"))
+        assertEquals("main", select("stale", "stale", "stale", "main"))
+        assertEquals("listed", select("stale", "stale", "stale", "stale"))
+    }
+
     @Test fun configuredDefaultModelsUseLegacyThenSummaryThenMainPriority() {
         val models = listOf(listedModel("listed"))
         val routable = setOf("legacy", "summary", "main", "listed")

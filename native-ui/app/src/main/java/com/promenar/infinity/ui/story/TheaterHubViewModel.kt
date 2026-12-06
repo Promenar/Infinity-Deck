@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
+import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.interop.CardSpecVersion
 import com.promenar.infinity.data.story.interop.ImportedCharacterCard
@@ -40,15 +42,25 @@ internal data class PendingCharacterImport(
     val importEmbeddedLorebook: Boolean = true,
 )
 
+internal data class TheaterLorebookFilterOption(
+    val key: String,
+    val title: String,
+)
+
 internal data class TheaterHubUiState(
     val subTab: TheaterHubSubTab = TheaterHubSubTab.ROOMS,
     val searchQuery: String = "",
     val selectedTag: String? = null,
+    val selectedLorebookKey: String? = null,
+    val roomLorebookFilters: List<TheaterLorebookFilterOption> = emptyList(),
     val rooms: List<StoryRoomOverviewItem> = emptyList(),
+    val totalRoomCount: Int = 0,
     val characters: List<CharacterCardEntity> = emptyList(),
     val allCharacterTags: List<String> = emptyList(),
     val personas: List<PlayerPersonaEntity> = emptyList(),
     val lorebooks: List<LorebookEntity> = emptyList(),
+    val lorebookRoomCounts: Map<String, Int> = emptyMap(),
+    val defaultModels: StoryDefaultModels = StoryDefaultModels(),
     val dailyAgents: List<AgentEntity> = emptyList(),
     val pendingImport: PendingCharacterImport? = null,
     val busy: Boolean = false,
@@ -58,12 +70,14 @@ internal class TheaterHubViewModel(
     private val catalog: StoryCatalogRepository,
     private val roomManager: StoryRoomManager,
     private val snapshotService: StoryRoomSnapshotService,
+    private val defaultModelStore: StoryDefaultModelStore,
     private val loadAgents: suspend () -> List<AgentEntity>,
 ) : ViewModel() {
 
     private val subTab = MutableStateFlow(TheaterHubSubTab.ROOMS)
     private val searchQuery = MutableStateFlow("")
     private val selectedTag = MutableStateFlow<String?>(null)
+    private val selectedLorebookKey = MutableStateFlow<String?>(null)
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val pendingImport = MutableStateFlow<PendingCharacterImport?>(null)
     private val busy = MutableStateFlow(false)
@@ -82,18 +96,46 @@ internal class TheaterHubViewModel(
         subTab,
         searchQuery,
         selectedTag,
+        selectedLorebookKey,
         pendingImport,
-        busy,
-    ) { tab, query, tag, pending, isBusy ->
-        HubUiFilterState(tab, query, tag, pending, isBusy)
+    ) { tab, query, tag, loreKey, pending ->
+        HubUiFilterState(tab, query, tag, loreKey, pending)
     }
 
-    val uiState: StateFlow<TheaterHubUiState> = combine(baseData, uiFilters) { raw, filters ->
+    val uiState: StateFlow<TheaterHubUiState> = combine(
+        baseData,
+        uiFilters,
+        defaultModelStore.state,
+        busy,
+    ) { raw, filters, defaultModels, isBusy ->
         val q = filters.query.trim()
-        val filteredRooms = if (q.isEmpty()) raw.rooms else raw.rooms.filter { room ->
-            room.title.contains(q, ignoreCase = true) ||
+        val lorebookFilters = buildList {
+            val seen = linkedSetOf<String>()
+            raw.rooms.forEach { room ->
+                room.lorebooks.forEach { info ->
+                    val key = info.sourceLorebookId ?: "title:${info.title}"
+                    if (seen.add(key)) add(TheaterLorebookFilterOption(key, info.title))
+                }
+            }
+        }
+        val activeLoreKey = filters.loreKey?.takeIf { key -> lorebookFilters.any { it.key == key } }
+        val filteredRooms = raw.rooms.filter { room ->
+            val loreOk = activeLoreKey == null || room.lorebooks.any { info ->
+                (info.sourceLorebookId ?: "title:${info.title}") == activeLoreKey
+            }
+            val queryOk = q.isEmpty() ||
+                room.title.contains(q, ignoreCase = true) ||
                 room.messagePreview.orEmpty().contains(q, ignoreCase = true) ||
-                room.participants.any { it.name.contains(q, ignoreCase = true) }
+                room.participants.any { it.name.contains(q, ignoreCase = true) } ||
+                room.lorebooks.any { it.title.contains(q, ignoreCase = true) }
+            loreOk && queryOk
+        }
+        val lorebookRoomCounts = buildMap<String, Int> {
+            raw.rooms.forEach { room ->
+                room.lorebooks.mapNotNull { it.sourceLorebookId }.distinct().forEach { id ->
+                    put(id, (get(id) ?: 0) + 1)
+                }
+            }
         }
         val allTags = raw.characters
             .flatMap { parseCardTags(it.tagsJson) }
@@ -120,14 +162,19 @@ internal class TheaterHubViewModel(
             subTab = filters.tab,
             searchQuery = filters.query,
             selectedTag = filters.tag,
+            selectedLorebookKey = activeLoreKey,
+            roomLorebookFilters = lorebookFilters,
             rooms = filteredRooms,
+            totalRoomCount = raw.rooms.size,
             characters = filteredCharacters,
             allCharacterTags = allTags,
             personas = filteredPersonas,
             lorebooks = filteredLorebooks,
+            lorebookRoomCounts = lorebookRoomCounts,
+            defaultModels = defaultModels,
             dailyAgents = raw.agents,
             pendingImport = filters.pending,
-            busy = filters.busy,
+            busy = isBusy,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterHubUiState())
 
@@ -145,6 +192,18 @@ internal class TheaterHubViewModel(
 
     fun selectTag(tag: String?) {
         selectedTag.value = if (selectedTag.value == tag) null else tag
+    }
+
+    fun selectLorebookFilter(key: String?) {
+        selectedLorebookKey.value = if (key == null || selectedLorebookKey.value == key) null else key
+    }
+
+    fun setDefaultChatModel(modelId: String?) {
+        defaultModelStore.setChatModelId(modelId)
+    }
+
+    fun setDefaultSpeechModel(modelId: String?) {
+        defaultModelStore.setSpeechModelId(modelId)
     }
 
     fun refreshDailyAgents() {
@@ -303,8 +362,8 @@ internal class TheaterHubViewModel(
         val tab: TheaterHubSubTab,
         val query: String,
         val tag: String?,
+        val loreKey: String?,
         val pending: PendingCharacterImport?,
-        val busy: Boolean,
     )
 
     class Factory(private val app: InfinityApplication) : ViewModelProvider.Factory {
@@ -313,6 +372,7 @@ internal class TheaterHubViewModel(
             catalog = app.storyCatalogRepository,
             roomManager = app.storyRoomManager,
             snapshotService = app.storyRoomSnapshotService,
+            defaultModelStore = app.storyDefaultModelStore,
             loadAgents = { app.database.agentDao().getAll() },
         ) as T
     }
