@@ -2677,6 +2677,9 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
     val storyRoomBackgroundStatus get() = storyPostTurnProcessor.status
+    fun retryStoryBackgroundTasks(sessionId: String) = storyPostTurnProcessor.retryBackgroundTasks(sessionId)
+    fun ensureStoryLoreIndexed(sessionId: String, restart: Boolean = false) =
+        storyLoreEmbeddingService.ensureIndexed(sessionId, restart)
     val storyRoomSnapshotService: StoryRoomSnapshotService by lazy {
         StoryRoomSnapshotService(
             database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState, storyDefaultModelStore.state,

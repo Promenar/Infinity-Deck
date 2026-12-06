@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -98,11 +99,13 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
@@ -296,6 +299,18 @@ internal fun TheaterRoomRoute(
                 )
             },
             onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
+            onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
+            onUpdateRoomConfig = { preset, rag, graph, choices, presenceIso ->
+                vm.updateRoomConfig(preset, rag, graph, choices, presenceIso, showError)
+            },
+            onUpdateRoomScenario = { scenario ->
+                vm.updateRoomScenario(
+                    scenario = scenario,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_scenario_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onRetryBackgroundTasks = vm::retryBackgroundTasks,
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
     }
@@ -335,6 +350,10 @@ private fun TheaterRoomContent(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onSelectQuickChoice: (String) -> Unit,
+    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
+    onRetryBackgroundTasks: () -> Unit,
     onDeleteRoom: () -> Unit,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -514,6 +533,14 @@ private fun TheaterRoomContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
+                        val currentAct = snapshot?.scenario?.currentAct?.takeIf(String::isNotBlank)
+                        if (currentAct != null) {
+                            TheaterTagBadge(
+                                text = currentAct,
+                                accent = scheme.primary,
+                                icon = Icons.Rounded.AutoStories,
+                            )
+                        }
                         val loreInfos = snapshot?.lorebookInfos.orEmpty()
                         if (loreInfos.isNotEmpty()) {
                             val firstTitle = loreInfos.first().title
@@ -541,6 +568,25 @@ private fun TheaterRoomContent(
                             )
                         }
                     }
+                }
+                if (snapshot != null) {
+                    TheaterHeaderBackgroundPill(
+                        roomConfig = snapshot.roomConfig,
+                        backgroundStatus = state.backgroundStatus,
+                        palette = palette,
+                        onClick = {
+                            inspectorTab = if (snapshot.roomConfig.graphEnabled) {
+                                TheaterInspectorTab.GRAPH
+                            } else {
+                                TheaterInspectorTab.SETTINGS
+                            }
+                            if (canDockInspector) {
+                                dockedInspectorOpen = true
+                            } else {
+                                inspectorSheetOpen = true
+                            }
+                        },
+                    )
                 }
                 if (wideAmbientLayout && ambientActive) {
                     InfinityIconButton(
@@ -719,29 +765,49 @@ private fun TheaterRoomContent(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    TheaterComposerDock(
-                        presentActors = presentActors,
-                        composerMode = state.composerMode,
-                        draftText = state.draftText,
-                        privateTargetIds = state.privateTargetIds,
-                        cueParticipantId = state.cueParticipantId,
-                        isGenerating = isActive,
-                        isDirectorView = state.isDirectorView,
-                        isSpoilerLocked = state.isSpoilerLocked,
-                        effectivePortraitMode = effectivePortraitMode,
-                        roomPortraitModeOverride = roomPortraitModeOverride,
-                        defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
-                        palette = palette,
-                        onDraftChange = onDraftChange,
-                        onModeChange = onModeChange,
-                        onTogglePrivateTarget = onTogglePrivateTarget,
-                        onCueActor = onCueActor,
-                        onTogglePerspective = handleTogglePerspective,
-                        onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
-                        onSend = onSend,
-                        onCancelRun = onCancelRun,
-                        modifier = if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier,
-                    )
+                    val quickChoices = snapshot?.quickChoices.orEmpty()
+                    val showQuickChoices = snapshot?.roomConfig?.quickChoicesEnabled == true &&
+                        quickChoices.isNotEmpty() && !isActive
+                    Column(
+                        modifier = if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        AnimatedVisibility(
+                            visible = showQuickChoices,
+                            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                        ) {
+                            TheaterQuickChoicesStrip(
+                                choices = quickChoices,
+                                palette = palette,
+                                enabled = !isActive,
+                                onSelectChoice = onSelectQuickChoice,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
+                        TheaterComposerDock(
+                            presentActors = presentActors,
+                            composerMode = state.composerMode,
+                            draftText = state.draftText,
+                            privateTargetIds = state.privateTargetIds,
+                            cueParticipantId = state.cueParticipantId,
+                            isGenerating = isActive,
+                            isDirectorView = state.isDirectorView,
+                            isSpoilerLocked = state.isSpoilerLocked,
+                            effectivePortraitMode = effectivePortraitMode,
+                            roomPortraitModeOverride = roomPortraitModeOverride,
+                            defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
+                            palette = palette,
+                            onDraftChange = onDraftChange,
+                            onModeChange = onModeChange,
+                            onTogglePrivateTarget = onTogglePrivateTarget,
+                            onCueActor = onCueActor,
+                            onTogglePerspective = handleTogglePerspective,
+                            onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                            onSend = onSend,
+                            onCancelRun = onCancelRun,
+                        )
+                    }
                 }
             }
             }
@@ -892,6 +958,10 @@ private fun TheaterRoomContent(
                             onSwitchPlayerPersona = onSwitchPlayerPersona,
                             onUpdatePlayerPersona = onUpdatePlayerPersona,
                             onUpdateRoomSettings = onUpdateRoomSettings,
+                            backgroundStatus = state.backgroundStatus,
+                            onUpdateRoomConfig = onUpdateRoomConfig,
+                            onUpdateRoomScenario = onUpdateRoomScenario,
+                            onRetryBackgroundTasks = onRetryBackgroundTasks,
                             docked = true,
                             modifier = Modifier
                                 .width(dockedInspectorWidth)
@@ -938,6 +1008,10 @@ private fun TheaterRoomContent(
                 onSwitchPlayerPersona = onSwitchPlayerPersona,
                 onUpdatePlayerPersona = onUpdatePlayerPersona,
                 onUpdateRoomSettings = onUpdateRoomSettings,
+                backgroundStatus = state.backgroundStatus,
+                onUpdateRoomConfig = onUpdateRoomConfig,
+                onUpdateRoomScenario = onUpdateRoomScenario,
+                onRetryBackgroundTasks = onRetryBackgroundTasks,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1200,6 +1274,13 @@ private fun VisibleTimelineRow(
                         item.diceRolls.forEach { roll ->
                             TheaterDiceRollCard(roll = roll, palette = palette)
                         }
+                        item.retrievalTrace?.let { trace ->
+                            TheaterRetrievalTraceInline(
+                                trace = trace,
+                                palette = palette,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
 
                         SelectionContainer {
                             MarkdownText(
@@ -1458,6 +1539,31 @@ private fun LiveStreamingRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.primary,
                 )
+            }
+            val retrievalHint = liveState.retrievalStatusText?.takeIf {
+                it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
+            }
+            if (retrievalHint != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = scheme.primary.copy(alpha = 0.08f),
+                    border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TheaterStatusDot(TheaterIndicatorTone.RUNNING)
+                        Text(
+                            text = retrievalHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             if (liveState.streamingText.isNotBlank()) {
                 MarkdownText(

@@ -12,14 +12,17 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
+import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
+import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
@@ -61,6 +64,7 @@ internal data class TheaterRoomUiState(
     val viewer: StoryReader = StoryReader.Player,
     val snapshot: StoryRoomSnapshot? = null,
     val liveState: StoryOrchestratorLiveState = StoryOrchestratorLiveState(),
+    val backgroundStatus: StoryRoomBackgroundStatus = StoryRoomBackgroundStatus(),
     val composerMode: TheaterComposerMode = TheaterComposerMode.PUBLIC,
     val draftText: String = "",
     val privateTargetIds: Set<String> = emptySet(),
@@ -86,6 +90,9 @@ internal class TheaterRoomViewModel(
     private val artifactDao: StoryArtifactDao,
     private val loadAgents: suspend () -> List<AgentEntity>,
     private val defaultModelsFlow: StateFlow<StoryDefaultModels> = MutableStateFlow(StoryDefaultModels()),
+    private val backgroundStatusFlow: StateFlow<Map<String, StoryRoomBackgroundStatus>> = MutableStateFlow(emptyMap()),
+    private val onRetryBackgroundTasks: (String) -> Unit = {},
+    private val onEnsureLoreIndexed: (String, Boolean) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     private val composerMode = MutableStateFlow(TheaterComposerMode.PUBLIC)
@@ -125,11 +132,16 @@ internal class TheaterRoomViewModel(
         LibraryInputs(chars, personas, lorebooks, defaultModels, agents)
     }
 
+    private val roomBackgroundFlow = backgroundStatusFlow
+        .map { it[sessionId] ?: StoryRoomBackgroundStatus() }
+        .distinctUntilChanged()
+
     val uiState: StateFlow<TheaterRoomUiState> = combine(
         snapshotFlow,
         composerStateFlow,
         libraryFlow,
-    ) { projection, composer, library ->
+        roomBackgroundFlow,
+    ) { projection, composer, library, bgStatus ->
         val snapshot = projection.snapshot
         val validIds = snapshot?.participants.orEmpty()
             .filter { it.presence == "PRESENT" && !it.profile().retired }
@@ -141,6 +153,7 @@ internal class TheaterRoomViewModel(
             viewer = projection.viewer,
             snapshot = snapshot,
             liveState = projection.live,
+            backgroundStatus = bgStatus,
             composerMode = composer.mode,
             draftText = composer.draft,
             privateTargetIds = filteredTargets,
@@ -233,6 +246,74 @@ internal class TheaterRoomViewModel(
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
+    }
+
+    fun sendQuickChoice(choice: String, onError: (String) -> Unit) {
+        val text = choice.trim()
+        if (text.isEmpty()) return
+        composerMode.value = TheaterComposerMode.PUBLIC
+        cueParticipantId.value = null
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.sendPlayerMessage(
+                    sessionId = sessionId,
+                    content = text,
+                    audience = null,
+                    explicitTargetParticipantId = null,
+                )
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomConfig(
+        budgetPreset: StoryContextBudgetPreset? = null,
+        ragEnabled: Boolean? = null,
+        graphEnabled: Boolean? = null,
+        quickChoicesEnabled: Boolean? = null,
+        presenceIsolationEnabled: Boolean? = null,
+        onError: (String) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateRoomConfig(
+                        sessionId = sessionId,
+                        budgetPreset = budgetPreset,
+                        ragEnabled = ragEnabled,
+                        graphEnabled = graphEnabled,
+                        quickChoicesEnabled = quickChoicesEnabled,
+                        presenceIsolationEnabled = presenceIsolationEnabled,
+                    )
+                }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomScenario(
+        scenario: StoryRoomScenario,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {},
+    ) {
+        val isDirector = uiState.value.isDirectorView
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    roomManager.updateRoomScenario(sessionId, scenario, isDirector)
+                }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun retryBackgroundTasks() {
+        onRetryBackgroundTasks(sessionId)
     }
 
     fun triggerActor(participantId: String, onError: (String) -> Unit) {
@@ -397,7 +478,14 @@ internal class TheaterRoomViewModel(
     fun refreshLorebookBinding(bindingId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { catalog.refreshLorebookBinding(sessionId, bindingId) }
+                withContext(Dispatchers.IO) {
+                    val info = uiState.value.snapshot?.lorebookInfos?.firstOrNull { it.bindingId == bindingId }
+                    if (info?.sourceExists != false) {
+                        catalog.refreshLorebookBinding(sessionId, bindingId)
+                    } else {
+                        onEnsureLoreIndexed(sessionId, true)
+                    }
+                }
             }.onSuccess {
                 onSuccess()
             }.onFailure { err ->
@@ -504,7 +592,17 @@ internal class TheaterRoomViewModel(
                 }
                 val newField = StateField(key = key.trim(), label = label.trim(), type = type, value = value, updatedAt = now)
                 withContext(Dispatchers.IO) {
-                    val latest = artifactDao.getLatestStateVersion(sessionId)
+                    // 严格沿当前活跃分支祖先链读取最新状态板，杜绝切分支后串入其它分支状态。
+                    val room = roomDao.getRoom(sessionId)
+                    val messagesById = roomDao.getMessages(sessionId).associateBy { it.id }
+                    val ancestorIds = linkedSetOf<String>()
+                    var cursor = room?.activeHeadMessageId
+                    while (cursor != null && ancestorIds.add(cursor)) {
+                        cursor = messagesById[cursor]?.parentMessageId
+                    }
+                    val latest = ancestorIds.firstNotNullOfOrNull { anchorId ->
+                        artifactDao.getStateVersion(sessionId, anchorId)
+                    } ?: artifactDao.getLatestStateVersion(sessionId)
                     val envelope = latest?.let {
                         runCatching { stateJson.decodeFromString<StoryStateBoardEnvelope>(it.snapshotJson) }.getOrNull()
                     } ?: StoryStateBoardEnvelope()
@@ -617,6 +715,9 @@ internal class TheaterRoomViewModel(
             artifactDao = app.database.storyArtifactDao(),
             loadAgents = { app.database.agentDao().getAll() },
             defaultModelsFlow = app.storyDefaultModelStore.state,
+            backgroundStatusFlow = app.storyRoomBackgroundStatus,
+            onRetryBackgroundTasks = app::retryStoryBackgroundTasks,
+            onEnsureLoreIndexed = app::ensureStoryLoreIndexed,
         ) as T
     }
 

@@ -6,9 +6,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SmartToy
@@ -70,6 +73,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
@@ -97,13 +102,19 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -1601,6 +1612,7 @@ internal fun TheaterLorebookEditorScreen(
     var addingEntry by remember(bookId) { mutableStateOf(false) }
     var showDeleteConfirm by remember(bookId) { mutableStateOf(false) }
     var pendingExportJson by remember(bookId) { mutableStateOf<String?>(null) }
+    val libraryCharacters by remember(app) { app.storyCatalogRepository.observeCharacters() }.collectAsState(initial = emptyList())
 
     LaunchedEffect(bookId) {
         if (bookId != null) {
@@ -1813,9 +1825,14 @@ internal fun TheaterLorebookEditorScreen(
                                     if (entry.constant) {
                                         TheaterTagBadge(text = stringResource(R.string.theater_lore_entry_constant))
                                     }
-                                    if (!entry.visibleRoles.isNullOrEmpty()) {
+                                    val visRoles = entry.visibleRoles
+                                    if (!visRoles.isNullOrEmpty()) {
+                                        val visLabel = when {
+                                            visRoles == listOf("GM") -> stringResource(R.string.theater_lore_vis_badge_gm)
+                                            else -> stringResource(R.string.theater_lore_vis_badge_custom, visRoles.size)
+                                        }
                                         TheaterTagBadge(
-                                            text = entry.visibleRoles.joinToString("/"),
+                                            text = visLabel,
                                             accent = MaterialTheme.infinityDomainColors.warning,
                                             icon = Icons.Rounded.Lock,
                                         )
@@ -1889,6 +1906,7 @@ internal fun TheaterLorebookEditorScreen(
     if (addingEntry || entryToEdit != null) {
         LoreEntryEditDialog(
             initial = entryToEdit,
+            libraryCharacters = libraryCharacters,
             onDismiss = {
                 addingEntry = false
                 editingEntryIndex = null
@@ -1921,92 +1939,263 @@ internal fun TheaterLorebookEditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoreEntryEditDialog(
     initial: LorebookEntry?,
+    libraryCharacters: List<CharacterCardEntity>,
     onDismiss: () -> Unit,
     onSave: (LorebookEntry) -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberTheaterObsidianPalette()
     var title by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var keysText by remember(initial) { mutableStateOf(initial?.primaryKeys.orEmpty().joinToString(", ")) }
     var secondaryText by remember(initial) { mutableStateOf(initial?.secondaryKeys.orEmpty().joinToString(", ")) }
     var content by remember(initial) { mutableStateOf(initial?.content.orEmpty()) }
     var constant by remember(initial) { mutableStateOf(initial?.constant ?: false) }
-    var rolesText by remember(initial) { mutableStateOf(initial?.visibleRoles.orEmpty().joinToString(", ")) }
 
-    InfinityConfirmDialog(
-        title = stringResource(R.string.theater_lore_add_entry),
-        message = "",
-        confirmText = stringResource(R.string.theater_action_save),
-        confirmEnabled = content.isNotBlank(),
-        onConfirm = {
-            val keys = keysText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
-            val secondary = secondaryText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
-            val roles = rolesText.split(',', '，').map(String::trim).filter(String::isNotEmpty).takeIf { it.isNotEmpty() }
-            onSave(
-                (initial ?: LorebookEntry(id = storyId(), content = content.trim())).copy(
-                    name = title.trim().takeIf(String::isNotBlank),
-                    primaryKeys = keys,
-                    secondaryKeys = secondary,
-                    selective = secondary.isNotEmpty(),
-                    content = content.trim(),
-                    constant = constant,
-                    visibleRoles = roles,
-                ),
-            )
-        },
-        onCancel = onDismiss,
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfinityTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.theater_lore_entry_title)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                InfinityTextField(
-                    value = keysText,
-                    onValueChange = { keysText = it },
-                    label = { Text(stringResource(R.string.theater_lore_entry_keys)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                InfinityTextField(
-                    value = secondaryText,
-                    onValueChange = { secondaryText = it },
-                    label = { Text(stringResource(R.string.theater_lore_entry_secondary)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                InfinityTextField(
-                    value = rolesText,
-                    onValueChange = { rolesText = it },
-                    label = { Text(stringResource(R.string.theater_lore_entry_roles)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    val initialRoles = remember(initial) { initial?.visibleRoles.orEmpty().toSet() }
+    val initialMode = remember(initialRoles) {
+        when {
+            initialRoles.isEmpty() -> "PUBLIC"
+            initialRoles == setOf("GM") -> "GM_ONLY"
+            else -> "SELECTED"
+        }
+    }
+    var visibilityMode by remember(initial) { mutableStateOf(initialMode) }
+    var selectedRoles by remember(initial) {
+        mutableStateOf(if (initialRoles.isEmpty()) setOf("GM") else initialRoles)
+    }
+    val knownRoleKeys = remember(libraryCharacters) {
+        buildSet {
+            add("GM")
+            add("PLAYER")
+            libraryCharacters.forEach { add("card:${it.id}") }
+        }
+    }
+    val extraLegacyRoles = remember(initialRoles, knownRoleKeys) {
+        initialRoles.filter { it !in knownRoleKeys }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .heightIn(max = 720.dp)
+                .imePadding()
+                .obsidianTopGlint(color = scheme.onSurface.copy(alpha = 0.14f), cornerRadius = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.chrome,
+            border = BorderStroke(0.9.dp, palette.hairline),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(stringResource(R.string.theater_lore_entry_constant), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = constant, onCheckedChange = { constant = it })
+                    Text(
+                        text = stringResource(if (initial == null) R.string.theater_lore_add_entry else R.string.theater_lore_edit_entry_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InfinityIconButton(
+                        onClick = onDismiss,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(R.string.theater_action_cancel),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
-                InfinityTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text(stringResource(R.string.theater_lore_entry_content)) },
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                HorizontalDivider(color = palette.hairline)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    InfinityTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(stringResource(R.string.theater_lore_entry_title)) },
+                        singleLine = true,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = keysText,
+                        onValueChange = { keysText = it },
+                        label = { Text(stringResource(R.string.theater_lore_entry_keys)) },
+                        singleLine = true,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = secondaryText,
+                        onValueChange = { secondaryText = it },
+                        label = { Text(stringResource(R.string.theater_lore_entry_secondary)) },
+                        singleLine = true,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        label = { Text(stringResource(R.string.theater_lore_entry_content)) },
+                        minLines = 3,
+                        maxLines = 6,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.theater_lore_vis_section),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        InfinitySegmentedControl(
+                            segments = listOf(
+                                InfinitySegment("PUBLIC", stringResource(R.string.theater_lore_vis_public)),
+                                InfinitySegment("GM_ONLY", stringResource(R.string.theater_lore_vis_gm_only)),
+                                InfinitySegment("SELECTED", stringResource(R.string.theater_lore_vis_selected)),
+                            ),
+                            selected = visibilityMode,
+                            onSelect = { visibilityMode = it },
+                            fillWidth = true,
+                            compact = true,
+                        )
+                        if (visibilityMode == "SELECTED") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                fun toggle(roleKey: String) {
+                                    val next = selectedRoles.toMutableSet()
+                                    if (!next.add(roleKey) && next.size > 1) next.remove(roleKey)
+                                    selectedRoles = next
+                                }
+                                InfinityFilterChip(
+                                    selected = "GM" in selectedRoles,
+                                    onClick = { toggle("GM") },
+                                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                                    label = { Text(stringResource(R.string.theater_lore_vis_role_gm)) },
+                                )
+                                libraryCharacters.forEach { card ->
+                                    val key = "card:${card.id}"
+                                    InfinityFilterChip(
+                                        selected = key in selectedRoles,
+                                        onClick = { toggle(key) },
+                                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                                        label = { Text(card.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                                InfinityFilterChip(
+                                    selected = "PLAYER" in selectedRoles,
+                                    onClick = { toggle("PLAYER") },
+                                    label = { Text(stringResource(R.string.theater_lore_vis_role_player)) },
+                                )
+                                extraLegacyRoles.forEach { raw ->
+                                    InfinityFilterChip(
+                                        selected = raw in selectedRoles,
+                                        onClick = { toggle(raw) },
+                                        label = { Text(raw, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.theater_lore_vis_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    BettboxListGroup {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.theater_lore_constant_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_lore_constant_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            InfinitySwitch(checked = constant, onCheckedChange = { constant = it })
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_cancel),
+                        onClick = onDismiss,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Standard,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_save),
+                        onClick = {
+                            val keys = keysText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
+                            val secondary = secondaryText.split(',', '，').map(String::trim).filter(String::isNotEmpty)
+                            val roles: List<String>? = when (visibilityMode) {
+                                "PUBLIC" -> null
+                                "GM_ONLY" -> listOf("GM")
+                                else -> selectedRoles.toList().sorted().takeIf { it.isNotEmpty() } ?: listOf("GM")
+                            }
+                            onSave(
+                                (initial ?: LorebookEntry(id = storyId(), content = content.trim())).copy(
+                                    name = title.trim().takeIf(String::isNotBlank),
+                                    primaryKeys = keys,
+                                    secondaryKeys = secondary,
+                                    selective = secondary.isNotEmpty(),
+                                    content = content.trim(),
+                                    constant = constant,
+                                    visibleRoles = roles,
+                                ),
+                            )
+                        },
+                        enabled = content.isNotBlank(),
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Standard,
+                        icon = Icons.Rounded.Check,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
-        },
-    )
+        }
+    }
 }

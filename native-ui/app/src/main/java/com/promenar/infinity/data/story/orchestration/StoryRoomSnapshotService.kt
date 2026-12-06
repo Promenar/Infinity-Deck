@@ -12,6 +12,8 @@ import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.lore.StoryLoreIndexStatus
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
+import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
+import com.promenar.infinity.data.story.retrieval.StorySummary
 import com.promenar.infinity.data.story.graph.StoryGraphService
 import com.promenar.infinity.data.story.lore.LorebookCodec
 import com.promenar.infinity.data.story.lore.LorebookFormat
@@ -108,6 +110,7 @@ data class StoryRoomSnapshot(
     val scenario: StoryRoomScenario = StoryRoomScenario(),
     val contextBudget: StoryContextBudgetSummary = StoryContextBudgetResolver.resolve(null),
     val quickChoices: List<String> = emptyList(),
+    val activeSummary: StorySummary? = null,
 )
 
 class StoryRoomSnapshotService(
@@ -124,6 +127,7 @@ class StoryRoomSnapshotService(
     private val lorebookDao = db.lorebookDao()
     private val artifacts = db.storyArtifactDao()
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
+    private val retrieval = StoryRetrievalService(db)
     private val indexStatus = loreIndex?.status ?: flowOf(emptyMap())
     private val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
 
@@ -215,6 +219,7 @@ class StoryRoomSnapshotService(
                             scope.activeChain.lastOrNull()?.let { head -> head.storyAuthorKind == "GM" && head.visibleToJson == null } == true
                     }?.let { row -> runCatching { Json.decodeFromString<List<String>>(row.payloadJson) }.getOrNull() }.orEmpty()
                 } else emptyList()
+                val activeSummary = runCatching { retrieval.findSummary(scope) }.getOrNull()
                 val model = gateway?.resolveModelId(session.modelId)
                 val bindings = rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) }
                 StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
@@ -231,6 +236,7 @@ class StoryRoomSnapshotService(
                     contextBudget = StoryContextBudgetResolver.resolve(gateway?.modelContextLength(model),
                         config.contextBudgetPreset, config.ragEnabled),
                     quickChoices = choices,
+                    activeSummary = activeSummary,
                 )
             }
         }.onStart { loreIndex?.ensureIndexed(sessionId) }.distinctUntilChanged().flowOn(Dispatchers.IO)

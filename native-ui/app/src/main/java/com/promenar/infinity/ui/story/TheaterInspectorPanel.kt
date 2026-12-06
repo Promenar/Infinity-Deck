@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -51,13 +52,13 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -83,10 +84,12 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.playerProfile
@@ -99,6 +102,8 @@ import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import kotlinx.coroutines.launch
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomLorebookInfo
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.state.StoryProjectedField
@@ -162,6 +167,10 @@ internal fun TheaterInspectorPanel(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
+    backgroundStatus: StoryRoomBackgroundStatus = StoryRoomBackgroundStatus(),
+    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
+    onRetryBackgroundTasks: () -> Unit = {},
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -291,8 +300,11 @@ internal fun TheaterInspectorPanel(
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.GRAPH -> TheaterGraphTab(
-                                graph = snapshot.graph,
+                                snapshot = snapshot,
+                                backgroundStatus = backgroundStatus,
                                 palette = palette,
+                                onOpenSettings = { onSelectTab(TheaterInspectorTab.SETTINGS) },
+                                onRetryBackgroundTasks = onRetryBackgroundTasks,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.SETTINGS -> TheaterRoomSettingsTab(
@@ -312,6 +324,8 @@ internal fun TheaterInspectorPanel(
                                 onSwitchPlayerPersona = onSwitchPlayerPersona,
                                 onUpdatePlayerPersona = onUpdatePlayerPersona,
                                 onUpdateRoomSettings = onUpdateRoomSettings,
+                                onUpdateRoomConfig = onUpdateRoomConfig,
+                                onUpdateRoomScenario = onUpdateRoomScenario,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1669,7 +1683,7 @@ private fun TheaterInPaneSeatEditor(
                                 color = scheme.onSurfaceVariant,
                             )
                         }
-                        Switch(checked = writeBackToLibrary, onCheckedChange = { writeBackToLibrary = it })
+                        InfinitySwitch(checked = writeBackToLibrary, onCheckedChange = { writeBackToLibrary = it })
                     }
                 }
             }
@@ -1775,10 +1789,16 @@ private fun TheaterRoomSettingsTab(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
     val room = snapshot.room
+    val config = snapshot.roomConfig
+    val scenario = snapshot.scenario
+    val budget = snapshot.contextBudget
     val playerProfile = remember(room.playerSnapshotJson) { room.playerProfile() }
     val hasPresentGm = activeCast.any { it.kind == "GM" && it.presence == "PRESENT" }
 
@@ -1798,6 +1818,7 @@ private fun TheaterRoomSettingsTab(
     var showRoomPortraitModePicker by remember { mutableStateOf(false) }
     var showLorebookPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
+    var showScenarioEditor by remember { mutableStateOf(false) }
     var editingPersonaInline by remember(room.sessionId) { mutableStateOf(false) }
     var playerNameDraft by remember(room.playerSnapshotJson) { mutableStateOf(playerProfile.name) }
     var playerDescDraft by remember(room.playerSnapshotJson) { mutableStateOf(playerProfile.description) }
@@ -1820,6 +1841,145 @@ private fun TheaterRoomSettingsTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 0. Scenario & Module Outline
+        Text(
+            text = stringResource(R.string.theater_room_scenario_section),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        val hasGmSecret = isDirectorView && (
+            scenario.hiddenTruth.isNotBlank() ||
+                scenario.worldTimeline.isNotBlank() ||
+                scenario.privateObjective.isNotBlank()
+            )
+        val scenarioTitle = scenario.currentAct.ifBlank { stringResource(R.string.theater_room_scenario_empty_title) }
+        val scenarioPreview = scenario.publicObjective
+            .ifBlank { scenario.premise }
+            .ifBlank { stringResource(R.string.theater_room_scenario_empty_desc) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InfinityShapeTokens.Large,
+            color = palette.card,
+            border = BorderStroke(
+                0.75.dp,
+                if (hasGmSecret) domain.warning.copy(alpha = 0.42f) else palette.hairline,
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = scenarioTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hasGmSecret) {
+                        TheaterTagBadge(
+                            text = stringResource(R.string.theater_room_scenario_has_secret),
+                            accent = domain.warning,
+                            icon = Icons.Rounded.Lock,
+                        )
+                    }
+                }
+                Text(
+                    text = scenarioPreview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                InfinityButton(
+                    text = stringResource(
+                        if (isDirectorView) R.string.theater_room_scenario_edit_btn
+                        else R.string.theater_room_scenario_edit_public_btn,
+                    ),
+                    onClick = { showScenarioEditor = true },
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Edit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        // 0.5 Dynamic Context Budget & Independent RAG / Graph / Choices Toggles
+        Text(
+            text = stringResource(R.string.theater_room_memory_section),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        InfinitySegmentedControl(
+            segments = listOf(
+                InfinitySegment(StoryContextBudgetPreset.COMPACT, stringResource(R.string.theater_budget_compact)),
+                InfinitySegment(StoryContextBudgetPreset.AUTO, stringResource(R.string.theater_budget_auto)),
+                InfinitySegment(StoryContextBudgetPreset.DEEP, stringResource(R.string.theater_budget_deep)),
+            ),
+            selected = config.contextBudgetPreset,
+            onSelect = { onUpdateRoomConfig(it, null, null, null, null) },
+            fillWidth = true,
+            compact = true,
+        )
+        Text(
+            text = if (config.ragEnabled) {
+                stringResource(
+                    R.string.theater_budget_summary_rag,
+                    formatTheaterContextWindow(budget.modelContextLength),
+                    formatTheaterTokenExact(budget.loreAvailableTokens),
+                    formatTheaterTokenExact(budget.semanticTokenBudget),
+                )
+            } else {
+                stringResource(
+                    R.string.theater_budget_summary_no_rag,
+                    formatTheaterContextWindow(budget.modelContextLength),
+                    formatTheaterTokenExact(budget.loreAvailableTokens),
+                )
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onSurfaceVariant,
+        )
+        BettboxListGroup {
+            TheaterRoomConfigSwitchRow(
+                title = stringResource(R.string.theater_toggle_rag_title),
+                subtitle = stringResource(R.string.theater_toggle_rag_desc),
+                checked = config.ragEnabled,
+                onCheckedChange = { onUpdateRoomConfig(null, it, null, null, null) },
+            )
+            InfinityGroupDivider()
+            TheaterRoomConfigSwitchRow(
+                title = stringResource(R.string.theater_toggle_graph_title),
+                subtitle = stringResource(R.string.theater_toggle_graph_desc),
+                checked = config.graphEnabled,
+                onCheckedChange = { onUpdateRoomConfig(null, null, it, null, null) },
+            )
+            InfinityGroupDivider()
+            TheaterRoomConfigSwitchRow(
+                title = stringResource(R.string.theater_toggle_choices_title),
+                subtitle = stringResource(R.string.theater_toggle_choices_desc),
+                checked = config.quickChoicesEnabled,
+                onCheckedChange = { onUpdateRoomConfig(null, null, null, it, null) },
+            )
+            InfinityGroupDivider()
+            TheaterRoomConfigSwitchRow(
+                title = stringResource(R.string.theater_toggle_presence_iso_title),
+                subtitle = stringResource(R.string.theater_toggle_presence_iso_desc),
+                checked = config.presenceIsolationEnabled,
+                onCheckedChange = { onUpdateRoomConfig(null, null, null, null, it) },
+            )
+        }
+
         // 1. Room default chat model
         Text(
             text = stringResource(R.string.theater_room_model_section),
@@ -1892,6 +2052,7 @@ private fun TheaterRoomSettingsTab(
                     if (idx > 0) InfinityGroupDivider()
                     BoundLorebookRow(
                         info = info,
+                        showSemanticStatus = config.ragEnabled,
                         onRefresh = { onRefreshLorebook(info.bindingId, info.title) },
                         onUnbind = { onUnbindLorebook(info.bindingId, info.title) },
                     )
@@ -2008,7 +2169,7 @@ private fun TheaterRoomSettingsTab(
                                     color = scheme.onSurface,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Switch(checked = writeBackPersona, onCheckedChange = { writeBackPersona = it })
+                                InfinitySwitch(checked = writeBackPersona, onCheckedChange = { writeBackPersona = it })
                             }
                         }
                         InfinityButton(
@@ -2093,7 +2254,7 @@ private fun TheaterRoomSettingsTab(
                         color = scheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                InfinitySwitch(
                     checked = room.allowBackstageActions,
                     onCheckedChange = { onUpdateRoomSettings(null, null, it, null) },
                 )
@@ -2113,7 +2274,7 @@ private fun TheaterRoomSettingsTab(
                         color = scheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                InfinitySwitch(
                     checked = room.allowSelfStateWrite,
                     onCheckedChange = { onUpdateRoomSettings(null, null, null, it) },
                 )
@@ -2204,11 +2365,48 @@ private fun TheaterRoomSettingsTab(
         onSelect = onUpdateRoomPortraitMode,
         onDismiss = { showRoomPortraitModePicker = false },
     )
+
+    if (showScenarioEditor) {
+        TheaterScenarioEditorDialog(
+            initial = scenario,
+            isDirectorView = isDirectorView,
+            palette = palette,
+            onDismiss = { showScenarioEditor = false },
+            onSave = { updated ->
+                showScenarioEditor = false
+                onUpdateRoomScenario(updated)
+            },
+        )
+    }
+}
+
+@Composable
+private fun TheaterRoomConfigSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        }
+        InfinitySwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }
 
 @Composable
 private fun BoundLorebookRow(
     info: StoryRoomLorebookInfo,
+    showSemanticStatus: Boolean,
     onRefresh: () -> Unit,
     onUnbind: () -> Unit,
 ) {
@@ -2226,7 +2424,7 @@ private fun BoundLorebookRow(
             tint = if (info.sourceExists) scheme.primary else scheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = info.title,
                 style = MaterialTheme.typography.titleSmall,
@@ -2247,10 +2445,43 @@ private fun BoundLorebookRow(
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
             )
+            if (showSemanticStatus && info.semanticStatus != StoryBackgroundStageState.IDLE) {
+                val semText = when (info.semanticStatus) {
+                    StoryBackgroundStageState.RUNNING -> stringResource(
+                        R.string.theater_lore_sem_running,
+                        info.indexedEntryCount,
+                        info.entryCount,
+                    )
+                    StoryBackgroundStageState.SUCCESS -> stringResource(
+                        R.string.theater_lore_sem_ready,
+                        info.indexedEntryCount,
+                        info.entryCount,
+                    )
+                    StoryBackgroundStageState.UNCONFIGURED -> stringResource(R.string.theater_lore_sem_unconfigured)
+                    StoryBackgroundStageState.FAILED -> info.semanticError?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.theater_lore_sem_failed)
+                    StoryBackgroundStageState.IDLE -> ""
+                }
+                if (semText.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        TheaterStatusDot(info.semanticStatus.toIndicatorTone())
+                        Text(
+                            text = semText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (info.semanticStatus == StoryBackgroundStageState.FAILED) scheme.error else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         InfinityIconButton(
             onClick = onRefresh,
-            enabled = info.sourceExists,
+            enabled = info.sourceExists || info.semanticStatus == StoryBackgroundStageState.FAILED,
             size = InfinityIconButtonSize.Compact,
             contentDescription = stringResource(R.string.theater_room_lorebook_refresh_cd),
         ) {
@@ -2268,68 +2499,209 @@ private fun BoundLorebookRow(
 
 @Composable
 private fun TheaterGraphTab(
-    graph: StoryGraphProjection,
+    snapshot: StoryRoomSnapshot,
+    backgroundStatus: StoryRoomBackgroundStatus,
     palette: TheaterObsidianPalette,
+    onOpenSettings: () -> Unit,
+    onRetryBackgroundTasks: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val graph = snapshot.graph
+    val config = snapshot.roomConfig
+    val summary = snapshot.activeSummary
+    var summaryExpanded by remember(summary?.text) { mutableStateOf(false) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (graph.nodes.isEmpty() && graph.edges.isEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.theater_graph_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            }
-        } else {
-            item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        if (!config.graphEnabled) {
+            item(key = "graph-disabled") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = palette.card,
+                    border = BorderStroke(0.75.dp, palette.hairline),
                 ) {
-                    TheaterTagBadge(
-                        text = stringResource(R.string.theater_graph_nodes_count, graph.nodes.size),
-                        accent = scheme.primary,
-                        icon = Icons.Rounded.Hub,
-                    )
-                    TheaterTagBadge(
-                        text = stringResource(R.string.theater_graph_edges_count, graph.edges.size),
-                        accent = scheme.primary,
-                    )
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Hub, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = stringResource(R.string.theater_graph_disabled_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.theater_graph_disabled_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        InfinityButton(
+                            text = stringResource(R.string.theater_graph_go_settings),
+                            onClick = onOpenSettings,
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Tune,
+                        )
+                    }
                 }
             }
-            if (graph.nodes.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        } else {
+            item(key = "graph-sync-strip") {
+                val stage = backgroundStatus.graphExtraction
+                val tone = stage.state.toIndicatorTone().let {
+                    if (stage.state == StoryBackgroundStageState.IDLE && graph.edges.isNotEmpty()) TheaterIndicatorTone.OK else it
+                }
+                val title = when (stage.state) {
+                    StoryBackgroundStageState.RUNNING -> stringResource(R.string.theater_graph_sync_running_title)
+                    StoryBackgroundStageState.FAILED -> stringResource(R.string.theater_graph_sync_failed_title)
+                    StoryBackgroundStageState.UNCONFIGURED -> stringResource(R.string.theater_graph_sync_unconfigured_title)
+                    StoryBackgroundStageState.SUCCESS -> stringResource(R.string.theater_graph_sync_ok_title)
+                    StoryBackgroundStageState.IDLE -> if (graph.edges.isNotEmpty()) {
+                        stringResource(R.string.theater_graph_sync_ok_title)
+                    } else {
+                        stringResource(R.string.theater_graph_sync_idle_title)
+                    }
+                }
+                val subtitle = when {
+                    stage.state == StoryBackgroundStageState.FAILED && !stage.lastError.isNullOrBlank() -> stage.lastError
+                    config.ragEnabled && backgroundStatus.memoryEmbedding.totalCount > 0 -> stringResource(
+                        R.string.theater_graph_sync_counts_with_mem,
+                        graph.nodes.size,
+                        graph.edges.size,
+                        "${backgroundStatus.memoryEmbedding.completedCount}/${backgroundStatus.memoryEmbedding.totalCount}",
+                    )
+                    else -> stringResource(R.string.theater_graph_sync_counts, graph.nodes.size, graph.edges.size)
+                }
+                TheaterInspectorSyncStrip(
+                    tone = tone,
+                    title = title,
+                    subtitle = subtitle,
+                    palette = palette,
+                    showRetryButton = stage.state == StoryBackgroundStageState.FAILED,
+                    onAction = onRetryBackgroundTasks,
+                )
+            }
+        }
+
+        if (summary != null) {
+            item(key = "rolling-summary") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = palette.card,
+                    border = BorderStroke(0.75.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        graph.nodes.forEach { node ->
-                            TheaterTagBadge(text = node.name, accent = theaterActorAccent(node.name))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Summarize, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = stringResource(R.string.theater_summary_card_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TheaterTagBadge(
+                                text = stringResource(R.string.theater_summary_covered_turns, summary.coveredMessageIds.size),
+                                accent = scheme.primary,
+                            )
+                        }
+                        Text(
+                            text = summary.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = if (summaryExpanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (summary.text.length > 110) {
+                            InfinityButton(
+                                text = stringResource(
+                                    if (summaryExpanded) R.string.theater_summary_collapse else R.string.theater_summary_expand,
+                                ),
+                                onClick = { summaryExpanded = !summaryExpanded },
+                                variant = InfinityButtonVariant.Subtle,
+                                size = InfinityButtonSize.Compact,
+                            )
                         }
                     }
                 }
             }
-            items(graph.edges) { edge ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Medium,
-                    color = palette.card,
-                    border = BorderStroke(0.75.dp, palette.hairline),
-                ) {
+        }
+
+        if (config.graphEnabled) {
+            if (graph.nodes.isEmpty() && graph.edges.isEmpty()) {
+                item(key = "graph-empty") {
                     Text(
-                        text = "${edge.source} → ${edge.relation} → ${edge.target}",
+                        text = stringResource(R.string.theater_graph_empty),
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
+                }
+            } else {
+                if (graph.nodes.isNotEmpty()) {
+                    item(key = "graph-entities-title") {
+                        Text(
+                            text = stringResource(R.string.theater_graph_entities_section),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "graph-entities") {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            graph.nodes.forEach { node ->
+                                TheaterTagBadge(text = node.name, accent = theaterActorAccent(node.name))
+                            }
+                        }
+                    }
+                }
+                if (graph.edges.isNotEmpty()) {
+                    item(key = "graph-edges-title") {
+                        Text(
+                            text = stringResource(R.string.theater_graph_edges_section),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "graph-edges-group") {
+                        BettboxListGroup {
+                            graph.edges.forEachIndexed { idx, edge ->
+                                if (idx > 0) InfinityGroupDivider()
+                                Text(
+                                    text = "${edge.source} → ${edge.relation} → ${edge.target}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

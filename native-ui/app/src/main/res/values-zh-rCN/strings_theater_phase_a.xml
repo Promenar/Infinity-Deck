@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 剧场 Phase A · 极简检索与后台微可视化 -->
+    <string name="theater_trace_worldbook_short">世界书 %1$d</string>
+    <string name="theater_trace_worldbook_trimmed_short">世界书 %1$d（截断 %2$d）</string>
+    <string name="theater_trace_memory_short">记忆 %1$d</string>
+    <string name="theater_trace_graph_short">图谱 %1$d</string>
+    <string name="theater_trace_external_short">外部资料 %1$d</string>
+    <string name="theater_trace_degraded_fallback">部分检索降级</string>
+    <string name="theater_trace_failed_fallback">检索失败 · 已降级</string>
+    <string name="theater_trace_row_worldbook">世界书</string>
+    <string name="theater_trace_row_memory">剧场记忆</string>
+    <string name="theater_trace_row_graph">关系图谱</string>
+    <string name="theater_trace_row_external">外部资料</string>
+    <string name="theater_trace_worldbook_detail">命中 %1$d 条（关键词 %2$d + 语义 %3$d · %4$s / %5$s）</string>
+    <string name="theater_trace_worldbook_detail_no_sem">命中 %1$d 条（%2$s / %3$s）</string>
+    <string name="theater_trace_worldbook_detail_trimmed">命中 %1$d 条，超出预算跳过 %2$d 条（%3$s / %4$s）</string>
+    <string name="theater_trace_memory_detail_semantic">召回 %1$d 条语义关联回合</string>
+    <string name="theater_trace_memory_detail_lexical">词法召回 %1$d 条关联回合</string>
+    <string name="theater_trace_graph_detail">命中 %1$d 条关系路径（涉及 %2$d 实体）</string>
+    <string name="theater_trace_external_detail">命中 %1$d 条绑定资料片段</string>
+    <string name="theater_trace_expand_cd">展开或收起检索详情</string>
+    <string name="theater_header_bg_running">同步中…</string>
+    <string name="theater_header_bg_failed">同步异常</string>
+    <string name="theater_header_bg_graph_ready">图谱已同步</string>
+    <string name="theater_action_retry">重试</string>
+    <string name="theater_action_cancel">取消</string>
+
+    <!-- 检视器「图谱」与滚动前情摘要 -->
+    <string name="theater_graph_disabled_title">剧情图谱未开启</string>
+    <string name="theater_graph_disabled_desc">当前房间默认关闭关系图谱抽取，可在房间「设置」中随时开启，开启后将按当前分支增量维护人物与线索关系。</string>
+    <string name="theater_graph_go_settings">前往设置开启</string>
+    <string name="theater_graph_sync_running_title">正在同步关系图谱与记忆…</string>
+    <string name="theater_graph_sync_failed_title">关系图谱同步失败</string>
+    <string name="theater_graph_sync_ok_title">关系图谱 · 已同步</string>
+    <string name="theater_graph_sync_idle_title">关系图谱 · 自动维护</string>
+    <string name="theater_graph_sync_unconfigured_title">未配置摘要/向量模型</string>
+    <string name="theater_graph_sync_counts">%1$d 节点 · %2$d 关系</string>
+    <string name="theater_graph_sync_counts_with_mem">%1$d 节点 · %2$d 关系 · 记忆 %3$s</string>
+    <string name="theater_graph_entities_section">已提取实体</string>
+    <string name="theater_graph_edges_section">关系脉络（当前分支）</string>
+    <string name="theater_summary_card_title">滚动前情摘要</string>
+    <string name="theater_summary_covered_turns">覆盖 %1$d 轮</string>
+    <string name="theater_summary_expand">展开全文</string>
+    <string name="theater_summary_collapse">收起</string>
+
+    <!-- 房间设置：动态上下文预算、独立开关与世界书语义状态 -->
+    <string name="theater_room_scenario_section">剧本与模组大纲</string>
+    <string name="theater_room_scenario_empty_title">未设置剧本大纲</string>
+    <string name="theater_room_scenario_empty_desc">沙盒玩法可留空；模组跑团、文字冒险与小说穿书可在此填写当前幕次、公开目标与 GM 幕后真相。</string>
+    <string name="theater_room_scenario_has_secret">含 GM 幕后真相</string>
+    <string name="theater_room_scenario_edit_btn">编辑剧本大纲与时间轴</string>
+    <string name="theater_room_scenario_edit_public_btn">编辑公开幕次与目标</string>
+    <string name="theater_scenario_dialog_title">剧本与模组设定</string>
+    <string name="theater_scenario_dialog_subtitle">沙盒玩法可留空；模组跑团、文字冒险与小说穿书共用此骨架</string>
+    <string name="theater_scenario_public_section">公开前提与当前幕次（全员可见）</string>
+    <string name="theater_scenario_act_label">当前幕次</string>
+    <string name="theater_scenario_act_hint">例如：第二幕 · 沉没的木栈桥</string>
+    <string name="theater_scenario_premise_label">故事前提（可选）</string>
+    <string name="theater_scenario_public_goal_label">当前阶段目标</string>
+    <string name="theater_scenario_gm_section">GM 幕后真相与世界时间轴（仅 GM 与导演可见）</string>
+    <string name="theater_scenario_truth_label">核心真相与线索树</string>
+    <string name="theater_scenario_timeline_label">世界时间轴 / 原著惯性</string>
+    <string name="theater_scenario_timeline_hint">玩家介入改变关键事件后，GM 将以当前分支已发生剧情为准，不再强行拉回原定路线</string>
+    <string name="theater_scenario_private_goal_label">GM 幕后暗线目标（可选）</string>
+    <string name="theater_scenario_save_btn">保存剧本</string>
+    <string name="theater_scenario_saved_notice">剧本大纲已更新</string>
+
+    <string name="theater_room_memory_section">上下文预算与记忆引擎</string>
+    <string name="theater_budget_compact">精简 4K</string>
+    <string name="theater_budget_auto">自适应 16K</string>
+    <string name="theater_budget_deep">深度 40K</string>
+    <string name="theater_budget_summary_rag">当前模型窗口 %1$s · 动态分配世界书上限 %2$s（语义 %3$s）；超预算按优先级裁剪不丢包。</string>
+    <string name="theater_budget_summary_no_rag">当前模型窗口 %1$s · 动态分配世界书上限 %2$s（关键词与常驻）；超预算按优先级裁剪不丢包。</string>
+    <string name="theater_toggle_rag_title">剧场语义记忆（RAG）</string>
+    <string name="theater_toggle_rag_desc">默认开启；配好默认向量模型时自动启用向量记忆与世界书语义召回</string>
+    <string name="theater_toggle_graph_title">自动提取剧情图谱</string>
+    <string name="theater_toggle_graph_desc">默认关闭；开启后后台按分支增量维护人物与线索关系图谱</string>
+    <string name="theater_toggle_choices_title">回合快捷行动选项</string>
+    <string name="theater_toggle_choices_desc">GM 每回合末附带 2–4 个可点选行动胶囊，仍可随时自由输入</string>
+    <string name="theater_toggle_presence_iso_title">角色暂离认知隔离</string>
+    <string name="theater_toggle_presence_iso_desc">暂离角色无法检索离场期间发生的公开对话与图谱边</string>
+
+    <string name="theater_lore_sem_ready">语义索引 %1$d/%2$d</string>
+    <string name="theater_lore_sem_running">正在索引 %1$d/%2$d…</string>
+    <string name="theater_lore_sem_unconfigured">未配置向量模型（已走关键词）</string>
+    <string name="theater_lore_sem_failed">索引失败 · 点右侧刷新重试</string>
+
+    <!-- 世界书词条可视化权限 -->
+    <string name="theater_lore_vis_section">谁能检索并读取此词条</string>
+    <string name="theater_lore_vis_public">全员公开</string>
+    <string name="theater_lore_vis_gm_only">仅 GM</string>
+    <string name="theater_lore_vis_selected">指定角色</string>
+    <string name="theater_lore_vis_role_gm">GM（主持人）</string>
+    <string name="theater_lore_vis_role_player">玩家本人</string>
+    <string name="theater_lore_vis_hint">勾选角色自动绑定其稳定身份；未选中的角色及玩家视角均无法触发或看到本条目。</string>
+    <string name="theater_lore_vis_badge_gm">仅 GM</string>
+    <string name="theater_lore_vis_badge_custom">限定 %1$d 席</string>
+    <string name="theater_lore_constant_title">常驻词条</string>
+    <string name="theater_lore_constant_desc">开启后无需命中关键词，每回合按优先级自动纳入上下文</string>
+    <string name="theater_lore_edit_entry_title">编辑世界书词条</string>
+</resources>

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Theater Phase A: minimal retrieval & background observability -->
+    <string name="theater_trace_worldbook_short">Lore %1$d</string>
+    <string name="theater_trace_worldbook_trimmed_short">Lore %1$d (%2$d trimmed)</string>
+    <string name="theater_trace_memory_short">Memory %1$d</string>
+    <string name="theater_trace_graph_short">Graph %1$d</string>
+    <string name="theater_trace_external_short">Library %1$d</string>
+    <string name="theater_trace_degraded_fallback">Retrieval degraded</string>
+    <string name="theater_trace_failed_fallback">Retrieval failed · degraded</string>
+    <string name="theater_trace_row_worldbook">Worldbook</string>
+    <string name="theater_trace_row_memory">Memory</string>
+    <string name="theater_trace_row_graph">Graph</string>
+    <string name="theater_trace_row_external">Library</string>
+    <string name="theater_trace_worldbook_detail">%1$d matched (%2$d keyword + %3$d semantic · %4$s / %5$s)</string>
+    <string name="theater_trace_worldbook_detail_no_sem">%1$d matched (%2$s / %3$s)</string>
+    <string name="theater_trace_worldbook_detail_trimmed">%1$d matched, %2$d trimmed by budget (%3$s / %4$s)</string>
+    <string name="theater_trace_memory_detail_semantic">%1$d semantically matched turns</string>
+    <string name="theater_trace_memory_detail_lexical">%1$d lexically matched turns</string>
+    <string name="theater_trace_graph_detail">%1$d relation paths (%2$d entities)</string>
+    <string name="theater_trace_external_detail">%1$d linked library passages</string>
+    <string name="theater_trace_expand_cd">Toggle retrieval details</string>
+    <string name="theater_header_bg_running">Syncing…</string>
+    <string name="theater_header_bg_failed">Sync issue</string>
+    <string name="theater_header_bg_graph_ready">Graph synced</string>
+    <string name="theater_action_retry">Retry</string>
+    <string name="theater_action_cancel">Cancel</string>
+
+    <!-- Inspector Graph & Rolling Summary -->
+    <string name="theater_graph_disabled_title">Story Graph Off</string>
+    <string name="theater_graph_disabled_desc">Graph extraction is off by default for this room. Enable it in Settings to track branch-isolated characters and clues.</string>
+    <string name="theater_graph_go_settings">Open Settings</string>
+    <string name="theater_graph_sync_running_title">Syncing story graph &amp; memory…</string>
+    <string name="theater_graph_sync_failed_title">Story graph sync failed</string>
+    <string name="theater_graph_sync_ok_title">Story Graph · Synced</string>
+    <string name="theater_graph_sync_idle_title">Story Graph · Auto</string>
+    <string name="theater_graph_sync_unconfigured_title">Summary/embedding model unconfigured</string>
+    <string name="theater_graph_sync_counts">%1$d nodes · %2$d relations</string>
+    <string name="theater_graph_sync_counts_with_mem">%1$d nodes · %2$d relations · memory %3$s</string>
+    <string name="theater_graph_entities_section">Extracted Entities</string>
+    <string name="theater_graph_edges_section">Relationships (Active Branch)</string>
+    <string name="theater_summary_card_title">Rolling Summary</string>
+    <string name="theater_summary_covered_turns">%1$d turns</string>
+    <string name="theater_summary_expand">Show all</string>
+    <string name="theater_summary_collapse">Collapse</string>
+
+    <!-- Room Settings: Dynamic Context Budget, Switches & Lore Semantic Status -->
+    <string name="theater_room_scenario_section">Scenario &amp; Module Outline</string>
+    <string name="theater_room_scenario_empty_title">No scenario outline</string>
+    <string name="theater_room_scenario_empty_desc">Optional for sandbox play; set acts, public goals, and GM-only truth/timeline for modules or adventures.</string>
+    <string name="theater_room_scenario_has_secret">GM truth set</string>
+    <string name="theater_room_scenario_edit_btn">Edit Scenario &amp; Timeline</string>
+    <string name="theater_room_scenario_edit_public_btn">Edit Public Act &amp; Goal</string>
+    <string name="theater_scenario_dialog_title">Scenario &amp; Module Outline</string>
+    <string name="theater_scenario_dialog_subtitle">Leave empty for sandbox play; shared across TRPG modules, adventures, and novel What-If</string>
+    <string name="theater_scenario_public_section">Public Premise &amp; Current Act (Visible to All)</string>
+    <string name="theater_scenario_act_label">Current Act</string>
+    <string name="theater_scenario_act_hint">e.g. Act 2 · The Submerged Pier</string>
+    <string name="theater_scenario_premise_label">Premise (Optional)</string>
+    <string name="theater_scenario_public_goal_label">Current Objective</string>
+    <string name="theater_scenario_gm_section">GM Hidden Truth &amp; World Timeline (GM &amp; Director Only)</string>
+    <string name="theater_scenario_truth_label">Hidden Truth &amp; Clue Tree</string>
+    <string name="theater_scenario_timeline_label">World Timeline / Canon Inertia</string>
+    <string name="theater_scenario_timeline_hint">If players alter key events, the GM follows the new branch instead of railroading back</string>
+    <string name="theater_scenario_private_goal_label">GM Private Objective (Optional)</string>
+    <string name="theater_scenario_save_btn">Save Scenario</string>
+    <string name="theater_scenario_saved_notice">Scenario updated</string>
+
+    <string name="theater_room_memory_section">Context Budget &amp; Memory Engine</string>
+    <string name="theater_budget_compact">Compact 4K</string>
+    <string name="theater_budget_auto">Auto 16K</string>
+    <string name="theater_budget_deep">Deep 40K</string>
+    <string name="theater_budget_summary_rag">Model window %1$s · dynamic worldbook cap %2$s (semantic %3$s); gracefully trims by priority.</string>
+    <string name="theater_budget_summary_no_rag">Model window %1$s · dynamic worldbook cap %2$s (keyword &amp; constant); gracefully trims by priority.</string>
+    <string name="theater_toggle_rag_title">Theater Semantic Memory (RAG)</string>
+    <string name="theater_toggle_rag_desc">On by default; enables vector memory and semantic worldbook recall when an embedding model is configured</string>
+    <string name="theater_toggle_graph_title">Auto Story Graph Extraction</string>
+    <string name="theater_toggle_graph_desc">Off by default; incrementally extracts branch-isolated character and clue graphs</string>
+    <string name="theater_toggle_choices_title">Quick Action Choices</string>
+    <string name="theater_toggle_choices_desc">GM suggests 2–4 tappable choices each turn while free text remains available</string>
+    <string name="theater_toggle_presence_iso_title">Absent Actor Knowledge Isolation</string>
+    <string name="theater_toggle_presence_iso_desc">Absent actors cannot recall public turns or graph edges from while they were away</string>
+
+    <string name="theater_lore_sem_ready">Semantic index %1$d/%2$d</string>
+    <string name="theater_lore_sem_running">Indexing %1$d/%2$d…</string>
+    <string name="theater_lore_sem_unconfigured">Embedding unconfigured (keyword mode)</string>
+    <string name="theater_lore_sem_failed">Index failed · tap refresh to retry</string>
+
+    <!-- Lorebook Entry Visual Visibility -->
+    <string name="theater_lore_vis_section">Who Can Retrieve &amp; Read This Entry</string>
+    <string name="theater_lore_vis_public">Public</string>
+    <string name="theater_lore_vis_gm_only">GM Only</string>
+    <string name="theater_lore_vis_selected">Selected</string>
+    <string name="theater_lore_vis_role_gm">GM</string>
+    <string name="theater_lore_vis_role_player">Player</string>
+    <string name="theater_lore_vis_hint">Selected characters bind by stable ID; unselected actors and Player view cannot trigger or inspect this entry.</string>
+    <string name="theater_lore_vis_badge_gm">GM Only</string>
+    <string name="theater_lore_vis_badge_custom">%1$d seats</string>
+    <string name="theater_lore_constant_title">Constant Entry</string>
+    <string name="theater_lore_constant_desc">Always included by priority without keyword triggers</string>
+    <string name="theater_lore_edit_entry_title">Edit Lorebook Entry</string>
+</resources>

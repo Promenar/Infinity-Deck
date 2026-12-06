@@ -1,0 +1,750 @@
+package com.promenar.infinity.ui.story
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.promenar.infinity.R
+import com.promenar.infinity.data.story.catalog.StoryRoomConfig
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryRetrievalStatus
+import com.promenar.infinity.data.story.orchestration.StoryRetrievalTrace
+import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.obsidianTopGlint
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.text.NumberFormat
+import java.util.Locale
+
+internal enum class TheaterIndicatorTone { RUNNING, OK, DEGRADED, FAILED, MUTED }
+
+@Composable
+internal fun TheaterStatusDot(
+    tone: TheaterIndicatorTone,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val color = when (tone) {
+        TheaterIndicatorTone.RUNNING -> scheme.primary
+        TheaterIndicatorTone.OK -> domain.success
+        TheaterIndicatorTone.DEGRADED -> domain.warning
+        TheaterIndicatorTone.FAILED -> scheme.error
+        TheaterIndicatorTone.MUTED -> scheme.onSurfaceVariant.copy(alpha = 0.65f)
+    }
+    Box(
+        modifier = modifier
+            .size(6.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
+internal fun StoryBackgroundStageState.toIndicatorTone(): TheaterIndicatorTone = when (this) {
+    StoryBackgroundStageState.RUNNING -> TheaterIndicatorTone.RUNNING
+    StoryBackgroundStageState.SUCCESS -> TheaterIndicatorTone.OK
+    StoryBackgroundStageState.FAILED -> TheaterIndicatorTone.FAILED
+    StoryBackgroundStageState.UNCONFIGURED, StoryBackgroundStageState.IDLE -> TheaterIndicatorTone.MUTED
+}
+
+internal fun formatTheaterContextWindow(tokens: Int): String = when {
+    tokens >= 1_000_000 && tokens % 1_000_000 == 0 -> "${tokens / 1_000_000}M"
+    tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0)
+    tokens >= 1_000 && tokens % 1_000 == 0 -> "${tokens / 1_000}K"
+    tokens >= 1_000 -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
+    else -> tokens.toString()
+}
+
+internal fun formatTheaterTokenExact(tokens: Int): String =
+    NumberFormat.getIntegerInstance(Locale.US).format(tokens.coerceAtLeast(0))
+
+private data class TheaterTraceDetailItem(
+    val icon: ImageVector,
+    val label: String,
+    val text: String,
+    val tone: TheaterIndicatorTone,
+)
+
+/**
+ * 回合内极简检索微条：收起为单行 24dp 胶囊，点击原地展开 2–4 行明细，不弹大窗；
+ * 关闭的功能（例如默认关闭的图谱或未启用的 RAG/外部资料）自动隐藏。
+ */
+@Composable
+internal fun TheaterRetrievalTraceInline(
+    trace: StoryRetrievalTrace,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val animationsEnabled = rememberAnimationsEnabled()
+
+    val showLore = trace.lorebookHitCount > 0 || trace.lorebookTrimmedCount > 0
+    val showMemory = trace.ragEnabled && trace.memoryHitCount > 0
+    val showGraph = trace.graphEnabled && (trace.graphEdgeCount > 0 || trace.graphNodeCount > 0)
+    val showExternal = trace.externalEnabled && trace.externalHitCount > 0
+    val hasWarningOrError = trace.status != StoryRetrievalStatus.OK
+
+    if (!showLore && !showMemory && !showGraph && !showExternal && !hasWarningOrError) return
+
+    val segments = buildList {
+        if (showLore) {
+            if (trace.lorebookTrimmedCount > 0) {
+                add(stringResource(R.string.theater_trace_worldbook_trimmed_short, trace.lorebookHitCount, trace.lorebookTrimmedCount))
+            } else {
+                add(stringResource(R.string.theater_trace_worldbook_short, trace.lorebookHitCount))
+            }
+        }
+        if (showMemory) {
+            add(stringResource(R.string.theater_trace_memory_short, trace.memoryHitCount))
+        }
+        if (showGraph) {
+            add(stringResource(R.string.theater_trace_graph_short, maxOf(trace.graphEdgeCount, trace.graphNodeCount)))
+        }
+        if (showExternal) {
+            add(stringResource(R.string.theater_trace_external_short, trace.externalHitCount))
+        }
+    }
+    val fallbackSummary = when {
+        !trace.reasonSummary.isNullOrBlank() -> trace.reasonSummary
+        trace.status == StoryRetrievalStatus.FAILED -> stringResource(R.string.theater_trace_failed_fallback)
+        else -> stringResource(R.string.theater_trace_degraded_fallback)
+    }
+    val displaySegments = segments.ifEmpty { listOf(fallbackSummary) }
+
+    val details = buildList {
+        if (showLore) {
+            val usedStr = formatTheaterTokenExact(trace.lorebookUsedTokens)
+            val budgetStr = formatTheaterTokenExact(trace.lorebookBudgetTokens)
+            val detailText = when {
+                trace.lorebookTrimmedCount > 0 -> stringResource(
+                    R.string.theater_trace_worldbook_detail_trimmed,
+                    trace.lorebookHitCount, trace.lorebookTrimmedCount, usedStr, budgetStr,
+                )
+                trace.ragEnabled && trace.lorebookSemanticCount > 0 -> stringResource(
+                    R.string.theater_trace_worldbook_detail,
+                    trace.lorebookHitCount, trace.lorebookKeywordCount, trace.lorebookSemanticCount, usedStr, budgetStr,
+                )
+                else -> stringResource(
+                    R.string.theater_trace_worldbook_detail_no_sem,
+                    trace.lorebookHitCount, usedStr, budgetStr,
+                )
+            }
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    label = stringResource(R.string.theater_trace_row_worldbook),
+                    text = detailText,
+                    tone = if (trace.lorebookTrimmedCount > 0) TheaterIndicatorTone.DEGRADED else TheaterIndicatorTone.OK,
+                ),
+            )
+        }
+        if (showMemory) {
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.Rounded.Memory,
+                    label = stringResource(R.string.theater_trace_row_memory),
+                    text = stringResource(
+                        if (trace.memorySemanticUsed) R.string.theater_trace_memory_detail_semantic
+                        else R.string.theater_trace_memory_detail_lexical,
+                        trace.memoryHitCount,
+                    ),
+                    tone = TheaterIndicatorTone.OK,
+                ),
+            )
+        }
+        if (showGraph) {
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.Rounded.Hub,
+                    label = stringResource(R.string.theater_trace_row_graph),
+                    text = stringResource(R.string.theater_trace_graph_detail, trace.graphEdgeCount, trace.graphNodeCount),
+                    tone = TheaterIndicatorTone.OK,
+                ),
+            )
+        }
+        if (showExternal) {
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.Rounded.AutoStories,
+                    label = stringResource(R.string.theater_trace_row_external),
+                    text = stringResource(R.string.theater_trace_external_detail, trace.externalHitCount),
+                    tone = TheaterIndicatorTone.OK,
+                ),
+            )
+        }
+        if (!trace.reasonSummary.isNullOrBlank() && (hasWarningOrError || isEmpty())) {
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.Rounded.Memory,
+                    label = stringResource(R.string.theater_trace_row_memory),
+                    text = trace.reasonSummary,
+                    tone = if (trace.status == StoryRetrievalStatus.FAILED) TheaterIndicatorTone.FAILED else TheaterIndicatorTone.DEGRADED,
+                ),
+            )
+        }
+    }
+
+    val tone = when (trace.status) {
+        StoryRetrievalStatus.FAILED -> TheaterIndicatorTone.FAILED
+        StoryRetrievalStatus.DEGRADED -> TheaterIndicatorTone.DEGRADED
+        StoryRetrievalStatus.OK -> TheaterIndicatorTone.OK
+    }
+    val borderColor = when (tone) {
+        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = 0.42f)
+        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = 0.42f)
+        else -> palette.hairline
+    }
+    val bgColor = when (tone) {
+        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = 0.08f)
+        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = 0.07f)
+        else -> palette.chip.copy(alpha = 0.78f)
+    }
+
+    var expanded by rememberSaveable(trace) { mutableStateOf(false) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = bgColor,
+            border = BorderStroke(0.65.dp, borderColor),
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(
+                    enabled = details.isNotEmpty(),
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.theater_trace_expand_cd),
+                ) { expanded = !expanded },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TheaterStatusDot(tone)
+                InfinityMetaLine(
+                    segments = displaySegments,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                    color = if (tone == TheaterIndicatorTone.FAILED) scheme.error else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                if (details.isNotEmpty()) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded && details.isNotEmpty(),
+            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = palette.chrome.copy(alpha = 0.88f),
+                border = BorderStroke(0.65.dp, palette.hairline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    details.forEach { line ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = line.icon,
+                                contentDescription = null,
+                                tint = when (line.tone) {
+                                    TheaterIndicatorTone.FAILED -> scheme.error
+                                    TheaterIndicatorTone.DEGRADED -> domain.warning
+                                    TheaterIndicatorTone.MUTED -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    else -> scheme.primary.copy(alpha = 0.85f)
+                                },
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = line.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                modifier = Modifier.widthIn(min = 52.dp),
+                            )
+                            Text(
+                                text = line.text,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = when (line.tone) {
+                                    TheaterIndicatorTone.FAILED -> scheme.error
+                                    TheaterIndicatorTone.DEGRADED -> domain.warning
+                                    else -> scheme.onSurfaceVariant
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 顶栏后台异步微态指示器：仅在已启用功能处于运行中或异常时显示；功能关闭或空闲时完全隐藏。
+ */
+@Composable
+internal fun TheaterHeaderBackgroundPill(
+    roomConfig: StoryRoomConfig,
+    backgroundStatus: StoryRoomBackgroundStatus,
+    palette: TheaterObsidianPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeStates = buildList {
+        if (roomConfig.ragEnabled) {
+            add(backgroundStatus.memoryEmbedding.state)
+            add(backgroundStatus.loreIndexing.state)
+        }
+        if (roomConfig.graphEnabled) {
+            add(backgroundStatus.graphExtraction.state)
+        }
+        add(backgroundStatus.rollingSummary.state)
+    }
+    val running = StoryBackgroundStageState.RUNNING in activeStates
+    val failed = !running && StoryBackgroundStageState.FAILED in activeStates
+    if (!running && !failed) return
+
+    val scheme = MaterialTheme.colorScheme
+    val tone = if (running) TheaterIndicatorTone.RUNNING else TheaterIndicatorTone.FAILED
+    val border = if (running) scheme.primary.copy(alpha = 0.45f) else scheme.error.copy(alpha = 0.45f)
+    val label = stringResource(if (running) R.string.theater_header_bg_running else R.string.theater_header_bg_failed)
+
+    Surface(
+        shape = CircleShape,
+        color = palette.chip,
+        border = BorderStroke(0.65.dp, border),
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            TheaterStatusDot(tone)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = if (failed) scheme.error else scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * 浮岛输入框上方的单行横滑快捷行动选项胶囊条（点一下即发送，不挡自由输入）。
+ */
+@Composable
+internal fun TheaterQuickChoicesStrip(
+    choices: List<String>,
+    palette: TheaterObsidianPalette,
+    enabled: Boolean,
+    onSelectChoice: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (choices.isEmpty()) return
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        choices.forEach { choice ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.chip.copy(alpha = 0.92f),
+                border = BorderStroke(0.8.dp, scheme.primary.copy(alpha = 0.36f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = enabled, role = Role.Button) { onSelectChoice(choice) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = choice,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 检视器顶部极简同步状态条（同步中 / 已同步 / 未配置 / 失败带原地重试钮）。
+ */
+@Composable
+internal fun TheaterInspectorSyncStrip(
+    tone: TheaterIndicatorTone,
+    title: String,
+    subtitle: String,
+    palette: TheaterObsidianPalette,
+    showRetryButton: Boolean,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val border = when (tone) {
+        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = 0.45f)
+        TheaterIndicatorTone.RUNNING -> scheme.primary.copy(alpha = 0.45f)
+        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = 0.45f)
+        else -> palette.hairline
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Medium,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, border),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TheaterStatusDot(tone)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (tone == TheaterIndicatorTone.FAILED) scheme.error else scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (showRetryButton) {
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_retry),
+                    onClick = onAction,
+                    variant = InfinityButtonVariant.AccentSurface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Refresh,
+                )
+            } else {
+                InfinityIconButton(
+                    onClick = onAction,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_action_retry),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 房间「剧本与模组设定」双区编辑器（固定顶栏 + 内部滚动 + 固定底栏，严守玩家视角防剧透）。
+ */
+@Composable
+internal fun TheaterScenarioEditorDialog(
+    initial: StoryRoomScenario,
+    isDirectorView: Boolean,
+    palette: TheaterObsidianPalette,
+    onDismiss: () -> Unit,
+    onSave: (StoryRoomScenario) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    var currentAct by remember(initial) { mutableStateOf(initial.currentAct) }
+    var premise by remember(initial) { mutableStateOf(initial.premise) }
+    var publicObjective by remember(initial) { mutableStateOf(initial.publicObjective) }
+    var hiddenTruth by remember(initial) { mutableStateOf(initial.hiddenTruth) }
+    var worldTimeline by remember(initial) { mutableStateOf(initial.worldTimeline) }
+    var privateObjective by remember(initial) { mutableStateOf(initial.privateObjective) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(max = 720.dp)
+                .imePadding()
+                .obsidianTopGlint(color = scheme.onSurface.copy(alpha = 0.14f), cornerRadius = 24.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.chrome,
+            border = BorderStroke(0.9.dp, palette.hairline),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.theater_scenario_dialog_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_scenario_dialog_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    InfinityIconButton(
+                        onClick = onDismiss,
+                        variant = InfinityIconButtonVariant.Ghost,
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(R.string.theater_action_cancel),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+                HorizontalDivider(color = palette.hairline)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.theater_scenario_public_section),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    InfinityTextField(
+                        value = currentAct,
+                        onValueChange = { currentAct = it.take(80) },
+                        label = { Text(stringResource(R.string.theater_scenario_act_label)) },
+                        placeholder = { Text(stringResource(R.string.theater_scenario_act_hint)) },
+                        singleLine = true,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = publicObjective,
+                        onValueChange = { publicObjective = it },
+                        label = { Text(stringResource(R.string.theater_scenario_public_goal_label)) },
+                        minLines = 2,
+                        maxLines = 4,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = premise,
+                        onValueChange = { premise = it },
+                        label = { Text(stringResource(R.string.theater_scenario_premise_label)) },
+                        minLines = 2,
+                        maxLines = 4,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (isDirectorView) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = InfinityShapeTokens.Large,
+                            color = domain.warning.copy(alpha = 0.06f),
+                            border = BorderStroke(0.8.dp, domain.warning.copy(alpha = 0.42f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = domain.warning,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.theater_scenario_gm_section),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = domain.warning,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                InfinityTextField(
+                                    value = hiddenTruth,
+                                    onValueChange = { hiddenTruth = it },
+                                    label = { Text(stringResource(R.string.theater_scenario_truth_label)) },
+                                    minLines = 2,
+                                    maxLines = 5,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                InfinityTextField(
+                                    value = worldTimeline,
+                                    onValueChange = { worldTimeline = it },
+                                    label = { Text(stringResource(R.string.theater_scenario_timeline_label)) },
+                                    supportingText = { Text(stringResource(R.string.theater_scenario_timeline_hint)) },
+                                    minLines = 3,
+                                    maxLines = 6,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                InfinityTextField(
+                                    value = privateObjective,
+                                    onValueChange = { privateObjective = it },
+                                    label = { Text(stringResource(R.string.theater_scenario_private_goal_label)) },
+                                    minLines = 2,
+                                    maxLines = 3,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_cancel),
+                        onClick = onDismiss,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Standard,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.theater_scenario_save_btn),
+                        onClick = {
+                            onSave(
+                                StoryRoomScenario(
+                                    currentAct = currentAct.trim(),
+                                    publicObjective = publicObjective.trim(),
+                                    premise = premise.trim(),
+                                    hiddenTruth = if (isDirectorView) hiddenTruth.trim() else initial.hiddenTruth,
+                                    worldTimeline = if (isDirectorView) worldTimeline.trim() else initial.worldTimeline,
+                                    privateObjective = if (isDirectorView) privateObjective.trim() else initial.privateObjective,
+                                ),
+                            )
+                        },
+                        variant = InfinityButtonVariant.Primary,
+                        size = InfinityButtonSize.Standard,
+                        icon = Icons.Rounded.Check,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
