@@ -59,6 +59,30 @@ data class StoryInitialStateDraft(
     val cards: List<StoryInitialStateCardDraft> = emptyList(),
 )
 
+@Serializable
+enum class StoryContextBudgetPreset { COMPACT, AUTO, DEEP }
+
+@Serializable
+data class StoryRoomConfig(
+    val contextBudgetPreset: StoryContextBudgetPreset = StoryContextBudgetPreset.AUTO,
+    val ragEnabled: Boolean = true,
+    val graphEnabled: Boolean = false,
+    val quickChoicesEnabled: Boolean = true,
+    val presenceIsolationEnabled: Boolean = true,
+)
+
+@Serializable
+data class StoryRoomScenario(
+    val currentAct: String = "",
+    val publicObjective: String = "",
+    val premise: String = "",
+    val hiddenTruth: String = "",
+    val worldTimeline: String = "",
+    val privateObjective: String = "",
+) {
+    internal fun publicView() = copy(hiddenTruth = "", worldTimeline = "", privateObjective = "")
+}
+
 data class StoryRoomDraft(
     val title: String,
     val participants: List<StoryParticipantDraft>,
@@ -74,6 +98,8 @@ data class StoryRoomDraft(
     val modelId: String? = null,
     val inlinePlayerPersona: StoryInlinePlayerDraft? = null,
     val initialState: StoryInitialStateDraft? = null,
+    val roomConfig: StoryRoomConfig? = null,
+    val scenario: StoryRoomScenario? = null,
 ) {
     init {
         require(inlinePlayerPersona == null || (playerPersonaId == null && inlinePlayerPersona.name.isNotBlank())) {
@@ -148,6 +174,8 @@ internal data class StoryPlayerSnapshot(
     val description: String = "",
     val secretNotes: String = "",
     val portraitDisplayMode: String? = null,
+    val roomConfig: StoryRoomConfig = StoryRoomConfig(),
+    val scenario: StoryRoomScenario = StoryRoomScenario(),
 )
 
 internal val storySnapshotJson = Json { ignoreUnknownKeys = true }

@@ -584,7 +584,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     @Test fun gmJudgmentAndFailedPrivatePlanStayIsolatedWhileExplicitPrivateChatWorks() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true), actor("甲")),
             scheduling = StoryScheduling.GM_LED, perspective = StoryPerspective.DIRECTOR, opening = "开场",
-            allowBackstageActions = true))
+            allowBackstageActions = true, roomConfig = StoryRoomConfig(graphEnabled = true)))
         val id = room.sessionId
         val npc = rooms.getParticipants(id).single { it.kind == "CHARACTER" }
         gateway.reply = { index, request ->
@@ -763,6 +763,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     @Test fun postTurnFallsBackToLexicalAndRejectedWriteCannotCrossBranchRevision() = runBlocking<Unit> {
         val room = room()
         val id = room.sessionId
+        manager.updateRoomConfig(id, graphEnabled = true)
         val actor = rooms.getParticipants(id).single()
         val access = StoryAccessPolicy(db)
         val retrieval = StoryRetrievalService(db)

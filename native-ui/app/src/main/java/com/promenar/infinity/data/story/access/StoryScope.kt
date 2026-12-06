@@ -30,9 +30,10 @@ class StoryScope internal constructor(
     outputAudience: List<String>?,
     val access: StoryAccessPolicy.AudiencePolicy,
     storedParticipants: Map<String, SessionParticipantEntity>? = null,
+    internal val presenceByMessage: Map<String, Set<String>> = emptyMap(),
 ) {
     val sessionId: String get() = room.sessionId
-    val activeHeadMessageId: String? get() = room.activeHeadMessageId
+    val activeHeadMessageId: String? get() = activeChain.lastOrNull()?.id
     val headRevision: Long get() = room.headRevision
     val policyRevision: Long get() = room.policyRevision
     internal val activeChain: List<MessageEntity> = Collections.unmodifiableList(chain.toList())
@@ -46,10 +47,17 @@ class StoryScope internal constructor(
     internal val audienceKey: String get() = outputAudience?.joinToString(",") ?: "PUBLIC"
 
     fun allows(visibleToJson: String?): Boolean = access.isAllowedForStage(visibleToJson, speaker, outputAudience)
+    internal fun knows(message: MessageEntity, reader: StoryReader = speaker): Boolean {
+        val character = reader as? StoryReader.Character ?: return true
+        val present = presenceByMessage[message.id] ?: return true
+        return character.participantId in present || (message.visibleToJson != null &&
+            access.isVisibleToReader(message.visibleToJson, character))
+    }
+
     fun stageMessageIds(): List<String> = stageMessages().map { it.id }
 
     internal fun stageMessages(): List<MessageEntity> = activeChain.filter {
-        it.content.isNotBlank() && allows(it.visibleToJson)
+        it.content.isNotBlank() && allows(it.visibleToJson) && knows(it)
     }
 }
 

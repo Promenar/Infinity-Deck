@@ -2,6 +2,8 @@ package com.promenar.infinity.data.story.agent
 
 import com.promenar.infinity.data.story.catalog.StoryInitialStateDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.lore.LorebookCodec
@@ -50,6 +52,19 @@ internal class TheaterArgs(val json: JsonObject) {
 
     fun <T : Enum<T>> enum(key: String, values: List<T>): T? = nonBlank(key)?.let { name ->
         values.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: theaterFailure("参数 $key 的选项无效")
+    }
+
+    fun budgetPreset(): StoryContextBudgetPreset? = enum("budget_preset", StoryContextBudgetPreset.entries)
+
+    fun roomScenario(previous: StoryRoomScenario = StoryRoomScenario()): StoryRoomScenario? = obj("scenario")?.let {
+        previous.copy(
+            currentAct = it.multiline("current_act") ?: previous.currentAct,
+            publicObjective = it.multiline("public_objective") ?: previous.publicObjective,
+            premise = it.multiline("premise") ?: previous.premise,
+            hiddenTruth = it.multiline("hidden_truth") ?: previous.hiddenTruth,
+            worldTimeline = it.multiline("world_timeline") ?: previous.worldTimeline,
+            privateObjective = it.multiline("private_objective") ?: previous.privateObjective,
+        )
     }
 
     fun perspective(): StoryPerspective? = enum("perspective", StoryPerspective.entries)

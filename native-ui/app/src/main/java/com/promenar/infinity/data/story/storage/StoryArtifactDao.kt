@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -104,7 +105,8 @@ abstract class StoryArtifactDao {
     @Transaction
     open suspend fun insertArtifact(artifact: StoryArtifactEntity, sources: List<StoryArtifactSourceEntity> = emptyList()) {
         require(hasRoom(artifact.sessionId))
-        require(artifact.kind in setOf("MEMORY", "STATE", "GRAPH", "SUMMARY", "PRESENCE_EVENT", "EXPRESSION_EVENT"))
+        require(StoryArtifactKind.entries.any { it.name == artifact.kind } ||
+            artifact.kind in setOf("PRESENCE_EVENT", "EXPRESSION_EVENT")) { "剧场产物类型不受支持" }
         require(sources.all { it.artifactId == artifact.id && it.sessionId == artifact.sessionId }) {
             "派生记录及其来源必须位于同一房间"
         }

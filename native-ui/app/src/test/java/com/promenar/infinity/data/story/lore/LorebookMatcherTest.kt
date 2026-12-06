@@ -125,15 +125,30 @@ class LorebookMatcherTest {
         assertEquals(listOf("乙"), bound.hits.map { it.entry.content })
     }
 
-    @Test fun `强制召回超窗显式报错且语义预算可跳过较贵候选`() {
+    @Test fun `强制召回超窗保留可容纳词条且语义预算可跳过较贵候选`() {
         val required = listOf(entry("a").copy(constant = true), entry("b", "出现"))
         val overflow = match(required, listOf("出现"), budget = LorebookBudget(1, 0))
         assertEquals(LoreBudgetOverflow(2, 1), overflow.overflow)
-        assertTrue(overflow.byPosition.isEmpty())
-        assertEquals(listOf("a", "b"), overflow.hits.map { it.entry.id })
+        assertFalse(overflow.byPosition.isEmpty())
+        assertTrue(overflow.degraded)
+        assertEquals(1, overflow.trimmedCount)
+        assertEquals(listOf("a"), overflow.hits.map { it.entry.id })
         val inputs = listOf(entry("big").copy(content = "12345"), entry("small").copy(content = "12"))
         val result = LorebookMatcher.match(inputs, emptyList(), mapOf("big" to .99, "small" to .8), LorebookBudget(10, 2, .8), String::length)
         assertEquals(listOf("small"), result.hits.map { it.entry.id })
+    }
+
+    @Test fun `超大的常驻词条跳过后继续装入后续较小候选`() {
+        val tooLarge = entry("long").copy(constant = true, priority = 100, content = "长".repeat(20))
+        val short = entry("short").copy(constant = true, content = "小")
+        val trigger = entry("key", "城门").copy(content = "线索")
+        val result = LorebookMatcher.match(listOf(tooLarge, short, short, trigger), listOf("城门"),
+            budget = LorebookBudget(3, 0), estimateTokens = String::length)
+        assertEquals(listOf("short", "key"), result.hits.map { it.entry.id })
+        assertEquals(3, result.candidateCount)
+        assertEquals(1, result.trimmedCount)
+        assertEquals(3, result.usedTokens)
+        assertTrue(result.degraded)
     }
 
     private fun entry(id: String, vararg keys: String) = LorebookEntry(id, content = id, primaryKeys = keys.toList())

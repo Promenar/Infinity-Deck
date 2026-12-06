@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class StoryArtifactKind { MEMORY, STATE, SUMMARY, GRAPH }
+internal enum class StoryArtifactKind { MEMORY, STATE, SUMMARY, GRAPH, PRESENCE_SNAPSHOT, SUBJECTIVE_MEMORY, QUICK_CHOICES, RETRIEVAL_TRACE }
 
 @Serializable
 internal data class StorySourceStamp(val id: String, val fingerprint: String)
@@ -50,7 +50,7 @@ internal class StoryArtifactStore(
         val sources = sourceIds.map { requireNotNull(scope.messagesById[it]) { "来源不在剧场活跃消息链" } }
         require(sources.isNotEmpty() && sourceIds.distinct().size == sourceIds.size)
         require(sourceIds.zipWithNext().all { (a, b) -> scope.chainOrder.getValue(a) < scope.chainOrder.getValue(b) })
-        require(sources.all { scope.allows(it.visibleToJson) }) { "派生产物含有当前阶段无权读取的来源" }
+        require(sources.all { scope.allows(it.visibleToJson) && scope.knows(it) }) { "派生产物含有当前阶段无权读取的来源" }
         require(sources.all { rooms.getMessage(scope.sessionId, it.id)?.stamp() == it.stamp() }) {
             "派生产物来源已变化，请重建作用域"
         }
@@ -102,7 +102,7 @@ internal class StoryArtifactStore(
                 val message = scope.messagesById[link.messageId] ?: return@mapNotNull null
                 val position = scope.chainOrder.getValue(link.messageId)
                 if (link.sessionId != scope.sessionId || link.artifactId != row.id || link.ordinal != index ||
-                    position <= previous || !scope.allows(message.visibleToJson)
+                    position <= previous || !scope.allows(message.visibleToJson) || !scope.knows(message)
                 ) return@mapNotNull null
                 val stamp = liveStamps.getOrPut(link.messageId) { rooms.getMessage(scope.sessionId, link.messageId)?.stamp() }
                     ?: return@mapNotNull null

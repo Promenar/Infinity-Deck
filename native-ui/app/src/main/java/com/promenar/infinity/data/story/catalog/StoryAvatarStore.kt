@@ -116,19 +116,33 @@ internal class StoryAvatarStore(private val directory: File) {
     }
 
     suspend fun discard(path: String) = withContext(Dispatchers.IO + NonCancellable) {
-        Files.deleteIfExists(managedFile(path))
+        val file = managedFile(path)
+        if (Files.isRegularFile(file, NOFOLLOW_LINKS)) Files.deleteIfExists(file)
     }
 
-    private fun root(): Path = Files.createDirectories(directory.toPath()).toRealPath()
+    private val originalDirectory = directory.toPath().toAbsolutePath().normalize()
+    private val location = directory.absoluteFile.let { requireNotNull(it.parentFile).canonicalFile.toPath().resolve(it.name) }
+
+    private fun root(create: Boolean = false): Path {
+        if (create) Files.createDirectories(location)
+        require(!Files.isSymbolicLink(location) &&
+            (!Files.exists(location, NOFOLLOW_LINKS) || Files.isDirectory(location, NOFOLLOW_LINKS))) {
+            "头像目录不安全"
+        }
+        return location
+    }
 
     private fun managedFile(path: String): Path {
-        val file = File(path).toPath().toAbsolutePath().normalize()
-        require(file.parent == root() && MANAGED_NAME.matches(file.fileName.toString())) { "头像路径不属于受管目录" }
-        return file
+        val file = File(path).toPath()
+        require(file.isAbsolute && file.none { it.toString() == "." || it.toString() == ".." } &&
+            (file.parent == location || file.parent == originalDirectory) && MANAGED_NAME.matches(file.fileName.toString())) {
+            "头像路径不属于受管目录"
+        }
+        return root().resolve(file.fileName).also { require(!Files.isSymbolicLink(it)) { "头像路径包含符号链接" } }
     }
 
     private fun write(bytes: ByteArray, suffix: String): String {
-        val file = root().resolve("${UUID.randomUUID()}.$suffix")
+        val file = root(create = true).resolve("${UUID.randomUUID()}.$suffix")
         val output = Files.newOutputStream(file, CREATE_NEW, WRITE, NOFOLLOW_LINKS)
         try {
             output.use { it.write(bytes) }

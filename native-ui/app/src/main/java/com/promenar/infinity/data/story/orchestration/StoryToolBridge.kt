@@ -23,6 +23,7 @@ internal data class StoryToolContext(
     val allowBackstageActions: Boolean = false,
     val gmRelay: Boolean = false,
     val remainingReplies: Int = 0,
+    val quickChoicesEnabled: Boolean = true,
 ) {
     val availableExpressionMoods: Set<String> = actor.effectivePortraitManifest().configuredExpressionMoods()
     val speaker = actor.reader()
@@ -68,6 +69,7 @@ internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     var plan: List<StorySpeakerStep> = emptyList()
     var planRejected = false
     var expressionMood: String? = null
+    var quickChoices: List<String> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
 
     fun effectiveCast(cast: List<SessionParticipantEntity>): List<SessionParticipantEntity> {
@@ -87,6 +89,7 @@ class StoryToolBridge(
 ) {
     internal fun tools(context: StoryToolContext): List<ProtocolTool> =
         if (!context.present) emptyList() else commonTools + listOfNotNull(
+            choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled },
             planTool.takeIf { context.canPropose },
             presenceTool.takeIf { context.canManagePresence },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
@@ -100,6 +103,7 @@ class StoryToolBridge(
             require(call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS)
             val args = Json.parseToJsonElement(call.arguments).jsonObject
             when (call.name) {
+                "propose_player_choices" -> choices(buffer, args)
                 "roll_dice" -> roll(context, buffer, callKey, args)
                 "propose_next_speakers" -> plan(context, buffer, args)
                 "set_actor_presence" -> presence(context, buffer, args)
@@ -113,6 +117,19 @@ class StoryToolBridge(
                 rejected("接力计划被拒绝，自动接力结束")
             } else rejected("参数无效或当前阶段无权执行")
         }
+    }
+
+    private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.allowOnly("choices")
+        val choices = (args.required("choices") as? JsonArray ?: invalid()).map { value ->
+            val text = value.stringValue().trim()
+            require(text.isNotEmpty() && text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' })
+            val end = text.offsetByCodePoints(0, minOf(40, text.codePointCount(0, text.length)))
+            text.substring(0, end).trimEnd()
+        }.distinct()
+        require(choices.size in 2..4)
+        buffer.quickChoices = choices
+        return success(buildJsonObject { put("count", choices.size) })
     }
 
     private fun expression(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -294,6 +311,9 @@ class StoryToolBridge(
             }""", "target", "operations"),
         tool("state_remove", "删除指定状态字段。", """{"target":{"type":"string"},"key":{"type":"string"}}""", "target", "key"),
     )
+    private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。每项使用单行简短文字。",
+        """{"choices":{"type":"array","items":{"type":"string","maxLength":40},"minItems":2,"maxItems":4}}""", "choices")
+
     private val planTool = tool("propose_next_speakers", "安排 GM 发言后的角色接力。私聊须列出发言席位及所有授权主体。",
         """{"steps":{"type":"array","items":{"type":"object","properties":{"participant_id":{"type":"string"},"audience":{"enum":["PUBLIC","PRIVATE","WHISPER"]},"visible_to":{"type":"array","items":{"type":"string"}}},"required":["participant_id","audience"],"additionalProperties":false}}}""", "steps")
 

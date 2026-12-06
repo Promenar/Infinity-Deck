@@ -5,10 +5,13 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.context.StoryContextOptions
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
+import com.promenar.infinity.data.story.context.StoryTurnContext
+import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
@@ -39,6 +42,7 @@ data class StoryOrchestratorLiveState(
     internal val streamingHeadRevision: Long? = null,
     internal val streamingPolicyRevision: Long? = null,
     val errorSeq: Long = 0L,
+    val retrievalStatusText: String? = null,
 )
 
 class StoryRoomOrchestrator(
@@ -50,15 +54,23 @@ class StoryRoomOrchestrator(
     private val toolBridge: StoryToolBridge = StoryToolBridge(scheduler = scheduler),
     private val postTurnProcessor: StoryPostTurnProcessor? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val queryEmbed: (suspend (String) -> StoryTurnEmbedding?)? = null,
 ) {
     private val store = StoryRunStore(db, access, clock)
     private val rooms = store.rooms
     private val state = MutableStateFlow(StoryOrchestratorLiveState())
     private val errorSequence = AtomicLong(0L)
     private val active = AtomicReference<ActiveRun?>()
+    private val deletingSessions = hashSetOf<String>()
 
     /** 原始流带有受众标签，界面应通过快照服务读取已投影的流。 */
     val liveState: StateFlow<StoryOrchestratorLiveState> = state.asStateFlow()
+
+    fun retryBackgroundTasks(sessionId: String) {
+        synchronized(active) {
+            if (sessionId !in deletingSessions) postTurnProcessor?.retryBackgroundTasks(sessionId)
+        }
+    }
 
     fun clearError(sessionId: String) {
         state.update {
@@ -112,23 +124,49 @@ class StoryRoomOrchestrator(
     ): StoryRunEntity = run(sessionId, requestKey, "REROLL", targetMessageId) {
         val current = access.openScope(sessionId, viewer, StoryReader.Player)
         val target = requireNotNull(current.messagesById[targetMessageId]) { "重说消息须属于当前活跃分支" }
-        require(current.access.isVisibleToReader(target.visibleToJson, viewer)) { "当前视角无权重说此消息" }
-        require(target.storyAuthorKind == "GM" || target.storyAuthorKind == "CHARACTER") { "仅可重说演员发言" }
-        val actor = requireNotNull(current.participants[target.storyParticipantId]?.takeIf { it.isAvailable() }) {
-            "原发言席位已离场"
+        require(current.knows(target, viewer) && current.access.isVisibleToReader(target.visibleToJson, viewer)) {
+            "当前视角无权重说此消息"
         }
+        require(target.storyAuthorKind == "GM" || target.storyAuthorKind == "CHARACTER") { "仅可重说演员发言" }
+        val actor = requireNotNull(target.storyParticipantId) { "原发言席位不存在" }
         val audience = current.access.decode(target.visibleToJson)?.sorted()
-        checkNotNull(actorStep(actor.id, audience, replacement = target))
+        checkNotNull(actorStep(actor, audience, replacement = target))
     }
 
     suspend fun switchBranchHead(sessionId: String, targetHeadMessageId: String) =
-        withContext(Dispatchers.IO) { store.switchHead(sessionId, targetHeadMessageId) }
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                requireOpenRoom(sessionId)
+                store.switchHead(sessionId, targetHeadMessageId)
+            }
+        }
 
     suspend fun applyManualStateBoard(sessionId: String, envelope: StoryStateBoardEnvelope) =
-        withContext(Dispatchers.IO) { store.applyManualBoard(sessionId, envelope) }
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                requireOpenRoom(sessionId)
+                store.applyManualBoard(sessionId, envelope)
+            }
+        }
+
+    private fun requireOpenRoom(sessionId: String) = synchronized(active) {
+        check(sessionId !in deletingSessions) { "剧场房间正在删除" }
+    }
 
     suspend fun recoverInterruptedRuns() = withContext(Dispatchers.IO) {
         executionSlot.withLock { store.recover() }
+    }
+
+    suspend fun beginRoomDeletion(sessionId: String) {
+        synchronized(active) { deletingSessions.add(sessionId) }
+        postTurnProcessor?.beginRoomDeletion(sessionId)
+        cancelActiveRun(sessionId)
+        clearError(sessionId)
+    }
+
+    fun endRoomDeletion(sessionId: String) {
+        postTurnProcessor?.endRoomDeletion(sessionId)
+        synchronized(active) { deletingSessions.remove(sessionId) }
     }
 
     suspend fun cancelActiveRun(sessionId: String? = null) {
@@ -137,7 +175,7 @@ class StoryRoomOrchestrator(
         running.job.cancel()
         state.update {
             if (active.get() == running && it.activeSessionId == running.sessionId) {
-                it.copy(phase = StoryOrchestratorPhase.CANCELLING, streamingText = "")
+                it.copy(phase = StoryOrchestratorPhase.CANCELLING, streamingText = "", retrievalStatusText = null)
             } else it
         }
         running.finished.await()
@@ -156,7 +194,16 @@ class StoryRoomOrchestrator(
             return@withContext rooms.getRunByRequestKey(sessionId, requestKey) ?: throw StoryRunBusyException()
         }
         val running = ActiveRun(sessionId, currentCoroutineContext().job)
-        active.set(running)
+        val accepted = synchronized(active) {
+            if (sessionId in deletingSessions) false else {
+                active.set(running)
+                true
+            }
+        }
+        if (!accepted) {
+            executionSlot.unlock()
+            error("剧场房间正在删除")
+        }
         // 待消费的错误跨运行保留，直到所属房间清除或后续错误替换。
         state.update { it.copy(activeSessionId = sessionId, phase = StoryOrchestratorPhase.ACQUIRING) }
         var lease: StoryRunEntity? = null
@@ -304,23 +351,22 @@ class StoryRoomOrchestrator(
             phase(StoryOrchestratorPhase.BUILDING_CONTEXT)
             val prepared = db.withTransaction {
                 lease = store.prepare(lease, acceptNewPolicy)
-                val cast = rooms.getParticipants(sessionId)
-                val actor = cast.find { it.id == actorId && it.isAvailable() } ?: return@withTransaction null
+                val base = scope()
+                val branch = if (replacement == null) base else store.scopeFromParent(base, replacement.parentMessageId)
+                val actor = branch.participants[actorId]?.takeIf { it.isAvailable() } ?: return@withTransaction null
                 val speaker = actor.reader()
-                val current = access.openScope(sessionId, speaker, speaker, audience)
-                if (gmJudgment && !current.room.allowBackstageActions) return@withTransaction null
-                if (relayMode != null && (current.room.schedulingMode != relayMode ||
-                        state.value.completedAutoReplies >= current.room.maxAutoReplies)) return@withTransaction null
-                require(current.outputAudience == null || speaker.key in current.outputAudience) { "发言席位须在私聊受众中" }
-                val scope = if (replacement == null) current else store.scopeFromParent(current, replacement.parentMessageId)
+                val scope = access.withSpeaker(branch, speaker, audience)
+                if (gmJudgment && !scope.room.allowBackstageActions) return@withTransaction null
+                if (relayMode != null && (scope.room.schedulingMode != relayMode ||
+                        state.value.completedAutoReplies >= scope.room.maxAutoReplies)) return@withTransaction null
+                require(scope.outputAudience == null || speaker.key in scope.outputAudience) { "发言席位须在私聊受众中" }
                 val effectiveCast = scope.participants.values.toList()
-                if (scope.participants[actorId]?.isAvailable() != true) return@withTransaction null
                 val roomModelId = rooms.getSession(sessionId)?.modelId?.takeIf(String::isNotBlank)
+                val config = scope.room.playerSnapshot().roomConfig
                 val toolContext = StoryToolContext(actor, effectiveCast, scope.outputAudience, scope.room.allowSelfStateWrite,
-                    scope.room.allowBackstageActions, gmRelay, minOf(remaining, scope.room.maxAutoReplies - 1))
+                    scope.room.allowBackstageActions, gmRelay, minOf(remaining, scope.room.maxAutoReplies - 1),
+                    quickChoicesEnabled = config.quickChoicesEnabled)
                 val tools = toolBridge.tools(toolContext)
-                val details = contextBuilder.build(scope, StoryContextOptions(stateToolsAvailable = tools.isNotEmpty()))
-                val history = details.messages.map { ProtocolMessage(it.role, it.content) }
                 val instruction = when {
                     gmJudgment -> "当前是仅 GM 可见的幕后判定阶段，对玩家不可见。禁止撰写公开剧情叙事正文。" +
                         "仅在需要暗骰时调用 roll_dice（secret=true），或在维护仅 GM 可见的状态字段时调用 " +
@@ -352,10 +398,34 @@ class StoryRoomOrchestrator(
                 } else instruction
                 val modelId = actor.modelId?.takeIf(String::isNotBlank) ?: roomModelId
                 PreparedActor(actor, scope, toolContext, StoryToolBuffer(store.boardFor(scope)),
-                    StoryLlmRequest(sessionId, modelId, listOf(ProtocolMessage("system", guidance)) + history,
-                        tools, actor.samplingJson))
+                    StoryLlmRequest(sessionId, modelId, listOf(ProtocolMessage("system", guidance)), tools, actor.samplingJson))
             } ?: return null
-            val (actor, scope, toolContext, pending, request) = prepared
+            val (actor, scope, toolContext, pending, baseRequest) = prepared
+            val config = scope.room.playerSnapshot().roomConfig
+            val modelId = gateway.resolveModelId(baseRequest.modelId)
+            val budget = StoryContextBudgetResolver.resolve(gateway.modelContextLength(modelId), config.contextBudgetPreset,
+                config.ragEnabled)
+            val query = scope.stageMessages().lastOrNull()?.content.orEmpty()
+            var fallbackReason: String? = null
+            val embedding = if (config.ragEnabled && query.isNotBlank()) {
+                try {
+                    withTimeoutOrNull(10_000) { queryEmbed?.invoke(query) }?.takeIf { it.modelKey.isNotBlank() &&
+                        it.values.isNotEmpty() && it.values.all(Float::isFinite) }
+                        .also { if (it == null) fallbackReason = "语义检索不可用，已使用关键词检索" }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    fallbackReason = "语义检索请求失败，已使用关键词检索"
+                    null
+                }
+            } else null
+            store.requireFresh(lease, scope, replacement)
+            val details = contextBuilder.build(scope, StoryContextOptions(query, embedding?.values, embedding?.modelKey,
+                loreBudget = budget.toLorebookBudget(), stateToolsAvailable = baseRequest.tools.isNotEmpty(),
+                includeGraph = config.graphEnabled))
+            val request = baseRequest.copy(modelId = modelId,
+                messages = baseRequest.messages + details.messages.map { ProtocolMessage(it.role, it.content) })
+            val trace = details.trace(config.ragEnabled, config.graphEnabled, fallbackReason, scope.outputAudience == null)
             val visibleTo = scope.access.encode(scope.outputAudience)
             state.update {
                 it.copy(activeSpeakerParticipantId = actor.id, activeSpeakerName = actor.displayName,
@@ -382,7 +452,7 @@ class StoryRoomOrchestrator(
             val parent = if (replacement != null) replacement.parentMessageId else scope.activeHeadMessageId
             val message = message(content, actor.kind, parent, visibleTo, actor.id, generated)
             phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commit(lease, message, actor, pending, scope, replacement)
+            lease = store.commit(lease, message, actor, pending, scope, replacement, trace)
             postTurnProcessor?.enqueue(lease, message, actor.reader(), scope.outputAudience)
             phase(StoryOrchestratorPhase.PLANNING)
             return ActorResult(actor.id, pending.plan)
@@ -405,8 +475,9 @@ class StoryRoomOrchestrator(
         if (phase == StoryOrchestratorPhase.PLANNING || phase == StoryOrchestratorPhase.BUILDING_CONTEXT) {
             it.copy(phase = phase, activeSpeakerName = null, activeSpeakerParticipantId = null,
                 streamingText = "", streamingVisibleToJson = null,
-                streamingHeadRevision = null, streamingPolicyRevision = null)
-        } else it.copy(phase = phase)
+                streamingHeadRevision = null, streamingPolicyRevision = null,
+                retrievalStatusText = if (phase == StoryOrchestratorPhase.BUILDING_CONTEXT) "正在检索世界书与剧场记忆…" else null)
+        } else it.copy(phase = phase, retrievalStatusText = null)
     }
 
     private data class ActiveRun(val sessionId: String, val job: Job, val finished: CompletableDeferred<Unit> = CompletableDeferred())
@@ -419,4 +490,39 @@ class StoryRoomOrchestrator(
     companion object {
         private val executionSlot = Mutex()
     }
+}
+
+private fun StoryTurnContext.trace(
+    rag: Boolean, graphEnabled: Boolean, fallback: String?, isPublicStage: Boolean,
+): StoryRetrievalTraceViews {
+    val publicFallback = fallback.takeIf { isPublicStage }
+    val public = StoryRetrievalTrace(
+        status = if (publicFallback != null || publicLore.degraded) StoryRetrievalStatus.DEGRADED else StoryRetrievalStatus.OK,
+        lorebookHitCount = publicLore.hits.size,
+        lorebookKeywordCount = publicLore.keywordHitCount,
+        lorebookSemanticCount = publicLore.semanticHitCount,
+        lorebookTrimmedCount = publicLore.trimmedCount,
+        lorebookUsedTokens = publicLore.usedTokens,
+        lorebookBudgetTokens = lore.availableTokens,
+        memoryHitCount = publicMemory.size,
+        memorySemanticUsed = publicMemory.any { it.semanticUsed },
+        graphEdgeCount = publicGraph.edges.size,
+        graphNodeCount = publicGraph.nodes.size,
+        ragEnabled = rag,
+        graphEnabled = graphEnabled,
+        reasonSummary = publicFallback ?: "世界书已按当前预算裁剪".takeIf { publicLore.degraded },
+    )
+    return StoryRetrievalTraceViews(public, public.copy(
+        status = if (fallback != null || lore.degraded) StoryRetrievalStatus.DEGRADED else StoryRetrievalStatus.OK,
+        lorebookHitCount = lore.hits.size,
+        lorebookKeywordCount = lore.keywordHitCount,
+        lorebookSemanticCount = lore.semanticHitCount,
+        lorebookTrimmedCount = lore.trimmedCount,
+        lorebookUsedTokens = lore.usedTokens,
+        memoryHitCount = memory.size,
+        memorySemanticUsed = memory.any { it.semanticUsed },
+        graphEdgeCount = graph.edges.size,
+        graphNodeCount = graph.nodes.size,
+        reasonSummary = fallback ?: "世界书已按当前预算裁剪".takeIf { lore.degraded },
+    ))
 }

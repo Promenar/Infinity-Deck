@@ -10,7 +10,12 @@ import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
+import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.state.StoryActorStateCard
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.promenar.infinity.data.story.state.StoryBoardPartition
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.*
@@ -19,9 +24,12 @@ class StoryRoomManager(
     private val db: InfinityDatabase,
     private val catalog: StoryCatalogRepository,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val onRoomDeleted: suspend (String) -> Unit = {},
+    private val onRoomDeletionFinished: (String) -> Unit = {},
 ) {
     private val rooms = db.storyRoomDao()
     private val artifacts = db.storyArtifactDao()
+    private val deletion = Mutex()
 
     suspend fun createRoom(draft: StoryRoomDraft): StoryRoomEntity = db.withTransaction {
         require(draft.title.isNotBlank())
@@ -38,8 +46,11 @@ class StoryRoomManager(
             ))
             else -> null
         }
-        val playerSnapshot = inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
-            ?: player.toSnapshot()
+        val playerSnapshot = (inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
+            ?: player.toSnapshot()).copy(
+            roomConfig = draft.roomConfig ?: StoryRoomConfig(),
+            scenario = draft.scenario ?: StoryRoomScenario(),
+        )
         val participants = draft.participants.mapIndexed { index, actor -> participant(id, storyId(), index, actor, now) }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
         val room = StoryRoomEntity(
@@ -65,13 +76,16 @@ class StoryRoomManager(
             storyId(), id, "user", opening.orEmpty(), status = "completed", createdAt = now, storyAuthorKind = "NARRATOR",
         )
         rooms.insertMessage(anchor)
-        if (opening != null) artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, id, createdAt = now))
+        if (opening != null) {
+            artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, id, createdAt = now))
+            artifacts.insertArtifact(anchor.presenceSnapshot(participants))
+        }
         val initial = buildInitialState(draft.initialState, participants, now)
         artifacts.insertStateVersion(StoryStateBoardVersionEntity(
             storyId(), id, anchor.id, "INITIAL", storySnapshotJson.encodeToString(initial), now,
         ))
         room.copy(activeHeadMessageId = anchor.id, headRevision = 1).also { rooms.updateRoom(it) }
-    }
+    }.also { if (draft.lorebookIds.isNotEmpty()) catalog.loreIndex?.ensureIndexed(it.sessionId) }
 
     suspend fun getCast(sessionId: String): List<SessionParticipantEntity> =
         rooms.getParticipants(sessionId).filterNot { it.snapshot().retired }
@@ -94,6 +108,7 @@ class StoryRoomManager(
             require(actor.sourceAgentId == null || actor.sourceAgentId == previous.sourceAgentId) { "席位来源智能体不可修改" }
             require(actor.name.isNotBlank())
             val oldSnapshot = previous.snapshot()
+            if (actor.avatarPath != previous.avatarPath) catalog.releaseAvatar(previous.avatarPath)
             previous.copy(
                 displayName = actor.name, avatarPath = actor.avatarPath,
                 characterSnapshotJson = storySnapshotJson.encodeToString(actor.snapshot().copy(
@@ -249,14 +264,14 @@ class StoryRoomManager(
         sessionId: String,
         id: String,
         change: suspend (StoryRoomEntity, SessionParticipantEntity) -> SessionParticipantEntity,
-    ): SessionParticipantEntity = db.withTransaction {
+    ): SessionParticipantEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
         val cast = getCast(sessionId)
         val old = requireNotNull(cast.find { it.id == id }) { "席位不存在或已移除" }
         val next = change(room, old)
         val remaining = cast.map { if (it.id == id) next else it }.filterNot { it.snapshot().retired }
         validateCast(remaining, room.scheduling(), room.maxAutoReplies)
-        if (next == old) return@withTransaction old
+        if (next == old) return@changePortraitReferences old
         val now = clock()
         val updated = next.copy(updatedAt = now)
         rooms.saveParticipant(updated)
@@ -278,6 +293,9 @@ class StoryRoomManager(
             artifacts.deleteTurnCommit(sessionId, anchor.id)
         } else if (artifacts.getTurnCommit(sessionId, anchor.id) == null) {
             artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, sessionId, createdAt = now))
+            artifacts.getArtifacts(sessionId, "PRESENCE_SNAPSHOT").firstOrNull { it.anchorMessageId == anchor.id }
+                ?.let { artifacts.deleteArtifact(sessionId, it.id) }
+            artifacts.insertArtifact(anchor.presenceSnapshot(getCast(sessionId).filter { it.presence == "PRESENT" }))
         }
         check(rooms.updateSessionSummary(sessionId, text.takeIf(String::isNotBlank), now) == 1)
         savePolicyChange(room.copy(headRevision = Math.addExact(room.headRevision, 1)), now)
@@ -343,14 +361,17 @@ class StoryRoomManager(
         savePolicyChange(room, now)
     }
 
-    suspend fun switchRoomPlayerPersona(sessionId: String, personaId: String?): StoryRoomEntity = db.withTransaction {
+    suspend fun switchRoomPlayerPersona(sessionId: String, personaId: String?): StoryRoomEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
         val persona = resolvePersona(personaId)
+        val old = room.playerSnapshot()
+        val profile = persona.toSnapshot()
+        if (room.playerAvatarPath != persona?.avatarPath) catalog.releaseAvatar(room.playerAvatarPath)
         savePolicyChange(room.copy(
             sourcePlayerPersonaId = persona?.id,
             playerAvatarPath = persona?.avatarPath,
             playerSnapshotJson = storySnapshotJson.encodeToString(
-                persona.toSnapshot().copy(portraitDisplayMode = room.playerSnapshot().portraitDisplayMode),
+                old.copy(name = profile.name, description = profile.description, secretNotes = profile.secretNotes),
             ),
         ), clock())
     }
@@ -385,6 +406,46 @@ class StoryRoomManager(
 
     private suspend fun savePolicyChange(room: StoryRoomEntity, now: Long): StoryRoomEntity =
         room.withPolicyChange(now).also { check(rooms.updateRoom(it) == 1) }
+
+    suspend fun updateRoomConfig(
+        sessionId: String,
+        budgetPreset: StoryContextBudgetPreset? = null,
+        ragEnabled: Boolean? = null,
+        graphEnabled: Boolean? = null,
+        quickChoicesEnabled: Boolean? = null,
+        presenceIsolationEnabled: Boolean? = null,
+    ): StoryRoomEntity {
+        val (room, ragChanged) = db.withTransaction {
+            val room = requireRoom(sessionId)
+            val snapshot = room.playerSnapshot()
+            val old = snapshot.roomConfig
+            val config = old.copy(
+                contextBudgetPreset = budgetPreset ?: old.contextBudgetPreset,
+                ragEnabled = ragEnabled ?: old.ragEnabled,
+                graphEnabled = graphEnabled ?: old.graphEnabled,
+                quickChoicesEnabled = quickChoicesEnabled ?: old.quickChoicesEnabled,
+                presenceIsolationEnabled = presenceIsolationEnabled ?: old.presenceIsolationEnabled,
+            )
+            if (config == old) room to false else
+                savePolicyChange(room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config))),
+                    clock()) to (config.ragEnabled != old.ragEnabled)
+        }
+        if (ragChanged) {
+            if (room.playerSnapshot().roomConfig.ragEnabled) catalog.loreIndex?.ensureIndexed(sessionId, restart = true)
+            else catalog.loreIndex?.cancelSession(sessionId)
+        }
+        return room
+    }
+
+    suspend fun updateRoomScenario(sessionId: String, scenario: StoryRoomScenario, isDirectorView: Boolean): StoryRoomEntity =
+        changeRoom(sessionId) { room ->
+            val snapshot = room.playerSnapshot()
+            val old = snapshot.scenario
+            val updated = if (isDirectorView || room.allowsDirector()) scenario else scenario.copy(
+                hiddenTruth = old.hiddenTruth, worldTimeline = old.worldTimeline, privateObjective = old.privateObjective,
+            )
+            if (updated == old) room else room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(scenario = updated)))
+        }
 
     suspend fun updateSettings(
         sessionId: String,
@@ -434,11 +495,30 @@ class StoryRoomManager(
         if (next == room) room else savePolicyChange(next, clock())
     }
 
-    suspend fun deleteRoom(sessionId: String): Int = catalog.changePortraitReferences { removed ->
-        val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
-        rooms.getParticipants(sessionId).forEach { removed += it.portraitPaths() }
-        rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
-        rooms.deleteRoom(sessionId)
+    suspend fun deleteRoom(sessionId: String): Int = deletion.withLock {
+        if (rooms.getRoom(sessionId) == null) return@withLock 0
+        try {
+            catalog.loreIndex?.beginRoomDeletion(sessionId)
+            onRoomDeleted(sessionId)
+            catalog.changePortraitReferences { removed ->
+                val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
+                catalog.releaseAvatar(room.playerAvatarPath)
+                rooms.getParticipants(sessionId).forEach {
+                    removed += it.portraitPaths()
+                    catalog.releaseAvatar(it.avatarPath)
+                }
+                rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
+                rooms.deleteRoom(sessionId)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    onRoomDeletionFinished(sessionId)
+                } finally {
+                    catalog.loreIndex?.endRoomDeletion(sessionId)
+                }
+            }
+        }
     }
 
     private suspend fun requireRoom(id: String) = requireNotNull(rooms.getRoom(id)) { "剧场房间不存在" }

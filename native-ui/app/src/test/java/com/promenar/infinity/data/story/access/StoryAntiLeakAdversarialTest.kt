@@ -123,7 +123,7 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
             val room = manager.createRoom(StoryRoomDraft(
                 "对抗房间", listOf(aDraft, actor("角色 B"), actor("主持人", true), actor("老陈")),
                 lorebookIds = if (withSecrets) listOf(commonBook.id, privateBook.id) else listOf(commonBook.id),
-                opening = "城门通向广场",
+                opening = "城门通向广场", roomConfig = StoryRoomConfig(graphEnabled = true),
             ))
             val id = room.sessionId
             val cast = rooms.getParticipants(id).associateBy { it.displayName }

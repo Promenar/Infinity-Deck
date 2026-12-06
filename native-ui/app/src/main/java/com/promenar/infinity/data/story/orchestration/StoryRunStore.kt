@@ -7,6 +7,8 @@ import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
+import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.catalog.storySnapshotJson
@@ -80,7 +82,7 @@ internal class StoryRunStore(
         val chain = scope.activeChain.take(size)
         val cast = castForBranch(scope.sessionId, chain, scope.participants.values.toList())
         return StoryScope(scope.room, chain, cast, scope.viewer, scope.speaker, scope.outputAudience,
-            scope.access, storedParticipants = scope.storedParticipants)
+            scope.access, storedParticipants = scope.storedParticipants, presenceByMessage = scope.presenceByMessage)
     }
 
     suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope =
@@ -109,15 +111,28 @@ internal class StoryRunStore(
         buffer: StoryToolBuffer? = null,
         scope: StoryScope? = null,
         replacement: MessageEntity? = null,
+        retrievalTrace: StoryRetrievalTraceViews? = null,
     ): StoryRunEntity = db.withTransaction {
         val persisted = checked(lease)
         val room = room(lease.sessionId)
         if (scope != null) verifyScope(scope, replacement)
         if (actor != null) {
-            check(rooms.getParticipants(lease.sessionId).any { it == actor && it.isAvailable() }) { "发言席位已变化" }
+            val authorizedSeat = if (replacement != null) scope?.participants?.get(actor.id)
+                else rooms.getParticipants(lease.sessionId).firstOrNull { it.id == actor.id }
+            check(authorizedSeat == actor && actor.isAvailable()) { "发言席位已变化" }
         }
         currentCoroutineContext().ensureActive()
         rooms.insertMessage(message)
+        val present = (scope?.participants?.values ?: rooms.getParticipants(message.sessionId)).filter { it.isAvailable() }
+        artifacts.insertArtifact(message.presenceSnapshot(present))
+        retrievalTrace?.let {
+            saveTurnArtifact(message, StoryArtifactKind.RETRIEVAL_TRACE, Json.encodeToString(it))
+        }
+        if (message.storyAuthorKind == "GM" && message.visibleToJson == null &&
+            room.playerSnapshot().roomConfig.quickChoicesEnabled && !buffer?.quickChoices.isNullOrEmpty()
+        ) {
+            saveTurnArtifact(message, StoryArtifactKind.QUICK_CHOICES, Json.encodeToString(buffer!!.quickChoices))
+        }
         // v40 的模型身份固定在消息行，语音模型、音色与步骤身份固定在关联提交行。
         artifacts.insertTurnCommit(StoryTurnCommitEntity(
             message.id, message.sessionId, lease.id, persisted.committedSteps,
@@ -139,7 +154,7 @@ internal class StoryRunStore(
                 message.storyParticipantId, die.inputJson, die.resultJson, die.visibleToJson, message.createdAt,
             ))
         }
-        if (buffer != null && buffer.board != buffer.initialBoard) {
+        if (buffer != null && (replacement != null || buffer.board != buffer.initialBoard)) {
             artifacts.insertStateVersion(StoryStateBoardVersionEntity(
                 storyId(), message.sessionId, message.id, "TURN",
                 Json.encodeToString(buffer.board), message.createdAt,
@@ -153,6 +168,7 @@ internal class StoryRunStore(
             applyPresenceChanges(message, actor, changes)
             room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
         }
+        if (message.storyAuthorKind == "PLAYER") consumeChoices(message.sessionId, room.activeHeadMessageId)
         val next = moveHead(nextRoom, message)
         persisted.copy(
             expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,
@@ -162,6 +178,14 @@ internal class StoryRunStore(
             check(rooms.updateRun(it) == 1)
             currentCoroutineContext().ensureActive()
         }
+    }
+
+    private suspend fun saveTurnArtifact(message: MessageEntity, kind: StoryArtifactKind, payload: String) {
+        artifacts.insertArtifact(StoryArtifactEntity(
+            id = storyId(), sessionId = message.sessionId, anchorMessageId = message.id, kind = kind.name,
+            scopeKey = "TURN", itemKey = kind.name, visibleToJson = message.visibleToJson,
+            payloadJson = payload, createdAt = message.createdAt,
+        ))
     }
 
     private suspend fun applyPresenceChanges(
@@ -274,6 +298,12 @@ internal class StoryRunStore(
             version
         }
 
+    private suspend fun consumeChoices(sessionId: String, head: String?) {
+        if (head == null) return
+        artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name)
+            .filter { it.anchorMessageId == head }.forEach { artifacts.deleteArtifact(sessionId, it.id) }
+    }
+
     private suspend fun moveHead(room: StoryRoomEntity, message: MessageEntity): StoryRoomEntity {
         val now = clock()
         val next = room.copy(activeHeadMessageId = message.id, headRevision = Math.addExact(room.headRevision, 1), updatedAt = now)
@@ -323,3 +353,9 @@ internal fun StoryStateBoardVersionEntity.decodeBoard(): StoryStateBoardEnvelope
         .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION }
 
 class StoryRunBusyException : IllegalStateException("已有剧场正在生成")
+
+internal fun MessageEntity.presenceSnapshot(present: Collection<SessionParticipantEntity>) = StoryArtifactEntity(
+    id = storyId(), sessionId = sessionId, anchorMessageId = id,
+    kind = StoryArtifactKind.PRESENCE_SNAPSHOT.name, scopeKey = "TURN", itemKey = "在场席位",
+    visibleToJson = visibleToJson, payloadJson = Json.encodeToString(present.map { it.id }.distinct().sorted()), createdAt = createdAt,
+)

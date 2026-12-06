@@ -5,13 +5,15 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.rag.VectorStore
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.access.key
 import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
-data class StoryMemoryHit(val text: String, val score: Double)
+data class StoryMemoryHit(val text: String, val score: Double, val semanticUsed: Boolean = false, val playerVisible: Boolean = true)
 
 @Serializable
 data class StoryStateMemory(val subjectId: String, val attribute: String, val value: String)
@@ -34,6 +36,19 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
         )
     }
 
+    suspend fun storeSubjectiveMemory(
+        scope: StoryScope, actorId: String, itemKey: String, sourceIds: List<String>, text: String,
+        embedding: FloatArray? = null, embeddingModelKey: String? = null,
+    ) {
+        require(scope.speaker == StoryReader.Character(actorId) || scope.speaker == StoryReader.Gm) {
+            "当前席位无权写入角色独有记忆"
+        }
+        require(scope.participants[actorId]?.kind == "CHARACTER" && text.isNotBlank()) { "角色记忆参数无效" }
+        require((embedding == null) == (embeddingModelKey == null)) { "角色记忆向量缺少模型身份" }
+        artifacts.save(scope, StoryArtifactKind.SUBJECTIVE_MEMORY, stageKey(scope), itemKey, sourceIds, text,
+            listOf(actorId, "GM"), embedding?.toStoryBlob(), embeddingModelKey)
+    }
+
     suspend fun searchMemory(
         scope: StoryScope, query: String, topK: Int = 5,
         queryEmbedding: FloatArray? = null, embeddingModelKey: String? = null,
@@ -41,17 +56,20 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
         require(topK >= 0)
         if (topK == 0) return emptyList()
         val terms = words(query)
-        return artifacts.read<String>(scope, StoryArtifactKind.MEMORY).mapNotNull { artifact ->
+        val useVectors = scope.room.playerSnapshot().roomConfig.ragEnabled
+        return (artifacts.read<String>(scope, StoryArtifactKind.MEMORY) +
+            artifacts.read<String>(scope, StoryArtifactKind.SUBJECTIVE_MEMORY)).mapNotNull { artifact ->
             val lexical = if (terms.isEmpty()) 0.0 else {
                 val text = normalize(artifact.payload)
                 terms.count { it in text }.toDouble() / terms.size
             }
-            val semantic = if (embeddingModelKey != null && artifact.row.embeddingModelKey == embeddingModelKey) {
+            val semantic = if (useVectors && embeddingModelKey != null && artifact.row.embeddingModelKey == embeddingModelKey) {
                 storyCosine(queryEmbedding, artifact.row.embedding) ?: 0.0
             } else 0.0
             val score = maxOf(lexical, semantic)
             if (score <= 0.0) null else RankedMemory(
-                StoryMemoryHit(artifact.payload, score), scope.chainOrder.getValue(artifact.row.anchorMessageId),
+                StoryMemoryHit(artifact.payload, score, semantic > 0 && semantic >= lexical,
+                    scope.access.isVisibleToReader(artifact.row.visibleToJson, StoryReader.Player)), scope.chainOrder.getValue(artifact.row.anchorMessageId),
                 artifact.row.itemKey,
             )
         }.sortedWith(compareByDescending<RankedMemory> { it.hit.score }
@@ -83,7 +101,9 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
             .map { it.payload }.distinctBy { it.subjectId to it.attribute }
             .sortedWith(compareBy({ it.subjectId }, { it.attribute }))
 
-    suspend fun storeSummary(scope: StoryScope, coveredMessageIds: List<String>, text: String): Unit = db.withTransaction {
+    suspend fun storeSummary(
+        scope: StoryScope, coveredMessageIds: List<String>, text: String, anchorAtHead: Boolean = false,
+    ): Unit = db.withTransaction {
         access.requireCurrent(scope, verifyHistory = true)
         require(text.isNotBlank() && coveredMessageIds.isNotEmpty())
         val visible = scope.stageMessages()
@@ -94,30 +114,40 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
         val branchHead = requireNotNull(scope.activeHeadMessageId)
         // 分支头仅作身份校验，正文的来源及指纹仍只包含阶段可见消息。
         val historyKey = storyFingerprint(branchHead, *history.map { it.fingerprint }.toTypedArray())
+        val sources = if (anchorAtHead) (coveredMessageIds + branchHead).distinct() else coveredMessageIds
         artifacts.save(
-            scope, StoryArtifactKind.SUMMARY, summaryKey(scope), historyKey, coveredMessageIds,
-            SummaryPayload(text, branchHead, history),
+            scope, StoryArtifactKind.SUMMARY, summaryKey(scope), historyKey, sources,
+            SummaryPayload(text, branchHead, history, coveredMessageIds.size),
         )
     }
 
     suspend fun findSummary(scope: StoryScope): StorySummary? = db.withTransaction {
         access.requireCurrent(scope, verifyHistory = true)
         val current = scope.stageMessages().map { it.stamp() }
-        artifacts.read<SummaryPayload>(scope, StoryArtifactKind.SUMMARY, summaryKey(scope))
+        artifacts.read<SummaryPayload>(scope, StoryArtifactKind.SUMMARY)
+            .filter { it.row.scopeKey == summaryKey(scope) ||
+                (scope.outputAudience == null && it.row.scopeKey == publicSummaryKey(scope)) }
             .filter { it.payload.branchHead in scope.activeAncestorIds &&
                 current.take(it.payload.generationHistory.size) == it.payload.generationHistory &&
-                current.take(it.sources.size) == it.sources }
-            .maxWithOrNull(compareBy<ProjectedArtifact<SummaryPayload>> { it.sources.size }
+                current.take(it.coveredSize) == it.sources.take(it.coveredSize) }
+            .maxWithOrNull(compareBy<ProjectedArtifact<SummaryPayload>> { it.coveredSize }
                 .thenBy { scope.chainOrder.getValue(it.payload.branchHead) })
-            ?.let { StorySummary(it.payload.text, it.sources.map { source -> source.id }) }
+            ?.let { StorySummary(it.payload.text, it.sources.take(it.coveredSize).map { source -> source.id }) }
     }
 
     @Serializable
-    private data class SummaryPayload(val text: String, val branchHead: String, val generationHistory: List<StorySourceStamp>)
+    private data class SummaryPayload(
+        val text: String, val branchHead: String, val generationHistory: List<StorySourceStamp>,
+        val coveredCount: Int? = null,
+    )
+    private val ProjectedArtifact<SummaryPayload>.coveredSize get() = payload.coveredCount ?: sources.size
     private data class RankedMemory(val hit: StoryMemoryHit, val position: Int, val itemKey: String)
 
     private fun stageKey(scope: StoryScope) = storyFingerprint(scope.speaker.key, scope.audienceKey)
     private fun summaryKey(scope: StoryScope) = storyFingerprint(stageKey(scope), scope.viewer.key, scope.policyRevision.toString())
+
+    private fun publicSummaryKey(scope: StoryScope) =
+        storyFingerprint(storyFingerprint("PLAYER", "PUBLIC"), "PLAYER", scope.policyRevision.toString())
 
     private fun words(text: String) = normalize(text).split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotBlank).toSet()
     private fun normalize(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)

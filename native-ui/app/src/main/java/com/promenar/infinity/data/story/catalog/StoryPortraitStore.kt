@@ -135,6 +135,15 @@ class StoryPortraitStore(
 
     internal fun managedIdentity(raw: String): Path? = runCatching { paths.candidate(raw) }.getOrNull()
 
+    internal suspend fun managedFiles(): Set<String> = withContext(Dispatchers.IO) {
+        val root = paths.root()
+        if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return@withContext emptySet()
+        Files.newDirectoryStream(root).use { stream ->
+            stream.filter { StoryPortraitPaths.isManagedName(it.fileName.toString()) && Files.isRegularFile(it, NOFOLLOW_LINKS) }
+                .mapTo(linkedSetOf()) { it.toString() }
+        }
+    }
+
     internal suspend fun discard(path: String) = withContext(Dispatchers.IO + NonCancellable) {
         paths.candidate(path)?.let { Files.deleteIfExists(it) }
     }

@@ -31,9 +31,9 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。",
+        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook"),
-        roomFields + fields("lorebook_id", "opening") + mapOf(
+        roomFields + phaseARoomFields + fields("lorebook_id", "opening") + mapOf(
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
             "initial_state" to initialStateSchema(),
@@ -50,7 +50,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。",
         listOf("delete_room", "delete_character", "delete_persona", "delete_lorebook", "update_started_room",
             "update_room_participant", "set_participant_presence", "unbind_lorebook"),
-        roomFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
+        roomFields + phaseARoomFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),
 )
 
@@ -118,6 +118,16 @@ private fun objectSchema(properties: Map<String, JsonElement>, vararg required: 
 private val characterFields = fields("name", "description", "personality", "scenario", "message_examples",
     "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id") +
     ("sampling" to type("object"))
+
+private val phaseARoomFields get() = mapOf(
+    "budget_preset" to enumSchema("COMPACT", "AUTO", "DEEP"),
+    "rag_enabled" to boolean,
+    "graph_enabled" to boolean,
+    "quick_choices_enabled" to boolean,
+    "presence_isolation_enabled" to boolean,
+    "scenario" to objectSchema(fields("current_act", "public_objective", "premise", "hidden_truth",
+        "world_timeline", "private_objective")),
+)
 
 private val roomFields = fields("room_id", "title", "persona_id", "model_id") + mapOf(
     "perspective" to enumSchema("PLAYER", "DIRECTOR"),

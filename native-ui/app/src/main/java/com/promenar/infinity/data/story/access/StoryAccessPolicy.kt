@@ -4,7 +4,12 @@ import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.catalog.playerName
+import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
+import kotlinx.serialization.json.Json
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
 import com.promenar.infinity.data.story.storage.validateStoryAuthor
 
@@ -43,16 +48,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         }
         if (viewer == StoryReader.Gm) require(participants.count { it.kind == "GM" && it.presence == "PRESENT" } == 1)
         if (viewer is StoryReader.Character) require(byId[viewer.participantId]?.presence == "PRESENT")
-        when (speaker) {
-            StoryReader.Director -> error("导演视角不能作为发言主体")
-            StoryReader.Gm -> require(participants.count { it.kind == "GM" && it.presence == "PRESENT" } == 1) {
-                "当前房间须恰有一名在场 GM"
-            }
-            is StoryReader.Character -> require(byId[speaker.participantId]?.let {
-                it.kind == "CHARACTER" && it.presence == "PRESENT"
-            } == true) { "发言席位须为同房间在场角色" }
-            StoryReader.Player -> Unit
-        }
+        validateSpeaker(speaker, byId)
 
         val chain = mutableListOf<MessageEntity>()
         val visited = hashSetOf<String>()
@@ -65,7 +61,47 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
             messageId = message.parentMessageId
         }
         chain.reverse()
-        StoryScope(room, chain, participants, viewer, speaker, access.normalize(outputAudience), access)
+        val presence = presence(room, visited, viewer, speaker)
+        StoryScope(room, chain, participants, viewer, speaker, access.normalize(outputAudience), access,
+            presenceByMessage = presence)
+    }
+
+    internal suspend fun withSpeaker(scope: StoryScope, speaker: StoryReader, audience: List<String>?): StoryScope {
+        validateSpeaker(speaker, scope.participants)
+        return StoryScope(scope.room, scope.activeChain, scope.participants.values.toList(), speaker, speaker,
+            scope.access.normalize(audience), scope.access, scope.storedParticipants,
+            presence(scope.room, scope.activeAncestorIds, speaker, speaker))
+    }
+
+    private suspend fun presence(
+        room: StoryRoomEntity, ids: Set<String>,
+        viewer: StoryReader, speaker: StoryReader,
+    ): Map<String, Set<String>> {
+        if (!room.playerSnapshot().roomConfig.presenceIsolationEnabled ||
+            (speaker !is StoryReader.Character && viewer !is StoryReader.Character)
+        ) return emptyMap()
+        return db.storyArtifactDao().getArtifacts(room.sessionId, StoryArtifactKind.PRESENCE_SNAPSHOT.name)
+            .filter { it.anchorMessageId in ids }
+            .associate { row ->
+                row.anchorMessageId to (runCatching { Json.decodeFromString<Set<String>>(row.payloadJson) }
+                    .getOrNull() ?: emptySet())
+            }
+    }
+
+    private fun validateSpeaker(
+        speaker: StoryReader, byId: Map<String, SessionParticipantEntity>,
+    ) {
+        when (speaker) {
+            StoryReader.Director -> error("导演视角不能作为发言主体")
+            StoryReader.Gm -> require(byId.values.count { it.kind == "GM" && it.presence == "PRESENT" } == 1) {
+                "当前房间须恰有一名在场 GM"
+            }
+            is StoryReader.Character -> require(byId[speaker.participantId]?.let {
+                it.kind == "CHARACTER" && it.presence == "PRESENT"
+            } == true) { "发言席位须为同房间在场角色" }
+            StoryReader.Player -> Unit
+        }
+
     }
 
     /** 本策略仅接受规范编码。未知、空或损坏的私密范围一律关闭。 */
@@ -107,7 +143,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
     suspend fun projectMessages(scope: StoryScope): List<StoryMessageUi> = db.withTransaction {
         requireCurrent(scope, verifyHistory = true)
         scope.activeChain.mapNotNull { message ->
-            if (message.content.isBlank()) return@mapNotNull null
+            if (message.content.isBlank() || !scope.knows(message, scope.viewer)) return@mapNotNull null
             val names = runCatching { scope.access.decode(message.visibleToJson) }.getOrNull()
                 ?.mapNotNull { scope.audienceDisplayName(it) }
             val author = scope.authorDisplayName(message)
@@ -129,14 +165,14 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         val persisted = db.storyArtifactDao().getDiceRolls(scope.sessionId, anchor.id).firstOrNull { it.id == roll.id }
             ?: return@withTransaction null
         if (!(scope.viewer == StoryReader.Player && persisted.visibleToJson != null) &&
-            scope.access.isVisibleToReader(anchor.visibleToJson, scope.viewer) &&
+            scope.knows(anchor, scope.viewer) && scope.access.isVisibleToReader(anchor.visibleToJson, scope.viewer) &&
             scope.access.isVisibleToReader(persisted.visibleToJson, scope.viewer)
         ) StoryDiceUi.Visible(persisted) else StoryDiceUi.Hidden
     }
 
     internal suspend fun requireCurrent(scope: StoryScope, verifyHistory: Boolean = false) {
         val current = rooms.getRoom(scope.sessionId)
-        check(current != null && current.activeHeadMessageId == scope.activeHeadMessageId &&
+        check(current != null && current.activeHeadMessageId == scope.room.activeHeadMessageId &&
             current.headRevision == scope.headRevision && current.policyRevision == scope.policyRevision
         ) { "剧场分支或授权已变化，请重建作用域" }
         if (verifyHistory) {

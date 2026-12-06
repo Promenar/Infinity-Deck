@@ -1,0 +1,175 @@
+package com.promenar.infinity.data.story.lore
+
+import androidx.room.withTransaction
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState.*
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageStatus
+import com.promenar.infinity.data.story.orchestration.StoryBackgroundStatusStore
+import com.promenar.infinity.data.story.retrieval.toStoryBlob
+import com.promenar.infinity.data.story.storage.StoryLoreEmbeddingEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
+
+class StoryLoreEmbeddingRoute(
+    val modelKey: String,
+    val embed: suspend (List<String>) -> List<FloatArray>,
+    val isCurrent: () -> Boolean = { true },
+)
+
+data class StoryLoreIndexStatus(
+    val revision: Long,
+    val indexedEntryIds: Set<String> = emptySet(),
+    val stage: StoryBackgroundStageStatus = StoryBackgroundStageStatus(),
+    val failedEntryIds: Set<String> = emptySet(),
+)
+
+class StoryLoreEmbeddingService(
+    private val db: InfinityDatabase,
+    private val applicationScope: CoroutineScope,
+    private val route: () -> StoryLoreEmbeddingRoute?,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val rooms = db.storyRoomDao()
+    private val jobs = mutableMapOf<String, Job>()
+    private val deletingSessions = hashSetOf<String>()
+    private val pending = hashSetOf<String>()
+    private val state = MutableStateFlow<Map<String, Map<String, StoryLoreIndexStatus>>>(emptyMap())
+    val status = state.asStateFlow()
+    internal val background = StoryBackgroundStatusStore()
+
+    fun ensureIndexed(sessionId: String, restart: Boolean = false) {
+        synchronized(jobs) {
+            if (sessionId in deletingSessions) return
+            val previous = jobs[sessionId]
+            if (previous != null && !restart) {
+                pending += sessionId
+                return
+            }
+            pending.remove(sessionId)
+            previous?.cancel()
+            val job = applicationScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                try {
+                    index(sessionId)
+                } finally {
+                    val owner = coroutineContext[Job]
+                    synchronized(jobs) {
+                        if (jobs[sessionId] === owner) {
+                            jobs.remove(sessionId)
+                            if (pending.remove(sessionId)) ensureIndexed(sessionId)
+                        }
+                    }
+                }
+            }
+            jobs[sessionId] = job
+            job.start()
+        }
+    }
+
+    fun cancelSession(sessionId: String) {
+        synchronized(jobs) {
+            pending.remove(sessionId)
+            jobs.remove(sessionId)?.cancel()
+            state.value = state.value - sessionId
+            background.updateLore(sessionId, emptyList())
+        }
+    }
+
+    internal fun beginRoomDeletion(sessionId: String) {
+        synchronized(jobs) {
+            deletingSessions += sessionId
+            cancelSession(sessionId)
+        }
+    }
+
+    internal fun endRoomDeletion(sessionId: String) {
+        synchronized(jobs) { deletingSessions.remove(sessionId) }
+    }
+
+    private suspend fun index(sessionId: String) {
+        val owner = coroutineContext[Job]
+        val bindings = db.withTransaction {
+            if (rooms.getRoom(sessionId)?.playerSnapshot()?.roomConfig?.ragEnabled != true) return@withTransaction emptyList()
+            rooms.getLorebookBindings(sessionId)
+        }
+        fun publish(bindingId: String, value: StoryLoreIndexStatus) {
+            synchronized(jobs) {
+                if (jobs[sessionId] !== owner) return
+                val existing = state.value[sessionId].orEmpty()
+                val updated = existing + (bindingId to value)
+                state.value = state.value + (sessionId to updated)
+                background.updateLore(sessionId, updated.values.map { it.stage })
+            }
+        }
+        synchronized(jobs) {
+            if (jobs[sessionId] !== owner) return
+            val revisions = bindings.associate { it.id to it.bindingRevision }
+            val valid = state.value[sessionId].orEmpty().filter { (id, value) -> revisions[id] == value.revision }
+            state.value = if (valid.isEmpty()) state.value - sessionId else state.value + (sessionId to valid)
+            background.updateLore(sessionId, valid.values.map { it.stage })
+        }
+        val modelResult = runCatching { route() }
+        val model = modelResult.getOrNull()
+        for (binding in bindings) {
+            val indexed = linkedSetOf<String>()
+            var total = 0
+            var unresolved = emptySet<String>()
+            fun report(status: StoryBackgroundStageState, error: String? = null) = publish(binding.id,
+                StoryLoreIndexStatus(binding.bindingRevision, indexed.toSet(),
+                    StoryBackgroundStageStatus(status, indexed.size, total, error),
+                    unresolved.takeIf { status == FAILED }.orEmpty()))
+            try {
+                val entries = LorebookCodec.decode(binding.bookSnapshotJson).entries
+                    .filter { it.enabled && it.content.isNotBlank() }.distinctBy { it.id }
+                total = entries.size
+                unresolved = entries.mapTo(linkedSetOf()) { it.id }
+                modelResult.getOrThrow()
+                if (model == null) {
+                    report(UNCONFIGURED)
+                    continue
+                }
+                indexed += rooms.getLoreEmbeddings(binding.id, binding.bindingRevision, model.modelKey)
+                    .map { it.entryId }.intersect(entries.map { it.id }.toSet())
+                val pending = entries.filterNot { it.id in indexed }
+                if (pending.isNotEmpty()) report(RUNNING)
+                for (batch in pending.chunked(32)) {
+                    unresolved = batch.mapTo(linkedSetOf()) { it.id }
+                    val vectors = model.embed(batch.map { it.content })
+                    check(vectors.size == batch.size && model.isCurrent()) { "世界书向量模型已变更或返回了不完整结果" }
+                    val saved = db.withTransaction {
+                        coroutineContext.ensureActive()
+                        val current = rooms.getRoom(sessionId)
+                        val currentBinding = rooms.getLorebookBindings(sessionId).firstOrNull { it.id == binding.id }
+                        if (current?.playerSnapshot()?.roomConfig?.ragEnabled != true ||
+                            currentBinding?.bindingRevision != binding.bindingRevision ||
+                            currentBinding.bookSnapshotJson != binding.bookSnapshotJson ||
+                            !model.isCurrent()
+                        ) return@withTransaction false
+                        rooms.saveLoreEmbeddings(batch.zip(vectors).map { (entry, vector) ->
+                            StoryLoreEmbeddingEntity(binding.id, binding.bindingRevision, entry.id, model.modelKey,
+                                vector.toStoryBlob(), clock())
+                        })
+                        true
+                    }
+                    if (!saved) break
+                    indexed += batch.map { it.id }
+                    report(RUNNING)
+                }
+                if (indexed.size == total) report(SUCCESS)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                report(FAILED, "世界书向量索引失败")
+            }
+        }
+    }
+}

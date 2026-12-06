@@ -23,6 +23,13 @@ data class LorebookMatch(
     val hits: List<LorebookHit>,
     val usedTokens: Int,
     val overflow: LoreBudgetOverflow? = null,
+    val candidateCount: Int = 0,
+    val constantHitCount: Int = 0,
+    val keywordHitCount: Int = 0,
+    val semanticHitCount: Int = 0,
+    val trimmedCount: Int = 0,
+    val availableTokens: Int = 0,
+    val degraded: Boolean = trimmedCount > 0,
 )
 
 object LorebookMatcher {
@@ -58,7 +65,7 @@ object LorebookMatcher {
             .maxOfOrNull { it.scanDepth ?: budget.defaultScanDepth }?.coerceAtLeast(0) ?: 0
         val normalized = visibleRecentMessages.takeLast(depth).map { Normalizer.normalize(it, Normalizer.Form.NFKC) }
         val folded by lazy { normalized.map { it.lowercase(Locale.ROOT) } }
-        val hits = mutableListOf<LorebookHit>()
+        val mandatory = mutableListOf<LorebookHit>()
         val added = mutableSetOf<Pair<Int, String>>()
 
         fun hit(entry: LorebookEntry, reason: LoreHitReason, similarity: Double? = null): LorebookHit {
@@ -67,43 +74,51 @@ object LorebookMatcher {
             return LorebookHit(entry, reason, tokens, similarity)
         }
 
-        fun add(hit: LorebookHit) {
-            added += hit.entry.bindingKey
-            hits += hit
-        }
-
-        entries.filter { it.constant }.forEach { add(hit(it, LoreHitReason.CONSTANT)) }
+        entries.filter { it.constant }.forEach { mandatory += hit(it, LoreHitReason.CONSTANT) }
         entries.filterNot { it.constant }.forEach { entry ->
             val messages = if (entry.caseSensitive) normalized else folded
             if (matches(entry, messages.takeLast((entry.scanDepth ?: budget.defaultScanDepth).coerceAtLeast(0)))) {
-                add(hit(entry, LoreHitReason.KEYWORD))
+                mandatory += hit(entry, LoreHitReason.KEYWORD)
             }
         }
-
-        val required = hits.sumOf { it.tokens.toLong() }
-        if (required > budget.availableTokens) {
-            return LorebookMatch(emptyMap(), hits.toList(), 0, LoreBudgetOverflow(required, budget.availableTokens))
-        }
-
-        val semanticLimit = minOf(budget.semanticTokenBudget, budget.availableTokens - required.toInt())
-        var semanticUsed = 0
-        if (semanticLimit > 0) {
-            val candidates = entries.mapNotNull { entry ->
-                if (entry.bindingKey in added) return@mapNotNull null
-                val score = semanticScore(entry) ?: return@mapNotNull null
-                if (score in budget.semanticThreshold..1.0) entry to score else null
-            }.sortedWith(compareByDescending<Pair<LorebookEntry, Double>> { it.second }.thenComparator { a, b ->
-                order.compare(a.first, b.first)
-            })
-            for ((entry, score) in candidates) {
-                val match = hit(entry, LoreHitReason.SEMANTIC, score)
-                if (match.tokens <= semanticLimit - semanticUsed) {
-                    add(match)
-                    semanticUsed += match.tokens
-                }
+        mandatory.mapTo(added) { it.entry.bindingKey }
+        val required = mandatory.sumOf { it.tokens.toLong() }
+        val hits = mutableListOf<LorebookHit>()
+        var used = 0
+        var trimmed = 0
+        for (candidate in mandatory) {
+            if (candidate.tokens > budget.availableTokens - used) {
+                trimmed++
+                continue
             }
+            hits += candidate
+            used += candidate.tokens
         }
-        return LorebookMatch(hits.groupBy { it.entry.insertionPosition }, hits.toList(), required.toInt() + semanticUsed)
+        val semantic = if (budget.semanticTokenBudget == 0) emptyList() else entries.mapNotNull { entry ->
+            if (entry.bindingKey in added) return@mapNotNull null
+            val score = semanticScore(entry) ?: return@mapNotNull null
+            if (score in budget.semanticThreshold..1.0) entry to score else null
+        }.sortedWith(compareByDescending<Pair<LorebookEntry, Double>> { it.second }.thenComparator { a, b ->
+            order.compare(a.first, b.first)
+        })
+        var semanticLeft = minOf(budget.semanticTokenBudget, budget.availableTokens - used)
+        for ((entry, score) in semantic) {
+            val candidate = hit(entry, LoreHitReason.SEMANTIC, score)
+            if (candidate.tokens > semanticLeft) {
+                trimmed++
+                continue
+            }
+            hits += candidate
+            used += candidate.tokens
+            semanticLeft -= candidate.tokens
+        }
+        return LorebookMatch(
+            hits.groupBy { it.entry.insertionPosition }, hits, used,
+            LoreBudgetOverflow(required, budget.availableTokens).takeIf { required > budget.availableTokens },
+            mandatory.size + semantic.size, hits.count { it.reason == LoreHitReason.CONSTANT },
+            hits.count { it.reason == LoreHitReason.KEYWORD }, hits.count { it.reason == LoreHitReason.SEMANTIC },
+            trimmed, budget.availableTokens,
+        )
     }
 
     private fun matches(entry: LorebookEntry, messages: List<String>): Boolean {

@@ -52,6 +52,8 @@ import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.graph.StoryGraphService
+import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingRoute
+import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.orchestration.RoutedStoryLlmGateway
 import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
@@ -2584,12 +2586,23 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val llmProvider: LlmProvider get() = buildCredentialResolvingProvider()
 
     val storyCatalogRepository: StoryCatalogRepository by lazy {
-        StoryCatalogRepository(database, File(filesDir, "avatars"))
+        StoryCatalogRepository(database, File(filesDir, "avatars"), storyLoreEmbeddingService)
     }
     val storyDefaultModelStore: StoryDefaultModelStore by lazy {
         StoryDefaultModelStore(getSharedPreferences("infinity_settings", MODE_PRIVATE))
     }
-    val storyRoomManager: StoryRoomManager by lazy { StoryRoomManager(database, storyCatalogRepository) }
+    val storyRoomManager: StoryRoomManager by lazy {
+        StoryRoomManager(database, storyCatalogRepository,
+            onRoomDeleted = { id ->
+                storyRoomOrchestrator.beginRoomDeletion(id)
+                storyGraphService.evictSession(id)
+            },
+            onRoomDeletionFinished = { id ->
+                storyGraphService.evictSession(id)
+                storyRoomOrchestrator.endRoomDeletion(id)
+            },
+        )
+    }
     val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }
     private val theaterAgentService by lazy {
         TheaterAgentService(
@@ -2604,43 +2617,70 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val storyTurnContextBuilder: StoryTurnContextBuilder by lazy {
         StoryTurnContextBuilder(database, storyRetrievalService, storyGraphService)
     }
-    val storyRoomOrchestrator: StoryRoomOrchestrator by lazy {
-        StoryRoomOrchestrator(
-            database,
-            RoutedStoryLlmGateway(
-                com.promenar.infinity.data.generation.ChatProviderRouteGate(providerRequestRouter),
-                defaultModelId = {
-                    val manager = ProviderManager.getInstance()
-                    resolveStoryDefaultChatModelId(
-                        theaterDefaultModelId = storyDefaultModelStore.current().chatModelId,
-                        legacyModelId = getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null),
-                        summaryModelId = manager.summaryModelId.value,
-                        mainConfiguredModelId = manager::getMainConfiguredModelId,
-                        providerModels = manager.providerModels.value,
-                    ) { id -> providerRequestRouter.resolve(id) is ProviderResolution.Success }
-                },
-                localProviderFactory = { modelId -> generationLocalProviders.create(modelId) },
-                tailnetGate = tailnetConnectGate,
-            ),
-            storyAccessPolicy,
-            storyTurnContextBuilder,
-            postTurnProcessor = StoryPostTurnProcessor(
-                database, generationScope, storyAccessPolicy, storyRetrievalService, storyGraphService,
-                embed = embed@ { text ->
-                    val client = embeddingClient.frozenForIndex()
-                    val key = client.vectorSpaceKey() ?: return@embed null
-                    val localGeneration = client.localModelGeneration()
-                    val vector = client.embedDocuments(listOf(text)).embeddings.singleOrNull() ?: return@embed null
-                    if (key == client.vectorSpaceKey() && localGeneration == client.localModelGeneration()) {
-                        StoryTurnEmbedding(key, vector)
-                    } else null
-                },
-            ),
+    private val storyLlmGateway by lazy {
+        RoutedStoryLlmGateway(
+            com.promenar.infinity.data.generation.ChatProviderRouteGate(providerRequestRouter),
+            defaultModelId = {
+                val manager = ProviderManager.getInstance()
+                resolveStoryDefaultChatModelId(
+                    theaterDefaultModelId = storyDefaultModelStore.current().chatModelId,
+                    legacyModelId = getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null),
+                    summaryModelId = manager.summaryModelId.value,
+                    mainConfiguredModelId = manager::getMainConfiguredModelId,
+                    providerModels = manager.providerModels.value,
+                ) { id -> providerRequestRouter.resolve(id) is ProviderResolution.Success }
+            },
+            localProviderFactory = { modelId -> generationLocalProviders.create(modelId) },
+            tailnetGate = tailnetConnectGate,
+            contextLength = { id -> ProviderManager.getInstance().providerModels.value
+                .firstOrNull { it.id == id }?.contextLength },
         )
     }
+    private val storyLoreEmbeddingService by lazy {
+        StoryLoreEmbeddingService(database, generationScope, route = route@ {
+            val client = embeddingClient.frozenForIndex()
+            val key = client.vectorSpaceKey() ?: return@route null
+            val generation = client.localModelGeneration()
+            StoryLoreEmbeddingRoute(key, { texts -> client.embedDocuments(texts).embeddings }, {
+                embeddingClient.vectorSpaceKey() == key && client.localModelGeneration() == generation
+            })
+        })
+    }
+    private suspend fun storyEmbedding(text: String, query: Boolean): StoryTurnEmbedding? {
+        val client = embeddingClient.frozenForIndex()
+        val key = client.vectorSpaceKey() ?: return null
+        val generation = client.localModelGeneration()
+        val vector = if (query) client.embedQuery(text).first else client.embedDocuments(listOf(text)).embeddings.single()
+        check(embeddingClient.vectorSpaceKey() == key && generation == client.localModelGeneration()) {
+            "剧场向量模型在请求期间发生变化"
+        }
+        return StoryTurnEmbedding(key, vector)
+    }
+    private val storyPostTurnProcessor by lazy {
+        StoryPostTurnProcessor(
+            database, generationScope, storyAccessPolicy, storyRetrievalService, storyGraphService,
+            embed = { storyEmbedding(it, query = false) },
+            gateway = storyLlmGateway,
+            summaryModelId = {
+                ProviderManager.getInstance().summaryModelId.value?.takeIf {
+                    providerRequestRouter.resolve(it) is ProviderResolution.Success
+                }
+            },
+            lore = storyLoreEmbeddingService,
+        )
+    }
+    val storyRoomOrchestrator: StoryRoomOrchestrator by lazy {
+        StoryRoomOrchestrator(
+            database, storyLlmGateway, storyAccessPolicy, storyTurnContextBuilder,
+            postTurnProcessor = storyPostTurnProcessor,
+            queryEmbed = { storyEmbedding(it, query = true) },
+        )
+    }
+    val storyRoomBackgroundStatus get() = storyPostTurnProcessor.status
     val storyRoomSnapshotService: StoryRoomSnapshotService by lazy {
         StoryRoomSnapshotService(
             database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState, storyDefaultModelStore.state,
+            storyLoreEmbeddingService, storyLlmGateway, providerConfigurationVersion,
         )
     }
 

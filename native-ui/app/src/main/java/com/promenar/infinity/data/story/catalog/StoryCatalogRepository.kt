@@ -24,11 +24,18 @@ class StoryCatalogRepository(
     avatarDirectory: File,
     private val portraits: StoryPortraitStore,
     private val clock: () -> Long = System::currentTimeMillis,
+    internal val loreIndex: StoryLoreEmbeddingService? = null,
 ) {
     constructor(db: InfinityDatabase, avatarDirectory: File, clock: () -> Long = System::currentTimeMillis) : this(
         db, avatarDirectory,
         StoryPortraitStore(StoryPortraitStore.directoryIn(requireNotNull(avatarDirectory.absoluteFile.parentFile))),
         clock,
+    )
+
+    constructor(db: InfinityDatabase, avatarDirectory: File, loreIndex: StoryLoreEmbeddingService) : this(
+        db, avatarDirectory,
+        StoryPortraitStore(StoryPortraitStore.directoryIn(requireNotNull(avatarDirectory.absoluteFile.parentFile))),
+        loreIndex = loreIndex,
     )
 
     private val cards = db.characterCardDao()
@@ -44,7 +51,9 @@ class StoryCatalogRepository(
     suspend fun getCharacter(id: String): CharacterCardEntity? = cards.getById(id)
 
     suspend fun saveCharacter(card: CharacterCardEntity): CharacterCardEntity = changePortraitReferences { removed ->
-        val paths = cards.getById(card.id)?.portraitManifest()?.allPaths().orEmpty()
+        val previous = cards.getById(card.id)
+        val paths = previous?.portraitManifest()?.allPaths().orEmpty()
+        if (previous?.avatarPath != card.avatarPath) releaseAvatar(previous?.avatarPath)
         val nextPaths = card.readPortraitManifest().allPaths()
         portraits.validatePaths(nextPaths - paths)
         removed += paths - nextPaths
@@ -64,7 +73,9 @@ class StoryCatalogRepository(
     }
 
     suspend fun deleteCharacter(id: String): Int = changePortraitReferences { removed ->
-        removed += cards.getById(id)?.portraitManifest()?.allPaths().orEmpty()
+        val card = cards.getById(id)
+        removed += card?.portraitManifest()?.allPaths().orEmpty()
+        releaseAvatar(card?.avatarPath)
         cards.delete(id)
     }
 
@@ -79,12 +90,39 @@ class StoryCatalogRepository(
             withContext(changes) { db.withTransaction { block(changes.removed) } }
         } finally {
             collectUnusedPortraits(changes.removed)
+            collectUnusedAvatars(changes.avatars)
         }
     }
 
     private class PortraitChanges(val owner: StoryCatalogRepository) : AbstractCoroutineContextElement(Key) {
         val removed = linkedSetOf<String>()
+        val avatars = linkedSetOf<String>()
         companion object Key : CoroutineContext.Key<PortraitChanges>
+    }
+
+    internal suspend fun releaseAvatar(path: String?) {
+        if (path != null) checkNotNull(coroutineContext[PortraitChanges]).avatars += path
+    }
+
+    suspend fun collectUnusedAvatars(candidates: Set<String>) {
+        if (candidates.isEmpty()) return
+        withContext(NonCancellable) {
+            db.withTransaction {
+                val retained = db.characterCardDao().getAll().mapNotNull { it.avatarPath } +
+                    db.playerPersonaDao().getAll().mapNotNull { it.avatarPath } +
+                    db.agentDao().getAll().mapNotNull { it.avatarPath } +
+                    rooms.getParticipantAvatarPaths() + rooms.getPlayerAvatarPaths()
+                val identities = retained.mapNotNull { avatars.managedIdentity(it) }.toSet()
+                for (candidate in candidates - retained.toSet()) {
+                    val identity = avatars.managedIdentity(candidate) ?: continue
+                    if (identity !in identities) runCatching { avatars.discard(candidate) }
+                }
+            }
+        }
+    }
+
+    suspend fun sweepOrphanStoryMedia() {
+        collectUnusedPortraits(portraits.managedFiles())
     }
 
     internal suspend fun collectUnusedPortraits(candidates: Set<String>) {
@@ -194,8 +232,9 @@ class StoryCatalogRepository(
         withContext(NonCancellable) {
             val avatar = imageBytes?.let { avatars.saveImage(it) }
             try {
-                db.withTransaction {
-                    val card = requireNotNull(cards.getById(cardId))
+                changePortraitReferences {
+                    val card = requireNotNull(cards.getById(cardId)) { "剧场角色不存在" }
+                    releaseAvatar(card.avatarPath)
                     saveCharacterRow(card.copy(avatarPath = avatar))
                 }
             } catch (error: Exception) {
@@ -335,7 +374,10 @@ class StoryCatalogRepository(
     suspend fun getPersona(id: String): PlayerPersonaEntity? = personas.getById(id)
     suspend fun getDefaultPersona(): PlayerPersonaEntity? = personas.getDefault()
     fun observePersonas(): Flow<List<PlayerPersonaEntity>> = personas.observeAll()
-    suspend fun deletePersona(id: String): Int = personas.delete(id)
+    suspend fun deletePersona(id: String): Int = changePortraitReferences {
+        releaseAvatar(personas.getById(id)?.avatarPath)
+        personas.delete(id)
+    }
 
     suspend fun savePersona(persona: PlayerPersonaEntity): PlayerPersonaEntity {
         require(persona.name.isNotBlank())
@@ -407,7 +449,7 @@ class StoryCatalogRepository(
         val room = requireNotNull(rooms.getRoom(sessionId))
         val order = (rooms.getLorebookBindings(sessionId).maxOfOrNull { it.sortIndex } ?: -1) + 1
         createBinding(sessionId, bookId, order).also { rooms.updateRoom(room.withPolicyChange(clock())) }
-    }
+    }.also { loreIndex?.ensureIndexed(sessionId, restart = true) }
 
     internal suspend fun createBinding(sessionId: String, bookId: String, order: Int): SessionLorebookEntity =
         snapshotLorebook(SessionLorebookEntity(storyId(), sessionId, bookId, order, 1, "{}", "{}", clock(), clock()))
@@ -421,12 +463,17 @@ class StoryCatalogRepository(
         rooms.deleteOtherLoreEmbeddingRevisions(bindingId, updated.bindingRevision)
         rooms.updateRoom(room.withPolicyChange(clock()))
         updated
-    }
+    }.also { loreIndex?.ensureIndexed(sessionId, restart = true) }
 
     suspend fun unbindLorebook(sessionId: String, bindingId: String): Int = db.withTransaction {
         val room = requireNotNull(rooms.getRoom(sessionId))
         rooms.deleteLorebookBinding(sessionId, bindingId).also {
             if (it > 0) rooms.updateRoom(room.withPolicyChange(clock()))
+        }
+    }.also {
+        if (it > 0) {
+            loreIndex?.cancelSession(sessionId)
+            loreIndex?.ensureIndexed(sessionId)
         }
     }
 

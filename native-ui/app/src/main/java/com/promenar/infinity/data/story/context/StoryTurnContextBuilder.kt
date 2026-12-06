@@ -17,9 +17,10 @@ data class StoryContextOptions(
     val queryEmbedding: FloatArray? = null,
     val embeddingModelKey: String? = null,
     val memoryTopK: Int = 5,
-    val loreBudget: LorebookBudget = LorebookBudget(1600, 600),
+    val loreBudget: LorebookBudget? = null,
     val stateToolsAvailable: Boolean = false,
     val estimateTokens: (String) -> Int = { (it.length + 2) / 3 },
+    val includeGraph: Boolean = true,
 )
 
 data class StoryTurnContext(
@@ -30,6 +31,9 @@ data class StoryTurnContext(
     val lore: LorebookMatch,
     val graph: StoryGraphProjection,
     val summary: StorySummary?,
+    val publicLore: LorebookMatch = lore,
+    val publicGraph: StoryGraphProjection = graph,
+    val publicMemory: List<StoryMemoryHit> = memory.filter { it.playerVisible },
 )
 
 class StoryTurnContextBuilder(
@@ -48,19 +52,44 @@ class StoryTurnContextBuilder(
             val history = projector.attributed(scope)
             val historyText = scope.stageMessages().map { it.content }
             val query = options.query ?: historyText.lastOrNull().orEmpty()
-            val memory = retrieval.searchMemory(scope, query, options.memoryTopK, options.queryEmbedding, options.embeddingModelKey)
+            val player = scope.room.playerSnapshot()
+            val config = player.roomConfig
+            val effective = options.copy(
+                queryEmbedding = options.queryEmbedding.takeIf { config.ragEnabled },
+                embeddingModelKey = options.embeddingModelKey.takeIf { config.ragEnabled },
+                loreBudget = options.loreBudget ?: StoryContextBudgetResolver.resolve(null, config.contextBudgetPreset,
+                    config.ragEnabled).toLorebookBudget(),
+            )
+            val memory = retrieval.searchMemory(scope, query, effective.memoryTopK, effective.queryEmbedding,
+                effective.embeddingModelKey)
             val stateMemory = retrieval.latestState(scope)
             val summary = retrieval.findSummary(scope)
-            val relations = graph.query(scope, query)
-            val stateText = state.format(scope, options.stateToolsAvailable)
-            val lore = matchLore(scope, historyText, options)
+            val graphEnabled = config.graphEnabled && effective.includeGraph
+            val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
+            val relations = if (graphEnabled) graph.query(scope, query) else emptyGraph
+            val stateText = state.format(scope, effective.stateToolsAvailable)
+            val lore = matchLore(scope, historyText, effective)
+            val publicScope = if (scope.outputAudience == null) scope else StoryScope(
+                scope.room, scope.activeChain, scope.participants.values.toList(),
+                StoryReader.Player, scope.speaker, null, scope.access, presenceByMessage = scope.presenceByMessage,
+            )
+            val publicHistory = publicScope.stageMessages().map { it.content }
+            val publicQuery = publicHistory.lastOrNull().orEmpty()
+            val publicLore = if (publicScope === scope) lore else matchLore(publicScope,
+                publicHistory, effective.copy(queryEmbedding = null))
+            val publicMemory = if (publicScope === scope) memory.filter { it.playerVisible }
+                else retrieval.searchMemory(publicScope, publicQuery, effective.memoryTopK)
+            val publicGraph = when {
+                publicScope === scope -> relations
+                graphEnabled -> graph.query(publicScope, publicQuery)
+                else -> emptyGraph
+            }
             val seat = when (val speaker = scope.speaker) {
                 StoryReader.Gm -> scope.gmSeat
                 is StoryReader.Character -> scope.participants[speaker.participantId]
                 else -> null
             }
             val actor = seat?.snapshot()
-            val player = scope.room.playerSnapshot()
             val actorName = seat?.displayName ?: player.name
 
             fun expand(value: String) = StoryMacroExpander.expand(value, actorName, player.name)
@@ -78,6 +107,20 @@ class StoryTurnContextBuilder(
                     }
                 }
                 add(expand(player.description))
+                val scenario = player.scenario
+                if (listOf(scenario.premise, scenario.currentAct, scenario.publicObjective).any(String::isNotBlank)) {
+                    add(listOf("## 剧本公开设定", scenario.premise, scenario.currentAct, scenario.publicObjective)
+                        .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
+                }
+                // 仅幕后通道把私有原文交给主持模型，避免公开生成直接回显这些字段。
+                if (scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
+                    listOf(scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective).any(String::isNotBlank)
+                ) {
+                    add(listOf("## GM 幕后设定",
+                        "世界时间轴和原著事件仅在玩家未干预时按惯性推进。玩家改变关键事件后，一律以当前分支已发生剧情为准，禁止强行拉回原定路线。幕后设定只能用于主持判断，公开回复只呈现玩家已获知的信息。",
+                        scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective)
+                        .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
+                }
                 if (scope.speaker == StoryReader.Player && scope.allows(scope.access.encode(listOf("PLAYER")))) {
                     add(expand(player.secretNotes))
                 }
@@ -102,7 +145,7 @@ class StoryTurnContextBuilder(
                 history.filterNot { it.first in covered }.forEach { add(it.second) }
                 if (afterHistory.isNotBlank()) add(StoryPromptMessage("system", afterHistory))
             }
-            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary)
+            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary, publicLore, publicGraph, publicMemory)
         }
 
     private fun formatCast(scope: StoryScope): String {
@@ -154,6 +197,6 @@ class StoryTurnContextBuilder(
                 semantic[index to row.entryId] = score
             }
         }
-        return LorebookMatcher.match(visible, history, { semantic[it.bindOrder to it.id] }, options.loreBudget, options.estimateTokens)
+        return LorebookMatcher.match(visible, history, { semantic[it.bindOrder to it.id] }, requireNotNull(options.loreBudget), options.estimateTokens)
     }
 }

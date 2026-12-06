@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.story.agent
 
 import androidx.room.withTransaction
+import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.*
@@ -150,6 +151,12 @@ internal class TheaterAgentService(
                 modelId = args.nonBlank("model_id"),
                 inlinePlayerPersona = inline,
                 initialState = args.initialState(),
+                roomConfig = StoryRoomConfig(
+                    args.budgetPreset() ?: StoryContextBudgetPreset.AUTO,
+                    args.flag("rag_enabled") ?: true, args.flag("graph_enabled") ?: false,
+                    args.flag("quick_choices_enabled") ?: true, args.flag("presence_isolation_enabled") ?: true,
+                ),
+                scenario = args.roomScenario(),
             ))
             return@withTransaction receipt(action, room.sessionId)
         }
@@ -204,50 +211,69 @@ internal class TheaterAgentService(
         args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
         if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
+        if (args.has("budget_preset", "rag_enabled", "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled")) {
+            manager.updateRoomConfig(id, args.budgetPreset(), args.flag("rag_enabled"), args.flag("graph_enabled"),
+                args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"))
+        }
+        val previousScenario = room.playerSnapshot().scenario
+        args.roomScenario(previousScenario)?.let {
+            val director = room.perspectiveMode == "DIRECTOR" && room.allowsDirector()
+            val proposed = if (director) it else it.copy(
+                hiddenTruth = previousScenario.hiddenTruth, worldTimeline = previousScenario.worldTimeline,
+                privateObjective = previousScenario.privateObjective,
+            )
+            manager.updateRoomScenario(id, proposed, director)
+        }
     }
 
-    private suspend fun admin(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {
-        val (id, count) = when (action) {
-            "delete_character", "delete_persona", "delete_lorebook" -> {
-                val kind = action.removePrefix("delete_")
-                val id = args.required("${kind}_id")
-                relatedRoomIds(kind, id).forEach { writableRoom(it) }
-                val count = when (kind) {
-                    "character" -> catalog.deleteCharacter(id)
-                    "persona" -> catalog.deletePersona(id)
-                    else -> catalog.deleteLorebook(id)
-                }
-                id to count
-            }
-            else -> {
-                val id = args.required("room_id")
-                val room = writableRoom(id)
-                val count = when (action) {
-                    "delete_room" -> manager.deleteRoom(id)
-                    "update_started_room" -> {
-                        updateRoom(room, args, draft = false)
-                        1
-                    }
-                    "update_room_participant" -> {
-                        if (room.spoilerLocked && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
-                            theaterFailure("防剧透锁定时不能修改演员保密字段")
-                        }
-                        manager.updateParticipant(id, args.required("participant_id"), args.participantPatch())
-                        1
-                    }
-                    "set_participant_presence" -> {
-                        if (room.spoilerLocked && args.has("note")) theaterFailure("防剧透锁定时不能修改演员备注")
-                        manager.setParticipantPresence(id, args.required("participant_id"),
-                            args.flag("present") ?: theaterFailure("缺少演员在场状态"), args.text("note").orEmpty())
-                        1
-                    }
-                    "unbind_lorebook" -> catalog.unbindLorebook(id, args.required("binding_id"))
-                    else -> theaterFailure("不支持的剧场管理操作")
-                }
-                id to count
-            }
+    private suspend fun admin(action: String, args: TheaterArgs): JsonObject = run {
+        if (action == "delete_room") {
+            val id = args.required("room_id")
+            writableRoom(id)
+            return@run receipt(action, id, manager.deleteRoom(id))
         }
-        receipt(action, id, count)
+        catalog.changePortraitReferences {
+            val (id, count) = when (action) {
+                "delete_character", "delete_persona", "delete_lorebook" -> {
+                    val kind = action.removePrefix("delete_")
+                    val id = args.required("${kind}_id")
+                    relatedRoomIds(kind, id).forEach { writableRoom(it) }
+                    val count = when (kind) {
+                        "character" -> catalog.deleteCharacter(id)
+                        "persona" -> catalog.deletePersona(id)
+                        else -> catalog.deleteLorebook(id)
+                    }
+                    id to count
+                }
+                else -> {
+                    val id = args.required("room_id")
+                    val room = writableRoom(id)
+                    val count = when (action) {
+                        "update_started_room" -> {
+                            updateRoom(room, args, draft = false)
+                            1
+                        }
+                        "update_room_participant" -> {
+                            if (room.spoilerLocked && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
+                                theaterFailure("防剧透锁定时不能修改演员保密字段")
+                            }
+                            manager.updateParticipant(id, args.required("participant_id"), args.participantPatch())
+                            1
+                        }
+                        "set_participant_presence" -> {
+                            if (room.spoilerLocked && args.has("note")) theaterFailure("防剧透锁定时不能修改演员备注")
+                            manager.setParticipantPresence(id, args.required("participant_id"),
+                                args.flag("present") ?: theaterFailure("缺少演员在场状态"), args.text("note").orEmpty())
+                            1
+                        }
+                        "unbind_lorebook" -> catalog.unbindLorebook(id, args.required("binding_id"))
+                        else -> theaterFailure("不支持的剧场管理操作")
+                    }
+                    id to count
+                }
+            }
+            receipt(action, id, count)
+        }
     }
 
     private suspend fun media(action: String, args: TheaterArgs, sessionId: String): JsonObject {
@@ -317,19 +343,7 @@ internal class TheaterAgentService(
             }
             throw failure
         }
-        if (previous != null) collectUnusedAvatar(previous)
-    }
-
-    private suspend fun collectUnusedAvatar(path: String) = db.withTransaction {
-        val identity = avatars.managedIdentity(path) ?: return@withTransaction
-        val retained = db.characterCardDao().getAll().mapNotNull { it.avatarPath } +
-            db.playerPersonaDao().getAll().mapNotNull { it.avatarPath } +
-            db.agentDao().getAll().mapNotNull { it.avatarPath } +
-            rooms.getParticipantAvatarPaths() + rooms.getPlayerAvatarPaths()
-        if (retained.none { it == path || avatars.managedIdentity(it) == identity }) {
-            // 提交后的回收失败时保留文件，并保持已发布的头像引用。
-            runCatching { avatars.discard(path) }
-        }
+        if (previous != null) catalog.collectUnusedAvatars(setOf(previous))
     }
 
     private suspend fun writableRoom(id: String): StoryRoomEntity {

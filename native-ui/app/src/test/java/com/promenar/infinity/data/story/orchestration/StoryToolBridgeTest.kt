@@ -43,6 +43,23 @@ class StoryToolBridgeTest {
         assertTrue(pending.presenceChanges.single().present)
     }
 
+    @Test fun `快捷选项只允许公开主持并按四十个字符裁剪与去重`() {
+        val pending = StoryToolBuffer(initial)
+        fun call(ctx: StoryToolContext, vararg values: String) = bridge.execute(ctx, pending,
+            ProtocolToolCall("choices", "propose_player_choices", buildJsonObject {
+                putJsonArray("choices") { values.forEach { add(JsonPrimitive(it)) } }
+            }.toString()))
+        assertFalse(call(context(a), "进入", "离开").ok)
+        assertFalse(call(context(gm, audience = listOf("GM")), "进入", "离开").ok)
+        assertFalse(call(context(gm).copy(quickChoicesEnabled = false), "进入", "离开").ok)
+        assertFalse(call(context(gm), "进入", "进入").ok)
+        assertFalse(call(context(gm), "两\n行", "离开").ok)
+        assertFalse(call(context(gm), "一", "二", "三", "四", "五").ok)
+        val long = "🌟".repeat(41)
+        assertTrue(call(context(gm), long, "  离开  ", long + "重复").ok)
+        assertEquals(listOf("🌟".repeat(40), "离开"), pending.quickChoices)
+    }
+
     @Test fun nextSpeakerPlanUsesPresenceChangesFromTheSameTurn() {
         val ctx = context(gm).copy(gmRelay = true, remainingReplies = 2)
         fun change(buffer: StoryToolBuffer, value: String) = bridge.execute(ctx, buffer, ProtocolToolCall(

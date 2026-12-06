@@ -55,6 +55,8 @@ sealed interface StoryLlmEvent {
 }
 
 interface StoryLlmGateway {
+    suspend fun resolveModelId(modelId: String?): String? = modelId
+    fun modelContextLength(modelId: String?): Int? = null
     suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent>
     suspend fun selectNextSpeaker(request: StoryRouterRequest): String?
 }
@@ -98,10 +100,15 @@ class RoutedStoryLlmGateway internal constructor(
     private val localProviderFactory: suspend (String) -> LlmProvider,
     private val tailnetGate: TailnetConnectGate,
     private val routerTimeoutMillis: Long = 2_500,
+    private val contextLength: (String) -> Int? = { null },
 ) : StoryLlmGateway {
+    override suspend fun resolveModelId(modelId: String?): String? =
+        modelId?.takeIf(String::isNotBlank) ?: defaultModelId()?.takeIf(String::isNotBlank)
+
+    override fun modelContextLength(modelId: String?): Int? = modelId?.let(contextLength)
+
     override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> = flow {
-        val model = request.modelId?.takeIf(String::isNotBlank)
-            ?: defaultModelId()?.takeIf(String::isNotBlank)
+        val model = resolveModelId(request.modelId)
             ?: throw StoryModelFailure("未配置可用聊天模型，请先在设置中启用聊天模型或为角色指定专属模型")
         val route = when (val prepared = routeGate.prepare(model) { Unit }) {
             is ChatRoutePreparation.Success -> prepared.route

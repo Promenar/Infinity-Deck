@@ -59,6 +59,24 @@ internal class TheaterAgentQueries(
         put("spoiler_locked", room.spoilerLocked)
         put("scheduling", room.schedulingMode)
         put("max_auto_replies", room.maxAutoReplies)
+        val snapshot = room.playerSnapshot()
+        val config = snapshot.roomConfig
+        put("budget_preset", config.contextBudgetPreset.name)
+        put("rag_enabled", config.ragEnabled)
+        put("graph_enabled", config.graphEnabled)
+        put("quick_choices_enabled", config.quickChoicesEnabled)
+        put("presence_isolation_enabled", config.presenceIsolationEnabled)
+        putJsonObject("scenario") {
+            val scenario = snapshot.scenario
+            put("current_act", scenario.currentAct)
+            put("public_objective", scenario.publicObjective)
+            put("premise", scenario.premise)
+            if (viewer(room) == StoryReader.Director) {
+                put("hidden_truth", scenario.hiddenTruth)
+                put("world_timeline", scenario.worldTimeline)
+                put("private_objective", scenario.privateObjective)
+            }
+        }
     }
 
     private fun viewer(room: StoryRoomEntity): StoryReader =

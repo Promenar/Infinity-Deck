@@ -93,7 +93,7 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
         )
     }
 
-    suspend fun query(scope: StoryScope, query: String, maxHops: Int = 2, maxPaths: Int = 24): StoryGraphProjection {
+    suspend fun query(scope: StoryScope, query: String, maxHops: Int = 2, maxPaths: Int = 24): StoryGraphProjection = db.withTransaction {
         require(maxHops in 1..4 && maxPaths in 1..100)
         val evidence = artifacts.read<Evidence>(scope, StoryArtifactKind.GRAPH)
         val visibleSources = scope.stageMessages().map { it.stamp().fingerprint }
@@ -103,14 +103,20 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
             scope.speaker.key, scope.audienceKey, storyFingerprint(*(visibleSources + visibleEvidence.sorted()).toTypedArray()),
             storyFingerprint(query, maxHops.toString(), maxPaths.toString()),
         )
-        synchronized(cache) { cache[key] }?.let { return it }
+        synchronized(cache) { cache[key] }?.let { return@withTransaction it }
         val projection = project(evidence.map { it.payload }, normalized(query), maxHops, maxPaths)
         synchronized(cache) {
             cache[key] = projection
             if (cache.size > 32) cache.remove(cache.keys.first())
         }
-        return projection
+        projection
     }
+
+    fun evictSession(sessionId: String) {
+        synchronized(cache) { cache.keys.removeAll { it.sessionId == sessionId } }
+    }
+
+    internal fun cachedSessions(): Set<String> = synchronized(cache) { cache.keys.mapTo(hashSetOf()) { it.sessionId } }
 
     private fun project(evidence: List<Evidence>, query: String, maxHops: Int, maxPaths: Int): StoryGraphProjection {
         if (query.isBlank()) return StoryGraphProjection(emptyList(), emptyList(), emptyList())
