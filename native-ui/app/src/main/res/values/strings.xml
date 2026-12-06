@@ -2070,6 +2070,7 @@
     <string name="theater_state_secret_section">Secret State</string>
     <string name="theater_state_hidden_count">%1$d secret field(s) hidden in Player View</string>
     <string name="theater_state_empty">No state fields yet. The GM or characters can update state cards during play, or you can add one manually.</string>
+    <string name="theater_state_empty_player">No state fields yet. The GM or characters will update state cards as the story unfolds.</string>
     <string name="theater_state_add_field">Add Field</string>
     <string name="theater_cast_present">Present</string>
     <string name="theater_cast_absent">Absent</string>
@@ -2096,8 +2097,10 @@
     <string name="theater_field_post_history">Post-History Note</string>
     <string name="theater_field_secret_notes">Secret Notes (Hidden from Other Actors)</string>
     <string name="theater_field_tags">Tags (comma separated)</string>
+    <string name="theater_section_model_voice">Model &amp; Voice</string>
     <string name="theater_field_model_override">Model Override</string>
-    <string name="theater_field_model_default">Follow Default Model</string>
+    <string name="theater_field_model_default">Follow Default Chat Model</string>
+    <string name="theater_field_speech_default">Follow Default Speech Model</string>
     <string name="theater_field_speech_model">Voice Model Override</string>
     <string name="theater_field_voice_id">Voice ID Override</string>
     <string name="theater_field_default_persona">Use as Default Persona</string>

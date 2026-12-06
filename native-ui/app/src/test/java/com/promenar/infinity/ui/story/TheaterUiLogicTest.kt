@@ -139,4 +139,52 @@ class TheaterUiLogicTest {
         assertThat(unlocked.viewer).isEqualTo(StoryReader.Director)
         assertThat(unlocked.isSpoilerLocked).isFalse()
     }
+
+    @Test
+    fun `编排器模型失败时房间视图状态收到递增错误序号且消费后清空`() = runBlocking {
+        val catalog = StoryCatalogRepository(db, avatarDir)
+        val manager = StoryRoomManager(db, catalog)
+        val room = manager.createRoom(
+            StoryRoomDraft(
+                title = "贝克街测试",
+                participants = listOf(StoryParticipantDraft("夏洛克")),
+                perspective = StoryPerspective.PLAYER,
+                spoilerLocked = false,
+                scheduling = StoryScheduling.MANUAL,
+            ),
+        )
+        val actorId = db.storyRoomDao().getParticipants(room.sessionId).single().id
+        val gateway = object : StoryLlmGateway {
+            override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> =
+                flowOf(StoryLlmEvent.Error("未配置可用聊天模型"))
+            override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway, StoryAccessPolicy(db))
+        val snapshotService = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+        val vm = TheaterRoomViewModel(
+            sessionId = room.sessionId,
+            catalog = catalog,
+            roomManager = manager,
+            snapshotService = snapshotService,
+            orchestrator = orchestrator,
+            roomDao = db.storyRoomDao(),
+            artifactDao = db.storyArtifactDao(),
+            loadAgents = { emptyList() },
+        )
+
+        vm.uiState.first { it.snapshot != null }
+        vm.triggerActor(actorId) {}
+        val firstErr = withTimeout(5_000) { vm.uiState.first { !it.liveState.lastError.isNullOrBlank() } }
+        assertThat(firstErr.liveState.lastError).contains("未配置可用聊天模型")
+        val seq1 = firstErr.liveState.errorSeq
+        assertThat(seq1).isGreaterThan(0L)
+
+        vm.consumeError()
+        val cleared = withTimeout(5_000) { vm.uiState.first { it.liveState.lastError == null } }
+        assertThat(cleared.liveState.lastError).isNull()
+
+        vm.triggerActor(actorId) {}
+        val secondErr = withTimeout(5_000) { vm.uiState.first { it.liveState.errorSeq > seq1 && !it.liveState.lastError.isNullOrBlank() } }
+        assertThat(secondErr.liveState.errorSeq).isGreaterThan(seq1)
+    }
 }

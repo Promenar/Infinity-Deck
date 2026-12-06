@@ -2,7 +2,6 @@ package com.promenar.infinity.ui.story
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,16 +12,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -31,9 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material.icons.rounded.UploadFile
@@ -64,10 +58,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
@@ -75,18 +72,15 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
-import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIconButtonSize
-import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
-import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.InfinityTabHeader
+import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
-import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
@@ -107,6 +101,8 @@ internal fun TheaterHubScreen(
     val app = context.applicationContext as InfinityApplication
     val vm: TheaterHubViewModel = viewModel(factory = TheaterHubViewModel.Factory(app))
     val state by vm.uiState.collectAsState()
+    val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
+    val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
 
@@ -161,39 +157,27 @@ internal fun TheaterHubScreen(
             modifier = paneMod
                 .fillMaxHeight()
                 .background(scheme.background)
-                .windowInsetsPadding(WindowInsets.statusBars)
                 .testTag("theater_hub_root"),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val primaryActionDesc = when (state.subTab) {
+                TheaterHubSubTab.ROOMS -> stringResource(R.string.theater_new_room_cd)
+                TheaterHubSubTab.CHARACTERS -> stringResource(R.string.theater_action_new_character)
+                TheaterHubSubTab.SETTINGS -> stringResource(R.string.theater_action_new_lorebook)
+            }
+            InfinityTabHeader(
+                title = stringResource(R.string.theater_title),
+                searchActive = searchExpanded,
+                query = state.searchQuery,
+                onQueryChange = vm::setSearchQuery,
+                onSearchActiveChange = { active ->
+                    searchExpanded = active
+                    if (!active) vm.setSearchQuery("")
+                },
+                searchPlaceholder = stringResource(R.string.theater_search_hint),
             ) {
-                Text(
-                    text = stringResource(R.string.theater_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                InfinityIconButton(
-                    onClick = {
-                        searchExpanded = !searchExpanded
-                        if (!searchExpanded) vm.setSearchQuery("")
-                    },
-                    variant = InfinityIconButtonVariant.Ghost,
-                    size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_search_cd),
-                ) {
-                    Icon(
-                        imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                InfinityIconButton(
+                InfinityTabHeaderCircleAction(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = primaryActionDesc,
                     onClick = {
                         when (state.subTab) {
                             TheaterHubSubTab.ROOMS -> onCreateRoom()
@@ -201,29 +185,7 @@ internal fun TheaterHubScreen(
                             TheaterHubSubTab.SETTINGS -> onEditLorebook(null)
                         }
                     },
-                    variant = InfinityIconButtonVariant.Primary,
-                    size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_new_room_cd),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            AnimatedVisibility(
-                visible = searchExpanded,
-                enter = InfinityMotion.expandIn,
-                exit = InfinityMotion.shrinkOut,
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    InfinityTextField(
-                        value = state.searchQuery,
-                        onValueChange = vm::setSearchQuery,
-                        placeholder = { Text(stringResource(R.string.theater_search_hint)) },
-                        singleLine = true,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                )
             }
 
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -252,6 +214,7 @@ internal fun TheaterHubScreen(
 
                 TheaterHubSubTab.CHARACTERS -> TheaterCharactersListPane(
                     characters = state.characters,
+                    providerModels = providerModels,
                     allTags = state.allCharacterTags,
                     selectedTag = state.selectedTag,
                     onSelectTag = vm::selectTag,
@@ -662,6 +625,7 @@ private fun TheaterRoomRow(
 @Composable
 private fun TheaterCharactersListPane(
     characters: List<CharacterCardEntity>,
+    providerModels: List<ModelInfo>,
     allTags: List<String>,
     selectedTag: String?,
     onSelectTag: (String?) -> Unit,
@@ -761,7 +725,10 @@ private fun TheaterCharactersListPane(
                         if (idx > 0) InfinityGroupDivider()
                         val tags = parseCardTags(card.tagsJson)
                         val badges = buildList {
-                            card.modelId?.takeIf(String::isNotBlank)?.let { add(it.substringAfterLast('/')) }
+                            card.modelId?.takeIf(String::isNotBlank)?.let {
+                                val display = resolveModelDisplayName(it, providerModels)
+                                if (display.isNotBlank()) add(display)
+                            }
                             card.voiceId?.takeIf(String::isNotBlank)?.let { add(it) }
                             addAll(tags.take(3))
                         }

@@ -250,6 +250,10 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    fun consumeError() {
+        orchestrator.clearError(sessionId)
+    }
+
     fun setPerspective(perspective: StoryPerspective, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {

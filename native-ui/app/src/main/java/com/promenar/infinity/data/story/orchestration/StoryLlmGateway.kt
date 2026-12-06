@@ -2,6 +2,8 @@ package com.promenar.infinity.data.story.orchestration
 
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
 import com.promenar.infinity.data.generation.ChatRoutePreparation
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.model.params.ReasoningEffort
 import com.promenar.infinity.data.remote.StreamConfig
 import com.promenar.infinity.data.remote.middleware.StreamTextParams
@@ -10,6 +12,7 @@ import com.promenar.infinity.data.remote.provider.LlmProvider
 import com.promenar.infinity.data.tailnet.TailnetConnectGate
 import com.promenar.infinity.data.tailnet.TailnetConnectResult
 import com.promenar.infinity.domain.generation.CompletionReason
+import com.promenar.infinity.domain.generation.GenerationFailureCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,6 +58,27 @@ interface StoryLlmGateway {
     suspend fun selectNextSpeaker(request: StoryRouterRequest): String?
 }
 
+private val chatCandidateModelTypes = setOf("chat", "reasoning", "unknown")
+
+internal fun resolveStoryDefaultChatModelId(
+    legacyModelId: String?,
+    summaryModelId: String?,
+    mainConfiguredModelId: () -> String?,
+    providerModels: List<ModelInfo>,
+    isRoutable: (String) -> Boolean,
+): String? {
+    fun canRoute(id: String) = id.isNotBlank() && isRoutable(id)
+
+    return legacyModelId?.takeIf(::canRoute)
+        ?: summaryModelId?.takeIf(::canRoute)
+        ?: mainConfiguredModelId()?.takeIf(::canRoute)
+        ?: providerModels.asSequence()
+            // 保留未分类的自定义模型，已标记的专用类型即使没有媒体配置也不参与回退。
+            .filter { it.enabled && it.type.lowercase() in chatCandidateModelTypes && it.effectiveMediaSettings() == null }
+            .map { it.id }
+            .firstOrNull(::canRoute)
+}
+
 class RoutedStoryLlmGateway internal constructor(
     private val routeGate: ChatProviderRouteGate,
     private val defaultModelId: suspend () -> String?,
@@ -64,13 +88,16 @@ class RoutedStoryLlmGateway internal constructor(
 ) : StoryLlmGateway {
     override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> = flow {
         val model = request.modelId?.takeIf(String::isNotBlank)
-            ?: defaultModelId()?.takeIf(String::isNotBlank) ?: error("未配置剧场聊天模型")
+            ?: defaultModelId()?.takeIf(String::isNotBlank)
+            ?: throw StoryModelFailure("未配置可用聊天模型，请先在设置中启用聊天模型或为角色指定专属模型")
         val route = when (val prepared = routeGate.prepare(model) { Unit }) {
             is ChatRoutePreparation.Success -> prepared.route
-            is ChatRoutePreparation.Failure -> error("剧场模型路由不可用")
+            is ChatRoutePreparation.Failure -> throw StoryModelFailure("剧场模型路由不可用，请检查角色或默认模型配置")
         }
         val remoteId = checkNotNull(route.remoteModelId)
-        check(tailnetGate.await(route.endpointHost) !is TailnetConnectResult.Unavailable) { "剧场模型网络不可用" }
+        if (tailnetGate.await(route.endpointHost) is TailnetConnectResult.Unavailable) {
+            throw StoryModelFailure("剧场模型网络不可用，请检查网络连接或内置网络状态")
+        }
         emit(StoryLlmEvent.ModelResolved(route.modelId ?: model))
         val sampling = request.samplingJson?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
         fun number(key: String) = (sampling[key] as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)
@@ -121,7 +148,7 @@ class RoutedStoryLlmGateway internal constructor(
                     }
                     is StreamChunk.Usage -> emit(StoryLlmEvent.Tokens(chunk.usage))
                     is StreamChunk.ReasoningState -> emit(StoryLlmEvent.ReasoningState(chunk.replay))
-                    is StreamChunk.Error -> throw StoryModelFailure("剧场模型请求失败（${chunk.code.name}）")
+                    is StreamChunk.Error -> throw StoryProtocolFailure(chunk.code)
                     is StreamChunk.Completed -> completion = chunk
                     is StreamChunk.Citations, is StreamChunk.ToolCallLifecycle -> Unit
                 }
@@ -137,9 +164,12 @@ class RoutedStoryLlmGateway internal constructor(
         terminal.completedToolCallIds.forEach { emit(StoryLlmEvent.ToolCall(calls.getValue(it))) }
         emit(StoryLlmEvent.Completed)
     }.catch { failure ->
-        if (failure is CancellationException) throw failure
-        if (failure !is Exception) throw failure
-        emit(StoryLlmEvent.Error((failure as? StoryModelFailure)?.message ?: "剧场模型生成未完成"))
+        if (failure is CancellationException || failure is StoryModelFailure || failure !is Exception) throw failure
+        val message = when (failure) {
+            is StoryProtocolFailure -> "剧场模型请求失败（${failure.code.name}）"
+            else -> "剧场模型生成未完成"
+        }
+        emit(StoryLlmEvent.Error(message))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = withTimeoutOrNull(routerTimeoutMillis) {
@@ -152,12 +182,16 @@ class RoutedStoryLlmGateway internal constructor(
         val instruction = ProtocolMessage("system", "从候选角色中选择下一位最适合发言的人。只输出候选 id。候选：$candidates")
         val text = StringBuilder()
         var completed = false
-        stream(StoryLlmRequest("", null, listOf(instruction) + request.publicMessages, maxOutputTokens = 64)).collect {
-            when (it) {
-                is StoryLlmEvent.TextDelta -> if (text.length < 128) text.append(it.text.take(128))
-                StoryLlmEvent.Completed -> completed = true
-                else -> Unit
+        try {
+            stream(StoryLlmRequest("", null, listOf(instruction) + request.publicMessages, maxOutputTokens = 64)).collect {
+                when (it) {
+                    is StoryLlmEvent.TextDelta -> if (text.length < 128) text.append(it.text.take(128))
+                    StoryLlmEvent.Completed -> completed = true
+                    else -> Unit
+                }
             }
+        } catch (_: StoryModelFailure) {
+            return@withTimeoutOrNull null
         }
         text.toString().trim().takeIf { id -> completed && request.candidates.any { it.participantId == id } }
     }
@@ -166,3 +200,4 @@ class RoutedStoryLlmGateway internal constructor(
 internal const val STORY_MAX_TOOLS_PER_ROUND = 8
 internal const val STORY_MAX_TOOL_ARGUMENTS = 32_768
 internal class StoryModelFailure(message: String) : IllegalStateException(message)
+private class StoryProtocolFailure(val code: GenerationFailureCode) : IllegalStateException()

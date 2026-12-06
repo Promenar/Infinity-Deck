@@ -192,7 +192,7 @@ internal fun TheaterStackedAvatars(
     modifier: Modifier = Modifier,
 ) {
     val shown = items.take(3)
-    val step = size * 0.56f
+    val step = size * 0.68f
     Box(
         modifier = modifier
             .width(size + step * (shown.size - 1).coerceAtLeast(0))

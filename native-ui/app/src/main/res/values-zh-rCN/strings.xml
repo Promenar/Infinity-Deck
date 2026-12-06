@@ -2062,6 +2062,7 @@
     <string name="theater_state_secret_section">私密状态</string>
     <string name="theater_state_hidden_count">%1$d 项私密状态（玩家视角已遮蔽）</string>
     <string name="theater_state_empty">还没有状态字段。剧情推进中 GM 或角色会自动更新状态卡，你也可以手动添加。</string>
+    <string name="theater_state_empty_player">还没有状态字段。剧情推进中 GM 或角色会自动更新状态卡。</string>
     <string name="theater_state_add_field">添加字段</string>
     <string name="theater_cast_present">在场</string>
     <string name="theater_cast_absent">离场</string>
@@ -2088,8 +2089,10 @@
     <string name="theater_field_post_history">历史末尾补充指令</string>
     <string name="theater_field_secret_notes">秘密设定（其他角色不可见）</string>
     <string name="theater_field_tags">标签（逗号分隔）</string>
+    <string name="theater_section_model_voice">模型与语音</string>
     <string name="theater_field_model_override">专属模型覆盖</string>
     <string name="theater_field_model_default">跟随默认聊天模型</string>
+    <string name="theater_field_speech_default">跟随默认语音模型</string>
     <string name="theater_field_speech_model">专属语音模型</string>
     <string name="theater_field_voice_id">专属音色 ID</string>
     <string name="theater_field_default_persona">设为默认玩家人设</string>

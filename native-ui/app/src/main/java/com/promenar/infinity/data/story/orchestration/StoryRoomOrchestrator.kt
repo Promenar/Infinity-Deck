@@ -11,6 +11,7 @@ import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -36,6 +37,7 @@ data class StoryOrchestratorLiveState(
     internal val errorSessionId: String? = null,
     internal val streamingHeadRevision: Long? = null,
     internal val streamingPolicyRevision: Long? = null,
+    val errorSeq: Long = 0L,
 )
 
 class StoryRoomOrchestrator(
@@ -51,10 +53,17 @@ class StoryRoomOrchestrator(
     private val store = StoryRunStore(db, access, clock)
     private val rooms = store.rooms
     private val state = MutableStateFlow(StoryOrchestratorLiveState())
+    private val errorSequence = AtomicLong(0L)
     private val active = AtomicReference<ActiveRun?>()
 
     /** 原始流带有受众标签，界面应通过快照服务读取已投影的流。 */
     val liveState: StateFlow<StoryOrchestratorLiveState> = state.asStateFlow()
+
+    fun clearError(sessionId: String) {
+        state.update {
+            if (it.errorSessionId == sessionId) it.copy(lastError = null, errorSessionId = null) else it
+        }
+    }
 
     suspend fun sendPlayerMessage(
         sessionId: String,
@@ -147,7 +156,8 @@ class StoryRoomOrchestrator(
         }
         val running = ActiveRun(sessionId, currentCoroutineContext().job)
         active.set(running)
-        state.value = StoryOrchestratorLiveState(activeSessionId = sessionId, phase = StoryOrchestratorPhase.ACQUIRING)
+        // 待消费的错误跨运行保留，直到所属房间清除或后续错误替换。
+        state.update { it.copy(activeSessionId = sessionId, phase = StoryOrchestratorPhase.ACQUIRING) }
         var lease: StoryRunEntity? = null
         var status = "FAILED"
         try {
@@ -171,16 +181,22 @@ class StoryRoomOrchestrator(
             throw cancelled
         } catch (failure: Exception) {
             if (lease == null) throw failure
-            state.update { it.copy(lastError = if (failure is StoryModelFailure) failure.message else "剧场运行未完成",
-                errorSessionId = sessionId) }
+            val message = if (failure is StoryModelFailure) failure.message else "剧场运行未完成"
+            val sequence = errorSequence.incrementAndGet()
+            state.update { it.copy(lastError = message, errorSessionId = sessionId, errorSeq = sequence) }
         } finally {
             withContext(NonCancellable) {
                 try {
                     lease = lease?.let { store.finish(it, status) }
                 } finally {
                     active.compareAndSet(running, null)
-                    state.value = StoryOrchestratorLiveState(lastError = state.value.lastError,
-                        errorSessionId = state.value.errorSessionId)
+                    state.update {
+                        StoryOrchestratorLiveState(
+                            lastError = it.lastError,
+                            errorSessionId = it.errorSessionId,
+                            errorSeq = it.errorSeq,
+                        )
+                    }
                     executionSlot.unlock()
                     running.finished.complete(Unit)
                 }

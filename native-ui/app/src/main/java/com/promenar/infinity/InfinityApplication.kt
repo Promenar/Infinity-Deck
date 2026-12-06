@@ -51,6 +51,7 @@ import com.promenar.infinity.data.story.orchestration.StoryPostTurnProcessor
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTurnEmbedding
+import com.promenar.infinity.data.story.orchestration.resolveStoryDefaultChatModelId
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.backup.BackupStartupState
 import com.promenar.infinity.data.backup.RestoreRelayActivity
@@ -90,6 +91,7 @@ import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.DefaultProviderRequestRouter
 import com.promenar.infinity.data.remote.ProviderRequestRouter
+import com.promenar.infinity.data.remote.ProviderResolution
 import com.promenar.infinity.data.remote.requireModelRoute
 import com.promenar.infinity.data.remote.requireOpenAiModelRoute
 import com.promenar.infinity.data.remote.provider.LlmProvider
@@ -2589,7 +2591,15 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             database,
             RoutedStoryLlmGateway(
                 com.promenar.infinity.data.generation.ChatProviderRouteGate(providerRequestRouter),
-                defaultModelId = { getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null) },
+                defaultModelId = {
+                    val manager = ProviderManager.getInstance()
+                    resolveStoryDefaultChatModelId(
+                        legacyModelId = getSharedPreferences("infinity_settings", MODE_PRIVATE).getString("default_model", null),
+                        summaryModelId = manager.summaryModelId.value,
+                        mainConfiguredModelId = manager::getMainConfiguredModelId,
+                        providerModels = manager.providerModels.value,
+                    ) { id -> providerRequestRouter.resolve(id) is ProviderResolution.Success }
+                },
                 localProviderFactory = { modelId -> generationLocalProviders.create(modelId) },
                 tailnetGate = tailnetConnectGate,
             ),

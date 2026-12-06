@@ -140,16 +140,27 @@ class StoryRoomSnapshotService(
 
     fun observeLiveState(sessionId: String, viewer: StoryReader): Flow<StoryOrchestratorLiveState> =
         combine(liveState, db.invalidationTracker.createFlow("story_rooms", "session_participants")) { live, _ ->
-            if (live.activeSessionId != sessionId && live.errorSessionId != sessionId) {
+            val ownsRun = live.activeSessionId == sessionId
+            val ownsError = live.errorSessionId == sessionId
+            if (!ownsRun && !ownsError) {
                 return@combine StoryOrchestratorLiveState()
             }
             db.withTransaction {
                 val scope = viewerScope(sessionId, viewer) ?: return@withTransaction StoryOrchestratorLiveState()
-                val current = live.streamingHeadRevision == null ||
-                    (live.streamingHeadRevision == scope.headRevision && live.streamingPolicyRevision == scope.policyRevision)
-                if (current && scope.access.isVisibleToReader(live.streamingVisibleToJson, viewer)) live else live.copy(
-                    activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
+                val projected = (if (ownsRun) live else StoryOrchestratorLiveState()).copy(
+                    lastError = live.lastError.takeIf { ownsError },
+                    errorSessionId = live.errorSessionId.takeIf { ownsError },
+                    errorSeq = if (ownsError) live.errorSeq else 0L,
                 )
+                val current = projected.streamingHeadRevision == null ||
+                    (projected.streamingHeadRevision == scope.headRevision && projected.streamingPolicyRevision == scope.policyRevision)
+                if (current && scope.access.isVisibleToReader(projected.streamingVisibleToJson, viewer)) {
+                    projected
+                } else {
+                    projected.copy(
+                        activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
+                    )
+                }
             }
         }.distinctUntilChanged().flowOn(Dispatchers.IO)
 

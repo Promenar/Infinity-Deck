@@ -149,6 +149,14 @@ internal fun TheaterRoomRoute(
         notice?.show(InfinityNoticeSeverity.ERROR, msg)
     }
 
+    LaunchedEffect(state.liveState.errorSeq, state.liveState.lastError) {
+        val err = state.liveState.lastError
+        if (!err.isNullOrBlank()) {
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            vm.consumeError()
+        }
+    }
+
     CompositionLocalProvider(LocalInfinitySurfaceMood provides InfinitySurfaceMood.Obsidian) {
         TheaterRoomContent(
             state = state,

@@ -36,6 +36,104 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
 
+    @Test fun liveSnapshotSeparatesForeignRunAndPendingErrorInBothDirections() = runBlocking<Unit> {
+        val failedRoomId = room("失败房间").sessionId
+        val runningRoomId = room("运行房间").sessionId
+        val otherRoomId = room("无关房间").sessionId
+        val speaker = rooms.getParticipants(runningRoomId).single()
+        val live = StoryOrchestratorLiveState(
+            activeSessionId = runningRoomId,
+            activeRunId = "run",
+            phase = StoryOrchestratorPhase.STREAMING,
+            activeSpeakerParticipantId = speaker.id,
+            activeSpeakerName = speaker.displayName,
+            streamingText = "运行房间草稿",
+            completedAutoReplies = 1,
+            maxAutoReplies = 3,
+            lastError = "失败房间错误",
+            errorSessionId = failedRoomId,
+            errorSeq = 7L,
+        )
+        val source = MutableStateFlow(live)
+        val service = StoryRoomSnapshotService(db, liveState = source)
+        val failedRoom = service.observeLiveState(failedRoomId, StoryReader.Player)
+        val runningRoom = service.observeLiveState(runningRoomId, StoryReader.Player)
+        val otherRoom = service.observeLiveState(otherRoomId, StoryReader.Player)
+        val errorOnly = StoryOrchestratorLiveState(lastError = live.lastError, errorSessionId = failedRoomId, errorSeq = 7L)
+
+        assertEquals(errorOnly, failedRoom.first())
+        assertEquals(live.copy(lastError = null, errorSessionId = null, errorSeq = 0L), runningRoom.first())
+        assertEquals(StoryOrchestratorLiveState(), otherRoom.first())
+
+        source.value = errorOnly
+        assertEquals(errorOnly, failedRoom.first())
+        assertEquals(StoryOrchestratorLiveState(), runningRoom.first())
+        assertEquals(StoryOrchestratorLiveState(), otherRoom.first())
+    }
+
+    @Test fun repeatedModelFailuresHaveIncreasingSequencesAndCanBeClearedWhileIdle() = runBlocking<Unit> {
+        val id = room().sessionId
+        val actor = rooms.getParticipants(id).single()
+        val errorMessage = "同一条模型错误"
+        gateway.reply = { _, _ -> throw StoryModelFailure(errorMessage) }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        val projected = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+            .observeLiveState(id, StoryReader.Player)
+
+        assertEquals("FAILED", orchestrator.triggerActorTurn(id, actor.id).status)
+        val first = projected.first()
+        assertEquals(errorMessage, first.lastError)
+        assertEquals(id, first.errorSessionId)
+        assertTrue(first.errorSeq > 0L)
+
+        assertEquals("FAILED", orchestrator.triggerActorTurn(id, actor.id).status)
+        val second = projected.first()
+        assertEquals(errorMessage, second.lastError)
+        assertEquals(id, second.errorSessionId)
+        assertTrue(second.errorSeq > first.errorSeq)
+        assertEquals(StoryOrchestratorPhase.IDLE, second.phase)
+
+        orchestrator.clearError(id)
+        assertEquals(StoryOrchestratorLiveState(errorSeq = second.errorSeq), orchestrator.liveState.value)
+        assertEquals(StoryOrchestratorLiveState(), projected.first())
+    }
+
+    @Test fun clearingPendingErrorDuringAnotherRoomRunPreservesTheRunAndSequence() = runBlocking<Unit> {
+        val failedId = room("失败房间").sessionId
+        val runningId = room("运行房间").sessionId
+        val failedActor = rooms.getParticipants(failedId).single()
+        val runningActor = rooms.getParticipants(runningId).single()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        gateway.reply = { _, request ->
+            if (request.sessionId == failedId) throw StoryModelFailure("待消费的模型错误")
+            emit(StoryLlmEvent.TextDelta("本房间草稿"))
+            entered.complete(Unit)
+            release.await()
+            emit(StoryLlmEvent.Completed)
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        assertEquals("FAILED", orchestrator.triggerActorTurn(failedId, failedActor.id).status)
+        val failed = orchestrator.liveState.value
+        val pending = async { orchestrator.triggerActorTurn(runningId, runningActor.id) }
+        withTimeout(5_000) { entered.await() }
+
+        val running = orchestrator.liveState.value
+        assertEquals(runningId, running.activeSessionId)
+        assertEquals("本房间草稿", running.streamingText)
+        assertEquals(failedId, running.errorSessionId)
+        assertEquals(failed.lastError, running.lastError)
+        assertEquals(failed.errorSeq, running.errorSeq)
+        orchestrator.clearError(runningId)
+        assertEquals(running, orchestrator.liveState.value)
+        orchestrator.clearError(failedId)
+        assertEquals(running.copy(lastError = null, errorSessionId = null), orchestrator.liveState.value)
+
+        release.complete(Unit)
+        assertEquals("COMPLETED", withTimeout(5_000) { pending.await() }.status)
+        assertEquals(StoryOrchestratorLiveState(errorSeq = failed.errorSeq), orchestrator.liveState.value)
+    }
+
     @Test fun playerRelayCommitsInOrderWithVoiceDiceAndState() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("接力", listOf(
             actor("甲").copy(modelId = "story-model", speechModelId = "tts-model", voiceId = "actor-voice"),

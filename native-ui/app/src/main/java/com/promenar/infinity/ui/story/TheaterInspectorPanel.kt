@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.state.StoryProjectedCard
 import com.promenar.infinity.data.story.state.StoryProjectedField
@@ -52,6 +54,7 @@ import com.promenar.infinity.data.story.state.StoryProjectedStateBoard
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -261,7 +264,10 @@ private fun TheaterStateBoardTab(
             ) {
                 item(key = "state-empty") {
                     Text(
-                        text = stringResource(R.string.theater_state_empty),
+                        text = stringResource(
+                            if (isDirectorView) R.string.theater_state_empty
+                            else R.string.theater_state_empty_player,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp),
@@ -586,6 +592,8 @@ private fun TheaterCastTab(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
+    val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
     var pickerMode by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -666,7 +674,10 @@ private fun TheaterCastTab(
                                         if (present) stringResource(R.string.theater_cast_present)
                                         else stringResource(R.string.theater_cast_absent),
                                     )
-                                    seat.modelId?.takeIf(String::isNotBlank)?.let { add(it.substringAfterLast('/')) }
+                                    seat.modelId?.takeIf(String::isNotBlank)?.let {
+                                        val display = resolveModelDisplayName(it, providerModels)
+                                        if (display.isNotBlank()) add(display)
+                                    }
                                     seat.voiceId?.takeIf(String::isNotBlank)?.let { add(it) }
                                 },
                                 style = MaterialTheme.typography.labelSmall,

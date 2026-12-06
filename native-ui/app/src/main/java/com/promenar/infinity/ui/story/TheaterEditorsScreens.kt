@@ -68,8 +68,11 @@ import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
@@ -377,7 +380,7 @@ internal fun TheaterCharacterEditorScreen(
                 }
             }
 
-            InfinitySettingsSection(title = stringResource(R.string.theater_field_model_override), bottomSpacing = 0.dp) {
+            InfinitySettingsSection(title = stringResource(R.string.theater_section_model_voice), bottomSpacing = 0.dp) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -389,7 +392,7 @@ internal fun TheaterCharacterEditorScreen(
                     Text(stringResource(R.string.theater_field_model_override), style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = chatModels.firstOrNull { it.id == modelId }?.name
-                            ?: modelId?.substringAfterLast('/')
+                            ?: modelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
                             ?: stringResource(R.string.theater_field_model_default),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
@@ -409,8 +412,8 @@ internal fun TheaterCharacterEditorScreen(
                     Text(stringResource(R.string.theater_field_speech_model), style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = speechModels.firstOrNull { it.id == speechModelId }?.name
-                            ?: speechModelId?.substringAfterLast('/')
-                            ?: stringResource(R.string.theater_field_model_default),
+                            ?: speechModelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.theater_field_speech_default),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -573,7 +576,7 @@ internal fun TheaterCharacterEditorScreen(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             InfinityButton(
-                text = stringResource(R.string.theater_field_model_default),
+                text = stringResource(R.string.theater_field_speech_default),
                 onClick = { speechModelId = null; showSpeechPicker = false },
                 variant = if (speechModelId == null) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
                 size = InfinityButtonSize.Compact,

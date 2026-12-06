@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.90.1-beta] - 2026-12-06
+
+- **「剧场（Theater）」真机复测问题修复与界面对齐**：
+  - **默认聊天模型四级回退解析（[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[StoryLlmGateway.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryLlmGateway.kt)）**：修复未配置专属模型的剧场角色仅读取旧 `default_model` 键导致无法发言的问题；现依次校验并回退至 `default_model`、摘要模型、主提供商模型与首个已启用可路由的聊天模型（跳过禁用与媒体专用模型）。
+  - **编排器错误透出与消费通道（[StoryRoomOrchestrator.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomOrchestrator.kt)、[StoryRoomSnapshotService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomSnapshotService.kt)、[TheaterRoomViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomViewModel.kt)、[TheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomScreen.kt)）**：缺少模型、路由失败与网络不可用改为抛出清晰中文 `StoryModelFailure`；编排器维护单调递增 `errorSeq` 与房间隔离的 `clearError(sessionId)`，房间界面实时弹出错误提示并消费清理，不再静默失败。
+  - **剧场模型名格式化、统一主标签页头与细节修正（[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)、[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[TheaterEditorsScreens.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt)、[TheaterUiPrimitives.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterUiPrimitives.kt)）**：全剧场统一改用 `resolveModelDisplayName` 消除复合 `modelId` 裸露内部前缀与截断；剧场大厅接入统一 `InfinityTabHeader` / `InfinityTabHeaderCircleAction` 并随分段动态更新无障碍标签；修正角色编辑器重复分组标题与语音默认文案、区分玩家/导演状态面板空态提示并增大重叠头像水平步进。
+
 ## [0.90.0-beta] - 2026-12-06
 
 - **「剧场（Theater）」多角色跑团与互动叙事系统一期完整交付（Room v39 → v40，单智能体零回归隔离）**：
