@@ -95,7 +95,7 @@ internal data class AvatarAffine(
         d = next.c * b + next.d * d,
         tx = next.a * tx + next.b * ty + next.tx,
         ty = next.c * tx + next.d * ty + next.ty,
-    )
+    ).withoutNegativeZeros()
 
     fun inverted(): AvatarAffine {
         val det = a * d - b * c
@@ -104,8 +104,13 @@ internal data class AvatarAffine(
         val ib = -b / det
         val ic = -c / det
         val id = a / det
-        return AvatarAffine(ia, ib, ic, id, -(ia * tx + ib * ty), -(ic * tx + id * ty))
+        return AvatarAffine(ia, ib, ic, id, -(ia * tx + ib * ty), -(ic * tx + id * ty)).withoutNegativeZeros()
     }
+
+    private fun withoutNegativeZeros() = AvatarAffine(
+        a.withoutNegativeZero(), b.withoutNegativeZero(), c.withoutNegativeZero(),
+        d.withoutNegativeZero(), tx.withoutNegativeZero(), ty.withoutNegativeZero(),
+    )
 
     /** android.graphics.Matrix.setValues 所需的 3×3 行优先数组。 */
     fun toMatrixValues(): FloatArray = floatArrayOf(a, b, tx, c, d, ty, 0f, 0f, 1f)
@@ -123,10 +128,10 @@ internal data class AvatarPixelRect(val left: Int, val top: Int, val right: Int,
 }
 
 /**
- * 取景状态，与取景区像素尺寸无关：以裁剪方形边长为 1 个单位，方形中心为原点。
+ * 取景状态，与取景区像素尺寸无关：以裁剪框高度为 1 个单位，裁剪框中心为原点。
  *
  * @property zoom 相对“刚好铺满”的倍数，范围 1..[AvatarCropGeometry.MAX_ZOOM]。
- * @property offsetX 图片中心相对裁剪方形中心的水平偏移，单位为裁剪方形边长。
+ * @property offsetX 图片中心相对裁剪框中心的水平偏移，单位为裁剪框高度。
  * @property orientation 用户在 EXIF 正向基础上叠加的旋转与镜像。
  */
 internal data class AvatarCropState(
@@ -144,13 +149,17 @@ internal class AvatarCropGeometry(
     val rawWidth: Int,
     val rawHeight: Int,
     val exif: AvatarOrientation = AvatarOrientation.IDENTITY,
+    val cropAspectRatio: Float = 1f,
 ) {
     init {
         require(rawWidth > 0 && rawHeight > 0) { "图片尺寸无效：${rawWidth}x$rawHeight" }
+        require(cropAspectRatio.isFinite() && cropAspectRatio > 0f) { "裁切宽高比无效" }
     }
 
-    /** 缩放为 1 时每个源像素对应的裁剪单位：短边刚好等于裁剪方形边长。 */
-    private val baseScale: Float = 1f / min(rawWidth, rawHeight)
+    private fun baseScale(state: AvatarCropState): Float {
+        val (width, height) = displayedSize(state)
+        return max(cropAspectRatio / width, 1f / height)
+    }
 
     fun initialState(): AvatarCropState = AvatarCropState()
 
@@ -161,12 +170,12 @@ internal class AvatarCropGeometry(
     fun displayedSize(state: AvatarCropState): Pair<Int, Int> =
         if (combinedOrientation(state).swapsAxes) rawHeight to rawWidth else rawWidth to rawHeight
 
-    /** 把缩放限制在 1..MAX_ZOOM，把偏移限制在图片仍覆盖整个裁剪方形的范围内。 */
+    /** 把缩放限制在 1..MAX_ZOOM，把偏移限制在图片仍覆盖整个裁剪框的范围内。 */
     fun clamp(state: AvatarCropState): AvatarCropState {
         val zoom = state.zoom.takeIf { it.isFinite() }?.coerceIn(1f, MAX_ZOOM) ?: 1f
         val (width, height) = displayedSize(state)
-        val scale = baseScale * zoom
-        val maxX = max(0f, (width * scale - 1f) / 2f)
+        val scale = baseScale(state) * zoom
+        val maxX = max(0f, (width * scale - cropAspectRatio) / 2f)
         val maxY = max(0f, (height * scale - 1f) / 2f)
         return state.copy(
             zoom = zoom,
@@ -175,42 +184,42 @@ internal class AvatarCropGeometry(
         )
     }
 
-    /** 平移，[dx]、[dy] 以裁剪方形边长为单位。 */
+    /** 平移，[dx]、[dy] 以裁剪框高度为单位。 */
     fun pan(state: AvatarCropState, dx: Float, dy: Float): AvatarCropState =
         clamp(state.copy(offsetX = state.offsetX + dx, offsetY = state.offsetY + dy))
 
-    /** 以 ([focusX], [focusY]) 为不动点缩放，焦点坐标同样以裁剪方形中心为原点、边长为单位。 */
+    /** 以 ([focusX], [focusY]) 为不动点缩放，焦点坐标同样以裁剪框中心为原点、边长为单位。 */
     fun zoomBy(state: AvatarCropState, factor: Float, focusX: Float = 0f, focusY: Float = 0f): AvatarCropState {
         if (!factor.isFinite() || factor <= 0f) return clamp(state)
-        val newZoom = (state.zoom * factor).coerceIn(1f, MAX_ZOOM)
-        val ratio = newZoom / state.zoom
+        val current = clamp(state)
+        val newZoom = (current.zoom * factor).coerceIn(1f, MAX_ZOOM)
+        val ratio = newZoom / current.zoom
         return clamp(
             state.copy(
                 zoom = newZoom,
-                offsetX = focusX + (state.offsetX - focusX) * ratio,
-                offsetY = focusY + (state.offsetY - focusY) * ratio,
+                offsetX = focusX + (current.offsetX - focusX) * ratio,
+                offsetY = focusY + (current.offsetY - focusY) * ratio,
             ),
         )
     }
 
-    fun withZoom(state: AvatarCropState, zoom: Float): AvatarCropState = zoomBy(state, zoom / state.zoom)
+    fun withZoom(state: AvatarCropState, zoom: Float): AvatarCropState = zoomBy(state, zoom / clamp(state).zoom)
 
     /** 双击：刚好铺满时以点击处为中心放大到 [DOUBLE_TAP_ZOOM]，否则回到刚好铺满并居中。 */
     fun toggleZoom(state: AvatarCropState, focusX: Float = 0f, focusY: Float = 0f): AvatarCropState =
-        if (state.zoom < 1f + ZOOM_EPSILON) {
-            zoomBy(state, DOUBLE_TAP_ZOOM / state.zoom, focusX, focusY)
+        if (clamp(state).zoom < 1f + ZOOM_EPSILON) {
+            zoomBy(state, DOUBLE_TAP_ZOOM / clamp(state).zoom, focusX, focusY)
         } else {
             clamp(state.copy(zoom = 1f, offsetX = 0f, offsetY = 0f))
         }
 
     /** 整体顺时针旋转 90°，当前取景中心随图片一起转动。 */
-    fun rotateClockwise(state: AvatarCropState): AvatarCropState = clamp(
-        state.copy(
-            offsetX = -state.offsetY,
-            offsetY = state.offsetX,
-            orientation = state.orientation.rotatedClockwise(),
-        ),
-    )
+    fun rotateClockwise(state: AvatarCropState): AvatarCropState {
+        val current = clamp(state)
+        val rotated = current.copy(orientation = current.orientation.rotatedClockwise())
+        val ratio = baseScale(rotated) / baseScale(current)
+        return clamp(rotated.copy(offsetX = -current.offsetY * ratio, offsetY = current.offsetX * ratio))
+    }
 
     /** 按屏幕水平方向镜像，当前取景内容随图片一起翻转。 */
     fun mirrorHorizontally(state: AvatarCropState): AvatarCropState = clamp(
@@ -221,12 +230,13 @@ internal class AvatarCropGeometry(
     )
 
     /**
-     * 源图原始像素到目标画布像素的变换。目标画布上裁剪方形边长为 [cropSide]、中心位于 ([centerX], [centerY])。
+     * 源图原始像素到目标画布像素的变换。目标画布上裁剪框高度为 [cropSide]、中心位于 ([centerX], [centerY])。
      * 取景区、实时预览和输出图都用这一个变换绘制。
      */
     fun transform(state: AvatarCropState, cropSide: Float, centerX: Float, centerY: Float): AvatarAffine {
         val (ma, mb, mc, md) = combinedOrientation(state).matrix()
-        val s = baseScale * state.zoom * cropSide
+        val current = clamp(state)
+        val s = baseScale(current) * current.zoom * cropSide
         val a = ma * s
         val b = mb * s
         val c = mc * s
@@ -234,19 +244,20 @@ internal class AvatarCropGeometry(
         val halfW = rawWidth / 2f
         val halfH = rawHeight / 2f
         return AvatarAffine(
-            a = a,
-            b = b,
-            c = c,
-            d = d,
-            tx = centerX + state.offsetX * cropSide - (a * halfW + b * halfH),
-            ty = centerY + state.offsetY * cropSide - (c * halfW + d * halfH),
+            a = a.withoutNegativeZero(),
+            b = b.withoutNegativeZero(),
+            c = c.withoutNegativeZero(),
+            d = d.withoutNegativeZero(),
+            tx = (centerX + current.offsetX * cropSide - (a * halfW + b * halfH)).withoutNegativeZero(),
+            ty = (centerY + current.offsetY * cropSide - (c * halfW + d * halfH)).withoutNegativeZero(),
         )
     }
 
-    /** 裁剪方形对应的源图区域（原始像素，浮点），已限制在图片范围内。 */
+    /** 裁剪框对应的源图区域（原始像素，浮点），已限制在图片范围内。 */
     fun sourceCropRegion(state: AvatarCropState): FloatArray {
         val inverse = transform(state, cropSide = 1f, centerX = 0f, centerY = 0f).inverted()
-        val corners = listOf(-0.5f to -0.5f, 0.5f to -0.5f, -0.5f to 0.5f, 0.5f to 0.5f)
+        val halfWidth = cropAspectRatio / 2f
+        val corners = listOf(-halfWidth to -0.5f, halfWidth to -0.5f, -halfWidth to 0.5f, halfWidth to 0.5f)
         val xs = corners.map { (x, y) -> inverse.mapX(x, y) }
         val ys = corners.map { (x, y) -> inverse.mapY(x, y) }
         return floatArrayOf(
@@ -255,6 +266,11 @@ internal class AvatarCropGeometry(
             xs.max().coerceIn(0f, rawWidth.toFloat()),
             ys.max().coerceIn(0f, rawHeight.toFloat()),
         )
+    }
+
+    fun normalizedCropRect(state: AvatarCropState): NormalizedCropRect {
+        val (left, top, right, bottom) = sourceCropRegion(state)
+        return NormalizedCropRect(left / rawWidth, top / rawHeight, right / rawWidth, bottom / rawHeight)
     }
 
     /** 外扩到整数像素的裁剪区域，供区域解码使用。 */
@@ -277,12 +293,22 @@ internal class AvatarCropGeometry(
         decodedWidth: Int,
         decodedHeight: Int,
         outputSize: Int,
+    ): AvatarAffine = regionTransform(state, region, decodedWidth, decodedHeight, outputSize * cropAspectRatio, outputSize)
+
+    fun regionTransform(
+        state: AvatarCropState,
+        region: AvatarPixelRect,
+        decodedWidth: Int,
+        decodedHeight: Int,
+        outputWidth: Float,
+        outputHeight: Int,
     ): AvatarAffine = AvatarAffine.scaleTranslate(
         scaleX = region.width.toFloat() / decodedWidth,
         scaleY = region.height.toFloat() / decodedHeight,
         translateX = region.left.toFloat(),
         translateY = region.top.toFloat(),
-    ).then(transform(state, outputSize.toFloat(), outputSize / 2f, outputSize / 2f))
+    ).then(transform(state, outputHeight.toFloat(), 0f, outputHeight / 2f))
+        .then(AvatarAffine.scaleTranslate(outputWidth / (outputHeight * cropAspectRatio), 1f, outputWidth / 2f, 0f))
 
     companion object {
         /** 输出头像边长，JPEG 方图。 */
@@ -326,3 +352,25 @@ private fun Float.finiteOrZero(): Float = if (isFinite()) this else 0f
 
 /** 夹紧到 0 时可能得到 -0f，统一成 0f，避免状态比较与保存时出现两种零。 */
 private fun Float.withoutNegativeZero(): Float = this + 0f
+
+
+/** 原始像素方向的裁切框，左上为原点，宽高分别归一化。 */
+data class NormalizedCropRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    init {
+        require(left in 0f..1f && top in 0f..1f && right in 0f..1f && bottom in 0f..1f &&
+            left < right && top < bottom) { "归一化裁切框无效" }
+    }
+
+    fun toMedia3Ndc() = Media3CropNdc(
+        (2f * left - 1f).withoutNegativeZero(),
+        (2f * right - 1f).withoutNegativeZero(),
+        (1f - 2f * bottom).withoutNegativeZero(),
+        (1f - 2f * top).withoutNegativeZero(),
+    )
+
+    companion object {
+        val FULL = NormalizedCropRect(0f, 0f, 1f, 1f)
+    }
+}
+
+data class Media3CropNdc(val leftNdc: Float, val rightNdc: Float, val bottomNdc: Float, val topNdc: Float)

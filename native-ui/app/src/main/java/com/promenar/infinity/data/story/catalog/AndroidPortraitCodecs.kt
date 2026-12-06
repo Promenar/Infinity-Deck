@@ -73,16 +73,16 @@ internal object AndroidPortraitImageCodec : StoryPortraitStore.ImageCodec {
             inScaled = false
         })) { "立绘图片无法解码" }
     }
+}
 
-    private fun Bitmap.hasTransparentPixels(): Boolean {
-        if (!hasAlpha()) return false
-        val row = IntArray(width)
-        for (y in 0 until height) {
-            getPixels(row, 0, width, 0, y, width, 1)
-            if (row.any { it ushr 24 != 255 }) return true
-        }
-        return false
+internal fun Bitmap.hasTransparentPixels(): Boolean {
+    if (!hasAlpha()) return false
+    val row = IntArray(width)
+    for (y in 0 until height) {
+        getPixels(row, 0, width, 0, y, width, 1)
+        if (row.any { it ushr 24 != 255 }) return true
     }
+    return false
 }
 
 internal object AndroidPortraitVideoInspector : StoryPortraitStore.VideoInspector {
@@ -128,7 +128,7 @@ private fun fitDimensions(width: Int, height: Int, maxEdge: Int): Pair<Int, Int>
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
 
-private fun Bitmap.encodePng(): ByteArray = ByteArrayOutputStream().use { output ->
+internal fun Bitmap.encodePng(): ByteArray = ByteArrayOutputStream().use { output ->
     check(compress(Bitmap.CompressFormat.PNG, 100, output)) { "立绘 PNG 编码失败" }
     output.toByteArray()
 }

@@ -104,6 +104,17 @@ internal class StoryAvatarStore(private val directory: File) {
         }
     }
 
+    suspend fun requireFile(path: String) = withContext(Dispatchers.IO) {
+        val file = managedFile(path)
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) in 1..MAX_AVATAR_BYTES.toLong()) {
+            "受管头像文件无效"
+        }
+    }
+
+    suspend fun managedIdentity(path: String): Path? = withContext(Dispatchers.IO) {
+        runCatching { managedFile(path) }.getOrNull()
+    }
+
     suspend fun discard(path: String) = withContext(Dispatchers.IO + NonCancellable) {
         Files.deleteIfExists(managedFile(path))
     }

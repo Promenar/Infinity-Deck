@@ -265,6 +265,12 @@ object SystemPromptSections {
                 append(it)
             }
         }
+        if (toolNames.any { it.startsWith("theater_") }) {
+            appendLine("- 用已启用的 `theater_*` 工具查询、创建和管理剧场、角色、玩家人设与世界书。")
+            if ("theater_media" in toolNames) {
+                appendLine("- 将生图、生视频产物的当前会话工作区相对路径或虚拟路径传给 `theater_media`，绑定头像或立绘。")
+            }
+        }
         if (toolNames.any { it.startsWith("production_") && it != "production_previs" }) {
             val costAlertCount = com.promenar.infinity.data.production.PRODUCTION_COST_ALERT_COUNT
             appendLine()

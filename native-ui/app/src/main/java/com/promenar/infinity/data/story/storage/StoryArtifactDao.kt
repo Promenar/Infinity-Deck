@@ -27,6 +27,10 @@ abstract class StoryArtifactDao {
     @Query("SELECT * FROM story_turn_commits WHERE session_id = :sessionId AND message_id = :messageId")
     abstract suspend fun getTurnCommit(sessionId: String, messageId: String): StoryTurnCommitEntity?
 
+    @Query("DELETE FROM story_turn_commits WHERE session_id = :sessionId AND message_id = :messageId")
+    abstract suspend fun deleteTurnCommit(sessionId: String, messageId: String): Int
+
+
     @Query("SELECT * FROM story_turn_commits WHERE session_id = :sessionId AND run_id = :runId ORDER BY step_index, message_id")
     abstract suspend fun getRunCommits(sessionId: String, runId: String): List<StoryTurnCommitEntity>
 

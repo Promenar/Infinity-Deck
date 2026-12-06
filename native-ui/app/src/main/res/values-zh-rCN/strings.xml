@@ -1922,7 +1922,7 @@
     <string name="theater_action_import_card">导入角色卡</string>
     <string name="theater_action_new_room">新建房间</string>
     <string name="theater_action_import_png_json">PNG / JSON</string>
-    <string name="theater_action_import_agent">从智能体引入</string>
+    <string name="theater_action_import_agent">导入智能体</string>
     <string name="theater_action_new_character">新建角色</string>
     <string name="theater_action_new_persona">新建人设</string>
     <string name="theater_action_import_lorebook">导入 JSON</string>
@@ -1930,7 +1930,7 @@
     <string name="theater_empty_rooms_title">还没有剧场房间</string>
     <string name="theater_empty_rooms_desc">挑选演员、设定视角与发言节奏，开启一场多角色跑团或互动故事。</string>
     <string name="theater_empty_characters_title">角色库还是空的</string>
-    <string name="theater_empty_characters_desc">可以手动创建角色、导入酒馆 PNG/JSON 角色卡，或从日常智能体引入独立副本。</string>
+    <string name="theater_empty_characters_desc">可以手动创建角色、导入酒馆 PNG/JSON 角色卡，或导入日常智能体的独立副本。</string>
     <string name="theater_empty_personas_desc">还没有玩家人设。创建一个人设来定义你在故事中的身份。</string>
     <string name="theater_empty_lorebooks_desc">还没有世界书。新建或导入世界书 JSON，让角色自动召回背景设定。</string>
     <string name="theater_section_personas">玩家人设</string>
@@ -1992,8 +1992,8 @@
     <string name="theater_spoiler_lock_desc">完结前禁止切到上帝视角偷看</string>
     <string name="theater_cast_section_count">演员表（%1$d 位）</string>
     <string name="theater_cast_from_library">角色库</string>
-    <string name="theater_cast_from_agent">客串智能体</string>
-    <string name="theater_cast_empty_hint">至少挑选 1 位角色或客串智能体即可开演。</string>
+    <string name="theater_cast_from_agent">导入智能体</string>
+    <string name="theater_cast_empty_hint">至少添加 1 位角色或导入智能体即可开演。</string>
     <string name="theater_cast_tap_gm_hint">点按角色标签可切换为 GM 席位（最多 1 位 GM）</string>
     <string name="theater_rhythm_section">剧本与发言节奏</string>
     <string name="theater_player_persona_label">玩家人设</string>
@@ -2070,7 +2070,7 @@
     <string name="theater_cast_present">在场</string>
     <string name="theater_cast_absent">离场</string>
     <string name="theater_cast_add_character">添加角色</string>
-    <string name="theater_cast_add_guest">拉入客串智能体</string>
+    <string name="theater_cast_add_guest">导入智能体</string>
     <string name="theater_cast_remove">退场</string>
     <string name="theater_graph_empty">暂未提取到剧情关系图谱。</string>
     <string name="theater_graph_nodes_count">%1$d 个节点</string>

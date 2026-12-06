@@ -14,6 +14,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.*
 
 class StoryCatalogRepository(
@@ -33,6 +36,10 @@ class StoryCatalogRepository(
     private val books = db.lorebookDao()
     private val rooms = db.storyRoomDao()
     private val avatars = StoryAvatarStore(avatarDirectory)
+
+    internal suspend fun validateAvatarPath(path: String?) {
+        path?.let { avatars.requireFile(it) }
+    }
 
     suspend fun getCharacter(id: String): CharacterCardEntity? = cards.getById(id)
 
@@ -65,12 +72,19 @@ class StoryCatalogRepository(
 
     // 完成数据库提交后再回收。第二个事务中的检查与文件删除共用写锁。
     internal suspend fun <T> changePortraitReferences(block: suspend (MutableSet<String>) -> T): T {
-        val removed = linkedSetOf<String>()
+        val parent = coroutineContext[PortraitChanges]
+        if (parent?.owner === this) return db.withTransaction { block(parent.removed) }
+        val changes = PortraitChanges(this)
         return try {
-            db.withTransaction { block(removed) }
+            withContext(changes) { db.withTransaction { block(changes.removed) } }
         } finally {
-            collectUnusedPortraits(removed)
+            collectUnusedPortraits(changes.removed)
         }
+    }
+
+    private class PortraitChanges(val owner: StoryCatalogRepository) : AbstractCoroutineContextElement(Key) {
+        val removed = linkedSetOf<String>()
+        companion object Key : CoroutineContext.Key<PortraitChanges>
     }
 
     internal suspend fun collectUnusedPortraits(candidates: Set<String>) {
@@ -112,6 +126,30 @@ class StoryCatalogRepository(
     @Suppress("UNUSED_PARAMETER")
     suspend fun importPortraitAssetFromFile(file: File, mimeType: String? = null): StoryPortraitAsset =
         portraits.importAssetFromFile(file)
+
+    internal suspend fun importPortraitAssetWithCover(bytes: ByteArray, coverBytes: ByteArray?): StoryPortraitAsset =
+        portraits.importAsset(bytes, coverBytes)
+
+    internal suspend fun importAnimatedPortraitWithCover(
+        source: File,
+        crop: com.promenar.infinity.ui.avatar.NormalizedCropRect,
+    ): StoryPortraitAsset = StoryAnimatedMediaHelper(portraits).importWithCover(source, crop)
+
+    internal suspend fun exportAnimatedPortraitAsMp4(
+        context: android.content.Context,
+        source: File,
+        crop: com.promenar.infinity.ui.avatar.NormalizedCropRect,
+        startMs: Long,
+        endMs: Long?,
+        destination: File,
+    ): File = StoryAnimatedMediaHelper(portraits).exportLoopMp4(
+        context = context,
+        source = source,
+        crop = crop,
+        startMs = startMs,
+        endMs = endMs,
+        destination = destination,
+    )
 
     suspend fun discardUnreferencedPortrait(asset: StoryPortraitAsset?) =
         collectUnusedPortraits(asset?.paths().orEmpty().toSet())

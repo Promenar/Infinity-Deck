@@ -1,7 +1,7 @@
 package com.promenar.infinity.data.story.catalog
 
 internal object StoryPortraitContainer {
-    data class Animation(val width: Int, val height: Int, val hasAlpha: Boolean)
+    data class Animation(val width: Int, val height: Int, val hasAlpha: Boolean, val durationMs: Long)
     data class Format(val extension: String, val video: Boolean = false, val animation: Animation? = null)
 
     fun detect(bytes: ByteArray): Format = with(bytes) {
@@ -21,6 +21,8 @@ internal object StoryPortraitContainer {
         var cursor = 13 + colorTableBytes(u8(10))
         var alpha = false
         var frames = 0
+        var durationMs = 0L
+        var delayMs = 100L
         fun readByte(): Int {
             require(cursor < size) { "GIF 数据不完整" }
             return u8(cursor++)
@@ -40,12 +42,14 @@ internal object StoryPortraitContainer {
             when (readByte()) {
                 0x3b -> {
                     require(frames > 0) { "GIF 缺少图像帧" }
-                    return Animation(le(6, 2), le(8, 2), alpha)
+                    return Animation(le(6, 2), le(8, 2), alpha, durationMs)
                 }
                 0x21 -> if (readByte() == 0xf9) {
                     require(readByte() == 4)
                     alpha = readByte() and 1 != 0 || alpha
-                    skip(3)
+                    delayMs = (readByte() + 256L * readByte()) * 10L
+                    if (delayMs <= 10L) delayMs = 100L
+                    skip(1)
                     require(readByte() == 0)
                 } else skipSubBlocks()
                 0x2c -> {
@@ -54,6 +58,8 @@ internal object StoryPortraitContainer {
                     require(readByte() in 2..8) { "GIF LZW 参数无效" }
                     skipSubBlocks()
                     frames++
+                    durationMs += delayMs
+                    delayMs = 100L
                 }
                 else -> throw IllegalArgumentException("GIF 数据块标记无效")
             }
@@ -67,6 +73,7 @@ internal object StoryPortraitContainer {
         var width = 0
         var height = 0
         var animChunk = false
+        var durationMs = 0L
         while (cursor < size) {
             require(size - cursor >= 8) { "WebP 数据块头部不完整" }
             val length = le(cursor + 4, 4)
@@ -83,10 +90,14 @@ internal object StoryPortraitContainer {
                     require(length == 6)
                     animChunk = true
                 }
+                tag(cursor, "ANMF") -> {
+                    require(length >= 16) { "WebP 动画帧头部不完整" }
+                    durationMs += le(body + 12, 3).coerceAtLeast(1)
+                }
             }
             cursor = body + length + (length and 1)
         }
-        return if (animChunk || flags and 0x02 != 0) Animation(width, height, flags and 0x10 != 0) else null
+        return if (animChunk || flags and 0x02 != 0) Animation(width, height, flags and 0x10 != 0, durationMs) else null
     }
 
     private fun colorTableBytes(flags: Int): Int = if (flags and 0x80 != 0) 3 shl ((flags and 7) + 1) else 0

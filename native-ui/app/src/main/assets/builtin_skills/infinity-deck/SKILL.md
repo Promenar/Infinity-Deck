@@ -82,6 +82,7 @@ Sideload arm64 已预置 10 项原生工具，Linux 经宿主桥加速，日常�
 | `ssh_session_open` | 逐次审批 | 自由 | 逐次审批 | 自由 | 无 |
 | `ssh_session_send` | 逐次审批 | 自由 | 逐次审批 | 自由 | 无 |
 | `termux_exec` | 逐次审批 | 自由 | 逐次审批 | 自由 | 无 |
+| `theater_admin` | 逐次审批 | 逐次审批 | 逐次审批 | 逐次审批 | 无 |
 | `write_file` | 自由 | 自由 | 自由 | 自由 | 技能目录=批,批,批,批;工作区外=批,免,免,免;Linux根目录=免,免,批,免 |
 
 按风险审批档对 `shell_exec` 和 `git_exec` 的零副作用只读命令免批。禁止用命令绕过技能目录审批，改项目技能前说明目标。`sftp_write` 免批，`sftp_download` 写入技能目录直接拒绝；远程挂载写入（`remote_mount_archive`/`mkdir`/`rename`/`delete`）两档均须逐次一次性审批且不可限时免批，`remote_mount_download` 在按风险审批档逐次审批，`remote_mount_transfer_status` 免批。首次主机信任、指纹变更与秘密输入由用户处理。

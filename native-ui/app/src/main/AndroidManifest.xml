@@ -226,6 +226,11 @@
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
+            android:name=".ui.story.TheaterMediaCropActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
+        <activity
             android:name=".data.backup.RestoreRelayActivity"
             android:excludeFromRecents="true"
             android:exported="false"

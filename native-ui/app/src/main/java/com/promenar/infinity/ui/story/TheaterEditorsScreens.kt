@@ -87,6 +87,10 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import android.net.Uri
+import com.promenar.infinity.ui.avatar.AvatarCropFiles
+import com.promenar.infinity.ui.avatar.rememberAvatarCropFromUriLauncher
+import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButton
@@ -181,58 +185,68 @@ internal fun TheaterCharacterEditorScreen(
         }
     }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val saveCroppedAvatar: (Uri) -> Unit = { croppedUri ->
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("无法读取图片")
+                    val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
+                        ?: error("无法读取裁切后的头像")
                     avatarStore.saveImage(bytes)
                 }
             }.onSuccess { savedPath ->
+                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                 avatarPath = savedPath
             }.onFailure { err ->
+                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
                 notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
             }
         }
     }
 
-    val pickMainPortrait = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            importingPortrait = true
-            runCatching {
-                importPortraitFromUri(context, app.storyCatalogRepository, uri)
-            }.onSuccess { imported ->
-                stagedPortraits += imported
-                portraitManifest = portraitManifest.copy(default = imported)
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
-            }
-            importingPortrait = false
-        }
-    }
+    val avatarCropLauncher = rememberAvatarCropLauncher(
+        onCropped = saveCroppedAvatar,
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
 
-    val pickExpressionPortrait = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val targetMood = activeExpressionPickMood
-        activeExpressionPickMood = null
-        if (uri == null || targetMood == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            importingPortrait = true
-            runCatching {
-                importPortraitFromUri(context, app.storyCatalogRepository, uri)
-            }.onSuccess { imported ->
+    val avatarFromPortraitCropLauncher = rememberAvatarCropFromUriLauncher(
+        onCropped = saveCroppedAvatar,
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
+
+    val mainPortraitCropLauncher = rememberTheaterPortraitCropLauncher(
+        onImported = { imported ->
+            stagedPortraits += imported
+            portraitManifest = portraitManifest.copy(default = imported)
+        },
+        onError = { err ->
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+        },
+    )
+
+    val expressionPortraitCropLauncher = rememberTheaterPortraitCropLauncher(
+        onImported = { imported ->
+            val targetMood = activeExpressionPickMood
+            activeExpressionPickMood = null
+            if (targetMood != null) {
                 stagedPortraits += imported
                 portraitManifest = portraitManifest.copy(
                     expressions = portraitManifest.expressions + (targetMood.key to imported),
                 )
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            } else {
+                scope.launch {
+                    runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(imported) }
+                }
             }
-            importingPortrait = false
-        }
-    }
+        },
+        onError = { err ->
+            activeExpressionPickMood = null
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+        },
+    )
 
     val batchImportExpressions = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -434,7 +448,7 @@ internal fun TheaterCharacterEditorScreen(
                                         lightboxMood = StoryMood.NEUTRAL.key
                                         showLightbox = true
                                     } else {
-                                        pickMainPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                        mainPortraitCropLauncher.launch()
                                     }
                                 },
                             contentAlignment = Alignment.Center,
@@ -501,7 +515,7 @@ internal fun TheaterCharacterEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.theater_portrait_main_title),
+                                    text = stringResource(R.string.theater_portrait_section_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = scheme.onSurface,
@@ -520,96 +534,96 @@ internal fun TheaterCharacterEditorScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 InfinityButton(
-                                    text = stringResource(R.string.theater_portrait_pick),
-                                    onClick = { pickMainPortrait.launch(THEATER_PORTRAIT_MIME_TYPES) },
+                                    text = stringResource(
+                                        if (mainPortrait != null) R.string.theater_portrait_replace else R.string.theater_portrait_pick,
+                                    ),
+                                    onClick = { mainPortraitCropLauncher.launch() },
                                     enabled = !importingPortrait,
                                     variant = InfinityButtonVariant.AccentSurface,
                                     size = InfinityButtonSize.Compact,
                                     icon = Icons.Rounded.Image,
                                     modifier = Modifier.weight(1f),
                                 )
-                                InfinityButton(
-                                    text = stringResource(R.string.theater_portrait_crop_avatar),
-                                    onClick = {
-                                        val source = mainPortrait
-                                        if (source == null) {
-                                            pickImage.launch("image/*")
-                                        } else {
-                                            scope.launch {
-                                                runCatching {
-                                                    withContext(Dispatchers.IO) {
-                                                        val png = app.storyCatalogRepository.renderFaceFirstAvatarPng(source.path)
-                                                        avatarStore.saveImage(png)
-                                                    }
-                                                }.onSuccess { cropped ->
-                                                    avatarPath = cropped
-                                                    notice?.show(
-                                                        InfinityNoticeSeverity.SUCCESS,
-                                                        resources.getString(R.string.theater_portrait_cropped_notice),
-                                                    )
-                                                }.onFailure { err ->
-                                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    enabled = !importingPortrait,
-                                    variant = InfinityButtonVariant.Surface,
-                                    size = InfinityButtonSize.Compact,
-                                    icon = Icons.Rounded.Crop,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                TheaterActorAvatar(
-                                    name = name.ifBlank { "?" },
-                                    avatarPath = avatarPath,
-                                    seed = loaded?.id ?: name,
-                                    size = 30.dp,
-                                )
-                                Text(
-                                    text = stringResource(R.string.theater_portrait_avatar_independent),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                InfinityButton(
-                                    text = stringResource(R.string.theater_portrait_avatar_pick),
-                                    onClick = { pickImage.launch("image/*") },
-                                    variant = InfinityButtonVariant.Subtle,
-                                    size = InfinityButtonSize.Compact,
-                                )
+                                if (mainPortrait != null) {
+                                    InfinityButton(
+                                        text = stringResource(R.string.theater_portrait_slot_preview),
+                                        onClick = {
+                                            lightboxMood = StoryMood.NEUTRAL.key
+                                            showLightbox = true
+                                        },
+                                        variant = InfinityButtonVariant.Surface,
+                                        size = InfinityButtonSize.Compact,
+                                        icon = Icons.Rounded.Fullscreen,
+                                    )
+                                    InfinityIconButton(
+                                        onClick = { portraitManifest = portraitManifest.copy(default = null) },
+                                        size = InfinityIconButtonSize.Compact,
+                                        contentDescription = stringResource(R.string.theater_portrait_clear),
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                         }
                     }
-                    if (mainPortrait != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            InfinityButton(
-                                text = stringResource(R.string.theater_portrait_slot_preview),
-                                onClick = {
-                                    lightboxMood = StoryMood.NEUTRAL.key
-                                    showLightbox = true
-                                },
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Fullscreen,
-                                modifier = Modifier.weight(1f),
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TheaterActorAvatar(
+                            name = name.ifBlank { "?" },
+                            avatarPath = avatarPath,
+                            seed = loaded?.id ?: name,
+                            size = 36.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.theater_portrait_avatar_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            InfinityButton(
-                                text = stringResource(R.string.theater_portrait_clear),
-                                onClick = { portraitManifest = portraitManifest.copy(default = null) },
-                                variant = InfinityButtonVariant.Subtle,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Delete,
+                            Text(
+                                text = stringResource(R.string.theater_portrait_avatar_crop_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        if (mainPortrait != null) {
+                            val portraitImageSource = mainPortrait.posterPath ?: mainPortrait.path
+                            InfinityButton(
+                                text = stringResource(R.string.theater_portrait_avatar_from_portrait),
+                                onClick = {
+                                    val file = File(portraitImageSource)
+                                    if (file.isFile) {
+                                        avatarFromPortraitCropLauncher.launch(Uri.fromFile(file))
+                                    } else {
+                                        avatarCropLauncher.launch()
+                                    }
+                                },
+                                enabled = !importingPortrait,
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Crop,
+                            )
+                        }
+                        InfinityButton(
+                            text = stringResource(R.string.theater_portrait_avatar_choose),
+                            onClick = { avatarCropLauncher.launch() },
+                            variant = InfinityButtonVariant.AccentSurface,
+                            size = InfinityButtonSize.Compact,
+                        )
                     }
                 }
             }
@@ -656,7 +670,7 @@ internal fun TheaterCharacterEditorScreen(
                                     slotActionMood = mood
                                 } else {
                                     activeExpressionPickMood = mood
-                                    pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                    expressionPortraitCropLauncher.launch()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -673,7 +687,7 @@ internal fun TheaterCharacterEditorScreen(
                                     slotActionMood = mood
                                 } else {
                                     activeExpressionPickMood = mood
-                                    pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                    expressionPortraitCropLauncher.launch()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -988,7 +1002,7 @@ internal fun TheaterCharacterEditorScreen(
                     onClick = {
                         slotActionMood = null
                         activeExpressionPickMood = activeSlotMood
-                        pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                        expressionPortraitCropLauncher.launch()
                     },
                 )
                 InfinityGroupDivider()
@@ -1140,6 +1154,7 @@ internal fun TheaterPersonaEditorSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val app = context.applicationContext as InfinityApplication
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
@@ -1167,19 +1182,28 @@ internal fun TheaterPersonaEditorSheet(
         }
     }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("无法读取图片")
-                    avatarStore.saveImported(bytes)
+    val avatarCropLauncher = rememberAvatarCropLauncher(
+        onCropped = { croppedUri ->
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
+                            ?: error("无法读取裁切后的头像")
+                        avatarStore.saveImage(bytes)
+                    }
+                }.onSuccess { savedPath ->
+                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    avatarPath = savedPath
+                }.onFailure { err ->
+                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                 }
-            }.onSuccess { avatarPath = it }
-                .onFailure { notice?.show(InfinityNoticeSeverity.ERROR, it.message ?: it.javaClass.simpleName) }
-        }
-    }
+            }
+        },
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
 
     TheaterCompactOptionSheet(
         show = show,
@@ -1211,7 +1235,7 @@ internal fun TheaterPersonaEditorSheet(
                 TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 50.dp)
                 InfinityButton(
                     text = stringResource(R.string.theater_pick_avatar),
-                    onClick = { pickImage.launch("image/*") },
+                    onClick = { avatarCropLauncher.launch() },
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
                     icon = Icons.Rounded.Image,
@@ -1334,6 +1358,7 @@ internal fun TheaterPersonaEditorScreen(
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val app = context.applicationContext as InfinityApplication
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
@@ -1363,19 +1388,28 @@ internal fun TheaterPersonaEditorScreen(
         }
     }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("无法读取图片")
-                    avatarStore.saveImported(bytes)
+    val avatarCropLauncher = rememberAvatarCropLauncher(
+        onCropped = { croppedUri ->
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
+                            ?: error("无法读取裁切后的头像")
+                        avatarStore.saveImage(bytes)
+                    }
+                }.onSuccess { savedPath ->
+                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    avatarPath = savedPath
+                }.onFailure { err ->
+                    AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
                 }
-            }.onSuccess { avatarPath = it }
-                .onFailure { notice?.show(InfinityNoticeSeverity.ERROR, it.message ?: it.javaClass.simpleName) }
-        }
-    }
+            }
+        },
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
 
     Column(
         modifier = Modifier
@@ -1432,7 +1466,7 @@ internal fun TheaterPersonaEditorScreen(
                     TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 56.dp)
                     InfinityButton(
                         text = stringResource(R.string.theater_pick_avatar),
-                        onClick = { pickImage.launch("image/*") },
+                        onClick = { avatarCropLauncher.launch() },
                         variant = InfinityButtonVariant.Surface,
                         size = InfinityButtonSize.Compact,
                         icon = Icons.Rounded.Image,

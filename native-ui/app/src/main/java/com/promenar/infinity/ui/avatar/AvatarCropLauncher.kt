@@ -21,6 +21,49 @@ internal class AvatarCropLauncher internal constructor(
     fun launch() = launchPicker()
 }
 
+internal class AvatarDirectCropLauncher internal constructor(
+    private val launchWithSource: (Uri) -> Unit,
+) {
+    fun launch(source: Uri) = launchWithSource(source)
+}
+
+/** 直接以指定源图 Uri 启动 1:1 圆形头像裁切器（例如从已有角色立绘取景头像）。 */
+@Composable
+internal fun rememberAvatarCropFromUriLauncher(
+    onCropped: (Uri) -> Unit,
+    onFailure: () -> Unit = {},
+): AvatarDirectCropLauncher {
+    val context = LocalContext.current
+    val currentOnCropped by rememberUpdatedState(onCropped)
+    val currentOnFailure by rememberUpdatedState(onFailure)
+    var pendingOutput by rememberSaveable { mutableStateOf<Uri?>(null) }
+
+    val editorLauncher = rememberLauncherForActivityResult(AvatarEditorContract()) { result ->
+        val output = result.destination ?: pendingOutput
+        when (result) {
+            is AvatarEditorResult.Saved -> currentOnCropped(result.destination)
+            is AvatarEditorResult.Failed -> {
+                AvatarCropFiles.deleteIfOwned(context.cacheDir, output)
+                currentOnFailure()
+            }
+            is AvatarEditorResult.Cancelled -> AvatarCropFiles.deleteIfOwned(context.cacheDir, output)
+        }
+        pendingOutput = null
+    }
+
+    return remember(editorLauncher) {
+        AvatarDirectCropLauncher { source ->
+            val destination = runCatching { AvatarCropFiles.createDestination(context.cacheDir) }.getOrNull()
+            if (destination == null) {
+                currentOnFailure()
+            } else {
+                pendingOutput = destination
+                editorLauncher.launch(AvatarEditorRequest(source = source, destination = destination))
+            }
+        }
+    }
+}
+
 /** Agent 与用户头像共用同一选择、圆形取景、实时预览和方形输出合同。 */
 @Composable
 internal fun rememberAvatarCropLauncher(

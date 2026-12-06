@@ -1,0 +1,136 @@
+package com.promenar.infinity.ui.chat.manager.skills
+
+import com.promenar.infinity.data.model.ToolResult
+import com.promenar.infinity.data.story.agent.TheaterAgentService
+import com.promenar.infinity.data.story.agent.TheaterToolException
+import com.promenar.infinity.domain.tool.ToolRisk
+import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
+import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
+
+internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
+    TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
+        "查询剧场房间、角色、人设、世界书及当前会话媒体。房间按实际视角披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        listOf("list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
+            "get_lorebook", "probe_workspace_media", "preview_delete"),
+        fields("room_id", "character_id", "lorebook_id", "workspace_path", "keyword", "id") + mapOf(
+            "kind" to enumSchema("room", "character", "persona", "lorebook"),
+            "limit" to integer, "include_history" to boolean,
+        )),
+    TheaterSkill(service, "theater_character", ToolRisk.SESSION_STATE,
+        "创建或更新角色卡。创建提供 name，更新提供 character_id 和要改的字段。头像和立绘通过 theater_media 绑定。",
+        listOf("create", "update"), characterFields + fields("character_id", "short_description", "first_message") +
+            mapOf("tags" to array(string), "alternate_greetings" to array(string))),
+    TheaterSkill(service, "theater_persona", ToolRisk.SESSION_STATE,
+        "创建或更新玩家人设。创建提供 name，更新提供 persona_id 和要改的字段。",
+        listOf("create", "update"), fields("persona_id", "name", "description", "secret_notes")),
+    TheaterSkill(service, "theater_lorebook", ToolRisk.SESSION_STATE,
+        "创建或更新世界书及词条。除创建外需 lorebook_id，upsert_entries 传 entries，remove_entries 传 entry_ids。用已查询的词条 id 更新，省略 id 新增。",
+        listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
+            mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
+    TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
+        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。add_participant 传 participant，bind_lorebook 传 lorebook_id。",
+        listOf("create", "update_draft", "add_participant", "bind_lorebook"),
+        roomFields + fields("lorebook_id", "opening") + mapOf(
+            "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
+            "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
+        )),
+    TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
+        "用当前会话 workspace_path 绑定角色头像、主立绘、情绪立绘或房间演员立绘。静态图可传归一化 crop；动图裁切用作封面。角色用 character_id，房间演员用 room_id 和 participant_id，省略 mood 指主立绘。",
+        listOf("bind_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
+        fields("workspace_path", "character_id", "room_id", "participant_id") + mapOf(
+            "mood" to enumSchema("neutral", "happy", "sad", "angry", "surprised", "shy", "serious"),
+            "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
+                "left", "top", "right", "bottom"),
+        )),
+    TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
+        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。",
+        listOf("delete_room", "delete_character", "delete_persona", "delete_lorebook", "update_started_room",
+            "update_room_participant", "set_participant_presence", "unbind_lorebook"),
+        roomFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
+            ("present" to boolean)),
+)
+
+private class TheaterSkill(
+    private val service: TheaterAgentService,
+    override val name: String,
+    override val risk: ToolRisk,
+    override val description: String,
+    private val actions: List<String>,
+    private val fields: Map<String, JsonElement>,
+) : SkillDefinition {
+    override val id get() = name
+    override val mcpServerId: String? = null
+    override val parametersSchema = objectSchema(fields + ("action" to enumSchema(*actions.toTypedArray())), "action").toString()
+
+    override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
+        if (name == "theater_admin" && (context.sourceSubagentId != null || !context.isApprovalBoundExecution)) {
+            return error("此操作需要用户逐次批准")
+        }
+        if (args.keys.any { it != "action" && it !in fields }) return error("存在当前工具未声明的参数")
+        val action = (args["action"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+        if (action !in actions) return error("剧场工具操作无效")
+        return try {
+            ToolResult(id = name, content = service.execute(name, args, context.sessionId).toString())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (rejected: TheaterToolException) {
+            error(rejected.message ?: "剧场操作被拒绝")
+        } catch (_: Exception) {
+            // 底层异常可能含秘密字段或宿主机路径，回执采用固定文案。
+            error("剧场操作失败，请核对目标、参数和媒体规格")
+        }
+    }
+
+    private fun error(message: String) = ToolResult(id = name, status = "error", content = buildJsonObject {
+        put("message", message)
+    }.toString())
+}
+
+private val string = type("string")
+private val integer = type("integer")
+private val number = type("number")
+private val boolean = type("boolean")
+
+private fun type(value: String) = buildJsonObject { put("type", value) }
+private fun fields(vararg names: String): Map<String, JsonElement> = names.associateWith { string }
+
+private fun enumSchema(vararg values: String) = buildJsonObject {
+    put("type", "string")
+    put("enum", JsonArray(values.map(::JsonPrimitive)))
+}
+
+private fun array(item: JsonElement) = buildJsonObject {
+    put("type", "array")
+    put("items", item)
+}
+
+private fun objectSchema(properties: Map<String, JsonElement>, vararg required: String) = buildJsonObject {
+    put("type", "object")
+    put("properties", JsonObject(properties))
+    if (required.isNotEmpty()) put("required", JsonArray(required.map(::JsonPrimitive)))
+    put("additionalProperties", false)
+}
+
+private val characterFields = fields("name", "description", "personality", "scenario", "message_examples",
+    "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id") +
+    ("sampling" to type("object"))
+
+private val roomFields = fields("room_id", "title", "persona_id", "model_id") + mapOf(
+    "perspective" to enumSchema("PLAYER", "DIRECTOR"),
+    "scheduling" to enumSchema("MANUAL", "ROUND_ROBIN", "NATURAL", "GM_LED"),
+    "spoiler_locked" to boolean,
+    "allow_backstage_actions" to boolean,
+    "allow_self_state_write" to boolean,
+    "max_auto_replies" to integer,
+)
+
+private val participant = objectSchema(characterFields + fields("character_id") + mapOf(
+    "kind" to enumSchema("CHARACTER", "GM"), "save_to_library" to boolean,
+))
+
+private val loreEntry = objectSchema(fields("id", "name", "content", "position", "secondary_logic") + mapOf(
+    "keys" to array(string), "secondary_keys" to array(string), "visible_roles" to array(string),
+    "enabled" to boolean, "constant" to boolean, "selective" to boolean, "priority" to integer,
+), "content")

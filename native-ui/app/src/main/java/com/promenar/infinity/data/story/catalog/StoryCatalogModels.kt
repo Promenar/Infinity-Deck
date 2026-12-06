@@ -32,6 +32,15 @@ data class StoryParticipantDraft(
     val avatarIcon: String? = null,
     val avatarColor: String? = null,
     val portraitManifest: StoryPortraitManifest? = null,
+    val saveToLibrary: Boolean = false,
+)
+
+data class StoryInlinePlayerDraft(
+    val name: String,
+    val description: String = "",
+    val secretNotes: String = "",
+    val avatarPath: String? = null,
+    val saveToLibrary: Boolean = false,
 )
 
 data class StoryRoomDraft(
@@ -47,7 +56,14 @@ data class StoryRoomDraft(
     val allowSelfStateWrite: Boolean = false,
     val opening: String? = null,
     val modelId: String? = null,
-)
+    val inlinePlayerPersona: StoryInlinePlayerDraft? = null,
+) {
+    init {
+        require(inlinePlayerPersona == null || (playerPersonaId == null && inlinePlayerPersona.name.isNotBlank())) {
+            "内联玩家人设必须有名称，且不能同时选择库内人设"
+        }
+    }
+}
 
 data class StoryParticipantPatch(
     val displayName: String? = null,
@@ -170,3 +186,11 @@ internal fun AgentEntity.storySampling(): String = buildJsonObject {
     repetitionPenalty?.let { put("repetitionPenalty", it) }
     reasoningEffort?.let { put("reasoningEffort", it) }
 }.toString()
+
+internal fun StoryParticipantDraft.toCharacterCard(now: Long) = CharacterCardEntity(
+    id = storyId(), name = name, avatarPath = avatarPath, description = description,
+    personality = personality, scenario = scenario, messageExamples = messageExamples,
+    systemPrompt = prompt, postHistoryInstructions = postHistoryInstructions, secretNotes = secretNotes,
+    modelId = modelId, samplingJson = samplingJson, speechModelId = speechModelId, voiceId = voiceId,
+    createdAt = now, updatedAt = now,
+)

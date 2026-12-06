@@ -20,6 +20,19 @@ class AvatarCropGeometryTest {
         assertThat(transform.mapY(x, y)).isWithin(0.01f).of(expectedY)
     }
 
+    @Test
+    fun `矩形裁切旋转与镜像使用同一源坐标`() {
+        val geometry = AvatarCropGeometry(1200, 800, cropAspectRatio = 2f / 3f)
+        val left = geometry.pan(geometry.initialState(), 10f, 0f)
+        assertRegion(region(geometry, left), 0f, 0f, 1600f / 3f, 800f)
+        assertRegion(region(geometry, geometry.mirrorHorizontally(left)), 0f, 0f, 1600f / 3f, 800f)
+        assertRegion(region(geometry, geometry.rotateClockwise(geometry.initialState())), 0f, 0f, 1200f, 800f)
+        val ndc = NormalizedCropRect(0.25f, 0.125f, 0.75f, 0.5f).toMedia3Ndc()
+        assertThat(ndc).isEqualTo(Media3CropNdc(-0.5f, 0.5f, 0f, 0.75f))
+        val full = AvatarCropGeometry(1600, 900, cropAspectRatio = 16f / 9f)
+        assertRegion(region(full, full.initialState()), 0f, 0f, 1600f, 900f)
+    }
+
     // ─── 初始状态 ───
 
     @Test

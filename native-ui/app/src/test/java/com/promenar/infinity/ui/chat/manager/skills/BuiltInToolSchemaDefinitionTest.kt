@@ -163,6 +163,7 @@ class BuiltInToolSchemaDefinitionTest {
         ))
         cover("SshHostManagementSkills.kt", tools = sshHostManagementTools(mockk(), mockk(), mockk()) { true })
         cover("BrowserSkills.kt", "BrowserDeveloperSkills.kt", tools = browserTools(mockk(), mockk(), mockk()))
+        cover("TheaterSkills.kt", tools = theaterTools(mockk()))
         cover("LongTermMemorySkills.kt", tools = longTermMemoryTools(mockk(), mockk()))
         cover("startup/StartupDiagnosticTools.kt", tools = startupDiagnosticTools(mockk()))
         cover("ui/chat/manager/AskUserTool.kt", tools = listOf(AskUserTool()))

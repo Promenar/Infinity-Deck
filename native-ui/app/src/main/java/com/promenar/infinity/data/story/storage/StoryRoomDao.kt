@@ -96,6 +96,12 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM session_participants WHERE session_id = :sessionId ORDER BY sort_index, id")
     abstract suspend fun getParticipants(sessionId: String): List<SessionParticipantEntity>
 
+    @Query("SELECT avatar_path FROM session_participants WHERE avatar_path IS NOT NULL")
+    abstract suspend fun getParticipantAvatarPaths(): List<String>
+
+    @Query("SELECT player_avatar_path FROM story_rooms WHERE player_avatar_path IS NOT NULL")
+    abstract suspend fun getPlayerAvatarPaths(): List<String>
+
     @Query("SELECT character_snapshot_json FROM session_participants")
     abstract suspend fun getAllParticipantSnapshots(): List<String>
 

@@ -36,13 +36,14 @@ class StoryPortraitStore(
 
     data class EncodedImage(val png: ByteArray, val width: Int, val height: Int, val hasAlpha: Boolean)
 
-    suspend fun importAsset(bytes: ByteArray): StoryPortraitAsset = publish { writeAsset(bytes) }
+    suspend fun importAsset(bytes: ByteArray, coverBytes: ByteArray? = null): StoryPortraitAsset =
+        publish { writeAsset(bytes, coverBytes) }
 
-    suspend fun importAssetFromFile(file: File): StoryPortraitAsset = publish {
+    suspend fun importAssetFromFile(file: File, coverBytes: ByteArray? = null): StoryPortraitAsset = publish {
         val path = file.toPath()
         require(Files.isRegularFile(path, NOFOLLOW_LINKS)) { "立绘输入不是普通文件" }
         require(Files.size(path) in 1..MAX_VIDEO_BYTES.toLong()) { "立绘文件超出大小限制" }
-        writeAsset(Files.newInputStream(path, NOFOLLOW_LINKS).use { readLimited(it, MAX_VIDEO_BYTES) })
+        writeAsset(Files.newInputStream(path, NOFOLLOW_LINKS).use { readLimited(it, MAX_VIDEO_BYTES) }, coverBytes)
     }
 
     private suspend fun <T> publish(block: () -> T): T {
@@ -50,18 +51,29 @@ class StoryPortraitStore(
         return withContext(NonCancellable) { withContext(Dispatchers.IO) { block() } }
     }
 
-    private fun writeAsset(bytes: ByteArray): StoryPortraitAsset {
+    private fun writeAsset(bytes: ByteArray, coverBytes: ByteArray?): StoryPortraitAsset {
         require(bytes.size in 1..MAX_VIDEO_BYTES) { "立绘文件超出大小限制" }
         val type = StoryPortraitContainer.detect(bytes)
         require(bytes.size <= limitForExtension(type.extension)) { "立绘文件超出大小限制" }
+        require(coverBytes == null || type.animation != null) { "自定义封面仅适用于动图" }
         val id = UUID.randomUUID().toString()
         if (type.video) return writeVideo(bytes, id, type.extension)
         val animated = type.animation
         if (animated != null) {
             validateDimensions(animated.width, animated.height)
+            val poster = coverBytes?.let {
+                require(it.size in 1..MAX_IMAGE_BYTES) { "动图封面大小无效" }
+                imageCodec.normalize(it, 1024).also { image -> validateEncoded(image, 1024) }
+            }
             val file = write(id, type.extension, bytes)
-            return StoryPortraitAsset(file.toString(), StoryPortraitMediaKind.ANIMATED_IMAGE,
-                animated.hasAlpha, width = animated.width, height = animated.height)
+            try {
+                return StoryPortraitAsset(file.toString(), StoryPortraitMediaKind.ANIMATED_IMAGE,
+                    animated.hasAlpha, posterPath = poster?.let { write(id, "png", it.png).toString() },
+                    width = animated.width, height = animated.height)
+            } catch (error: Throwable) {
+                runCatching { Files.deleteIfExists(file) }.onFailure(error::addSuppressed)
+                throw error
+            }
         }
         val source = if (type.extension == "png") SillyTavernPngCodec.stripCardMetadata(bytes) else bytes
         val image = imageCodec.normalize(source, 2048)
@@ -101,6 +113,9 @@ class StoryPortraitStore(
             val poster = file.resolveSibling(file.fileName.toString().substringBeforeLast('.') + ".png")
             if (Files.exists(poster, NOFOLLOW_LINKS)) readImage(paths.requireFile(poster.toString()))
             else videoInspector.inspect(file.toFile()).posterPng
+        } else if (extension in setOf("gif", "webp")) {
+            val poster = file.resolveSibling(file.fileName.toString().substringBeforeLast('.') + ".png")
+            readImage(if (Files.exists(poster, NOFOLLOW_LINKS)) paths.requireFile(poster.toString()) else file)
         } else readImage(file)
         imageCodec.cropAvatar(bytes, centerXFraction, centerYFraction, cropScale)
     }

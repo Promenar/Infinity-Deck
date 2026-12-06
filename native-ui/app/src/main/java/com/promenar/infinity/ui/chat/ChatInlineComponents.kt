@@ -742,6 +742,13 @@ internal fun approvalToolTitle(name: String): String = when {
     name == "remote_mount_mkdir" -> stringResource(R.string.remote_mount_approval_title_mkdir)
     name == "remote_mount_rename" -> stringResource(R.string.remote_mount_approval_title_rename)
     name == "remote_mount_delete" -> stringResource(R.string.remote_mount_approval_title_delete)
+    name == "theater_query" -> stringResource(R.string.theater_tool_query)
+    name == "theater_character" -> stringResource(R.string.theater_tool_character)
+    name == "theater_persona" -> stringResource(R.string.theater_tool_persona)
+    name == "theater_lorebook" -> stringResource(R.string.theater_tool_lorebook)
+    name == "theater_room" -> stringResource(R.string.theater_tool_room)
+    name == "theater_media" -> stringResource(R.string.theater_tool_media)
+    name == "theater_admin" -> stringResource(R.string.theater_tool_admin)
     else -> toolFriendlyName(name)
 }
 

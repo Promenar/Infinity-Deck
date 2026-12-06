@@ -23,7 +23,7 @@ internal class AvatarSourceImage(
 /** 头像源图解码与输出。所有方法都会阻塞，调用方负责放到 IO 线程。 */
 internal object AvatarImageCodec {
 
-    fun load(resolver: ContentResolver, uri: Uri): AvatarSourceImage {
+    fun load(resolver: ContentResolver, uri: Uri, cropAspectRatio: Float = 1f): AvatarSourceImage {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open(resolver, uri).use { BitmapFactory.decodeStream(it, null, bounds) }
         val width = bounds.outWidth
@@ -47,7 +47,7 @@ internal object AvatarImageCodec {
             ?: throw IOException("无法解码图片")
         return AvatarSourceImage(
             uri = uri,
-            geometry = AvatarCropGeometry(width, height, AvatarOrientation.fromExif(exif)),
+            geometry = AvatarCropGeometry(width, height, AvatarOrientation.fromExif(exif), cropAspectRatio),
             preview = preview,
         )
     }
@@ -56,22 +56,36 @@ internal object AvatarImageCodec {
      * 按取景状态生成方形 JPEG 写入 [destination]。优先对裁剪区域做区域解码以保留原图细节，
      * 格式不支持区域解码时退回到显示位图。
      */
-    fun export(resolver: ContentResolver, source: AvatarSourceImage, state: AvatarCropState, destination: Uri) {
+    fun export(resolver: ContentResolver, source: AvatarSourceImage, state: AvatarCropState, destination: Uri) =
+        exportCropped(resolver, source, state, destination, AvatarCropGeometry.OUTPUT_SIZE,
+            AvatarCropGeometry.OUTPUT_SIZE, preserveAlphaPng = false)
+
+    fun hasAlpha(source: AvatarSourceImage): Boolean = source.preview.hasAlpha()
+
+    fun exportCropped(
+        resolver: ContentResolver,
+        source: AvatarSourceImage,
+        state: AvatarCropState,
+        destination: Uri,
+        outputWidth: Int,
+        outputHeight: Int,
+        preserveAlphaPng: Boolean,
+    ) {
+        require(outputWidth > 0 && outputHeight > 0) { "输出尺寸无效" }
         val geometry = source.geometry
-        val size = AvatarCropGeometry.OUTPUT_SIZE
         val region = geometry.sourceCropBounds(state)
-        val decoded = decodeRegion(resolver, source.uri, region)
+        val decoded = decodeRegion(resolver, source.uri, region, minOf(outputWidth, outputHeight))
         val (bitmap, transform) = if (decoded != null) {
-            decoded to geometry.regionTransform(state, region, decoded.width, decoded.height, size)
+            decoded to geometry.regionTransform(state, region, decoded.width, decoded.height, outputWidth.toFloat(), outputHeight)
         } else {
             val whole = AvatarPixelRect(0, 0, geometry.rawWidth, geometry.rawHeight)
-            source.preview to geometry.regionTransform(state, whole, source.preview.width, source.preview.height, size)
+            source.preview to geometry.regionTransform(state, whole, source.preview.width, source.preview.height, outputWidth.toFloat(), outputHeight)
         }
-        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val output = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         try {
             Canvas(output).apply {
                 // JPEG 没有透明通道，透明区域按白底输出，避免变成黑色。
-                drawColor(Color.WHITE)
+                if (!preserveAlphaPng) drawColor(Color.WHITE)
                 drawBitmap(
                     bitmap,
                     Matrix().apply { setValues(transform.toMatrixValues()) },
@@ -79,7 +93,8 @@ internal object AvatarImageCodec {
                 )
             }
             val written = resolver.openOutputStream(destination, "wt")?.use { stream ->
-                output.compress(Bitmap.CompressFormat.JPEG, AvatarCropGeometry.OUTPUT_JPEG_QUALITY, stream)
+                val format = if (preserveAlphaPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                output.compress(format, AvatarCropGeometry.OUTPUT_JPEG_QUALITY, stream)
             } ?: false
             if (!written) throw IOException("无法写入头像文件")
         } finally {
@@ -88,12 +103,14 @@ internal object AvatarImageCodec {
         }
     }
 
-    private fun decodeRegion(resolver: ContentResolver, uri: Uri, region: AvatarPixelRect): Bitmap? = runCatching {
+    private fun decodeRegion(
+        resolver: ContentResolver, uri: Uri, region: AvatarPixelRect, targetSide: Int,
+    ): Bitmap? = runCatching {
         open(resolver, uri).use { stream ->
             val decoder = BitmapRegionDecoder.newInstance(stream) ?: return@use null
             try {
                 val options = BitmapFactory.Options().apply {
-                    inSampleSize = AvatarSampling.forRegion(region.width, region.height)
+                    inSampleSize = AvatarSampling.forRegion(region.width, region.height, targetSide)
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
                 decoder.decodeRegion(Rect(region.left, region.top, region.right, region.bottom), options)

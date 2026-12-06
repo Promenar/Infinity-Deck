@@ -2,7 +2,14 @@ package com.promenar.infinity.ui.story
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +108,9 @@ import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.navigation.InfinityPageStack
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -163,120 +172,158 @@ internal fun TheaterInspectorPanel(
     }
     var editingSeatId by remember(snapshot.room.sessionId) { mutableStateOf<String?>(null) }
     val editingSeat = editingSeatId?.let { id -> activeCast.firstOrNull { it.id == id } }
+    val animationsEnabled = rememberAnimationsEnabled()
+    val inspectorPages = remember(editingSeat?.id) {
+        if (editingSeat != null) {
+            listOf(TheaterInspectorPanePage.Tabs, TheaterInspectorPanePage.SeatEditor(editingSeat.id))
+        } else {
+            listOf(TheaterInspectorPanePage.Tabs)
+        }
+    }
 
-    if (editingSeat != null) {
-        TheaterInPaneSeatEditor(
-            seat = editingSeat,
-            roomModelId = snapshot.session.modelId,
-            theaterDefaultModels = theaterDefaultModels,
-            providerModels = providerModels,
-            presentCount = activeCast.count { it.presence == "PRESENT" },
-            isDirectorView = isDirectorView,
-            canWriteBackToLibrary = editingSeat.characterCardId != null &&
-                libraryCharacters.any { it.id == editingSeat.characterCardId },
-            palette = palette,
-            docked = docked,
-            onBack = { editingSeatId = null },
-            onSave = { patch, writeBack ->
-                onUpdateParticipantInRoom(editingSeat.id, patch, writeBack) {
-                    editingSeatId = null
+    InfinityPageStack(
+        pages = inspectorPages,
+        popped = if (inspectorPages.size > 1) inspectorPages.dropLast(1) else null,
+        onPop = { editingSeatId = null },
+        modifier = modifier,
+    ) { stack ->
+        when (val top = stack.last()) {
+            is TheaterInspectorPanePage.SeatEditor -> {
+                val targetSeat = activeCast.firstOrNull { it.id == top.seatId }
+                if (targetSeat != null) {
+                    TheaterInPaneSeatEditor(
+                        seat = targetSeat,
+                        roomModelId = snapshot.session.modelId,
+                        theaterDefaultModels = theaterDefaultModels,
+                        providerModels = providerModels,
+                        presentCount = activeCast.count { it.presence == "PRESENT" },
+                        isDirectorView = isDirectorView,
+                        canWriteBackToLibrary = targetSeat.characterCardId != null &&
+                            libraryCharacters.any { it.id == targetSeat.characterCardId },
+                        palette = palette,
+                        docked = docked,
+                        onBack = { editingSeatId = null },
+                        onSave = { patch, writeBack ->
+                            onUpdateParticipantInRoom(targetSeat.id, patch, writeBack) {
+                                editingSeatId = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
-            },
-            modifier = modifier,
-        )
-        return
-    }
+            }
+            TheaterInspectorPanePage.Tabs -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.chrome),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (docked) Modifier.heightIn(min = 64.dp) else Modifier)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = if (docked) 8.dp else 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InfinityFilterChip(
+                            selected = activeTab == TheaterInspectorTab.STATE,
+                            onClick = { onSelectTab(TheaterInspectorTab.STATE) },
+                            label = { Text(stringResource(R.string.theater_inspector_tab_state)) },
+                        )
+                        InfinityFilterChip(
+                            selected = activeTab == TheaterInspectorTab.CAST,
+                            onClick = { onSelectTab(TheaterInspectorTab.CAST) },
+                            label = { Text(stringResource(R.string.theater_inspector_tab_cast)) },
+                        )
+                        InfinityFilterChip(
+                            selected = activeTab == TheaterInspectorTab.GRAPH,
+                            onClick = { onSelectTab(TheaterInspectorTab.GRAPH) },
+                            leadingIcon = { Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                            label = { Text(stringResource(R.string.theater_inspector_tab_graph)) },
+                        )
+                        InfinityFilterChip(
+                            selected = activeTab == TheaterInspectorTab.SETTINGS,
+                            onClick = { onSelectTab(TheaterInspectorTab.SETTINGS) },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                            label = { Text(stringResource(R.string.theater_inspector_tab_settings)) },
+                        )
+                    }
+                    HorizontalDivider(color = palette.hairline)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.chrome),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (docked) Modifier.heightIn(min = 64.dp) else Modifier)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = if (docked) 8.dp else 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfinityFilterChip(
-                selected = activeTab == TheaterInspectorTab.STATE,
-                onClick = { onSelectTab(TheaterInspectorTab.STATE) },
-                label = { Text(stringResource(R.string.theater_inspector_tab_state)) },
-            )
-            InfinityFilterChip(
-                selected = activeTab == TheaterInspectorTab.CAST,
-                onClick = { onSelectTab(TheaterInspectorTab.CAST) },
-                label = { Text(stringResource(R.string.theater_inspector_tab_cast)) },
-            )
-            InfinityFilterChip(
-                selected = activeTab == TheaterInspectorTab.GRAPH,
-                onClick = { onSelectTab(TheaterInspectorTab.GRAPH) },
-                leadingIcon = { Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                label = { Text(stringResource(R.string.theater_inspector_tab_graph)) },
-            )
-            InfinityFilterChip(
-                selected = activeTab == TheaterInspectorTab.SETTINGS,
-                onClick = { onSelectTab(TheaterInspectorTab.SETTINGS) },
-                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                label = { Text(stringResource(R.string.theater_inspector_tab_settings)) },
-            )
-        }
-        HorizontalDivider(color = palette.hairline)
-
-        when (activeTab) {
-            TheaterInspectorTab.STATE -> TheaterStateBoardTab(
-                stateBoard = snapshot.stateBoard,
-                participants = activeCast,
-                isDirectorView = isDirectorView,
-                palette = palette,
-                onAddManualStateField = onAddManualStateField,
-                modifier = Modifier.weight(1f),
-            )
-            TheaterInspectorTab.CAST -> TheaterCastTab(
-                participants = activeCast,
-                hasStoryTurns = snapshot.hasStoryTurns,
-                roomModelId = snapshot.session.modelId,
-                theaterDefaultModels = theaterDefaultModels,
-                providerModels = providerModels,
-                libraryCharacters = libraryCharacters,
-                dailyAgents = dailyAgents,
-                palette = palette,
-                onEditSeat = { editingSeatId = it },
-                onTogglePresence = onTogglePresence,
-                onRemoveParticipant = onRemoveParticipant,
-                onAddCharacter = onAddCharacter,
-                onAddGuestAgent = onAddGuestAgent,
-                modifier = Modifier.weight(1f),
-            )
-            TheaterInspectorTab.GRAPH -> TheaterGraphTab(
-                graph = snapshot.graph,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-            )
-            TheaterInspectorTab.SETTINGS -> TheaterRoomSettingsTab(
-                snapshot = snapshot,
-                activeCast = activeCast,
-                isDirectorView = isDirectorView,
-                libraryPersonas = libraryPersonas,
-                libraryLorebooks = libraryLorebooks,
-                theaterDefaultModels = theaterDefaultModels,
-                providerModels = providerModels,
-                palette = palette,
-                onUpdateRoomModel = onUpdateRoomModel,
-                onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
-                onBindLorebook = onBindLorebook,
-                onUnbindLorebook = onUnbindLorebook,
-                onRefreshLorebook = onRefreshLorebook,
-                onSwitchPlayerPersona = onSwitchPlayerPersona,
-                onUpdatePlayerPersona = onUpdatePlayerPersona,
-                onUpdateRoomSettings = onUpdateRoomSettings,
-                modifier = Modifier.weight(1f),
-            )
+                    AnimatedContent(
+                        targetState = activeTab,
+                        transitionSpec = {
+                            if (animationsEnabled) {
+                                fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            }
+                        },
+                        label = "theater-inspector-tab",
+                        modifier = Modifier.weight(1f),
+                    ) { currentTab ->
+                        when (currentTab) {
+                            TheaterInspectorTab.STATE -> TheaterStateBoardTab(
+                                stateBoard = snapshot.stateBoard,
+                                participants = activeCast,
+                                isDirectorView = isDirectorView,
+                                palette = palette,
+                                onAddManualStateField = onAddManualStateField,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            TheaterInspectorTab.CAST -> TheaterCastTab(
+                                participants = activeCast,
+                                hasStoryTurns = snapshot.hasStoryTurns,
+                                roomModelId = snapshot.session.modelId,
+                                theaterDefaultModels = theaterDefaultModels,
+                                providerModels = providerModels,
+                                libraryCharacters = libraryCharacters,
+                                dailyAgents = dailyAgents,
+                                palette = palette,
+                                onEditSeat = { editingSeatId = it },
+                                onTogglePresence = onTogglePresence,
+                                onRemoveParticipant = onRemoveParticipant,
+                                onAddCharacter = onAddCharacter,
+                                onAddGuestAgent = onAddGuestAgent,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            TheaterInspectorTab.GRAPH -> TheaterGraphTab(
+                                graph = snapshot.graph,
+                                palette = palette,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            TheaterInspectorTab.SETTINGS -> TheaterRoomSettingsTab(
+                                snapshot = snapshot,
+                                activeCast = activeCast,
+                                isDirectorView = isDirectorView,
+                                libraryPersonas = libraryPersonas,
+                                libraryLorebooks = libraryLorebooks,
+                                theaterDefaultModels = theaterDefaultModels,
+                                providerModels = providerModels,
+                                palette = palette,
+                                onUpdateRoomModel = onUpdateRoomModel,
+                                onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                                onBindLorebook = onBindLorebook,
+                                onUnbindLorebook = onUnbindLorebook,
+                                onRefreshLorebook = onRefreshLorebook,
+                                onSwitchPlayerPersona = onSwitchPlayerPersona,
+                                onUpdatePlayerPersona = onUpdatePlayerPersona,
+                                onUpdateRoomSettings = onUpdateRoomSettings,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+private sealed interface TheaterInspectorPanePage {
+    data object Tabs : TheaterInspectorPanePage
+    data class SeatEditor(val seatId: String) : TheaterInspectorPanePage
 }
 
 @Composable
@@ -1115,22 +1162,16 @@ private fun TheaterInPaneSeatEditor(
     var secretNotes by remember(seat.id) { mutableStateOf(seat.secretNotes) }
     var writeBackToLibrary by remember(seat.id) { mutableStateOf(false) }
 
-    val pickPortraitLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            importingPortrait = true
-            runCatching {
-                importPortraitFromUri(context, app.storyCatalogRepository, uri)
-            }.onSuccess { imported ->
-                stagedPortraits += imported
-                portraitOverride = imported
-                portraitOverrideDirty = true
-            }.onFailure { err ->
-                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
-            }
-            importingPortrait = false
-        }
-    }
+    val portraitCropLauncher = rememberTheaterPortraitCropLauncher(
+        onImported = { imported ->
+            stagedPortraits += imported
+            portraitOverride = imported
+            portraitOverrideDirty = true
+        },
+        onError = { err ->
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+        },
+    )
 
     val discardStagedAndBack: () -> Unit = {
         val toClean = stagedPortraits.toList()
@@ -1388,7 +1429,7 @@ private fun TheaterInPaneSeatEditor(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         InfinityButton(
                             text = stringResource(R.string.theater_seat_portrait_swap),
-                            onClick = { pickPortraitLauncher.launch(THEATER_PORTRAIT_MIME_TYPES) },
+                            onClick = { portraitCropLauncher.launch() },
                             enabled = !importingPortrait,
                             variant = InfinityButtonVariant.AccentSurface,
                             size = InfinityButtonSize.Compact,

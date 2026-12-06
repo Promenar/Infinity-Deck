@@ -41,6 +41,11 @@ import com.promenar.infinity.data.repository.ToolExecutionLedger
 import com.promenar.infinity.data.local.db.SessionMountNormalizationCallback
 import com.promenar.infinity.data.local.db.LegacyDatabasePromoter
 import com.promenar.infinity.data.backup.BackupRuntime
+import com.promenar.infinity.data.story.agent.TheaterAgentService
+import com.promenar.infinity.data.story.agent.TheaterWorkspaceMedia
+import com.promenar.infinity.data.story.catalog.StoryAvatarStore
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.ui.chat.manager.skills.theaterTools
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
@@ -2330,6 +2335,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     )
                 },
             )
+            theaterTools(theaterAgentService).forEach(::register)
             register(ImageGenerationSkill(this@InfinityApplication, ProviderManager.getInstance(), workspaceMediaStore, workspaceMediaDownloader,
                 providerRequestRouter = providerRequestRouter, mediaResolver = workspaceMediaResolver, jobs = backgroundJobs,
                 productionPanelNudge = productionPanelNudge))
@@ -2585,6 +2591,14 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     }
     val storyRoomManager: StoryRoomManager by lazy { StoryRoomManager(database, storyCatalogRepository) }
     val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }
+    private val theaterAgentService by lazy {
+        TheaterAgentService(
+            database, storyCatalogRepository, storyRoomManager, storyAccessPolicy,
+            StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis),
+            StoryAvatarStore(File(filesDir, "avatars")),
+            TheaterWorkspaceMedia(this, workspaceMediaResolver, cacheDir),
+        )
+    }
     val storyRetrievalService: StoryRetrievalService by lazy { StoryRetrievalService(database) }
     val storyGraphService: StoryGraphService by lazy { StoryGraphService(database) }
     val storyTurnContextBuilder: StoryTurnContextBuilder by lazy {

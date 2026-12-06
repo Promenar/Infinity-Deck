@@ -25,12 +25,23 @@ class StoryRoomManager(
         require(draft.lorebookIds.distinct().size == draft.lorebookIds.size) { "房间世界书不能重复绑定" }
         val id = storyId()
         val now = clock()
-        val player = resolvePersona(draft.playerPersonaId)
+        val inline = draft.inlinePlayerPersona
+        catalog.validateAvatarPath(inline?.avatarPath)
+        val player = when {
+            inline == null -> resolvePersona(draft.playerPersonaId)
+            inline.saveToLibrary -> catalog.savePersona(PlayerPersonaEntity(
+                storyId(), inline.name, inline.avatarPath, inline.description, inline.secretNotes,
+                createdAt = now, updatedAt = now,
+            ))
+            else -> null
+        }
+        val playerSnapshot = inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
+            ?: player.toSnapshot()
         val participants = draft.participants.mapIndexed { index, actor -> participant(id, storyId(), index, actor, now) }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
         val room = StoryRoomEntity(
-            id, player?.id, player?.avatarPath,
-            storySnapshotJson.encodeToString(player.toSnapshot()),
+            id, player?.id, inline?.avatarPath ?: player?.avatarPath,
+            storySnapshotJson.encodeToString(playerSnapshot),
             draft.perspective.name, spoilerLocked = draft.spoilerLocked,
             schedulingMode = draft.scheduling.name, maxAutoReplies = draft.maxAutoReplies,
             allowBackstageActions = draft.allowBackstageActions, allowSelfStateWrite = draft.allowSelfStateWrite,
@@ -252,6 +263,25 @@ class StoryRoomManager(
         updated
     }
 
+    internal suspend fun updateDraftOpening(sessionId: String, opening: String): StoryRoomEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        val anchor = rooms.getMessages(sessionId).singleOrNull()
+        require(anchor?.storyAuthorKind == "NARRATOR" && anchor.id == room.activeHeadMessageId) {
+            "开场白只能在草稿房间修改"
+        }
+        val text = opening.takeIf(String::isNotBlank).orEmpty()
+        if (text == anchor.content) return@withTransaction room
+        val now = clock()
+        check(db.messageDao().update(anchor.copy(content = text)) == 1)
+        if (text.isBlank()) {
+            artifacts.deleteTurnCommit(sessionId, anchor.id)
+        } else if (artifacts.getTurnCommit(sessionId, anchor.id) == null) {
+            artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, sessionId, createdAt = now))
+        }
+        check(rooms.updateSessionSummary(sessionId, text.takeIf(String::isNotBlank), now) == 1)
+        savePolicyChange(room.copy(headRevision = Math.addExact(room.headRevision, 1)), now)
+    }
+
     suspend fun updateRoomModel(sessionId: String, modelId: String?): StoryRoomEntity = db.withTransaction {
         val room = requireRoom(sessionId)
         val now = clock()
@@ -363,10 +393,16 @@ class StoryRoomManager(
         sessionId: String, id: String, order: Int, actor: StoryParticipantDraft, now: Long,
     ): SessionParticipantEntity {
         require(actor.name.isNotBlank())
-        val card = actor.characterCardId?.let { catalog.getCharacter(it) }
-        val manifest = if (card == null) {
+        val existing = actor.characterCardId?.let { catalog.getCharacter(it) }
+        val manifest = if (existing == null) {
             actor.portraitManifest.also { catalog.validatePortraitPaths(it?.allPaths().orEmpty()) }
-        } else catalog.availablePortraits(card.portraitManifest())
+        } else catalog.availablePortraits(existing.portraitManifest())
+        val card = if (actor.saveToLibrary && actor.characterCardId == null) {
+            catalog.validateAvatarPath(actor.avatarPath)
+            catalog.saveCharacterRow(actor.toCharacterCard(now).let { row ->
+                if (manifest == null) row else row.withPortraitManifest(manifest)
+            })
+        } else existing
         val agentId = actor.sourceAgentId?.takeIf { db.agentDao().getById(it) != null }
         return SessionParticipantEntity(
             id, sessionId, actor.kind.name, card?.id, agentId, actor.name, actor.avatarPath,

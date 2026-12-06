@@ -43,6 +43,9 @@ internal class StoryRunStore(
         ).also { rooms.insertRun(it) }, true)
     }
 
+    /** 调用方在同一写事务内检查繁忙状态并修改房间。 */
+    suspend fun isRoomBusy(sessionId: String): Boolean = rooms.getActiveRuns().any { it.sessionId == sessionId }
+
     suspend fun recover() = db.withTransaction {
         rooms.getActiveRuns().forEach { rooms.updateRun(it.finished("CANCELLED")) }
     }

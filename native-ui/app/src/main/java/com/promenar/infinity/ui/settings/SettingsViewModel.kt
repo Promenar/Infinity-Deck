@@ -820,6 +820,13 @@ class SettingsViewModel(
             Triple("python_exec", R.string.skill_python_exec, R.string.skill_python_exec_desc),
             Triple("python_sandbox", R.string.skill_python_sandbox, R.string.skill_python_sandbox_desc),
             Triple("agent_task", R.string.skill_agent_task, R.string.skill_agent_task_desc),
+            Triple("theater_query", R.string.theater_tool_query, R.string.theater_tool_query_desc),
+            Triple("theater_character", R.string.theater_tool_character, R.string.theater_tool_character_desc),
+            Triple("theater_persona", R.string.theater_tool_persona, R.string.theater_tool_persona_desc),
+            Triple("theater_lorebook", R.string.theater_tool_lorebook, R.string.theater_tool_lorebook_desc),
+            Triple("theater_room", R.string.theater_tool_room, R.string.theater_tool_room_desc),
+            Triple("theater_media", R.string.theater_tool_media, R.string.theater_tool_media_desc),
+            Triple("theater_admin", R.string.theater_tool_admin, R.string.theater_tool_admin_desc),
         ).map { (id, nameRes, descRes) ->
             SkillInfo(id, app.getString(nameRes), app.getString(descRes), BuiltinToolPreferences.isEnabled(prefs, id))
         }

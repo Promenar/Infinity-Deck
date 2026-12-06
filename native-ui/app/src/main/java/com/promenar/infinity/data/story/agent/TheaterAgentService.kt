@@ -1,0 +1,374 @@
+package com.promenar.infinity.data.story.agent
+
+import androidx.room.withTransaction
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.lore.Lorebook
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.storage.*
+import com.promenar.infinity.ui.avatar.NormalizedCropRect
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+
+internal class TheaterAgentService(
+    private val db: InfinityDatabase,
+    private val catalog: StoryCatalogRepository,
+    private val manager: StoryRoomManager,
+    access: StoryAccessPolicy,
+    private val runs: StoryRunStore,
+    private val avatars: StoryAvatarStore,
+    private val workspace: TheaterWorkspaceMedia,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val rooms = db.storyRoomDao()
+    private val queries = TheaterAgentQueries(db, catalog, manager, access)
+
+    suspend fun execute(tool: String, arguments: JsonObject, sessionId: String): JsonObject {
+        val args = TheaterArgs(arguments)
+        val action = args.required("action")
+        return when (tool) {
+            "theater_query" -> if (action == "probe_workspace_media") {
+                workspace.stage(sessionId, args.required("workspace_path")) { _, _, probe -> probe.toJson() }
+            } else db.withTransaction { queries.execute(action, args) }
+            "theater_character" -> character(action, args)
+            "theater_persona" -> persona(action, args)
+            "theater_lorebook" -> lorebook(action, args)
+            "theater_room" -> room(action, args)
+            "theater_media" -> media(action, args, sessionId)
+            "theater_admin" -> admin(action, args)
+            else -> theaterFailure("未知剧场工具")
+        }
+    }
+
+    private suspend fun character(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+        val now = clock()
+        val previous = when (action) {
+            "create" -> CharacterCardEntity(storyId(), args.required("name"), createdAt = now, updatedAt = now)
+            "update" -> requireCharacter(args.required("character_id"))
+            else -> theaterFailure("不支持的角色操作")
+        }
+        if (action == "update" && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
+            requireUnlockedReferences(relatedRoomIds("character", previous.id))
+        }
+        val patch = args.participantPatch()
+        val card = previous.copy(
+            name = patch.displayName ?: previous.name,
+            descriptionShort = args.text("short_description") ?: previous.descriptionShort,
+            description = patch.description ?: previous.description,
+            personality = patch.personality ?: previous.personality,
+            scenario = patch.scenario ?: previous.scenario,
+            messageExamples = patch.messageExamples ?: previous.messageExamples,
+            postHistoryInstructions = patch.postHistoryInstructions ?: previous.postHistoryInstructions,
+            systemPrompt = patch.systemPrompt ?: previous.systemPrompt,
+            secretNotes = patch.secretNotes ?: previous.secretNotes,
+            firstMessage = args.text("first_message") ?: previous.firstMessage,
+            alternateGreetingsJson = args.strings("alternate_greetings")?.toStringJson() ?: previous.alternateGreetingsJson,
+            tagsJson = args.strings("tags")?.toStringJson() ?: previous.tagsJson,
+            modelId = if (patch.updateModelId) patch.modelId else previous.modelId,
+            samplingJson = args.obj("sampling")?.json?.toString() ?: previous.samplingJson,
+            speechModelId = if (patch.updateSpeechModelId) patch.speechModelId else previous.speechModelId,
+            voiceId = if (patch.updateVoiceId) patch.voiceId else previous.voiceId,
+        )
+        receipt(action, catalog.saveCharacterRow(card).id)
+    }
+
+    private suspend fun persona(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+        val now = clock()
+        val previous = when (action) {
+            "create" -> PlayerPersonaEntity(storyId(), args.required("name"), createdAt = now, updatedAt = now)
+            "update" -> catalog.getPersona(args.required("persona_id")) ?: theaterFailure("玩家人设不存在")
+            else -> theaterFailure("不支持的人设操作")
+        }
+        if (action == "update" && args.has("secret_notes")) requireUnlockedReferences(relatedRoomIds("persona", previous.id))
+        val persona = catalog.savePersona(previous.copy(
+            name = args.nonBlank("name") ?: previous.name,
+            description = args.text("description") ?: previous.description,
+            secretNotes = args.text("secret_notes") ?: previous.secretNotes,
+        ))
+        receipt(action, persona.id)
+    }
+
+    private suspend fun lorebook(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+        val previous = if (action == "create") null else {
+            catalog.getLorebook(args.required("lorebook_id")) ?: theaterFailure("世界书不存在")
+        }
+        val current = previous?.book ?: Lorebook(emptyList(), name = args.required("name"))
+        val changed = when (action) {
+            "create", "update" -> {
+                val entries = if (action == "create") args.loreEntries(required = false) else current.entries
+                current.copy(
+                    name = args.nonBlank("name") ?: current.name,
+                    description = args.text("description") ?: current.description,
+                    scanDepth = args.integer("scan_depth") ?: current.scanDepth,
+                    entries = entries,
+                )
+            }
+            "upsert_entries" -> {
+                val entries = args.loreEntries()
+                val existing = current.entries.associateBy { it.id }
+                val hasPrivate = entries.any { it.visibleRoles != null || existing[it.id]?.visibleRoles != null }
+                if (hasPrivate) requireUnlockedReferences(relatedRoomIds("lorebook", requireNotNull(previous).id))
+                val protectedEntries = entries.map { entry ->
+                    val old = existing[entry.id]
+                    if (old?.visibleRoles != null && entry.visibleRoles == null) entry.copy(visibleRoles = old.visibleRoles)
+                    else entry
+                }
+                current.copy(entries = (existing + protectedEntries.associateBy { it.id }).values.toList())
+            }
+            "remove_entries" -> {
+                val ids = args.strings("entry_ids") ?: theaterFailure("缺少词条 ID")
+                if (current.entries.any { it.id in ids && it.visibleRoles != null }) {
+                    requireUnlockedReferences(relatedRoomIds("lorebook", requireNotNull(previous).id))
+                }
+                current.copy(entries = current.entries.filterNot { it.id in ids })
+            }
+            else -> theaterFailure("不支持的世界书操作")
+        }
+        receipt(action, catalog.saveLorebook(changed, previous?.id).id)
+    }
+
+    private suspend fun room(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+        if (action == "create") {
+            val inline = args.obj("inline_player")?.let {
+                StoryInlinePlayerDraft(it.required("name"), it.text("description").orEmpty(),
+                    it.text("secret_notes").orEmpty(), saveToLibrary = it.flag("save_to_library") ?: false)
+            }
+            val room = manager.createRoom(StoryRoomDraft(
+                title = args.required("title"),
+                participants = args.objects("participants").map { participant(it) },
+                playerPersonaId = args.nonBlank("persona_id"),
+                lorebookIds = args.strings("lorebook_ids").orEmpty(),
+                perspective = args.perspective() ?: StoryPerspective.PLAYER,
+                spoilerLocked = args.flag("spoiler_locked") ?: false,
+                scheduling = args.scheduling() ?: StoryScheduling.MANUAL,
+                maxAutoReplies = args.integer("max_auto_replies") ?: 3,
+                allowBackstageActions = args.flag("allow_backstage_actions") ?: false,
+                allowSelfStateWrite = args.flag("allow_self_state_write") ?: false,
+                opening = args.text("opening"),
+                modelId = args.nonBlank("model_id"),
+                inlinePlayerPersona = inline,
+            ))
+            return@withTransaction receipt(action, room.sessionId)
+        }
+        val id = args.required("room_id")
+        val room = writableRoom(id)
+        if (room.spoilerLocked || hasStartedStoryTurns(rooms.getMessages(id))) {
+            theaterFailure("房间已开演或启用防剧透锁，请使用 theater_admin 中适用的审批操作")
+        }
+        when (action) {
+            "update_draft" -> updateRoom(room, args, draft = true)
+            "add_participant" -> return@withTransaction receipt(action, manager.addParticipant(id,
+                participant(args.obj("participant") ?: theaterFailure("缺少演员参数"))).id)
+            "bind_lorebook" -> return@withTransaction receipt(action, catalog.bindLorebook(id, args.required("lorebook_id")).id)
+            else -> theaterFailure("不支持的房间操作")
+        }
+        receipt(action, id)
+    }
+
+    private suspend fun participant(args: TheaterArgs): StoryParticipantDraft {
+        val kind = args.enum("kind", StoryActorKind.entries) ?: StoryActorKind.CHARACTER
+        args.nonBlank("character_id")?.let { id ->
+            requireCharacter(id)
+            return catalog.buildCharacterParticipantSnapshot(id, kind)
+        }
+        val patch = args.participantPatch()
+        return StoryParticipantDraft(
+            name = args.required("name"), kind = kind, description = patch.description.orEmpty(),
+            personality = patch.personality.orEmpty(), scenario = patch.scenario.orEmpty(),
+            messageExamples = patch.messageExamples.orEmpty(), postHistoryInstructions = patch.postHistoryInstructions.orEmpty(),
+            prompt = patch.systemPrompt.orEmpty(), secretNotes = patch.secretNotes.orEmpty(), modelId = patch.modelId,
+            samplingJson = args.obj("sampling")?.json?.toString(), speechModelId = patch.speechModelId, voiceId = patch.voiceId,
+            saveToLibrary = args.flag("save_to_library") ?: false,
+        )
+    }
+
+    private suspend fun updateRoom(room: StoryRoomEntity, args: TheaterArgs, draft: Boolean) {
+        val id = room.sessionId
+        if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁")
+        if (room.spoilerLocked && (args.perspective() == StoryPerspective.DIRECTOR || args.has("persona_id", "opening"))) {
+            theaterFailure("防剧透锁定时不能修改房间保密设置")
+        }
+        if (!draft && args.has("opening")) theaterFailure("开场白只能在草稿房间修改")
+        args.nonBlank("title")?.let { db.sessionDao().updateTitle(id, it, clock()) }
+        manager.updateSettings(id, args.scheduling(), args.integer("max_auto_replies"),
+            args.flag("allow_backstage_actions"), args.flag("allow_self_state_write"))
+        if (args.has("model_id")) manager.updateRoomModel(id, args.nonBlank("model_id"))
+        if (args.has("persona_id")) manager.switchRoomPlayerPersona(id, args.nonBlank("persona_id"))
+        args.perspective()?.let { manager.setPerspective(id, it) }
+        if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
+        args.text("opening")?.let { manager.updateDraftOpening(id, it) }
+    }
+
+    private suspend fun admin(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {
+        val (id, count) = when (action) {
+            "delete_character", "delete_persona", "delete_lorebook" -> {
+                val kind = action.removePrefix("delete_")
+                val id = args.required("${kind}_id")
+                relatedRoomIds(kind, id).forEach { writableRoom(it) }
+                val count = when (kind) {
+                    "character" -> catalog.deleteCharacter(id)
+                    "persona" -> catalog.deletePersona(id)
+                    else -> catalog.deleteLorebook(id)
+                }
+                id to count
+            }
+            else -> {
+                val id = args.required("room_id")
+                val room = writableRoom(id)
+                val count = when (action) {
+                    "delete_room" -> manager.deleteRoom(id)
+                    "update_started_room" -> {
+                        updateRoom(room, args, draft = false)
+                        1
+                    }
+                    "update_room_participant" -> {
+                        if (room.spoilerLocked && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
+                            theaterFailure("防剧透锁定时不能修改演员保密字段")
+                        }
+                        manager.updateParticipant(id, args.required("participant_id"), args.participantPatch())
+                        1
+                    }
+                    "set_participant_presence" -> {
+                        if (room.spoilerLocked && args.has("note")) theaterFailure("防剧透锁定时不能修改演员备注")
+                        manager.setParticipantPresence(id, args.required("participant_id"),
+                            args.flag("present") ?: theaterFailure("缺少演员在场状态"), args.text("note").orEmpty())
+                        1
+                    }
+                    "unbind_lorebook" -> catalog.unbindLorebook(id, args.required("binding_id"))
+                    else -> theaterFailure("不支持的剧场管理操作")
+                }
+                id to count
+            }
+        }
+        receipt(action, id, count)
+    }
+
+    private suspend fun media(action: String, args: TheaterArgs, sessionId: String): JsonObject {
+        val roomTarget = action in setOf("bind_room_portrait_override", "clear_room_portrait_override")
+        val id = args.required(if (roomTarget) "room_id" else "character_id")
+        val participant = if (roomTarget) args.required("participant_id") else null
+        val mood = args.nonBlank("mood")?.let {
+            StoryMood.fromKey(if (it == "shy") StoryMood.NERVOUS.key else it) ?: theaterFailure("未知立绘情绪")
+        }
+
+        suspend fun update(asset: StoryPortraitAsset?) = catalog.changePortraitReferences {
+            if (participant != null) {
+                writableRoom(id)
+                manager.updateParticipant(id, participant, StoryParticipantPatch(
+                    roomPortraitOverride = asset, updateRoomPortraitOverride = true,
+                ))
+            } else {
+                requireCharacter(id)
+                if (mood == null) catalog.setCharacterDefaultPortrait(id, asset)
+                else catalog.setCharacterExpressionPortrait(id, mood, asset)
+            }
+        }
+
+        when (action) {
+            "clear_portrait", "clear_room_portrait_override" -> update(null)
+            "bind_avatar", "bind_portrait", "bind_room_portrait_override" -> {
+                val crop = args.crop()
+                workspace.stage(sessionId, args.required("workspace_path")) { file, bytes, probe ->
+                    if (action == "bind_avatar" && (probe.video || probe.animated)) theaterFailure("头像须使用静态图片")
+                    if (probe.video && crop != null) theaterFailure("工作区视频直绑须使用已经裁切的成片")
+                    if (probe.video && (probe.durationMs ?: 0L) !in 1L..20_000L) theaterFailure("循环立绘视频须在 20 秒以内")
+                    val image = if (probe.video || probe.animated) bytes
+                    else cropStoryImage(bytes, crop ?: NormalizedCropRect.FULL, 2048)
+                    withContext(NonCancellable) {
+                        if (action == "bind_avatar") bindAvatar(id, image)
+                        else {
+                            val cover = if (probe.animated && crop != null) cropStoryImage(bytes, crop, 1024) else null
+                            val asset = if (probe.video) catalog.importPortraitAssetFromFile(file)
+                            else catalog.importPortraitAssetWithCover(image, cover)
+                            try {
+                                update(asset)
+                            } finally {
+                                catalog.discardUnreferencedPortrait(asset)
+                            }
+                        }
+                    }
+                }
+            }
+            else -> theaterFailure("不支持的剧场媒体操作")
+        }
+        return receipt(action, participant ?: id)
+    }
+
+    private suspend fun bindAvatar(id: String, image: ByteArray) {
+        val next = avatars.saveImage(image)
+        val previous = try {
+            db.withTransaction {
+                val card = requireCharacter(id)
+                catalog.saveCharacterRow(card.copy(avatarPath = next))
+                card.avatarPath
+            }
+        } catch (failure: Exception) {
+            try {
+                avatars.discard(next)
+            } catch (cleanup: Exception) {
+                failure.addSuppressed(cleanup)
+            }
+            throw failure
+        }
+        if (previous != null) collectUnusedAvatar(previous)
+    }
+
+    private suspend fun collectUnusedAvatar(path: String) = db.withTransaction {
+        val identity = avatars.managedIdentity(path) ?: return@withTransaction
+        val retained = db.characterCardDao().getAll().mapNotNull { it.avatarPath } +
+            db.playerPersonaDao().getAll().mapNotNull { it.avatarPath } +
+            db.agentDao().getAll().mapNotNull { it.avatarPath } +
+            rooms.getParticipantAvatarPaths() + rooms.getPlayerAvatarPaths()
+        if (retained.none { it == path || avatars.managedIdentity(it) == identity }) {
+            // 提交后的回收失败时保留文件，并保持已发布的头像引用。
+            runCatching { avatars.discard(path) }
+        }
+    }
+
+    private suspend fun writableRoom(id: String): StoryRoomEntity {
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在")
+        if (runs.isRoomBusy(id)) theaterFailure("请先等待房内回合结束")
+        return room
+    }
+
+    private suspend fun requireCharacter(id: String): CharacterCardEntity =
+        catalog.getCharacter(id) ?: theaterFailure("剧场角色不存在")
+
+    private suspend fun requireUnlockedReferences(ids: List<String>) {
+        if (ids.any { rooms.getRoom(it)?.spoilerLocked == true }) theaterFailure("防剧透锁定时不能修改保密字段")
+    }
+
+    private suspend fun relatedRoomIds(kind: String, id: String): List<String> =
+        rooms.listTheaterSessions().map { it.id }.filter { roomId ->
+            when (kind) {
+                "character" -> rooms.getParticipants(roomId).any { it.characterCardId == id }
+                "persona" -> rooms.getRoom(roomId)?.sourcePlayerPersonaId == id
+                "lorebook" -> rooms.getLorebookBindings(roomId).any { it.sourceLorebookId == id }
+                else -> false
+            }
+        }
+}
+
+internal class TheaterToolException(message: String) : IllegalArgumentException(message)
+
+internal fun theaterFailure(message: String): Nothing = throw TheaterToolException(message)
+
+internal fun receipt(action: String, id: String, count: Int? = null) = buildJsonObject {
+    put("action", action)
+    put("id", id)
+    count?.let { put("affected", it) }
+}
+
+private fun List<String>.toStringJson(): String = JsonArray(map(::JsonPrimitive)).toString()
+
+private fun TheaterWorkspaceMedia.Probe.toJson() = buildJsonObject {
+    put("container", container)
+    put("width", width)
+    put("height", height)
+    put("duration_ms", durationMs)
+    put("has_alpha", hasAlpha)
+    put("size_bytes", sizeBytes)
+    put("kind", if (video) "video" else if (animated) "animated_image" else "image")
+}

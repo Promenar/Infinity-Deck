@@ -1,0 +1,152 @@
+package com.promenar.infinity.data.story.agent
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.promenar.infinity.data.story.catalog.*
+import java.nio.file.Files
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryTestRoom
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.domain.media.*
+import java.io.File
+import java.io.InputStream
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [33])
+class TheaterAgentServiceTest : StoryTestRoom() {
+    private val access get() = StoryAccessPolicy(db)
+    private val runs get() = StoryRunStore(db, access) { 1L }
+
+    private fun service(resolver: WorkspaceMediaResolver = resolver(null)) = TheaterAgentService(
+        db, catalog, manager, access, runs, StoryAvatarStore(File(assets.root, "avatars")),
+        TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root),
+    )
+
+    @Test fun `房间投影过滤秘密私聊暗骰和旁支并在锁定后隐藏全部历史`() = runBlocking<Unit> {
+        val service = service()
+        val created = service.execute("theater_room", json("""{
+            "action":"create","title":"荒野","opening":"公开开场",
+            "inline_player":{"name":"旅人","secret_notes":"密钥一","save_to_library":true},
+            "participants":[{"name":"向导","secret_notes":"密钥二","save_to_library":true}]
+        }"""), "普通会话")
+        val id = created.getValue("id").jsonPrimitive.content
+        val room = db.storyRoomDao().getRoom(id)!!
+        val root = room.activeHeadMessageId!!
+        val seat = manager.getCast(id).single()
+        val whisper = message(id, "隐秘私聊", root, "CHARACTER", seat.id, listOf(seat.id))
+        message(id, "隐藏分支", root, makeHead = false)
+        val tail = message(id, "公开对话", whisper.id)
+        db.storyArtifactDao().insertDiceRoll(StoryDiceRollEntity(
+            "dark", id, tail.id, "key", "CHARACTER", seat.id,
+            "{}", """{"value":"暗骰结果"}""", """["${seat.id}"]""", 1,
+        ))
+        val query = json("""{"action":"get_room","room_id":"$id","include_history":true}""")
+        val player = service.execute("theater_query", query, "普通会话").toString()
+        assertThat(player).contains("公开对话")
+        listOf("密钥一", "密钥二", "隐秘私聊", "暗骰结果", "隐藏分支").forEach { assertThat(player).doesNotContain(it) }
+        db.storyRoomDao().updateRoom(room.copy(
+            activeHeadMessageId = tail.id, perspectiveMode = "DIRECTOR", spoilerLocked = true, unlockedAt = 1L,
+        ))
+        val locked = service.execute("theater_query", query, "普通会话").toString()
+        assertThat(locked).contains("向导")
+        listOf("公开开场", "公开对话", "密钥一", "密钥二", "隐秘私聊").forEach { assertThat(locked).doesNotContain(it) }
+    }
+
+    @Test fun `活跃房间回合阻断编辑和删除`() = runBlocking<Unit> {
+        val room = room()
+        runs.acquire(room.sessionId, "lease", "PLAYER", null)
+        for ((tool, action) in listOf("theater_room" to "update_draft", "theater_admin" to "delete_room")) {
+            val result = runCatching { service().execute(tool,
+                json("""{"action":"$action","room_id":"${room.sessionId}","title":"更名"}"""), "普通会话") }
+            assertThat(result.exceptionOrNull()?.message).contains("等待房内回合结束")
+        }
+        assertThat(db.storyRoomDao().getRoom(room.sessionId)).isNotNull()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `工作区图片与视频以真实探测类型绑定并按所有引用回收`() = runBlocking<Unit> {
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        bitmap.setPixel(1, 1, Color.RED)
+        val png = try { bitmap.encodePng() } finally { bitmap.recycle() }
+        val source = File(assets.root.canonicalFile, "fake.extension").apply { writeBytes(png) }
+        val portraitDir = File(assets.root, "story_portraits")
+        val avatarDir = File(assets.root, "avatars")
+        val inspect: (File) -> StoryVideoMetadata = { StoryVideoMetadata(16, 16, 1000L) }
+        val portraits = StoryPortraitStore(portraitDir, { file ->
+            assertThat(file.readBytes().decodeToString()).contains("ftyp")
+            StoryPortraitStore.VideoInspection(16, 16, 1000, png)
+        })
+        val repo = StoryCatalogRepository(db, avatarDir, portraits)
+        val manager = StoryRoomManager(db, repo)
+        val resolver = resolver(source)
+        val tools = TheaterAgentService(db, repo, manager, access, runs, StoryAvatarStore(avatarDir),
+            TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext(), resolver, assets.root, inspect))
+        suspend fun run(tool: String, raw: String) = tools.execute("theater_$tool", json(raw), "当前会话")
+        val cardId = run("character", """{"action":"create","name":"向导"}""").getValue("id").jsonPrimitive.content
+        val probe = run("query", """{"action":"probe_workspace_media","workspace_path":"/media/source.bin"}""")
+        assertThat(probe.getValue("container").jsonPrimitive.content).isEqualTo("png")
+        assertThat(probe.getValue("has_alpha").jsonPrimitive.boolean).isTrue()
+        run("media", """{"action":"bind_avatar","character_id":"$cardId","workspace_path":"/media/source.bin"}""")
+        assertThat(File(repo.getCharacter(cardId)!!.avatarPath!!).isFile).isTrue()
+        run("media", """{"action":"bind_portrait","character_id":"$cardId","workspace_path":"/media/source.bin",
+            "crop":{"left":0,"top":0,"right":0.5,"bottom":1}}""")
+        val image = repo.getCharacter(cardId)!!.portraitManifest().default!!
+        assertThat(image.width).isEqualTo(4)
+        assertThat(image.hasAlpha).isTrue()
+        val roomId = run("room", """{"action":"create","title":"房间","participants":[{"character_id":"$cardId"}]}""")
+            .getValue("id").jsonPrimitive.content
+
+        source.writeBytes(byteArrayOf(0, 0, 0, 16) + "ftypisom1234".encodeToByteArray())
+        val pathCount = portraitDir.listFiles()!!.size
+        assertThat(runCatching {
+            run("media", """{"action":"bind_room_portrait_override","room_id":"$roomId",
+                "participant_id":"invalid","workspace_path":"/media/source.bin"}""")
+        }.isFailure).isTrue()
+        assertThat(portraitDir.listFiles()!!.size).isEqualTo(pathCount)
+        assertThat(repo.getCharacter(cardId)!!.portraitManifest().default).isEqualTo(image)
+
+        run("media", """{"action":"bind_portrait","character_id":"$cardId","workspace_path":"/media/source.bin"}""")
+        val video = repo.getCharacter(cardId)!!.portraitManifest().default!!
+        assertThat(video.mediaKind).isEqualTo(StoryPortraitMediaKind.LOOP_VIDEO)
+        assertThat(File(video.posterPath!!).isFile).isTrue()
+        assertThat(File(image.path).isFile).isTrue()
+        run("admin", """{"action":"delete_room","room_id":"$roomId"}""")
+        assertThat(File(image.path).exists()).isFalse()
+        run("media", """{"action":"clear_portrait","character_id":"$cardId"}""")
+        assertThat(File(video.path).exists()).isFalse()
+        assertThat(File(video.posterPath!!).exists()).isFalse()
+        assertThat(assets.root.listFiles()!!.filter { it.name.startsWith("theater-media-") }).isEmpty()
+    }
+
+    @Test fun `媒体虚拟路径拒绝宿主绝对路径穿越与符号链接`() = runBlocking<Unit> {
+        val target = File(assets.root, "target").apply { writeText("内容") }
+        val linked = Files.createSymbolicLink(File(assets.root.canonicalFile, "link").toPath(), target.toPath()).toFile()
+        val service = service(resolver(linked))
+        for (path in listOf("/data/local/tmp/hidden.png", "media/../hidden.png", "/media/link")) {
+            val args = buildJsonObject { put("action", "probe_workspace_media"); put("workspace_path", path) }
+            assertThat(runCatching { service.execute("theater_query", args, "普通会话") }.isFailure).isTrue()
+        }
+    }
+
+    private fun json(value: String) = Json.parseToJsonElement(value).jsonObject
+
+    private fun resolver(file: File?) = object : WorkspaceMediaResolver {
+        override suspend fun resolve(sessionId: String, path: String): MediaResolution =
+            if (file == null) MediaResolution.Unavailable(path, MediaUnavailableReason.NOT_FOUND)
+            else MediaResolution.Available(MediaRef(path, "application/octet-stream", MediaKind.FILE, file.length()), MediaSource.LocalFile(file))
+
+        override suspend fun open(resolution: MediaResolution.Available): InputStream =
+            (resolution.source as MediaSource.LocalFile).file.inputStream()
+    }
+}

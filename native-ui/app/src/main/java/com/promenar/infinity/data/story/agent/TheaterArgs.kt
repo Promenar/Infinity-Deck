@@ -1,0 +1,80 @@
+package com.promenar.infinity.data.story.agent
+
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.lore.LorebookCodec
+import com.promenar.infinity.data.story.lore.LorebookEntry
+import com.promenar.infinity.ui.avatar.NormalizedCropRect
+import kotlinx.serialization.json.*
+
+internal class TheaterArgs(val json: JsonObject) {
+    fun has(vararg keys: String): Boolean = keys.any { it in json }
+
+    fun text(key: String): String? = read(key) {
+        (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+    }
+
+    fun nonBlank(key: String): String? = text(key)?.trim()?.also {
+        if (it.isEmpty()) theaterFailure("参数 $key 不能为空")
+    }
+
+    fun required(key: String): String = nonBlank(key) ?: theaterFailure("缺少参数 $key")
+
+    fun flag(key: String): Boolean? = read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull }
+
+    fun integer(key: String): Int? = read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull }
+
+    fun obj(key: String): TheaterArgs? = read(key) { (it as? JsonObject)?.let(::TheaterArgs) }
+
+    fun strings(key: String): List<String>? = read(key) { value ->
+        (value as? JsonArray)?.map {
+            (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: theaterFailure("参数 $key 须为字符串数组")
+        }
+    }
+
+    fun objects(key: String): List<TheaterArgs> = read(key) { value ->
+        (value as? JsonArray)?.map {
+            (it as? JsonObject)?.let(::TheaterArgs) ?: theaterFailure("参数 $key 须为对象数组")
+        }
+    } ?: theaterFailure("缺少参数 $key")
+
+    fun <T : Enum<T>> enum(key: String, values: List<T>): T? = nonBlank(key)?.let { name ->
+        values.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: theaterFailure("参数 $key 的选项无效")
+    }
+
+    fun perspective(): StoryPerspective? = enum("perspective", StoryPerspective.entries)
+    fun scheduling(): StoryScheduling? = enum("scheduling", StoryScheduling.entries)
+
+    fun crop(): NormalizedCropRect? = obj("crop")?.let { crop ->
+        fun edge(key: String) = crop.read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.floatOrNull }
+            ?: theaterFailure("裁切框缺少坐标")
+        NormalizedCropRect(edge("left"), edge("top"), edge("right"), edge("bottom"))
+    }
+
+    fun loreEntries(required: Boolean = true): List<LorebookEntry> {
+        val entries = json["entries"]
+        if (!required && entries == null) return emptyList()
+        if (entries !is JsonArray || entries.isEmpty() && required) theaterFailure("需要世界书词条数组")
+        return LorebookCodec.decodeElement(entries).entries
+    }
+
+    fun participantPatch() = StoryParticipantPatch(
+        displayName = nonBlank("name"),
+        description = text("description"),
+        personality = text("personality"),
+        scenario = text("scenario"),
+        messageExamples = text("message_examples"),
+        postHistoryInstructions = text("post_history_instructions"),
+        systemPrompt = text("system_prompt"),
+        secretNotes = text("secret_notes"),
+        modelId = nonBlank("model_id"), updateModelId = has("model_id"),
+        speechModelId = nonBlank("speech_model_id"), updateSpeechModelId = has("speech_model_id"),
+        voiceId = nonBlank("voice_id"), updateVoiceId = has("voice_id"),
+    )
+
+    private fun <T> read(key: String, parse: (JsonElement) -> T?): T? {
+        val value = json[key]?.takeUnless { it == JsonNull } ?: return null
+        return parse(value) ?: theaterFailure("参数 $key 的类型无效")
+    }
+}

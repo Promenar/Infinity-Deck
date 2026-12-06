@@ -201,7 +201,8 @@ class StoryBackupRestoreTest {
     @Test
     fun `立绘与海报在加密流式和全量包中匿名去重并恢复到新目录`() = withFixture {
         seedTheater()
-        val (still, animation, video) = seedPortraits()
+        val (still, animation, video) = seedPortraits(animatedCover = true)
+        val animationPosterBytes = Files.readAllBytes(Path.of(requireNotNull(animation.posterPath)))
         val stillBytes = Files.readAllBytes(Path.of(still.path))
         val animationBytes = Files.readAllBytes(Path.of(animation.path))
         val videoBytes = Files.readAllBytes(Path.of(video.path))
@@ -209,14 +210,14 @@ class StoryBackupRestoreTest {
         val posterBytes = Files.readAllBytes(Path.of(videoPoster))
         val streaming = export()
         val fullSnapshot = source.snapshot(BackupContent.entries.toSet())
-        assertThat(fullSnapshot.portraits).hasSize(4)
+        assertThat(fullSnapshot.portraits).hasSize(5)
         val full = try { codec.encode(fullSnapshot, options) } finally { fullSnapshot.wipe() }
         for ((index, archive) in listOf(streaming, full).withIndex()) {
             val destination = root.resolve("new-story-portraits-$index")
             val restore = sourceFor(destination)
             preferences.snapshot = BackupPreferenceSnapshot(emptyList(), emptySet())
             archive.useDecoded { backup ->
-                assertThat(backup.portraitBlobs()).hasSize(4)
+                assertThat(backup.portraitBlobs()).hasSize(5)
                 assertThat(backup.manifest.skipped.count { it.reason == BackupSkippedItem.REASON_PORTRAIT_DANGLING })
                     .isEqualTo(1)
                 val rawCardRows = if (index == 0) {
@@ -242,6 +243,7 @@ class StoryBackupRestoreTest {
             listOf(
                 manifest.default!!.path to stillBytes,
                 manifest.expressions.getValue("happy").path to animationBytes,
+                manifest.expressions.getValue("happy").posterPath!! to animationPosterBytes,
                 clip.path to videoBytes,
                 clip.posterPath!! to posterBytes,
             ).forEach { (raw, bytes) ->
@@ -362,12 +364,12 @@ class StoryBackupRestoreTest {
         )
         private val sql get() = db.openHelper.writableDatabase
 
-        suspend fun seedPortraits(): Triple<StoryPortraitAsset, StoryPortraitAsset, StoryPortraitAsset> {
+        suspend fun seedPortraits(animatedCover: Boolean = false): Triple<StoryPortraitAsset, StoryPortraitAsset, StoryPortraitAsset> {
             val store = StoryPortraitStore(portraitRoot.toFile(), StoryPortraitStore.VideoInspector {
                 StoryPortraitStore.VideoInspection(320, 180, 1200L, portraitPng())
             })
             val still = store.importAsset(portraitPng())
-            val gif = store.importAsset(portraitGif())
+            val gif = store.importAsset(portraitGif(), coverBytes = if (animatedCover) portraitPng() else null)
             val video = store.importAsset(byteArrayOf(0, 0, 0, 16) + "ftypisom".toByteArray() + ByteArray(4))
             val dangling = StoryPortraitAsset(portraitRoot.resolve("7875bd15-e3f4-475c-91b9-c6dbd6268367.png").toString())
             val manifest = StoryPortraitManifest(still, mapOf("happy" to gif, "serious" to video, "sad" to dangling))
