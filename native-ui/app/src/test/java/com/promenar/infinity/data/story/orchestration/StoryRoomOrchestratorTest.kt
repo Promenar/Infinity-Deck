@@ -26,8 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
@@ -66,7 +65,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     @Test fun gmPresenceCommitsAtomicallyAndItsBannerFollowsTheBranch() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("控场", listOf(
             actor("主持", true), actor("甲"), actor("乙").copy(secretNotes = "乙的隐藏设定"),
-        ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 2))
+        ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 2, allowBackstageActions = true))
         val id = room.sessionId
         val (gm, remaining, departing) = rooms.getParticipants(id)
         val note = "前往港城采购煤油"
@@ -489,9 +488,103 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
             .single { it.messageId == b1.id }.diceRolls.single().id)
     }
 
+    @Test fun gmJudgmentDropsTextAndReadOnlyToolsWithoutSideEffects() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true)),
+            scheduling = StoryScheduling.GM_LED, allowBackstageActions = true))
+        val id = room.sessionId
+        gateway.reply = { index, request ->
+            when (index) {
+                0 -> {
+                    val instruction = request.messages.first().content
+                    listOf("对玩家不可见", "secret=true", "state_define", "state_update", "40").forEach {
+                        assertTrue(instruction.contains(it))
+                    }
+                    tools(ProtocolToolCall("read", "state_get", """{"target":"shared"}"""))
+                }
+                1 -> finish("重复剧情")
+                else -> {
+                    assertFalse(request.messages.any { "重复剧情" in it.content })
+                    finish("公开叙事")
+                }
+            }
+        }
+        val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "继续")
+        assertEquals("COMPLETED", run.status)
+        assertEquals(3, gateway.requests.size)
+        assertEquals(2, run.committedSteps)
+        assertEquals(listOf("继续", "公开叙事"), rooms.getMessages(id).map { it.content }.filter(String::isNotBlank))
+        assertTrue(rooms.getMessages(id).all { it.visibleToJson == null })
+    }
+
+    @Test fun gmDoesNotRunJudgmentForInjectedNarrationEvenWhenBackstageIsEnabled() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true)),
+            scheduling = StoryScheduling.GM_LED, allowBackstageActions = true))
+        gateway.reply = { _, request ->
+            assertTrue("公开叙事阶段" in request.messages.first().content)
+            finish("公开回应")
+        }
+        val run = StoryRoomOrchestrator(db, gateway).injectNarration(room.sessionId, "旁白", triggerRelay = true)
+        assertEquals("COMPLETED", run.status)
+        assertEquals(1, gateway.requests.size)
+        assertEquals(2, run.committedSteps)
+    }
+
+    @Test fun statePromptWithoutVersionsProvidesEmptyCardsOnlyWhenToolsAreAvailable() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("在场"), actor("暂离"), actor("退役")))
+        val id = room.sessionId
+        val (present, absent, retired) = rooms.getParticipants(id)
+        manager.setParticipantPresence(id, absent.id, false)
+        manager.removeParticipant(id, retired.id)
+        db.openHelper.writableDatabase.execSQL("DELETE FROM story_state_board_versions WHERE session_id = ?", arrayOf(id))
+        val reader = StoryReader.Character(present.id)
+        val scope = StoryAccessPolicy(db).openScope(id, reader, reader)
+        val projection = StoryStateProjection(db)
+        assertEquals("", projection.format(scope, toolsAvailable = false))
+        val prompt = projection.format(scope, toolsAvailable = true)
+        listOf("state_define", "state_update", "state_get", "【状态卡】", "cards[].id").forEach {
+            assertTrue(prompt.contains(it))
+        }
+        val board = Json.parseToJsonElement(prompt.lineSequence().single { it.startsWith("{") }).jsonObject
+        assertTrue(board.getValue("shared").jsonObject.getValue("fields").jsonArray.isEmpty())
+        val card = board.getValue("cards").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive(present.id), card["id"])
+        assertEquals(card["id"], card["ownerId"])
+        assertEquals(JsonPrimitive("在场"), card.getValue("state").jsonObject["title"])
+        assertTrue(card.getValue("state").jsonObject.getValue("fields").jsonArray.isEmpty())
+    }
+
+    @Test fun timelineBranchAlternativesAreSortedAndRedactedForEachViewer() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("分支", listOf(actor("主持", true)),
+            perspective = StoryPerspective.DIRECTOR, opening = "开场"))
+        val id = room.sessionId
+        val gm = rooms.getParticipants(id).single()
+        val head = message(id, "当前", room.activeHeadMessageId, "GM", gm.id)
+        fun alternative(key: String, time: Long, body: String = key, audience: String? = null) =
+            head.copy(id = key, createdAt = time, content = body, visibleToJson = audience)
+        val first = alternative("z-old", 0)
+        val tied = alternative(head.id + "-after", 1)
+        val newer = alternative("a-new", 2)
+        val secret = alternative("secret", 3, audience = """["GM"]""")
+        listOf(newer, tied, secret, first, alternative("blank", 0, " ")).forEach { rooms.insertMessage(it) }
+        val snapshots = StoryRoomSnapshotService(db)
+        val public = listOf(first.id, head.id, tied.id, newer.id)
+        for ((reader, expected) in listOf(StoryReader.Player to public, StoryReader.Director to public + secret.id)) {
+            val lines = snapshots.observeRoomSnapshot(id, reader).first()!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+            val current = lines.last()
+            assertEquals(expected, current.orderedBranchMessageIds)
+            assertEquals(1, current.branchIndex)
+            assertEquals(expected.size, current.branchCount)
+            assertEquals(expected.filterNot { it == head.id }, current.siblingMessageIds)
+            assertEquals(listOf(lines.first().messageId), lines.first().orderedBranchMessageIds)
+            assertEquals(0, lines.first().branchIndex)
+            assertEquals(1, lines.first().branchCount)
+        }
+    }
+
     @Test fun gmJudgmentAndFailedPrivatePlanStayIsolatedWhileExplicitPrivateChatWorks() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("控场", listOf(actor("主持", true), actor("甲")),
-            scheduling = StoryScheduling.GM_LED, perspective = StoryPerspective.DIRECTOR, opening = "开场"))
+            scheduling = StoryScheduling.GM_LED, perspective = StoryPerspective.DIRECTOR, opening = "开场",
+            allowBackstageActions = true))
         val id = room.sessionId
         val npc = rooms.getParticipants(id).single { it.kind == "CHARACTER" }
         gateway.reply = { index, request ->
@@ -503,7 +596,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                     assertFalse(request.messages.joinToString { it.content }.contains("只给GM"))
                     emit(StoryLlmEvent.TextDelta("GM公开叙事"))
                     tools(ProtocolToolCall("plan", "propose_next_speakers",
-                        """{"steps":[{"participant_id":"${npc.id}","audience":"WHISPER","visible_to":["${npc.id}","GM"]}]}"""))
+                        """{"steps":[{"participant_id":"${npc.id}","audience":"WHISPER","visible_to":["GM"]}]}"""))
                 }
                 3 -> {
                     assertTrue(request.messages.last().content.contains("接力计划被拒绝"))
@@ -550,17 +643,17 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val cast = rooms.getParticipants(id).filter { it.kind == "CHARACTER" }
         gateway.reply = { index, _ ->
             when (index) {
-                0 -> emit(StoryLlmEvent.Completed)
-                1 -> tools(ProtocolToolCall("plan", "propose_next_speakers",
+                0 -> tools(ProtocolToolCall("plan", "propose_next_speakers",
                     """{"steps":[{"participant_id":"${cast[1].id}","audience":"PUBLIC"},{"participant_id":"${cast[0].id}","audience":"PUBLIC"}]}"""))
-                2 -> finish("控场叙事")
-                3 -> finish("乙先发言")
+                1 -> finish("控场叙事")
+                2 -> finish("乙先发言")
                 else -> finish("甲接力")
             }
         }
         val orchestrator = StoryRoomOrchestrator(db, gateway)
         val run = orchestrator.sendPlayerMessage(id, "走起")
         val commits = artifacts.getRunCommits(id, run.id)
+        assertEquals(4, gateway.requests.size)
         assertEquals(listOf("控场叙事", "乙先发言", "甲接力"),
             commits.drop(1).map { rooms.getMessage(id, it.messageId)!!.content })
         val revision = rooms.getRoom(id)!!.policyRevision

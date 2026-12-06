@@ -62,6 +62,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -966,24 +968,33 @@ private fun TheaterCharactersListPane(
                                         )
                                     }
                                 }
-                                val summary = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }
-                                if (summary.isNotBlank()) {
-                                    Text(
-                                        text = summary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (badges.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        badges.forEach { badge ->
-                                            TheaterTagBadge(text = badge, accent = scheme.onSurfaceVariant)
-                                        }
+                                val summary = card.descriptionShort
+                                    .ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }
+                                    .ifBlank { stringResource(R.string.theater_character_no_desc) }
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (badges.isNotEmpty()) {
+                                        TheaterSingleLineBadgeRow(
+                                            badges = badges,
+                                            accent = scheme.onSurfaceVariant,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    } else {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_badge_npc),
+                                            accent = scheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
@@ -1105,15 +1116,13 @@ private fun TheaterSetupListPane(
                                         TheaterTagBadge(text = stringResource(R.string.theater_badge_default), accent = scheme.primary)
                                     }
                                 }
-                                if (persona.description.isNotBlank()) {
-                                    Text(
-                                        text = persona.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Text(
+                                    text = persona.description.ifBlank { stringResource(R.string.theater_persona_no_desc) },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Icon(
                                 Icons.Rounded.ChevronRight,
@@ -1164,7 +1173,7 @@ private fun TheaterSetupListPane(
                                 tint = if (book.semanticEnabled) domain.success else scheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = book.name,
                                     style = MaterialTheme.typography.titleSmall,
@@ -1173,21 +1182,27 @@ private fun TheaterSetupListPane(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val boundCount = lorebookRoomCounts[book.id] ?: 0
-                                val metaSegments = buildList {
-                                    add(
-                                        book.description.ifBlank {
-                                            stringResource(R.string.theater_lorebook_meta, book.scanDepth)
-                                        },
-                                    )
-                                    if (boundCount > 0) {
-                                        add(stringResource(R.string.theater_lorebook_bound_rooms_count, boundCount))
-                                    }
-                                }
-                                InfinityMetaLine(
-                                    segments = metaSegments,
+                                Text(
+                                    text = book.description.lineSequence().firstOrNull()?.takeIf(String::isNotBlank)
+                                        ?: stringResource(R.string.theater_lorebook_no_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val boundCount = lorebookRoomCounts[book.id] ?: 0
+                                val metaSegments = listOf(
+                                    stringResource(R.string.theater_lorebook_meta, book.scanDepth),
+                                    if (boundCount > 0) {
+                                        stringResource(R.string.theater_lorebook_bound_rooms_count, boundCount)
+                                    } else {
+                                        stringResource(R.string.theater_lorebook_unbound)
+                                    },
+                                )
+                                InfinityMetaLine(
+                                    segments = metaSegments,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
                                     maxLines = 1,
                                 )
                             }
@@ -1204,5 +1219,84 @@ private fun TheaterSetupListPane(
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+/**
+ * 按可用宽度实测的单行标签条：绝不横向裁切半个字，也不折行；
+ * 剩余标签自动收敛为 `+N` 徽章，保证同类列表项严格固定等高。
+ */
+@Composable
+private fun TheaterSingleLineBadgeRow(
+    badges: List<String>,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val gapPx = 5.dp
+    SubcomposeLayout(modifier = modifier) { constraints ->
+        val maxWidth = constraints.maxWidth
+        val spacing = gapPx.roundToPx()
+        val itemConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val measured = badges.mapIndexed { idx, label ->
+            subcompose("badge-$idx") {
+                TheaterTagBadge(text = label, accent = accent)
+            }.single().measure(itemConstraints)
+        }
+        val widths = measured.map { it.width }
+        var visibleCount = 0
+        var usedWidth = 0
+        var overflowPlaceable: androidx.compose.ui.layout.Placeable? = null
+
+        for (i in widths.indices) {
+            val remainingAfter = widths.size - (i + 1)
+            val gapBefore = if (visibleCount > 0) spacing else 0
+            val nextWidth = usedWidth + gapBefore + widths[i]
+            if (remainingAfter == 0) {
+                if (nextWidth <= maxWidth || visibleCount == 0) {
+                    visibleCount = i + 1
+                    usedWidth = nextWidth
+                } else {
+                    val hidden = widths.size - visibleCount
+                    overflowPlaceable = subcompose("overflow-final-$hidden") {
+                        TheaterTagBadge(text = "+$hidden", accent = accent)
+                    }.single().measure(itemConstraints)
+                }
+            } else {
+                val overflowCandidate = subcompose("overflow-probe-$remainingAfter") {
+                    TheaterTagBadge(text = "+$remainingAfter", accent = accent)
+                }.single().measure(itemConstraints)
+                if (nextWidth + spacing + overflowCandidate.width <= maxWidth) {
+                    visibleCount = i + 1
+                    usedWidth = nextWidth
+                } else {
+                    val hidden = widths.size - visibleCount
+                    overflowPlaceable = subcompose("overflow-final-$hidden") {
+                        TheaterTagBadge(text = "+$hidden", accent = accent)
+                    }.single().measure(itemConstraints)
+                    break
+                }
+            }
+        }
+
+        val shown = measured.take(visibleCount)
+        val height = (shown + listOfNotNull(overflowPlaceable)).maxOfOrNull { it.height } ?: 0
+        val totalWidth = (shown.sumOf { it.width } +
+            (shown.size - 1).coerceAtLeast(0) * spacing +
+            (overflowPlaceable?.let { (if (shown.isNotEmpty()) spacing else 0) + it.width } ?: 0))
+            .coerceAtMost(maxWidth)
+
+        val layoutWidth = totalWidth.coerceAtLeast(constraints.minWidth)
+        layout(layoutWidth, height) {
+            var x = 0
+            shown.forEach { placeable ->
+                placeable.placeRelative(x, (height - placeable.height) / 2)
+                x += placeable.width + spacing
+            }
+            overflowPlaceable?.let { overflow ->
+                if (x + overflow.width <= maxWidth) {
+                    overflow.placeRelative(x, (height - overflow.height) / 2)
+                }
+            }
+        }
     }
 }

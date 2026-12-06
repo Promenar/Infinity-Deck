@@ -7,8 +7,11 @@ import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.state.StateBoard
+import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.state.StoryActorStateCard
+import com.promenar.infinity.data.story.state.StoryBoardPartition
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.*
 
@@ -63,9 +66,7 @@ class StoryRoomManager(
         )
         rooms.insertMessage(anchor)
         if (opening != null) artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, id, createdAt = now))
-        val initial = StoryStateBoardEnvelope(cards = participants.map {
-            StoryActorStateCard(id = it.id, ownerId = it.id, board = StateBoard(it.displayName, emptyList()))
-        })
+        val initial = buildInitialState(draft.initialState, participants, now)
         artifacts.insertStateVersion(StoryStateBoardVersionEntity(
             storyId(), id, anchor.id, "INITIAL", storySnapshotJson.encodeToString(initial), now,
         ))
@@ -280,6 +281,59 @@ class StoryRoomManager(
         }
         check(rooms.updateSessionSummary(sessionId, text.takeIf(String::isNotBlank), now) == 1)
         savePolicyChange(room.copy(headRevision = Math.addExact(room.headRevision, 1)), now)
+    }
+
+    internal suspend fun updateDraftInitialState(sessionId: String, draft: StoryInitialStateDraft): StoryRoomEntity =
+        db.withTransaction {
+            val room = requireRoom(sessionId)
+            require(!room.spoilerLocked && room.concludedAt == null) { "房间已锁定或结束，不能修改初始状态" }
+            val anchor = rooms.getMessages(sessionId).singleOrNull()
+            require(anchor?.storyAuthorKind == "NARRATOR" && anchor.parentMessageId == null &&
+                anchor.visibleToJson == null && anchor.id == room.activeHeadMessageId) {
+                "初始状态只能在草稿房间修改"
+            }
+            val previous = artifacts.getStateVersion(sessionId, anchor.id)
+            require(previous == null || previous.source == "INITIAL") { "初始锚点已有手动状态，不能覆盖" }
+            val now = clock()
+            val snapshotJson = storySnapshotJson.encodeToString(buildInitialState(draft, getCast(sessionId), now))
+            if (previous?.snapshotJson == snapshotJson) return@withTransaction room
+            if (previous == null) {
+                artifacts.insertStateVersion(StoryStateBoardVersionEntity(
+                    storyId(), sessionId, anchor.id, "INITIAL", snapshotJson, now,
+                ))
+            } else {
+                check(artifacts.updateStateVersion(previous.copy(snapshotJson = snapshotJson)) == 1)
+            }
+            savePolicyChange(room, now)
+        }
+
+    private fun buildInitialState(
+        draft: StoryInitialStateDraft?,
+        participants: List<SessionParticipantEntity>,
+        now: Long,
+    ): StoryStateBoardEnvelope {
+        val sharedTitle = draft?.sharedTitle ?: "公共状态"
+        require(sharedTitle.isNotBlank() && sharedTitle.length <= StateBoardEngine.MAX_TITLE) { "公共状态板标题无效" }
+        fun define(title: String, fields: List<StateField>) =
+            if (fields.isEmpty()) StateBoard(title, fields) else StateBoardEngine.define(null, title, fields, now)
+
+        val fieldsByActor = mutableMapOf<String, List<StateField>>()
+        for (card in draft?.cards.orEmpty()) {
+            val name = card.actorName
+            val index = card.participantIndex
+            require((name == null) != (index == null)) { "角色状态卡须指定一个演员名称或席位索引" }
+            val actor = if (index != null) participants.getOrNull(index)
+            else participants.singleOrNull { it.displayName == name }
+            requireNotNull(actor) { "角色状态卡未匹配到唯一席位" }
+            require(fieldsByActor.put(actor.id, card.fields) == null) { "同一席位只能定义一张初始状态卡" }
+        }
+
+        return StoryStateBoardEnvelope(
+            shared = StoryBoardPartition(define(sharedTitle, draft?.sharedFields.orEmpty())),
+            cards = participants.map {
+                StoryActorStateCard(it.id, it.id, board = define(it.displayName, fieldsByActor[it.id].orEmpty()))
+            },
+        )
     }
 
     suspend fun updateRoomModel(sessionId: String, modelId: String?): StoryRoomEntity = db.withTransaction {

@@ -138,6 +138,8 @@ class StoryToolBridge(
             roll.dc?.let { put("dc", it) }
             roll.skillValue?.let { put("skill_value", it) }
             roll.success?.let { put("success", it) }
+            roll.rule?.let { put("rule", it) }
+            roll.comparison?.let { put("comparison", it) }
             roll.critical?.let { put("critical", it.name) }
             put("attempts", buildJsonArray {
                 roll.attempts.forEach { attempt -> add(buildJsonObject {
@@ -202,11 +204,16 @@ class StoryToolBridge(
             "state_update" -> args.allowOnly("target", "operations")
             "state_remove" -> args.allowOnly("target", "key")
         }
-        val target = args.requiredString("target").let {
-            if (it == "shared") StoryStateTarget.Shared
-            else StoryStateTarget.Card(it.also { id -> require(ctx.cast.any { seat -> seat.id == id }) })
-        }
         val board = buffer.board
+        val target = args.requiredString("target").let { id ->
+            if (id == "shared") StoryStateTarget.Shared else {
+                val owner = ctx.cast.firstOrNull { it.id == id }?.id
+                    ?: board.cards.singleOrNull { it.id == id && ctx.permits(StoryFieldAcl(it.visibility, it.visibleTo)) }?.ownerId
+                    ?: invalid()
+                require(ctx.cast.any { it.id == owner })
+                StoryStateTarget.Card(owner)
+            }
+        }
         val access = ctx.stateAccess
         val result = when (name) {
             "state_get" -> StoryStateBoardExecutor.get(
@@ -217,7 +224,10 @@ class StoryToolBridge(
                 Json.decodeFromJsonElement<List<StateField>>(args.required("fields")), clock(), visibleTo = ctx.audience,
             )
             "state_update" -> StoryStateBoardExecutor.update(
-                board, access, target, Json.decodeFromJsonElement<List<StateOperation>>(args.required("operations")),
+                board, access, target,
+                Json.decodeFromJsonElement<List<StateOperation>>(args.required("operations")).map {
+                    if (it.op == "add") it.copy(op = "increment") else it
+                },
                 clock(), visibleTo = ctx.audience,
             )
             else -> StoryStateBoardExecutor.remove(board, access, target, args.requiredString("key"), visibleTo = ctx.audience)
@@ -250,12 +260,38 @@ class StoryToolBridge(
     }
 
     private val commonTools = listOf(
-        tool("roll_dice", "执行骰式检定。暗骰只在 GM 独立判定时可用。",
-            """{"expression":{"type":"string"},"mode":{"enum":["normal","advantage","disadvantage"]},"dc":{"type":"integer"},"skill_value":{"type":"integer"},"secret":{"type":"boolean"}}""", "expression"),
+        tool("roll_dice", "执行骰式检定。dc 和 skill_value 互斥。暗骰只在 GM 独立判定时可用。",
+            """{
+                "expression":{"type":"string","description":"骰式，可含加减，如 1d20+3 或 1d100。"},
+                "mode":{"type":"string","enum":["normal","advantage","disadvantage"],"description":"通常、优势或劣势，默认通常。"},
+                "dc":{"type":"integer","description":"D20 风格难度值。total >= dc 时成功，与 skill_value 互斥。"},
+                "skill_value":{"type":"integer","description":"CoC／1d100 风格技能值。total <= skill_value 时成功，与 dc 互斥。"},
+                "secret":{"type":"boolean","description":"为 true 时仅 GM 可见，默认 false。"}
+            }""", "expression"),
         tool("state_get", "读取当前阶段允许访问的状态字段。target 为 shared 或角色席位 ID。",
             """{"target":{"type":"string"},"key":{"type":"string"},"field_id":{"type":"string"}}""", "target"),
-        tool("state_define", "在指定状态板定义字段。", """{"target":{"type":"string"},"title":{"type":"string"},"fields":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string"},"value":{},"unit":{"type":"string"}},"required":["key","label","type"],"additionalProperties":false}}}""", "target", "title", "fields"),
-        tool("state_update", "按状态字段 ID 或键更新状态。", """{"target":{"type":"string"},"operations":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"op":{"type":"string"},"value":{}},"required":["key","op"],"additionalProperties":false}}}""", "target", "operations"),
+        tool("state_define", "在公共状态板或角色状态卡中首次定义字段。",
+            """{
+                "target":{"type":"string","description":"公共状态板填写 shared，角色卡填写席位 participant_id 或当前状态卡 ID。"},
+                "title":{"type":"string"},
+                "fields":{"type":"array","items":{"type":"object","properties":{
+                    "key":{"type":"string","description":"以小写字母开头，使用小写字母、数字和下划线标识字段。"},
+                    "label":{"type":"string"},
+                    "type":{"type":"string","enum":["text","number","meter","list"]},
+                    "value":{"description":"text 为字符串，number 为数值，meter 为含数值 current 和 max 的对象，list 为字符串数组。"},
+                    "unit":{"type":"string"}
+                },"required":["key","label","type"],"additionalProperties":false}}
+            }""", "target", "title", "fields"),
+        tool("state_update", "按状态字段 ID 或键更新已有字段。",
+            """{
+                "target":{"type":"string","description":"公共状态板填写 shared，角色卡填写席位 participant_id 或当前状态卡 ID。"},
+                "operations":{"type":"array","items":{"type":"object","properties":{
+                    "key":{"type":"string","description":"已有字段的 ID 或键。"},
+                    "op":{"type":"string","enum":["set","add","append","remove"],
+                        "description":"set 赋值，add 用数值增减 number 或进度条当前值，append／remove 增删清单项。"},
+                    "value":{"description":"按字段类型和操作填写新值、数值增量或清单项。"}
+                },"required":["key","op"],"additionalProperties":false}}
+            }""", "target", "operations"),
         tool("state_remove", "删除指定状态字段。", """{"target":{"type":"string"},"key":{"type":"string"}}""", "target", "key"),
     )
     private val planTool = tool("propose_next_speakers", "安排 GM 发言后的角色接力。私聊须列出发言席位及所有授权主体。",

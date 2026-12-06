@@ -3,6 +3,7 @@ package com.promenar.infinity.ui.chat.manager.skills
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterToolException
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
@@ -30,17 +31,18 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。add_participant 传 participant，bind_lorebook 传 lorebook_id。",
+        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook"),
         roomFields + fields("lorebook_id", "opening") + mapOf(
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
+            "initial_state" to initialStateSchema(),
         )),
     TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
         "用当前会话 workspace_path 绑定角色头像、主立绘、情绪立绘或房间演员立绘。静态图可传归一化 crop；动图裁切用作封面。角色用 character_id，房间演员用 room_id 和 participant_id，省略 mood 指主立绘。",
         listOf("bind_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
         fields("workspace_path", "character_id", "room_id", "participant_id") + mapOf(
-            "mood" to enumSchema("neutral", "happy", "sad", "angry", "surprised", "shy", "serious"),
+            "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
             "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
                 "left", "top", "right", "bottom"),
         )),
@@ -129,6 +131,28 @@ private val roomFields = fields("room_id", "title", "persona_id", "model_id") + 
 private val participant = objectSchema(characterFields + fields("character_id") + mapOf(
     "kind" to enumSchema("CHARACTER", "GM"), "save_to_library" to boolean,
 ))
+
+private fun initialStateSchema(): JsonObject {
+    val stateField = objectSchema(fields("label", "unit") + mapOf(
+        "key" to described(string, "以小写字母开头，使用小写字母、数字和下划线。"),
+        "type" to enumSchema("text", "number", "meter", "list"),
+        "value" to described(JsonObject(emptyMap()),
+            "text 为字符串，number 为数值，meter 为 {current: 当前值, max: 上限}，list 为字符串数组。"),
+    ), "key", "label", "type")
+    val card = objectSchema(mapOf(
+        "actor_name" to described(string, "唯一匹配的演员名称，与 participant_index 二选一。"),
+        "participant_index" to described(integer, "按演员顺序从 0 开始的索引，与 actor_name 二选一。"),
+        "fields" to array(stateField),
+    ))
+    return objectSchema(mapOf(
+        "shared_title" to string,
+        "shared_fields" to array(stateField),
+        "cards" to array(card),
+    ))
+}
+
+private fun described(schema: JsonObject, description: String) =
+    JsonObject(schema + ("description" to JsonPrimitive(description)))
 
 private val loreEntry = objectSchema(fields("id", "name", "content", "position", "secondary_logic") + mapOf(
     "keys" to array(string), "secondary_keys" to array(string), "visible_roles" to array(string),

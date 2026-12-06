@@ -234,7 +234,9 @@ class StoryRoomOrchestrator(
             }
             if (mode == "GM_LED") {
                 val gm = presentGm(startCast) ?: return
-                if (fromPlayer) actorStep(gm.id, listOf("GM"), gmJudgment = true, relayMode = mode)
+                if (fromPlayer && start.room.allowBackstageActions) {
+                    actorStep(gm.id, listOf("GM"), gmJudgment = true, relayMode = mode)
+                }
                 val result = actorStep(gm.id, null, gmRelay = true, remaining = max - 1, relayMode = mode) ?: return
                 countReply()
                 for (step in result.plan) {
@@ -306,6 +308,7 @@ class StoryRoomOrchestrator(
                 val actor = cast.find { it.id == actorId && it.isAvailable() } ?: return@withTransaction null
                 val speaker = actor.reader()
                 val current = access.openScope(sessionId, speaker, speaker, audience)
+                if (gmJudgment && !current.room.allowBackstageActions) return@withTransaction null
                 if (relayMode != null && (current.room.schedulingMode != relayMode ||
                         state.value.completedAutoReplies >= current.room.maxAutoReplies)) return@withTransaction null
                 require(current.outputAudience == null || speaker.key in current.outputAudience) { "发言席位须在私聊受众中" }
@@ -319,7 +322,10 @@ class StoryRoomOrchestrator(
                 val details = contextBuilder.build(scope, StoryContextOptions(stateToolsAvailable = tools.isNotEmpty()))
                 val history = details.messages.map { ProtocolMessage(it.role, it.content) }
                 val instruction = when {
-                    gmJudgment -> "当前为仅 GM 可见的判定阶段。需要暗骰时调用 roll_dice；无需判定时结束本次生成。"
+                    gmJudgment -> "当前是仅 GM 可见的幕后判定阶段，对玩家不可见。禁止撰写公开剧情叙事正文。" +
+                        "仅在需要暗骰时调用 roll_dice（secret=true），或在维护仅 GM 可见的状态字段时调用 " +
+                        "state_define / state_update。无需暗骰或维护幕后状态时直接返回空文本。" +
+                        "工具执行完毕后返回空文本或不超过 40 字的幕后记录。"
                     gmRelay -> {
                         val candidates = JsonArray(effectiveCast.filter { it.kind == "CHARACTER" && it.isAvailable() }.map {
                             buildJsonObject {
@@ -365,7 +371,7 @@ class StoryRoomOrchestrator(
             val hasPresenceChanges = pending.presenceChanges.isNotEmpty()
             val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard ||
                 hasPresenceChanges || pending.expressionMood != null
-            if (gmJudgment && generated.text.isBlank() && !effects) return ActorResult(actor.id, emptyList())
+            if (gmJudgment && !effects) return ActorResult(actor.id, emptyList())
             val content = generated.text.ifBlank {
                 when {
                     gmJudgment -> "GM 私密判定"

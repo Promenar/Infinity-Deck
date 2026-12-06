@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
@@ -48,10 +49,10 @@ import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SdStorage
-import androidx.compose.material.icons.rounded.Start
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Work
@@ -631,7 +632,7 @@ internal fun LibraryAskField(
     )
 }
 
-/** 展开 / 还原按钮，外观与对话页会话顶栏的展开按钮一致：未展开“←|”，展开后“|→”。 */
+/** 展开 / 还原按钮，外观与对话页、剧场页顶栏统一：未展开为收起侧栏图标（MenuOpen），展开后为打开侧栏图标（Menu）。 */
 @Composable
 internal fun LibraryExpandButton(expanded: Boolean, onClick: () -> Unit) {
     InfinityIconButton(
@@ -639,10 +640,10 @@ internal fun LibraryExpandButton(expanded: Boolean, onClick: () -> Unit) {
         modifier = Modifier.size(InfinitySpacing.MinimumTouchTarget).testTag(LibraryTags.EXPAND),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Start,
+            imageVector = if (expanded) Icons.Rounded.Menu else Icons.AutoMirrored.Rounded.MenuOpen,
             contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp).graphicsLayer { scaleX = if (expanded) 1f else -1f },
+            modifier = Modifier.size(22.dp),
         )
     }
 }

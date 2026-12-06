@@ -340,7 +340,9 @@ internal fun ModelPanel(
 
         val filtered = remember(searchQuery, modelItems) {
             if (searchQuery.isBlank()) modelItems else modelItems.filter {
-                it.displayName.contains(searchQuery, true)
+                it.displayName.contains(searchQuery, true) ||
+                    it.remoteModelId.contains(searchQuery, true) ||
+                    it.providerName.contains(searchQuery, true)
             }
         }
 
@@ -348,7 +350,6 @@ internal fun ModelPanel(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag(UiTags.CHAT_MODEL_LIST),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(filtered, key = { _, it -> it.selectionId }) { index, model ->
                 val isSelected = model.selectionId == selectedModelId
@@ -360,6 +361,8 @@ internal fun ModelPanel(
                         .fillMaxWidth()
                         .testTag(UiTags.chatModelOption(model.selectionId)),
                     networkBadge = networkLights?.badgeFor(model),
+                    groupIndex = index,
+                    groupSize = filtered.size,
                 )
             }
         }

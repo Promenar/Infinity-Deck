@@ -5,14 +5,12 @@ import java.io.File
 import org.junit.Test
 
 /**
- * Task 7 RED — 锁定统一模型选择表面的 Material 3 视觉合同。
+ * 锁定全站统一模型选择表面与提供商模型管理行的视觉合同：
  *
- * 模型选择器必须使用共享紧凑行（品牌圆标 + 单行元信息，自绘 Row）、
- * secondaryContainer tonal 选中态、稳定 key、selected 语义和勾选尾标；
- * 共享 [ModelSelectionListItem]；最多两个能力摘要；
+ * 模型选择器必须使用共享三行定高行（38dp 品牌方格 + 名称 + 等宽 ID·提供商 + ModelCapabilityBadges 图标能力行）、
+ * secondaryContainer tonal 选中态、稳定 key、selected 语义与固定勾选尾标；
+ * 剧场模型选择器与资料库模型选择器共同消费 [ModelSelectionListItem]；
  * 禁止 InfinityGlassCard、硬编码能力色以及旧 UI 专用 ModelItem / ModelCapability。
- *
- * 见 docs/superpowers/specs/2026-07-20-nexara-md3-convergence-design.md §9。
  */
 class ModelPickerMaterialContractTest {
 
@@ -44,13 +42,15 @@ class ModelPickerMaterialContractTest {
     }
 
     @Test
-    fun `selection list item renders compact custom row with brand tile and meta line`() {
+    fun `selection list item renders provider-style fixed 3-line row with brand tile and capability badges`() {
         val source = commonSource("ModelSelectionListItem")
 
         assertThat(source).contains("fun ModelSelectionListItem(")
         assertThat(source).contains("ModelBrandTile(")
+        assertThat(source).contains("ModelCapabilityBadges(")
+        assertThat(source).contains("InfinityMonospace")
         assertThat(source).contains("MaterialTheme.typography.titleSmall")
-        assertThat(source).contains("MaterialTheme.typography.labelSmall")
+        assertThat(source).contains("MaterialTheme.typography.bodySmall")
         assertThat(source).contains("MaterialTheme.colorScheme")
         assertThat(source).doesNotContain("InfinityGlassCard(")
     }
@@ -72,10 +72,20 @@ class ModelPickerMaterialContractTest {
     }
 
     @Test
-    fun `selection list item caps capability summaries at two`() {
+    fun `selection list item uses BettboxListGroup dividers and capability icon badges`() {
         val source = commonSource("ModelSelectionListItem")
 
-        assertThat(source).contains(".take(2)")
+        assertThat(source).contains("bettboxListGroupItem(")
+        assertThat(source).contains("InfinityGroupDivider(")
+        assertThat(source).contains("SelectionCapabilityIconSpecs")
+    }
+
+    @Test
+    fun `theater model picker consumes shared ModelSelectionListItem`() {
+        val theaterUi = source("ui/story/TheaterUiPrimitives")
+
+        assertThat(theaterUi).contains("ModelSelectionListItem(")
+        assertThat(theaterUi).contains("ModelSelectionFollowDefaultRow(")
     }
 
     @Test

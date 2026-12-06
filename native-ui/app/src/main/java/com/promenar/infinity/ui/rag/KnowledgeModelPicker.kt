@@ -1,10 +1,5 @@
 package com.promenar.infinity.ui.rag
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,14 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.ui.common.ModelSelectionFollowDefaultRow
 import com.promenar.infinity.ui.common.ModelSelectionListItem
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
-import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.matchesModelPickerFilter
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
@@ -65,23 +58,23 @@ internal fun KnowledgeModelRow(
         popover = InfinityPopoverSpec(anchor),
     ) {
         val following = modelId.isNullOrBlank()
-        InfinitySettingsItem(
-            horizontalPadding = 0.dp,
+        val totalCount = candidates.size + 1
+        ModelSelectionFollowDefaultRow(
             title = stringResource(R.string.settings_ia_model_follow_fast),
             subtitle = stringResource(R.string.settings_ia_model_follow_fast_desc),
-            role = Role.RadioButton,
             selected = following,
             onClick = { onSelect(null); show = false },
             modifier = Modifier.testTag("${testTagPrefix}_follow"),
-            trailingContent = {
-                if (following) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
-            },
+            groupIndex = 0,
+            groupSize = totalCount,
         )
-        candidates.forEach { model ->
+        candidates.forEachIndexed { idx, model ->
             ModelSelectionListItem(
                 model = model,
                 selected = model.selectionId == modelId,
                 onClick = { onSelect(model.selectionId); show = false },
+                groupIndex = idx + 1,
+                groupSize = totalCount,
             )
         }
     }

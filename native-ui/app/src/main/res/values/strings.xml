@@ -2209,6 +2209,9 @@
     <string name="theater_portrait_mode_ambient">Ambient Canvas</string>
     <string name="theater_portrait_mode_ambient_short">Ambient</string>
     <string name="theater_portrait_mode_ambient_desc">Feathered full-bleed backdrop with one-tap clear view</string>
+    <string name="theater_portrait_mode_card_backdrop">Card Backdrop</string>
+    <string name="theater_portrait_mode_card_backdrop_short">Backdrop</string>
+    <string name="theater_portrait_mode_card_backdrop_desc">Smart upper-body portrait backdrop behind each message card</string>
     <string name="theater_portrait_mode_inline">Inline Portrait Cards</string>
     <string name="theater_portrait_mode_inline_short">Cards</string>
     <string name="theater_portrait_mode_inline_desc">Vertical 2:3 character cards alongside each turn</string>
@@ -2262,4 +2265,31 @@
     <string name="theater_seat_portrait_label_field">Outfit note (optional, e.g. Raincoat)</string>
     <string name="theater_seat_portrait_swap">Swap Portrait</string>
     <string name="theater_seat_portrait_restore">Restore Default</string>
+    <string name="theater_room_actions_header">Room Actions</string>
+    <string name="theater_composer_perspective_player">Player</string>
+    <string name="theater_composer_perspective_director">Director</string>
+    <string name="theater_composer_present_count">%1$d present</string>
+    <string name="theater_branch_prev_cd">Previous version</string>
+    <string name="theater_branch_next_cd">Next version</string>
+    <string name="theater_branch_counter">%1$d / %2$d</string>
+    <string name="theater_lorebook_no_desc">No description</string>
+    <string name="theater_lorebook_unbound">Not bound</string>
+    <string name="theater_character_no_desc">No bio yet</string>
+    <string name="theater_persona_no_desc">No description</string>
+    <string name="theater_state_owner_label">Target Card</string>
+    <string name="theater_state_type_label">Field Type</string>
+    <string name="theater_state_type_text">Text</string>
+    <string name="theater_state_type_number">Number</string>
+    <string name="theater_state_type_meter">Meter</string>
+    <string name="theater_state_type_list">List</string>
+    <string name="theater_state_field_name_label">Field Name</string>
+    <string name="theater_state_field_name_placeholder">e.g. Fog Density, Stamina, Clues</string>
+    <string name="theater_state_value_label">Value</string>
+    <string name="theater_state_list_value_label">Items</string>
+    <string name="theater_state_list_value_placeholder">Separate items with commas</string>
+    <string name="theater_state_meter_max_label">Max</string>
+    <string name="theater_state_secret_desc">Hidden automatically in Player perspective</string>
+    <string name="chat_step_theater_name">Theater</string>
+    <string name="chat_step_theater_running">Managing theater</string>
+    <plurals name="chat_step_theater_done"><item quantity="one">Updated theater</item><item quantity="other">Updated theater %d times</item></plurals>
 </resources>

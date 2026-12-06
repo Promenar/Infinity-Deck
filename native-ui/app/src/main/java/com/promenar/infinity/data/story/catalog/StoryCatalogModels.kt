@@ -2,9 +2,11 @@ package com.promenar.infinity.data.story.catalog
 
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.interop.ImportDiagnostics
 import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.storage.*
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -43,6 +45,20 @@ data class StoryInlinePlayerDraft(
     val saveToLibrary: Boolean = false,
 )
 
+@Serializable
+data class StoryInitialStateCardDraft(
+    @SerialName("actor_name") val actorName: String? = null,
+    @SerialName("participant_index") val participantIndex: Int? = null,
+    val fields: List<StateField> = emptyList(),
+)
+
+@Serializable
+data class StoryInitialStateDraft(
+    @SerialName("shared_title") val sharedTitle: String? = null,
+    @SerialName("shared_fields") val sharedFields: List<StateField> = emptyList(),
+    val cards: List<StoryInitialStateCardDraft> = emptyList(),
+)
+
 data class StoryRoomDraft(
     val title: String,
     val participants: List<StoryParticipantDraft>,
@@ -57,6 +73,7 @@ data class StoryRoomDraft(
     val opening: String? = null,
     val modelId: String? = null,
     val inlinePlayerPersona: StoryInlinePlayerDraft? = null,
+    val initialState: StoryInitialStateDraft? = null,
 ) {
     init {
         require(inlinePlayerPersona == null || (playerPersonaId == null && inlinePlayerPersona.name.isNotBlank())) {

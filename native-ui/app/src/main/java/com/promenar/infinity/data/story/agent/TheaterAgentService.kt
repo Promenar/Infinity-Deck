@@ -55,7 +55,7 @@ internal class TheaterAgentService(
         val patch = args.participantPatch()
         val card = previous.copy(
             name = patch.displayName ?: previous.name,
-            descriptionShort = args.text("short_description") ?: previous.descriptionShort,
+            descriptionShort = args.multiline("short_description") ?: previous.descriptionShort,
             description = patch.description ?: previous.description,
             personality = patch.personality ?: previous.personality,
             scenario = patch.scenario ?: previous.scenario,
@@ -63,8 +63,8 @@ internal class TheaterAgentService(
             postHistoryInstructions = patch.postHistoryInstructions ?: previous.postHistoryInstructions,
             systemPrompt = patch.systemPrompt ?: previous.systemPrompt,
             secretNotes = patch.secretNotes ?: previous.secretNotes,
-            firstMessage = args.text("first_message") ?: previous.firstMessage,
-            alternateGreetingsJson = args.strings("alternate_greetings")?.toStringJson() ?: previous.alternateGreetingsJson,
+            firstMessage = args.multiline("first_message") ?: previous.firstMessage,
+            alternateGreetingsJson = args.multilineList("alternate_greetings")?.toStringJson() ?: previous.alternateGreetingsJson,
             tagsJson = args.strings("tags")?.toStringJson() ?: previous.tagsJson,
             modelId = if (patch.updateModelId) patch.modelId else previous.modelId,
             samplingJson = args.obj("sampling")?.json?.toString() ?: previous.samplingJson,
@@ -84,8 +84,8 @@ internal class TheaterAgentService(
         if (action == "update" && args.has("secret_notes")) requireUnlockedReferences(relatedRoomIds("persona", previous.id))
         val persona = catalog.savePersona(previous.copy(
             name = args.nonBlank("name") ?: previous.name,
-            description = args.text("description") ?: previous.description,
-            secretNotes = args.text("secret_notes") ?: previous.secretNotes,
+            description = args.multiline("description") ?: previous.description,
+            secretNotes = args.multiline("secret_notes") ?: previous.secretNotes,
         ))
         receipt(action, persona.id)
     }
@@ -100,7 +100,7 @@ internal class TheaterAgentService(
                 val entries = if (action == "create") args.loreEntries(required = false) else current.entries
                 current.copy(
                     name = args.nonBlank("name") ?: current.name,
-                    description = args.text("description") ?: current.description,
+                    description = args.multiline("description") ?: current.description,
                     scanDepth = args.integer("scan_depth") ?: current.scanDepth,
                     entries = entries,
                 )
@@ -132,8 +132,8 @@ internal class TheaterAgentService(
     private suspend fun room(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
         if (action == "create") {
             val inline = args.obj("inline_player")?.let {
-                StoryInlinePlayerDraft(it.required("name"), it.text("description").orEmpty(),
-                    it.text("secret_notes").orEmpty(), saveToLibrary = it.flag("save_to_library") ?: false)
+                StoryInlinePlayerDraft(it.required("name"), it.multiline("description").orEmpty(),
+                    it.multiline("secret_notes").orEmpty(), saveToLibrary = it.flag("save_to_library") ?: false)
             }
             val room = manager.createRoom(StoryRoomDraft(
                 title = args.required("title"),
@@ -146,11 +146,15 @@ internal class TheaterAgentService(
                 maxAutoReplies = args.integer("max_auto_replies") ?: 3,
                 allowBackstageActions = args.flag("allow_backstage_actions") ?: false,
                 allowSelfStateWrite = args.flag("allow_self_state_write") ?: false,
-                opening = args.text("opening"),
+                opening = args.multiline("opening"),
                 modelId = args.nonBlank("model_id"),
                 inlinePlayerPersona = inline,
+                initialState = args.initialState(),
             ))
             return@withTransaction receipt(action, room.sessionId)
+        }
+        if (action != "update_draft" && args.has("initial_state")) {
+            theaterFailure("初始状态只能在创建或修改草稿时设置")
         }
         val id = args.required("room_id")
         val room = writableRoom(id)
@@ -197,8 +201,9 @@ internal class TheaterAgentService(
         if (args.has("model_id")) manager.updateRoomModel(id, args.nonBlank("model_id"))
         if (args.has("persona_id")) manager.switchRoomPlayerPersona(id, args.nonBlank("persona_id"))
         args.perspective()?.let { manager.setPerspective(id, it) }
+        args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
+        if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
-        args.text("opening")?.let { manager.updateDraftOpening(id, it) }
     }
 
     private suspend fun admin(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {

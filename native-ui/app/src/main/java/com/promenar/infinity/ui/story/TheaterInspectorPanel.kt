@@ -95,6 +95,7 @@ import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.roomPortraitOverride
 import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import kotlinx.coroutines.launch
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
@@ -662,82 +663,127 @@ private fun AddManualStateFieldDialog(
     onDismiss: () -> Unit,
     onConfirm: (ownerId: String?, key: String, label: String, type: String, rawValue: String, meterMax: Double?, secret: Boolean) -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     var ownerId by remember { mutableStateOf<String?>(null) }
-    var key by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("text") }
     var rawValue by remember { mutableStateOf("") }
     var maxValue by remember { mutableStateOf("100") }
     var secret by remember { mutableStateOf(false) }
 
+    val typeOptions = listOf(
+        "text" to R.string.theater_state_type_text,
+        "number" to R.string.theater_state_type_number,
+        "meter" to R.string.theater_state_type_meter,
+        "list" to R.string.theater_state_type_list,
+    )
+
     InfinityConfirmDialog(
         title = stringResource(R.string.theater_state_add_field),
         message = "",
         confirmText = stringResource(R.string.theater_action_save),
         onConfirm = {
-            if (key.isNotBlank() && label.isNotBlank()) {
-                onConfirm(ownerId, key, label, type, rawValue, maxValue.toDoubleOrNull(), secret)
+            val trimmedLabel = label.trim()
+            if (trimmedLabel.isNotEmpty()) {
+                val generatedKey = generateStateFieldKey(trimmedLabel)
+                onConfirm(ownerId, generatedKey, trimmedLabel, type, rawValue.trim(), maxValue.toDoubleOrNull(), secret)
             }
         },
         onCancel = onDismiss,
-        confirmEnabled = key.isNotBlank() && label.isNotBlank(),
+        confirmEnabled = label.isNotBlank(),
         content = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    InfinityFilterChip(
-                        selected = ownerId == null,
-                        onClick = { ownerId = null },
-                        label = { Text(stringResource(R.string.theater_state_filter_scene)) },
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.theater_state_owner_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
                     )
-                    participants.forEach { seat ->
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         InfinityFilterChip(
-                            selected = ownerId == seat.id,
-                            onClick = { ownerId = seat.id },
-                            label = { Text(seat.displayName, maxLines = 1) },
+                            selected = ownerId == null,
+                            onClick = { ownerId = null },
+                            label = { Text(stringResource(R.string.theater_state_filter_scene)) },
                         )
+                        participants.forEach { seat ->
+                            InfinityFilterChip(
+                                selected = ownerId == seat.id,
+                                onClick = { ownerId = seat.id },
+                                label = { Text(seat.displayName, maxLines = 1) },
+                            )
+                        }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("text", "number", "meter", "list").forEach { t ->
-                        InfinityFilterChip(
-                            selected = type == t,
-                            onClick = { type = t },
-                            label = { Text(t) },
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.theater_state_type_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        typeOptions.forEach { (keyType, labelRes) ->
+                            InfinityFilterChip(
+                                selected = type == keyType,
+                                onClick = { type = keyType },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
                     }
                 }
-                InfinityTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("Key (a-z)") },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 InfinityTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text(stringResource(R.string.theater_field_name)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                InfinityTextField(
-                    value = rawValue,
-                    onValueChange = { rawValue = it },
-                    label = { Text(if (type == "list") "A, B, C" else "Value") },
+                    label = { Text(stringResource(R.string.theater_state_field_name_label)) },
+                    placeholder = { Text(stringResource(R.string.theater_state_field_name_placeholder)) },
                     singleLine = true,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (type == "meter") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        InfinityTextField(
+                            value = rawValue,
+                            onValueChange = { rawValue = it },
+                            label = { Text(stringResource(R.string.theater_state_value_label)) },
+                            singleLine = true,
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        InfinityTextField(
+                            value = maxValue,
+                            onValueChange = { maxValue = it },
+                            label = { Text(stringResource(R.string.theater_state_meter_max_label)) },
+                            singleLine = true,
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
                     InfinityTextField(
-                        value = maxValue,
-                        onValueChange = { maxValue = it },
-                        label = { Text("Max") },
+                        value = rawValue,
+                        onValueChange = { rawValue = it },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (type == "list") R.string.theater_state_list_value_label
+                                    else R.string.theater_state_value_label,
+                                ),
+                            )
+                        },
+                        placeholder = if (type == "list") {
+                            { Text(stringResource(R.string.theater_state_list_value_placeholder)) }
+                        } else {
+                            null
+                        },
                         singleLine = true,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -746,14 +792,36 @@ private fun AddManualStateFieldDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(stringResource(R.string.theater_state_secret_section), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = secret, onCheckedChange = { secret = it })
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.theater_state_secret_section),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_state_secret_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    InfinitySwitch(checked = secret, onCheckedChange = { secret = it })
                 }
             }
         },
     )
+}
+
+/** 依据用户输入的中文/英文显示名静默生成合规的状态字段内部键，用户无需手填英文 Key。 */
+private fun generateStateFieldKey(label: String): String {
+    val ascii = label.lowercase()
+        .replace(Regex("[^a-z0-9]+"), "_")
+        .trim('_')
+        .take(24)
+    if (ascii.length >= 2 && ascii.first().isLetter()) return ascii
+    val hash = label.hashCode().toUInt().toString(16).padStart(6, '0').take(8)
+    return "field_$hash"
 }
 
 @Composable

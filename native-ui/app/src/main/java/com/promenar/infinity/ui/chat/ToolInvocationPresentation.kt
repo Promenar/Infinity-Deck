@@ -157,6 +157,7 @@ internal enum class ToolSummaryAction(val category: ToolSummaryCategory) {
     TIME(ToolSummaryCategory.UTILITY),
     CALCULATE(ToolSummaryCategory.UTILITY),
     PET(ToolSummaryCategory.UTILITY),
+    THEATER(ToolSummaryCategory.UTILITY),
     SCHEDULE(ToolSummaryCategory.UTILITY),
     SKILL(ToolSummaryCategory.SKILL),
     SUBAGENT(ToolSummaryCategory.SUBAGENT),
@@ -212,6 +213,8 @@ internal fun toolSummaryAction(name: String?): ToolSummaryAction = when (name) {
     "current_time" -> ToolSummaryAction.TIME
     "calculator" -> ToolSummaryAction.CALCULATE
     "pet" -> ToolSummaryAction.PET
+    "theater_query", "theater_character", "theater_persona", "theater_lorebook",
+    "theater_room", "theater_media", "theater_admin" -> ToolSummaryAction.THEATER
     "schedule_create", "schedule_list", "schedule_pause", "schedule_resume", "schedule_cancel" -> ToolSummaryAction.SCHEDULE
     "activate_skill" -> ToolSummaryAction.SKILL
     com.promenar.infinity.data.subagent.SubagentLimits.TOOL_NAME -> ToolSummaryAction.SUBAGENT

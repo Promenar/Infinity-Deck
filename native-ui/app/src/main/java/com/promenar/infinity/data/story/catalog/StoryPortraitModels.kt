@@ -19,7 +19,7 @@ enum class StoryMood(val key: String) {
 enum class StoryPortraitMediaKind { STATIC_IMAGE, ANIMATED_IMAGE, LOOP_VIDEO }
 
 enum class StoryPortraitDisplayMode(val key: String) {
-    AMBIENT("ambient"), INLINE_CARD("inline_card"), OFF("off");
+    AMBIENT("ambient"), CARD_BACKDROP("card_backdrop"), INLINE_CARD("inline_card"), OFF("off");
 
     companion object {
         fun fromKey(raw: String?): StoryPortraitDisplayMode = entries.firstOrNull { it.key == raw } ?: AMBIENT

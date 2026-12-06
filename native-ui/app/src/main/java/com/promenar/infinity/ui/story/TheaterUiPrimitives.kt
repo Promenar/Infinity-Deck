@@ -29,6 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +61,11 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.ModelSelectionFollowDefaultRow
+import com.promenar.infinity.ui.common.ModelSelectionListItem
+import com.promenar.infinity.ui.common.toModelSelectionUiModel
 import com.promenar.infinity.ui.common.parseAgentColor
 import com.promenar.infinity.ui.theme.InfinityAvatarInitialInk
 import com.promenar.infinity.ui.theme.InfinityKgEntityDark
@@ -581,35 +589,59 @@ internal fun TheaterModelPickerSheet(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var searchQuery by remember(show) { mutableStateOf("") }
+    val resolvedModels = remember(models) {
+        models.map { it.toModelSelectionUiModel() }
+    }
+    val filteredModels = remember(resolvedModels, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) resolvedModels
+        else resolvedModels.filter {
+            it.displayName.contains(q, ignoreCase = true) ||
+                it.remoteModelId.contains(q, ignoreCase = true) ||
+                it.providerName.contains(q, ignoreCase = true)
+        }
+    }
     TheaterCompactOptionSheet(
         show = show,
         onDismiss = onDismiss,
         title = title,
         centeredMaxWidth = 460.dp,
     ) {
-        BettboxListGroup {
-            TheaterPickerOptionRow(
-                label = defaultLabel,
-                subtitle = null,
-                selected = selectedModelId.isNullOrBlank(),
-                onClick = {
-                    onSelect(null)
-                    onDismiss()
-                },
+        if (resolvedModels.size >= 6) {
+            InfinitySearchBar(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = stringResource(R.string.common_model_picker_search),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
-            models.forEach { model ->
-                InfinityGroupDivider()
-                val isSelected = selectedModelId == model.id
-                val label = resolveModelDisplayName(model.id, models).ifBlank { model.name.ifBlank { model.id } }
-                val provider = model.providerName.takeIf(String::isNotBlank)
-                TheaterPickerOptionRow(
-                    label = label,
-                    subtitle = provider,
-                    selected = isSelected,
+        }
+        val showFollowRow = searchQuery.isBlank()
+        val totalCount = filteredModels.size + if (showFollowRow) 1 else 0
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (showFollowRow) {
+                ModelSelectionFollowDefaultRow(
+                    title = defaultLabel,
+                    selected = selectedModelId.isNullOrBlank(),
                     onClick = {
-                        onSelect(model.id)
+                        onSelect(null)
                         onDismiss()
                     },
+                    groupIndex = 0,
+                    groupSize = totalCount,
+                )
+            }
+            filteredModels.forEachIndexed { idx, model ->
+                val isSelected = selectedModelId == model.selectionId
+                ModelSelectionListItem(
+                    model = model,
+                    selected = isSelected,
+                    onClick = {
+                        onSelect(model.selectionId)
+                        onDismiss()
+                    },
+                    groupIndex = idx + if (showFollowRow) 1 else 0,
+                    groupSize = totalCount,
                 )
             }
         }

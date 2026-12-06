@@ -2201,6 +2201,9 @@
     <string name="theater_portrait_mode_ambient">融景沉浸</string>
     <string name="theater_portrait_mode_ambient_short">融景</string>
     <string name="theater_portrait_mode_ambient_desc">无界羽化融边画布，支持一键清屏赏绘</string>
+    <string name="theater_portrait_mode_card_backdrop">卡片映影</string>
+    <string name="theater_portrait_mode_card_backdrop_short">映影</string>
+    <string name="theater_portrait_mode_card_backdrop_desc">角色立绘智能偏上取景铺作消息卡背景，兼顾沉浸与可读</string>
     <string name="theater_portrait_mode_inline">流内立绘卡</string>
     <string name="theater_portrait_mode_inline_short">立绘卡</string>
     <string name="theater_portrait_mode_inline_desc">发言左侧展示竖版立绘卡，多角色群像更流畅</string>
@@ -2254,4 +2257,31 @@
     <string name="theater_seat_portrait_label_field">装扮备注（可选，如雨夜风衣）</string>
     <string name="theater_seat_portrait_swap">换本房立绘</string>
     <string name="theater_seat_portrait_restore">恢复默认</string>
+    <string name="theater_room_actions_header">房间操作</string>
+    <string name="theater_composer_perspective_player">玩家</string>
+    <string name="theater_composer_perspective_director">导演</string>
+    <string name="theater_composer_present_count">%1$d 位在场</string>
+    <string name="theater_branch_prev_cd">上一版本</string>
+    <string name="theater_branch_next_cd">下一版本</string>
+    <string name="theater_branch_counter">%1$d / %2$d</string>
+    <string name="theater_lorebook_no_desc">暂无简介</string>
+    <string name="theater_lorebook_unbound">未绑定</string>
+    <string name="theater_character_no_desc">暂无简介</string>
+    <string name="theater_persona_no_desc">暂无简介</string>
+    <string name="theater_state_owner_label">归属卡片</string>
+    <string name="theater_state_type_label">字段类型</string>
+    <string name="theater_state_type_text">文本</string>
+    <string name="theater_state_type_number">数值</string>
+    <string name="theater_state_type_meter">进度条</string>
+    <string name="theater_state_type_list">清单</string>
+    <string name="theater_state_field_name_label">字段名称</string>
+    <string name="theater_state_field_name_placeholder">例如：雾浓度、体能、线索</string>
+    <string name="theater_state_value_label">当前值</string>
+    <string name="theater_state_list_value_label">条目列表</string>
+    <string name="theater_state_list_value_placeholder">用逗号分隔多个条目</string>
+    <string name="theater_state_meter_max_label">上限</string>
+    <string name="theater_state_secret_desc">开启后在玩家视角下自动遮蔽该字段</string>
+    <string name="chat_step_theater_name">剧场管理</string>
+    <string name="chat_step_theater_running">正在管理剧场</string>
+    <plurals name="chat_step_theater_done"><item quantity="other">管理剧场 %d 次</item></plurals>
 </resources>

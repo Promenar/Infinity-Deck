@@ -161,4 +161,26 @@ class StoryPortraitCatalogTest : StoryTestRoom() {
         catalog.updateRoomPortraitMode(room.sessionId, null)
         assertThat(snapshots.first()?.effectivePortraitDisplayMode).isEqualTo(StoryPortraitDisplayMode.INLINE_CARD)
     }
+    @Test fun cardBackdropRoundTripsThroughDefaultsAndRoomSnapshots() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("card-backdrop-fixture", Context.MODE_PRIVATE)
+        val mode = StoryPortraitDisplayMode.valueOf("CARD_BACKDROP")
+        StoryDefaultModelStore(prefs).setPortraitDisplayMode(mode)
+        val restored = StoryDefaultModelStore(prefs)
+        assertThat(restored.state.value.portraitDisplayMode).isEqualTo(mode)
+        assertThat(prefs.getString("theater_default_portrait_mode", null)).isEqualTo("card_backdrop")
+        assertThat(StoryPortraitDisplayMode.fromKey("未知模式")).isEqualTo(StoryPortraitDisplayMode.AMBIENT)
+
+        val room = room()
+        catalog.updateRoomPortraitMode(room.sessionId, mode)
+        val persisted = db.storyRoomDao().getRoom(room.sessionId)!!
+        val snapshotJson = persisted.playerSnapshotJson
+        assertThat(snapshotJson).contains("card_backdrop")
+        assertThat(persisted.copy(playerSnapshotJson = snapshotJson).portraitDisplayModeOverride()).isEqualTo(mode)
+        val snapshots = StoryRoomSnapshotService(db).observeRoomSnapshot(room.sessionId, StoryReader.Player)
+        assertThat(snapshots.first()?.effectivePortraitDisplayMode).isEqualTo(mode)
+        catalog.updateRoomPortraitMode(room.sessionId, null)
+        assertThat(snapshots.first()?.effectivePortraitDisplayMode).isEqualTo(StoryPortraitDisplayMode.AMBIENT)
+    }
+
 }

@@ -74,6 +74,63 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getRoom(room.sessionId)).isNotNull()
     }
 
+    @Test fun theaterToolsNormalizeNarrativeFieldsAndPreserveLiteralIdentifiers() = runBlocking<Unit> {
+        val tools = service()
+        suspend fun run(tool: String, arguments: JsonObject) =
+            tools.execute("theater_$tool", arguments, "当前会话").getValue("id").jsonPrimitive.content
+        val escaped = """首行\r\n次行\n末行"""
+        val normalized = "首行\n次行\n末行"
+        val narrativeKeys = listOf("short_description", "description", "personality", "scenario", "message_examples",
+            "post_history_instructions", "system_prompt", "secret_notes", "first_message")
+        val characterId = run("character", buildJsonObject {
+            put("action", "create")
+            put("name", """访客\n一""")
+            narrativeKeys.forEach { put(it, escaped) }
+            putJsonArray("alternate_greetings") {
+                add(escaped)
+                add("代码：`C:\\new\\notes.txt`\n原样：\\n")
+            }
+        })
+        val card = catalog.getCharacter(characterId)!!
+        listOf(card.descriptionShort, card.description, card.personality, card.scenario, card.messageExamples,
+            card.postHistoryInstructions, card.systemPrompt, card.secretNotes, card.firstMessage)
+            .forEach { assertThat(it).isEqualTo(normalized) }
+        assertThat(card.name).isEqualTo("""访客\n一""")
+        assertThat(Json.decodeFromString<List<String>>(card.alternateGreetingsJson))
+            .containsExactly(normalized, "代码：`C:\\new\\notes.txt`\n原样：\\n").inOrder()
+
+        val roomId = run("room", buildJsonObject {
+            put("action", "create")
+            put("title", "归档")
+            put("opening", escaped)
+            putJsonArray("participants") { add(buildJsonObject { put("character_id", characterId) }) }
+            putJsonObject("inline_player") { put("name", "旅人"); put("description", escaped) }
+        })
+        val room = db.storyRoomDao().getRoom(roomId)!!
+        assertThat(db.storyRoomDao().getMessage(roomId, room.activeHeadMessageId!!)!!.content).isEqualTo(normalized)
+        assertThat(room.playerProfile().description).isEqualTo(normalized)
+        run("room", buildJsonObject {
+            put("action", "update_draft")
+            put("room_id", roomId)
+            put("opening", """找到了文件 `C:\new\notes.txt`\n继续调查""")
+        })
+        assertThat(db.storyRoomDao().getMessage(roomId, room.activeHeadMessageId)!!.content)
+            .isEqualTo("找到了文件 `C:\\new\\notes.txt`\n继续调查")
+
+        val entryId = """clue\n1"""
+        val loreArgs = buildJsonObject {
+            put("action", "create")
+            put("name", "世界书")
+            putJsonArray("entries") { add(buildJsonObject { put("id", entryId); put("content", escaped) }) }
+        }
+        assertThat(TheaterArgs(loreArgs).loreEntries().single().id).isEqualTo(entryId)
+        val loreId = run("lorebook", loreArgs)
+        val entry = catalog.getLorebook(loreId)!!.book.entries.single()
+        assertThat(entry.content).isEqualTo(normalized)
+        assertThat(TheaterArgs(buildJsonObject { put("workspace_path", """/media/new\note.png""") })
+            .required("workspace_path")).isEqualTo("""/media/new\note.png""")
+    }
+
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun `工作区图片与视频以真实探测类型绑定并按所有引用回收`() = runBlocking<Unit> {
         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)

@@ -8,6 +8,8 @@ import com.promenar.infinity.data.story.access.StoryTestRoom
 import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterWorkspaceMedia
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
+import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.subagent.SubagentLimits
 import com.promenar.infinity.data.subagent.SubagentToolProfile
@@ -77,6 +79,53 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getRoom(roomId)?.spoilerLocked).isTrue()
         assertThat(run("admin", deletion, approved = true).idFromContent()).isEqualTo(roomId)
         assertThat(db.storyRoomDao().getRoom(roomId)).isNull()
+    }
+
+    @Test fun `剧场工具创建与修改初始状态并声明实际情绪枚举`() = runBlocking<Unit> {
+        val definitions = skills().associateBy { it.name }
+        val roomTool = definitions.getValue("theater_room")
+        val roomProperties = Json.parseToJsonElement(roomTool.parametersSchema).jsonObject.getValue("properties").jsonObject
+        assertThat(roomProperties.getValue("initial_state").jsonObject.getValue("properties").jsonObject.keys)
+            .containsExactly("shared_title", "shared_fields", "cards")
+        val media = Json.parseToJsonElement(definitions.getValue("theater_media").parametersSchema).jsonObject
+        val moods = media.getValue("properties").jsonObject.getValue("mood").jsonObject.getValue("enum").jsonArray
+        assertThat(moods.map { it.jsonPrimitive.content }).containsExactlyElementsIn(StoryMood.entries.map { it.key }).inOrder()
+
+        suspend fun run(body: String) = roomTool.execute(Json.parseToJsonElement(body).jsonObject, context(false, null))
+        val created = run("""{"action":"create","title":"灯塔","opening":"夜幕降临",
+            "participants":[{"name":"向导"},{"name":"观星者"}],
+            "initial_state":{"shared_title":"灯塔","shared_fields":[{"key":"clues","label":"线索","type":"list","value":["潮汐图"]}],
+            "cards":[{"actor_name":"向导","fields":[{"key":"role","label":"身份","type":"text","value":"领航"}]},
+            {"participant_index":1,"fields":[{"key":"clock","label":"时钟","type":"meter","value":{"current":2,"max":6}}]}]}}""")
+        val id = created.idFromContent()
+        val artifacts = db.storyArtifactDao()
+        val opening = db.storyRoomDao().getRoom(id)!!.activeHeadMessageId!!
+        val first = artifacts.getStateVersion(id, opening)!!
+        val initial = Json.decodeFromString<StoryStateBoardEnvelope>(first.snapshotJson)
+        assertThat(first.source).isEqualTo("INITIAL")
+        assertThat(initial.shared.board.fields.single().value).isEqualTo(JsonArray(listOf(JsonPrimitive("潮汐图"))))
+        val cast = manager.getCast(id)
+        assertThat(initial.cards.map { it.ownerId }).containsExactlyElementsIn(cast.map { it.id }).inOrder()
+        assertThat(initial.cards.map { it.board.fields.single().key }).containsExactly("role", "clock").inOrder()
+        assertThat(run("""{"action":"update_draft","room_id":"$id","initial_state":{"shared_fields":[
+            {"key":"coins","label":"金币","type":"number","value":2}]}}""").idFromContent()).isEqualTo(id)
+        val updated = artifacts.getStateVersions(id).single()
+        assertThat(updated.id).isEqualTo(first.id)
+        assertThat(Json.decodeFromString<StoryStateBoardEnvelope>(updated.snapshotJson).shared.board.fields.single().key)
+            .isEqualTo("coins")
+
+        val invalid = run("""{"action":"update_draft","room_id":"$id","opening":"不应提交",
+            "initial_state":{"shared_fields":[{"key":"clock","label":"时钟","type":"meter","value":{"current":7,"max":6}}]}}""")
+        assertThat(invalid.status).isEqualTo("error")
+        assertThat(db.storyRoomDao().getMessage(id, opening)!!.content).isEqualTo("夜幕降临")
+        assertThat(artifacts.getStateVersions(id).single()).isEqualTo(updated)
+        manager.setSpoilerLock(id, true)
+        assertThat(run("""{"action":"update_draft","room_id":"$id","initial_state":{}}""").status).isEqualTo("error")
+        manager.unlockSpoilers(id)
+        manager.setSpoilerLock(id, false)
+        message(id, "已开演", opening)
+        assertThat(run("""{"action":"update_draft","room_id":"$id","initial_state":{}}""").status).isEqualTo("error")
+        assertThat(artifacts.getStateVersions(id).single()).isEqualTo(updated)
     }
 
     private fun com.promenar.infinity.data.model.ToolResult.idFromContent() =

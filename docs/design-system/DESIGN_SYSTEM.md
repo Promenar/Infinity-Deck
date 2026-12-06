@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.1 (2026-12-02)
+> Version: v1.2 (2026-12-06)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` · `native-ui/app/src/main/java/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -158,13 +158,14 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 超大圆角 | `XLarge` / `SheetTop` | `24dp` | 对话框容器、底部弹层顶角、输入浮岛、顶部悬浮通知胶囊 |
 | 全胶囊 | `Capsule` (`CircleShape`) | `50%` | 全部行动按钮、圆形图标按钮、进度条轨道 |
 
-### 5.3 高密度与零空腹布局铁律
+### 5.3 高密度、定高与零空腹布局铁律
 
 1. **去框化页脚优先**：`InfinitySettingsSection` 默认启用 `typographicFooter = true`，分组说明直接采用无边框排版注记（`InfinityTypographicFootnote`），不为辅助说明画灰色底盒。
-2. **同组单双行等高、多行不传染**：同分组内混有单行与标准双行副标题项时，经 `UniformRowHeight` 统一按 `64dp` 对齐（确保设置首页从「语言」到底部节奏一致）；仅超长多行副标题（`subtitleMaxLines > 1`）自身升至 `76dp`，不传染撑高相邻单行项。
-3. **无框输入行留白守卫**：分组内 `InfinityFieldRow` 的聚焦底线底部内缩 `10dp`，其下方紧跟的状态提示行（如 `ProviderAddressHint`）必须保有上下留白，禁止贴近或重合分组卡片 `20dp` 圆角底边。
-3. **禁止空腹单按钮卡与多层套盒**：不得出现大卡片内部仅放一行简短说明加右下角一颗孤立按钮的空腹布局；操作按钮应紧贴主信息右侧或紧凑底部操作行。
-4. **单页双栏最大阅读宽度**：设置页与表单页在大屏右侧栏约束阅读宽（常规 `560–720dp`），避免宽屏下输入框与开关横跨全屏失去视觉关联。
+2. **同页同类列表严格固定等高铁律**：同一页面或同一列表分组内的同类列表项（设置行、云端模型选择行、剧场角色卡、世界书卡、房间卡等）必须保持统一固定行高，明确限定标题、副标题与摘要的最大行数并单行省略；严禁因单条文本较长或标签数量波动导致同一类列表项高度参差不齐。设置分组内混有单行与标准双行副标题项时，经 `UniformRowHeight` 统一按 `64dp` 对齐；仅明确声明 `subtitleMaxLines > 1` 的特殊多行说明项升至 `76dp`，且不得传染撑高相邻项。
+3. **标签默认单行与 `+N` 收敛铁律**：列表项与卡片内的标签行默认严格单行展示，超出可用宽度时通过实测剩余宽度自动收敛为 `+N` 徽章（严禁横向裁切半个字，也严禁放任无约束折行）。仅当该位置的标签数量可预期、并经过预先版式设计确保双行视觉均衡不会出现大半空行时，才允许采用双行标签。
+4. **无框输入行留白守卫**：分组内 `InfinityFieldRow` 的聚焦底线底部内缩 `10dp`，其下方紧跟的状态提示行（如 `ProviderAddressHint`）必须保有上下留白，禁止贴近或重合分组卡片 `20dp` 圆角底边。
+5. **禁止空腹单按钮卡与多层套盒**：不得出现大卡片内部仅放一行简短说明加右下角一颗孤立按钮的空腹布局；操作按钮应紧贴主信息右侧或紧凑底部操作行。
+6. **单页双栏最大阅读宽度**：设置页与表单页在大屏右侧栏约束阅读宽（常规 `560–720dp`），避免宽屏下输入框与开关横跨全屏失去视觉关联。
 
 ---
 
@@ -179,6 +180,8 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **`InfinityButton` vs `InfinityPillButton` 分工边界**：
   - 常规独立按钮、工具栏、底栏与表单操作统一使用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；
   - 卡片/审批区多按钮自适应防折行行组使用 `InfinityPillRow` + `InfinityPillButton`（底层已收敛至同一 `InfinityButtonSurface`），带附加下拉菜单的主操作使用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
+- **顶栏图标按钮与侧栏切换图标全站统一**：对话、资料库、剧场等主工作区顶栏互动按钮统一使用无边框沉浸式 `InfinityIconButtonVariant.Ghost`（禁止为顶栏图标额外加画圆形外框）；宽屏/展开态下侧边栏收起与展开按钮全站统一采用 `Icons.AutoMirrored.Rounded.MenuOpen`（收起侧栏）与 `Icons.Rounded.Menu`（展开侧栏）。
+- **全站云端模型选择器列表行规范**：全站所有云端模型选择器（会话模型、默认模型、智能体/子代理、资料库、桌宠、剧场等）统一复用提供商模型管理行视觉结构——左侧 `38dp`（`11dp` 圆角 + 细描边）`ModelBrandTile`，中央严格三行定高（模型名 `15sp SemiBold` / 等宽 `模型 ID · 提供商` `11.5sp` / 彩色类型微标 + 等宽上下文窗 + 能力图标串与 `+N`），右侧固定勾选槽，收纳于 `BettboxListGroup` 与对齐正文起点的 `InfinityGroupDivider`。
 
 ### 6.2 标准组件选用矩阵与静态护栏禁用清单
 

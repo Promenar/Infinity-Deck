@@ -29,10 +29,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Start
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -482,16 +483,15 @@ internal fun HubThreePaneLayout(
     }
 }
 
-/** 会话顶栏左键：三列时“←|”展开会话，展开后“|→”还原三列。 */
+/** 会话顶栏左键：三列时展示收起侧栏图标（MenuOpen），展开后展示重新打开侧栏图标（Menu），全站与资料库、剧场统一。 */
 @Composable
 internal fun HubExpandButton(expanded: Boolean, onClick: () -> Unit) {
     InfinityIconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(HubThreePaneTags.EXPAND)) {
         Icon(
-            imageVector = Icons.Rounded.Start,
+            imageVector = if (expanded) Icons.Rounded.Menu else Icons.AutoMirrored.Rounded.MenuOpen,
             contentDescription = stringResource(if (expanded) R.string.hub_pane_restore else R.string.hub_pane_expand),
             tint = MaterialTheme.colorScheme.onSurface,
-            // “|→”镜像即“←|”。
-            modifier = Modifier.size(24.dp).graphicsLayer { scaleX = if (expanded) 1f else -1f },
+            modifier = Modifier.size(22.dp),
         )
     }
 }

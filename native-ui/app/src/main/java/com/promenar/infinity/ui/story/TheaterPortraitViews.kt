@@ -42,8 +42,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -61,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -137,6 +140,7 @@ internal fun storyMoodLabelRes(mood: String?): Int = when (StoryMood.fromKey(moo
 @StringRes
 internal fun storyPortraitModeLabelRes(mode: StoryPortraitDisplayMode): Int = when (mode) {
     StoryPortraitDisplayMode.AMBIENT -> R.string.theater_portrait_mode_ambient
+    StoryPortraitDisplayMode.CARD_BACKDROP -> R.string.theater_portrait_mode_card_backdrop
     StoryPortraitDisplayMode.INLINE_CARD -> R.string.theater_portrait_mode_inline
     StoryPortraitDisplayMode.OFF -> R.string.theater_portrait_mode_off
 }
@@ -144,14 +148,16 @@ internal fun storyPortraitModeLabelRes(mode: StoryPortraitDisplayMode): Int = wh
 @StringRes
 internal fun storyPortraitModeShortLabelRes(mode: StoryPortraitDisplayMode): Int = when (mode) {
     StoryPortraitDisplayMode.AMBIENT -> R.string.theater_portrait_mode_ambient_short
+    StoryPortraitDisplayMode.CARD_BACKDROP -> R.string.theater_portrait_mode_card_backdrop_short
     StoryPortraitDisplayMode.INLINE_CARD -> R.string.theater_portrait_mode_inline_short
     StoryPortraitDisplayMode.OFF -> R.string.theater_portrait_mode_off
 }
 
 internal fun storyPortraitModeIcon(mode: StoryPortraitDisplayMode): ImageVector = when (mode) {
     StoryPortraitDisplayMode.AMBIENT -> Icons.Rounded.Wallpaper
+    StoryPortraitDisplayMode.CARD_BACKDROP -> Icons.Rounded.PhotoLibrary
     StoryPortraitDisplayMode.INLINE_CARD -> Icons.Rounded.Portrait
-    StoryPortraitDisplayMode.OFF -> Icons.Rounded.VisibilityOff
+    StoryPortraitDisplayMode.OFF -> Icons.Rounded.HideImage
 }
 
 @StringRes
@@ -234,6 +240,7 @@ internal fun TheaterPortraitMediaSurface(
     contentDescription: String?,
     playMotion: Boolean,
     contentScaleFit: Boolean = false,
+    cropAlignment: Alignment = Alignment.TopCenter,
     modifier: Modifier = Modifier,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
@@ -246,6 +253,7 @@ internal fun TheaterPortraitMediaSurface(
                 path = asset.path,
                 contentDescription = contentDescription,
                 contentScaleFit = contentScaleFit,
+                cropAlignment = cropAlignment,
                 crossfade = animationsEnabled,
                 modifier = modifier,
             )
@@ -269,6 +277,7 @@ internal fun TheaterPortraitMediaSurface(
                         path = poster,
                         contentDescription = contentDescription,
                         contentScaleFit = contentScaleFit,
+                        cropAlignment = cropAlignment,
                         crossfade = false,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -290,6 +299,7 @@ private fun StaticPortraitImage(
     path: String,
     contentDescription: String?,
     contentScaleFit: Boolean,
+    cropAlignment: Alignment = Alignment.TopCenter,
     crossfade: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -304,7 +314,7 @@ private fun StaticPortraitImage(
         model = request,
         contentDescription = contentDescription,
         contentScale = if (contentScaleFit) ContentScale.Fit else ContentScale.Crop,
-        alignment = if (contentScaleFit) Alignment.Center else Alignment.TopCenter,
+        alignment = if (contentScaleFit) Alignment.Center else cropAlignment,
         modifier = modifier,
     )
 }
@@ -1170,6 +1180,11 @@ internal fun TheaterPortraitModePickerSheet(
                     R.string.theater_portrait_mode_ambient_desc,
                 ),
                 Triple(
+                    StoryPortraitDisplayMode.CARD_BACKDROP,
+                    R.string.theater_portrait_mode_card_backdrop,
+                    R.string.theater_portrait_mode_card_backdrop_desc,
+                ),
+                Triple(
                     StoryPortraitDisplayMode.INLINE_CARD,
                     R.string.theater_portrait_mode_inline,
                     R.string.theater_portrait_mode_inline_desc,
@@ -1194,6 +1209,82 @@ internal fun TheaterPortraitModePickerSheet(
                 )
                 itemIndex++
             }
+        }
+    }
+}
+
+/**
+ * 卡片映影立绘背景层：在消息卡右侧智能偏上取景（保留角色脸部、视线与肩颈比例，宽屏约束最大视口宽度防止过裁），
+ * 并叠加左深右透的定向阅读遮罩与底部微压暗，确保正文对比度的同时呈现每条气泡对应的角色氛围。
+ */
+@Composable
+internal fun TheaterCardBackdropLayer(
+    asset: StoryPortraitAsset,
+    actorName: String,
+    accent: Color,
+    allowAnimatedGif: Boolean,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val scrimBase = if (palette.isDark) palette.card else MaterialTheme.colorScheme.surfaceContainerLowest
+    val upperFaceAlignment = remember { BiasAlignment(horizontalBias = 0f, verticalBias = -0.78f) }
+
+    Box(modifier = modifier.background(scrimBase)) {
+        // 角色主题微氛围光晕
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.36f),
+                    radius = size.maxDimension * 0.72f,
+                ),
+            )
+        }
+        // 右侧受控宽度的偏上智能取景立绘（视频立绘在列表卡中复用静态封面，保证流畅滚动零多路解码压力）
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(0.62f)
+                .widthIn(max = 280.dp),
+        ) {
+            TheaterPortraitMediaSurface(
+                asset = asset,
+                contentDescription = actorName,
+                playMotion = asset.mediaKind == StoryPortraitMediaKind.ANIMATED_IMAGE && allowAnimatedGif,
+                contentScaleFit = false,
+                cropAlignment = upperFaceAlignment,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 立绘左缘平滑羽化过渡到卡片基底
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0.0f to scrimBase,
+                        0.32f to scrimBase.copy(alpha = if (palette.isDark) 0.72f else 0.78f),
+                        0.68f to scrimBase.copy(alpha = if (palette.isDark) 0.24f else 0.34f),
+                        1.0f to Color.Transparent,
+                    ),
+                )
+            }
+        }
+        // 全卡左深右透阅读渐变 + 底部操作栏压暗，保障文字与按钮稳定清晰
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0.0f to scrimBase.copy(alpha = if (palette.isDark) 0.94f else 0.96f),
+                    0.44f to scrimBase.copy(alpha = if (palette.isDark) 0.84f else 0.88f),
+                    0.74f to scrimBase.copy(alpha = if (palette.isDark) 0.42f else 0.50f),
+                    1.0f to scrimBase.copy(alpha = if (palette.isDark) 0.16f else 0.24f),
+                ),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.18f),
+                    0.70f to Color.Transparent,
+                    1.0f to scrimBase.copy(alpha = if (palette.isDark) 0.56f else 0.62f),
+                ),
+            )
         }
     }
 }

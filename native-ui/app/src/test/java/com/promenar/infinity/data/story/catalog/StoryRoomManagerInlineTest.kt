@@ -2,8 +2,10 @@ package com.promenar.infinity.data.story.catalog
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.StoryTestRoom
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -38,4 +40,28 @@ class StoryRoomManagerInlineTest : StoryTestRoom() {
         assertThat(db.characterCardDao().getAll()).isEmpty()
         assertThat(db.playerPersonaDao().getAll()).isEmpty()
     }
+    @Test fun `初始状态拒绝歧义席位和重复字段并回滚新建房间`() = runBlocking<Unit> {
+        val field = StateField("flag", "标记", "text", JsonPrimitive("就绪"))
+        val cases = listOf(
+            StoryInitialStateDraft(sharedFields = listOf(field, field)),
+            StoryInitialStateDraft(cards = listOf(StoryInitialStateCardDraft(actorName = "同名", fields = listOf(field)))),
+            StoryInitialStateDraft(cards = listOf(StoryInitialStateCardDraft(participantIndex = 2, fields = listOf(field)))),
+            StoryInitialStateDraft(cards = listOf(
+                StoryInitialStateCardDraft(participantIndex = 0, fields = listOf(field)),
+                StoryInitialStateCardDraft(participantIndex = 0, fields = listOf(field)),
+            )),
+            StoryInitialStateDraft(cards = listOf(StoryInitialStateCardDraft(fields = listOf(field)))),
+            StoryInitialStateDraft(cards = listOf(
+                StoryInitialStateCardDraft(actorName = "同名", participantIndex = 0, fields = listOf(field)),
+            )),
+        )
+        for (initial in cases) {
+            val result = runCatching { manager.createRoom(StoryRoomDraft(
+                "无效初始状态", listOf(actor("同名"), actor("同名")), initialState = initial,
+            )) }
+            assertThat(result.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(db.storyRoomDao().listTheaterSessions()).isEmpty()
+    }
+
 }

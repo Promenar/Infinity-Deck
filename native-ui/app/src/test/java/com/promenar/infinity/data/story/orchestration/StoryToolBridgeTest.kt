@@ -3,8 +3,10 @@ package com.promenar.infinity.data.story.orchestration
 import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.state.StoryActorStateCard
+import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -72,6 +74,64 @@ class StoryToolBridgeTest {
         assertTrue(bridge.execute(context(gm, audience = listOf("GM")), pending,
             ProtocolToolCall("five", "roll_dice", secret)).ok)
         assertEquals(listOf(null, """["GM"]"""), pending.dice.map { it.visibleToJson })
+    }
+
+    @Test fun diceReceiptUsesInclusiveThresholdAndOmitsRuleForRawRolls() {
+        val pending = StoryToolBuffer(initial)
+        fun call(args: String) = bridge.execute(context(a), pending, ProtocolToolCall("dice", "roll_dice", args))
+        fun check(args: String, rule: String, comparison: String, success: Boolean) {
+            val receipt = call(args)
+            assertTrue(receipt.ok)
+            val body = Json.parseToJsonElement(receipt.body).jsonObject
+            assertEquals(rule, body.getValue("rule").jsonPrimitive.content)
+            assertEquals(comparison, body.getValue("comparison").jsonPrimitive.content)
+            assertEquals(success, body.getValue("success").jsonPrimitive.boolean)
+        }
+        check("""{"expression":"1d20","dc":5}""", "gte_dc", "5 >= 5 -> 成功", true)
+        check("""{"expression":"1d100","skill_value":5}""", "lte_skill", "5 <= 5 -> 成功", true)
+        check("""{"expression":"1d100","skill_value":4}""", "lte_skill", "5 <= 4 -> 失败", false)
+        val raw = Json.parseToJsonElement(call("""{"expression":"1d20"}""").body).jsonObject
+        assertTrue(raw.keys.intersect(setOf("success", "rule", "comparison")).isEmpty())
+        assertFalse(call("""{"expression":"1d20","dc":5,"skill_value":5}""").ok)
+        assertEquals(4, pending.dice.size)
+    }
+
+    @Test fun stateToolSchemaAndAddOperationMatch() {
+        val ctx = context(gm)
+        val schemas = bridge.tools(ctx).associate { it.function.name to
+            Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject }
+        fun itemProperties(tool: String, parameter: String) =
+            schemas.getValue(tool).getValue(parameter).jsonObject.getValue("items").jsonObject
+                .getValue("properties").jsonObject
+        assertEquals("""["text","number","meter","list"]""",
+            itemProperties("state_define", "fields").getValue("type").jsonObject.getValue("enum").toString())
+        assertEquals("""["set","add","append","remove"]""",
+            itemProperties("state_update", "operations").getValue("op").jsonObject.getValue("enum").toString())
+        val pending = StoryToolBuffer(initial)
+        fun call(name: String, arguments: String) =
+            bridge.execute(ctx, pending, ProtocolToolCall(name, name, arguments))
+        assertTrue(call("state_define",
+            """{"target":"shared","title":"状态","fields":[{"key":"coins","label":"金币","type":"number","value":5}]}""").ok)
+        assertTrue(call("state_update",
+            """{"target":"shared","operations":[{"key":"coins","op":"add","value":-2}]}""").ok)
+        assertEquals(JsonPrimitive(3), pending.board.shared.board.fields.single().value)
+        assertFalse(call("state_update",
+            """{"target":"shared","operations":[{"key":"coins","op":"append","value":"线索"}]}""").ok)
+        assertEquals(JsonPrimitive(3), pending.board.shared.board.fields.single().value)
+    }
+
+    @Test fun stateTargetsAcceptVisibleCardIdsWithoutExposingHiddenAliases() {
+        val aliased = initial.copy(cards = listOf(
+            initial.cards[0].copy(id = "public-card"),
+            initial.cards[1].copy(id = "private-card", visibility = StoryVisibility.SECRET, visibleTo = listOf("GM")),
+        ))
+        val pending = StoryToolBuffer(aliased)
+        fun get(ctx: StoryToolContext, target: String) = bridge.execute(ctx, pending,
+            ProtocolToolCall(target, "state_get", """{"target":"$target"}"""))
+        assertTrue(get(context(a), "public-card").ok)
+        assertTrue(get(context(a), a.id).ok)
+        assertEquals(get(context(a), "missing"), get(context(a), "private-card"))
+        assertTrue(get(context(gm, audience = listOf("GM")), "private-card").ok)
     }
 
     @Test fun stateToolsEnforceQ5AndReprojectReceipts() {

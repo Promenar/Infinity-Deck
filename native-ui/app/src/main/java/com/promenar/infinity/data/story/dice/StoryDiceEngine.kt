@@ -28,6 +28,16 @@ data class StoryDiceRoll internal constructor(
     val audience: List<String>?,
 ) {
     val selected: StoryDiceAttempt get() = attempts[selectedIndex]
+    internal val rule: String? get() = when {
+        dc != null -> "gte_dc"
+        skillValue != null -> "lte_skill"
+        else -> null
+    }
+    internal val comparison: String? get() {
+        val verdict = success?.let { if (it) "成功" else "失败" } ?: return null
+        return if (dc != null) "${selected.total} >= $dc -> $verdict"
+        else "${selected.total} <= $skillValue -> $verdict"
+    }
 }
 
 sealed interface StoryDiceUi {

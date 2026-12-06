@@ -75,7 +75,8 @@ fun ModelPicker(
         if (debouncedQuery.isBlank()) baseList
         else baseList.filter {
             it.displayName.contains(debouncedQuery, ignoreCase = true) ||
-                    providerDisplayName(it.providerName, protocol = null, resources).contains(debouncedQuery, ignoreCase = true)
+                it.remoteModelId.contains(debouncedQuery, ignoreCase = true) ||
+                providerDisplayName(it.providerName, protocol = null, resources).contains(debouncedQuery, ignoreCase = true)
         }
     }
 
@@ -166,7 +167,6 @@ internal fun ModelPickerSheetContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(models, key = { _, model -> model.selectionId }) { index, model ->
                     val isSelected = model.selectionId == currentModelId
@@ -179,6 +179,8 @@ internal fun ModelPickerSheetContent(
                             .fillMaxWidth()
                             .testTag("model_picker_item:${model.selectionId}"),
                         networkBadge = networkLights?.badgeFor(model),
+                        groupIndex = index,
+                        groupSize = models.size,
                     )
                 }
             }

@@ -21,9 +21,15 @@ class StoryStateProjection(private val db: InfinityDatabase) {
                 val live = db.storyRoomDao().getMessage(scope.sessionId, message.id)
                 stored.takeIf { live != null && scope.allows(live.visibleToJson) }
             }
-            ?: return@withTransaction ""
-        val board = runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(version.snapshotJson) }
-            .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION } ?: return@withTransaction ""
+        val board = if (version == null) {
+            if (!toolsAvailable) return@withTransaction ""
+            StoryStateBoardEnvelope(cards = scope.participants.values
+                .filter { it.presence == "PRESENT" && !it.snapshot().retired }
+                .map { StoryActorStateCard(it.id, it.id, board = StateBoard(it.displayName, emptyList())) })
+        } else {
+            runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(version.snapshotJson) }
+                .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION } ?: return@withTransaction ""
+        }
 
         // 先用统一阶段策略约束卡和字段，再交给 WP2 formatter。GM 可读规则不能扩张出站受众。
         val shared = board.shared.copy(board = filterFields(scope, board.shared.board, board.shared.fieldAcl, board.shared.fieldIds))
@@ -33,7 +39,7 @@ class StoryStateProjection(private val db: InfinityDatabase) {
         }.map { card ->
             card.copy(board = filterFields(scope, card.board, card.fieldAcl, card.fieldIds))
         }.let { projected ->
-            if (version.source != "INITIAL") projected else {
+            if (version?.source != "INITIAL") projected else {
                 val publicCards = projected.filter { it.visibility == StoryVisibility.PUBLIC }.associateBy { it.ownerId }
                 val currentCast = scope.participants.values.filter { !it.snapshot().retired }
                 currentCast.map { participant ->

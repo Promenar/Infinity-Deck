@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.agent
 
+import com.promenar.infinity.data.story.catalog.StoryInitialStateDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -13,6 +14,14 @@ internal class TheaterArgs(val json: JsonObject) {
 
     fun text(key: String): String? = read(key) {
         (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+    }
+
+    fun multiline(key: String): String? = text(key)?.let(::normalizeMultiline)
+
+    fun multilineList(key: String): List<String>? = strings(key)?.map(::normalizeMultiline)
+
+    fun initialState(): StoryInitialStateDraft? = obj("initial_state")?.let {
+        Json.decodeFromJsonElement<StoryInitialStateDraft>(it.json)
     }
 
     fun nonBlank(key: String): String? = text(key)?.trim()?.also {
@@ -56,18 +65,18 @@ internal class TheaterArgs(val json: JsonObject) {
         val entries = json["entries"]
         if (!required && entries == null) return emptyList()
         if (entries !is JsonArray || entries.isEmpty() && required) theaterFailure("需要世界书词条数组")
-        return LorebookCodec.decodeElement(entries).entries
+        return LorebookCodec.decodeElement(entries).entries.map { it.copy(content = normalizeMultiline(it.content)) }
     }
 
     fun participantPatch() = StoryParticipantPatch(
         displayName = nonBlank("name"),
-        description = text("description"),
-        personality = text("personality"),
-        scenario = text("scenario"),
-        messageExamples = text("message_examples"),
-        postHistoryInstructions = text("post_history_instructions"),
-        systemPrompt = text("system_prompt"),
-        secretNotes = text("secret_notes"),
+        description = multiline("description"),
+        personality = multiline("personality"),
+        scenario = multiline("scenario"),
+        messageExamples = multiline("message_examples"),
+        postHistoryInstructions = multiline("post_history_instructions"),
+        systemPrompt = multiline("system_prompt"),
+        secretNotes = multiline("secret_notes"),
         modelId = nonBlank("model_id"), updateModelId = has("model_id"),
         speechModelId = nonBlank("speech_model_id"), updateSpeechModelId = has("speech_model_id"),
         voiceId = nonBlank("voice_id"), updateVoiceId = has("voice_id"),
@@ -78,3 +87,15 @@ internal class TheaterArgs(val json: JsonObject) {
         return parse(value) ?: theaterFailure("参数 $key 的类型无效")
     }
 }
+
+private fun normalizeMultiline(text: String): String {
+    // 已排版的文本可能包含代码和字面转义，保留原样。
+    if ('\n' in text || '\r' in text) return text
+    return escapedNarrativeBreak.replace(text) { match ->
+        if (match.groups["break"] == null) match.value else "\n"
+    }
+}
+
+private val escapedNarrativeBreak = Regex(
+    """(?<!`)(`+)(?!`).*?\1(?!`)|(?<break>(?<!\\)\\(?:r\\)?n)""",
+)

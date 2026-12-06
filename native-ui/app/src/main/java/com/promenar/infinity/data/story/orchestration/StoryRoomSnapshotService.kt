@@ -71,6 +71,9 @@ sealed interface StoryTimelineItem {
         val hiddenDiceCount: Int = 0,
         val presenceEvents: List<StoryPresenceEvent> = emptyList(),
         val expressionMood: String? = null,
+        val orderedBranchMessageIds: List<String> = emptyList(),
+        val branchIndex: Int = 0,
+        val branchCount: Int = 1,
     ) : StoryTimelineItem
 
     data class HiddenPrivateEvent(
@@ -258,16 +261,22 @@ class StoryRoomSnapshotService(
         val speechOverride = if (speechModelId != null || commit?.voiceId != null) {
             StorySpeechOverride(speechModelId, commit?.voiceId)
         } else null
+        val orderedBranches = siblings.asSequence().filter { it.id in visibleIds && it.content.isNotBlank() }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .map { it.id }.toList()
         return StoryTimelineItem.Visible(
             message.id, message.parentMessageId?.takeIf(visibleIds::contains), requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
             snapshot?.avatarIcon, snapshot?.avatarColor, message.content, names, message.createdAt,
             dice, speechOverride,
-            siblings.filter { it.id != message.id && it.content.isNotBlank() && it.id in visibleIds }.map { it.id },
+            orderedBranches.filterNot { it == message.id },
             actor?.isAvailable() == true && presenceHistory.isAvailableAt(actor, message.parentMessageId),
             hiddenDiceCount = hiddenDiceCount,
             presenceEvents = presenceEvents,
             expressionMood = expressionMood,
+            orderedBranchMessageIds = orderedBranches,
+            branchIndex = orderedBranches.indexOf(message.id).coerceAtLeast(0),
+            branchCount = orderedBranches.size.coerceAtLeast(1),
         )
     }
 
