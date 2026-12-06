@@ -66,7 +66,6 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
-import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -83,7 +82,6 @@ import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
-import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
@@ -1094,12 +1092,8 @@ private fun TheaterInPaneSeatEditor(
     var showChatModelPicker by remember { mutableStateOf(false) }
     var showSpeechModelPicker by remember { mutableStateOf(false) }
 
-    val chatModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
-    }
-    val speechModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings()?.group == MediaGroup.SPEECH }
-    }
+    val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
+    val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
     val roomModelDisplay = roomModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
     val theaterChatDisplay = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
@@ -1457,9 +1451,7 @@ private fun TheaterRoomSettingsTab(
     val playerProfile = remember(room.playerSnapshotJson) { room.playerProfile() }
     val hasPresentGm = activeCast.any { it.kind == "GM" && it.presence == "PRESENT" }
 
-    val chatModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
-    }
+    val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val theaterDefaultChatName = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
     val followTheaterLabel = if (theaterDefaultChatName != null) {

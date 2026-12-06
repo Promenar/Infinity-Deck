@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
-import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.interop.CardSpecVersion
@@ -65,7 +66,6 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
-import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
@@ -203,12 +203,8 @@ internal fun TheaterCharacterEditorScreen(
         }
     }
 
-    val chatModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
-    }
-    val speechModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings()?.group == MediaGroup.SPEECH }
-    }
+    val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
+    val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
 
     Column(
         modifier = Modifier
@@ -379,45 +375,23 @@ internal fun TheaterCharacterEditorScreen(
             }
 
             InfinitySettingsSection(title = stringResource(R.string.theater_section_model_voice), bottomSpacing = 0.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) { showModelPicker = true }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.theater_field_model_override), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = chatModels.firstOrNull { it.id == modelId }?.name
-                            ?: modelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
-                            ?: stringResource(R.string.theater_field_model_default),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                TheaterSelectRow(
+                    icon = Icons.Rounded.SmartToy,
+                    title = stringResource(R.string.theater_field_model_override),
+                    value = chatModels.firstOrNull { it.id == modelId }?.name
+                        ?: modelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.theater_field_model_default),
+                    onClick = { showModelPicker = true },
+                )
                 InfinityGroupDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) { showSpeechPicker = true }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.theater_field_speech_model), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = speechModels.firstOrNull { it.id == speechModelId }?.name
-                            ?: speechModelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
-                            ?: stringResource(R.string.theater_field_speech_default),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                TheaterSelectRow(
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    title = stringResource(R.string.theater_field_speech_model),
+                    value = speechModels.firstOrNull { it.id == speechModelId }?.name
+                        ?: speechModelId?.let { resolveModelDisplayName(it, providerModels) }?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.theater_field_speech_default),
+                    onClick = { showSpeechPicker = true },
+                )
                 InfinityGroupDivider()
                 Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     InfinityTextField(
@@ -538,59 +512,25 @@ internal fun TheaterCharacterEditorScreen(
         }
     }
 
-    InfinityBottomSheet(
+    TheaterModelPickerSheet(
         show = showModelPicker,
-        onDismiss = { showModelPicker = false },
         title = stringResource(R.string.theater_field_model_override),
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfinityButton(
-                text = stringResource(R.string.theater_field_model_default),
-                onClick = { modelId = null; showModelPicker = false },
-                variant = if (modelId == null) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            chatModels.forEach { m ->
-                InfinityButton(
-                    text = m.name,
-                    onClick = { modelId = m.id; showModelPicker = false },
-                    variant = if (modelId == m.id) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
+        defaultLabel = stringResource(R.string.theater_field_model_default),
+        selectedModelId = modelId,
+        models = chatModels,
+        onSelect = { modelId = it },
+        onDismiss = { showModelPicker = false },
+    )
 
-    InfinityBottomSheet(
+    TheaterModelPickerSheet(
         show = showSpeechPicker,
-        onDismiss = { showSpeechPicker = false },
         title = stringResource(R.string.theater_field_speech_model),
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfinityButton(
-                text = stringResource(R.string.theater_field_speech_default),
-                onClick = { speechModelId = null; showSpeechPicker = false },
-                variant = if (speechModelId == null) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            speechModels.forEach { m ->
-                InfinityButton(
-                    text = m.name,
-                    onClick = { speechModelId = m.id; showSpeechPicker = false },
-                    variant = if (speechModelId == m.id) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
+        defaultLabel = stringResource(R.string.theater_field_speech_default),
+        selectedModelId = speechModelId,
+        models = speechModels,
+        onSelect = { speechModelId = it },
+        onDismiss = { showSpeechPicker = false },
+    )
 
     if (showDeleteConfirm && loaded != null) {
         InfinityConfirmDialog(

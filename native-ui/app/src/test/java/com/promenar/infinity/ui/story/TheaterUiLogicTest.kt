@@ -7,6 +7,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.catalog.SupportState
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
@@ -316,5 +318,26 @@ class TheaterUiLogicTest {
         assertThat(updatedChen.modelId).isEqualTo("npc-model-1")
         assertThat(updatedChen.profile().absenceNote).isEqualTo("前往港城采购煤油")
         assertThat(catalog.getCharacter(card.id)?.name).isEqualTo("老陈")
+    }
+
+    @Test
+    fun `剧场聊天模型过滤应排除嵌入重排多媒体与不可路由模型`() {
+        val models = listOf(
+            ModelInfo(id = "p1:gemini-3.8-flash", name = "Gemini 3.8 Flash", description = "", type = "chat", enabled = true, chatEndpointCompatible = SupportState.SUPPORTED),
+            ModelInfo(id = "p1:deepseek-r1", name = "DeepSeek R1", description = "", type = "reasoning", enabled = true, chatEndpointCompatible = SupportState.SUPPORTED),
+            ModelInfo(id = "p1:custom-local", name = "Custom Local", description = "", type = "unknown", enabled = true, chatEndpointCompatible = SupportState.UNKNOWN),
+            ModelInfo(id = "p1:bge-m3", name = "BAAI/bge-m3", description = "", type = "embedding", enabled = true, chatEndpointCompatible = SupportState.UNSUPPORTED),
+            ModelInfo(id = "p1:bge-reranker-v2-m3", name = "BGE Reranker V2 M3", description = "", type = "rerank", enabled = true, chatEndpointCompatible = SupportState.UNSUPPORTED),
+            ModelInfo(id = "p1:unknown-nonchat", name = "NonChat Endpoint", description = "", type = "unknown", enabled = true, chatEndpointCompatible = SupportState.UNSUPPORTED),
+            ModelInfo(id = "p1:minimax-h3", name = "MiniMax H3", description = "", remoteModelId = "MiniMax-H3", type = "unknown", enabled = true, chatEndpointCompatible = SupportState.UNKNOWN),
+            ModelInfo(id = "p1:tts-1", name = "TTS-1", description = "", remoteModelId = "tts-1", type = "speech", enabled = true, chatEndpointCompatible = SupportState.UNSUPPORTED),
+            ModelInfo(id = "p1:disabled-chat", name = "Disabled Chat", description = "", type = "chat", enabled = false, chatEndpointCompatible = SupportState.SUPPORTED),
+        )
+
+        assertThat(models.theaterChatModels().map { it.id })
+            .containsExactly("p1:gemini-3.8-flash", "p1:deepseek-r1", "p1:custom-local")
+            .inOrder()
+        assertThat(models.theaterSpeechModels().map { it.id })
+            .containsExactly("p1:tts-1")
     }
 }

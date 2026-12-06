@@ -48,12 +48,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.promenar.infinity.R
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.catalog.SupportState
+import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
+import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
-import com.promenar.infinity.ui.common.InfinityButton
-import com.promenar.infinity.ui.common.InfinityButtonSize
-import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.parseAgentColor
@@ -415,6 +417,24 @@ internal fun TheaterHiddenDiceStrip(
     }
 }
 
+private val theaterChatModelTypes = setOf("chat", "reasoning", "unknown")
+
+/**
+ * 过滤可用于剧场角色与房间的聊天模型：与后端路由回退口径一致，
+ * 排除未启用、非聊天类型（embedding/rerank/image/video/speech/music/realtime）、
+ * `chatEndpointCompatible == UNSUPPORTED` 以及媒体通道模型。
+ */
+internal fun List<ModelInfo>.theaterChatModels(): List<ModelInfo> = filter {
+    it.enabled &&
+        it.chatEndpointCompatible != SupportState.UNSUPPORTED &&
+        it.type.lowercase(Locale.ROOT) in theaterChatModelTypes &&
+        it.effectiveMediaSettings() == null
+}
+
+internal fun List<ModelInfo>.theaterSpeechModels(): List<ModelInfo> = filter {
+    it.enabled && it.effectiveMediaSettings()?.group == MediaGroup.SPEECH
+}
+
 @Composable
 internal fun TheaterSelectRow(
     icon: ImageVector,
@@ -433,23 +453,26 @@ internal fun TheaterSelectRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
@@ -470,40 +493,83 @@ internal fun TheaterModelPickerSheet(
         title = title,
         height = InfinitySheetHeight.Content,
         scrollContent = true,
+        centeredMaxWidth = 460.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            InfinityButton(
-                text = defaultLabel,
-                icon = if (selectedModelId.isNullOrBlank()) Icons.Rounded.Check else null,
+        BettboxListGroup {
+            TheaterModelPickerRow(
+                label = defaultLabel,
+                subtitle = null,
+                selected = selectedModelId.isNullOrBlank(),
                 onClick = {
                     onSelect(null)
                     onDismiss()
                 },
-                variant = if (selectedModelId.isNullOrBlank()) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                modifier = Modifier.fillMaxWidth(),
             )
             models.forEach { model ->
+                InfinityGroupDivider()
                 val isSelected = selectedModelId == model.id
                 val label = resolveModelDisplayName(model.id, models).ifBlank { model.name.ifBlank { model.id } }
-                InfinityButton(
-                    text = label,
-                    icon = if (isSelected) Icons.Rounded.Check else null,
+                val provider = model.providerName.takeIf(String::isNotBlank)
+                TheaterModelPickerRow(
+                    label = label,
+                    subtitle = provider,
+                    selected = isSelected,
                     onClick = {
                         onSelect(model.id)
                         onDismiss()
                     },
-                    variant = if (isSelected) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun TheaterModelPickerRow(
+    label: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (selected) Modifier.background(scheme.primary.copy(alpha = 0.10f)) else Modifier)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

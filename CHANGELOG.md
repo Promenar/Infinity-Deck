@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.91.1-beta] - 2026-12-06
+
+- **「剧场（Theater）」真机复测 UI 细节修复与聊天模型过滤收口**：
+  - **两行堆叠选择行防挤压（[TheaterUiPrimitives.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterUiPrimitives.kt)、[CreateTheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/CreateTheaterRoomScreen.kt)、[TheaterEditorsScreens.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt)）**：将 `TheaterSelectRow` 重构为标题与当前值上下双行布局并统一接入建房页与角色编辑器，根治 `300dp`/`304dp` 窄列下「默认聊天模型」「房间聊天模型」「聊天模型」标题被长模型名挤压省略的问题。
+  - **剧场聊天模型过滤与紧凑选择器（[TheaterUiPrimitives.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterUiPrimitives.kt)、[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)、[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[TheaterUiLogicTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/story/TheaterUiLogicTest.kt)）**：抽离 `theaterChatModels()` / `theaterSpeechModels()` 与后端回退口径对齐，排除嵌入（`embedding`）、重排（`rerank`）、`UNSUPPORTED` 与媒体模型进入剧场聊天模型下拉；`TheaterModelPickerSheet` 收窄宽屏居中弹窗至 `460dp` 并改为左对齐分组列表项与勾选态。
+
 ## [0.91.0-beta] - 2026-12-06
 
 - **「剧场（Theater）」V2 多故事世界观治理、三层模型配置、房内热改人设与角色暂离系统（Room v40 零迁移）**：

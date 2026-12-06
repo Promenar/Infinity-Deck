@@ -70,13 +70,11 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
-import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
-import com.promenar.infinity.domain.mediagen.MediaGroup
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
@@ -126,12 +124,8 @@ internal fun TheaterHubScreen(
     var showGlobalSpeechModelPicker by remember { mutableStateOf(false) }
     var listPaneExpanded by rememberSaveable { mutableStateOf(true) }
     val animationsEnabled = rememberAnimationsEnabled()
-    val chatModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
-    }
-    val speechModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings()?.group == MediaGroup.SPEECH }
-    }
+    val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
+    val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
 
     val cardFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),

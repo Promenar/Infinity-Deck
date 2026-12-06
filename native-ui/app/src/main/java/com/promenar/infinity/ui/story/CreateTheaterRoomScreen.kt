@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
@@ -62,7 +61,6 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
-import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryPerspective
@@ -115,9 +113,7 @@ internal fun CreateTheaterRoomScreen(
     val theaterDefaults by app.storyDefaultModelStore.state.collectAsState()
     val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
     val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
-    val chatModels = remember(providerModels) {
-        providerModels.filter { it.enabled && it.effectiveMediaSettings() == null }
-    }
+    val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     var dailyAgents by remember { mutableStateOf<List<AgentEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -364,21 +360,21 @@ internal fun CreateTheaterRoomScreen(
 
             // Story & Pacing
             InfinitySettingsSection(title = stringResource(R.string.theater_rhythm_section), bottomSpacing = 0.dp) {
-                CreateMetaRow(
+                TheaterSelectRow(
+                    icon = Icons.Rounded.Person,
                     title = stringResource(R.string.theater_player_persona_label),
                     value = activePersona?.name ?: stringResource(R.string.theater_player_persona_default),
-                    icon = Icons.Rounded.Person,
                     onClick = { showPersonaPicker = true },
                 )
                 InfinityGroupDivider()
-                CreateMetaRow(
+                TheaterSelectRow(
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                     title = stringResource(R.string.theater_bound_lorebooks_label),
                     value = if (selectedLorebookIds.isEmpty()) {
                         stringResource(R.string.theater_bound_lorebooks_none)
                     } else {
                         stringResource(R.string.theater_bound_lorebooks_count, selectedLorebookIds.size)
                     },
-                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                     onClick = { showLorebookPicker = true },
                 )
                 InfinityGroupDivider()
@@ -392,10 +388,10 @@ internal fun CreateTheaterRoomScreen(
                 val roomModelLabel = selectedRoomModelId?.takeIf(String::isNotBlank)
                     ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
                     ?: followTheaterLabel
-                CreateMetaRow(
+                TheaterSelectRow(
+                    icon = Icons.Rounded.SmartToy,
                     title = stringResource(R.string.theater_room_chat_model),
                     value = roomModelLabel,
-                    icon = Icons.Rounded.SmartToy,
                     onClick = { showRoomModelPicker = true },
                 )
                 InfinityGroupDivider()
@@ -760,40 +756,5 @@ private fun PerspectiveOptionCard(
                 maxLines = 2,
             )
         }
-    }
-}
-
-@Composable
-private fun CreateMetaRow(
-    title: String,
-    value: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
