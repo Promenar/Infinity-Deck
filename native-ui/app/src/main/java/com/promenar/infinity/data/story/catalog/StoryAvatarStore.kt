@@ -22,6 +22,11 @@ internal class StoryAvatarStore(private val directory: File) {
         write(sanitizePng(png), "png")
     }
 
+    suspend fun saveImage(bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        require(bytes.size in 1..MAX_AVATAR_BYTES) { "头像文件超出大小限制" }
+        write(normalizeImage(bytes), "png")
+    }
+
     fun sanitizePng(png: ByteArray): ByteArray {
         require(png.size in 33..MAX_AVATAR_BYTES) { "PNG 大小超出剧场头像限制" }
         val dimensions = ByteBuffer.wrap(png, 16, 8)

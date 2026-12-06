@@ -363,7 +363,8 @@ class StoryRoomOrchestrator(
                 onTools = { phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
             )
             val hasPresenceChanges = pending.presenceChanges.isNotEmpty()
-            val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard || hasPresenceChanges
+            val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard ||
+                hasPresenceChanges || pending.expressionMood != null
             if (gmJudgment && generated.text.isBlank() && !effects) return ActorResult(actor.id, emptyList())
             val content = generated.text.ifBlank {
                 when {

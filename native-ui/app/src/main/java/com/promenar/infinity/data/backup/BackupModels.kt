@@ -30,6 +30,7 @@ data class BackupSkippedItem(val layer: BackupLayer, val name: String, val reaso
     companion object {
         /** 原因写进清单，界面按这两个已知值显示本地化文案，其余原样显示。 */
         const val REASON_FILE_UNAVAILABLE = "文件缺失、内容变化或无法读取"
+        const val REASON_PORTRAIT_DANGLING = "立绘文件不存在或不在立绘目录中，已清除该引用"
         const val REASON_AVATAR_DANGLING = "头像文件不存在或不在头像目录中，已清除该引用"
     }
 }
@@ -74,6 +75,8 @@ data class BackupSnapshot(
     val skipped: List<BackupSkippedItem> = emptyList(),
     val ownedDirectory: java.nio.file.Path? = null,
     val embedding: BackupEmbeddingMetadata? = null,
+    val portraits: Map<String, ByteArray> = emptyMap(),
+    val portraitReferences: Boolean? = null,
 )
 
 class ValidatedBackup(
@@ -86,6 +89,7 @@ class ValidatedBackup(
     val avatars: Map<String, ByteArray> = emptyMap(),
     val blobs: Map<String, BackupBlob> = emptyMap(),
     val ownedDirectory: java.nio.file.Path? = null,
+    val portraits: Map<String, ByteArray> = emptyMap(),
 ) : AutoCloseable {
     private val consumed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -94,6 +98,9 @@ class ValidatedBackup(
 
     internal fun fileBlobs() = files.mapValues { BackupBlob.Bytes(it.value) } + blobs.filterKeys { it.startsWith("files/") }.mapKeys { it.key.removePrefix("files/") }
     internal fun avatarBlobs() = avatars.mapValues { BackupBlob.Bytes(it.value) } + blobs.filterKeys { it.startsWith("avatars/") }.mapKeys { it.key.removePrefix("avatars/") }
+
+    internal fun portraitBlobs() = portraits.mapValues { BackupBlob.Bytes(it.value) } +
+        blobs.filterKeys { it.startsWith(PortraitBackupFiles.PREFIX) }.mapKeys { it.key.removePrefix(PortraitBackupFiles.PREFIX) }
 
     internal fun beginConsumption() {
         if (!consumed.compareAndSet(false, true)) throw BackupValidationException("ValidatedBackup 已被消费")
@@ -107,6 +114,7 @@ class ValidatedBackup(
         secrets.values.forEach { it.fill(0) }
         skills?.wipe()
         avatars.values.forEach { it.fill(0) }
+        portraits.values.forEach { it.fill(0) }
         ownedDirectory?.let(BackupStreams::deleteTree)
     }
 }
@@ -125,6 +133,7 @@ data class BackupManifest(
     val layers: Map<BackupLayer, BackupLayerStats>? = null,
     val skipped: List<BackupSkippedItem> = emptyList(),
     val embedding: BackupEmbeddingMetadata? = null,
+    val portraitReferences: Boolean? = null,
 )
 
 /** spaceKey 为不可逆的向量空间摘要；dimension 以备份中的实际字节长度确认。 */
@@ -261,6 +270,7 @@ internal fun BackupSnapshot.wipe() {
     secrets.values.forEach { it.fill(0) }
     skills?.wipe()
     avatars.values.forEach { it.fill(0) }
+    portraits.values.forEach { it.fill(0) }
     ownedDirectory?.let(BackupStreams::deleteTree)
 }
 

@@ -31,6 +31,7 @@ data class StoryParticipantDraft(
     val voiceId: String? = null,
     val avatarIcon: String? = null,
     val avatarColor: String? = null,
+    val portraitManifest: StoryPortraitManifest? = null,
 )
 
 data class StoryRoomDraft(
@@ -66,6 +67,9 @@ data class StoryParticipantPatch(
     val present: Boolean? = null,
     val absenceNote: String? = null,
     val absenceUpdatedBy: String = "USER",
+    val roomPortraitOverride: StoryPortraitAsset? = null,
+    val roomPortraitOverrideLabel: String? = null,
+    val updateRoomPortraitOverride: Boolean = false,
 )
 
 data class StoryCharacterImport(
@@ -92,6 +96,9 @@ internal data class StoryActorSnapshot(
     val presenceRevision: Long = 0,
     val presenceBaseline: StoryPresenceBaseline? = null,
     val presenceNoteArtifactId: String? = null,
+    val portraitManifest: StoryPortraitManifest? = null,
+    val roomPortraitOverride: StoryPortraitAsset? = null,
+    val roomPortraitOverrideLabel: String? = null,
 )
 
 @Serializable
@@ -107,12 +114,14 @@ internal data class StoryPlayerSnapshot(
     val name: String = "玩家",
     val description: String = "",
     val secretNotes: String = "",
+    val portraitDisplayMode: String? = null,
 )
 
 internal val storySnapshotJson = Json { ignoreUnknownKeys = true }
 
 internal fun StoryParticipantDraft.snapshot() =
-    StoryActorSnapshot(description, personality, scenario, messageExamples, postHistoryInstructions, prompt, avatarIcon, avatarColor)
+    StoryActorSnapshot(description, personality, scenario, messageExamples, postHistoryInstructions, prompt, avatarIcon, avatarColor,
+        portraitManifest = portraitManifest)
 
 internal fun SessionParticipantEntity.snapshot(): StoryActorSnapshot =
     storySnapshotJson.decodeFromString(characterSnapshotJson)

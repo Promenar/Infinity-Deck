@@ -13,9 +13,13 @@ import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -376,5 +380,25 @@ class TheaterUiLogicTest {
             .inOrder()
         assertThat(models.theaterSpeechModels().map { it.id })
             .containsExactly("p1:tts-1")
+    }
+
+    @Test
+    fun `立绘表情文件名智能匹配与动静分类应覆盖中英文与三种素材类型`() {
+        assertThat(matchMoodFromFileName("irene_happy.webp")).isEqualTo(StoryMood.HAPPY)
+        assertThat(matchMoodFromFileName("艾琳-惊讶-循环.mp4")).isEqualTo(StoryMood.SURPRISED)
+        assertThat(matchMoodFromFileName("serious_pose.png")).isEqualTo(StoryMood.SERIOUS)
+        assertThat(matchMoodFromFileName("害羞紧张.gif")).isEqualTo(StoryMood.NERVOUS)
+        assertThat(matchMoodFromFileName("愤怒.png")).isEqualTo(StoryMood.ANGRY)
+        assertThat(matchMoodFromFileName("难过.webp")).isEqualTo(StoryMood.SAD)
+        assertThat(matchMoodFromFileName("default_idle.png")).isEqualTo(StoryMood.NEUTRAL)
+        assertThat(matchMoodFromFileName("IMG_20261206.png")).isNull()
+
+        assertThat(StoryPortraitAsset("/a.png", StoryPortraitMediaKind.STATIC_IMAGE).isDynamicMotion()).isFalse()
+        assertThat(StoryPortraitAsset("/a.webp", StoryPortraitMediaKind.ANIMATED_IMAGE).isDynamicMotion()).isTrue()
+        assertThat(StoryPortraitAsset("/a.mp4", StoryPortraitMediaKind.LOOP_VIDEO).isDynamicMotion()).isTrue()
+
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.AMBIENT)).isEqualTo(R.string.theater_portrait_mode_ambient)
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.INLINE_CARD)).isEqualTo(R.string.theater_portrait_mode_inline)
+        assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.OFF)).isEqualTo(R.string.theater_portrait_mode_off)
     }
 }

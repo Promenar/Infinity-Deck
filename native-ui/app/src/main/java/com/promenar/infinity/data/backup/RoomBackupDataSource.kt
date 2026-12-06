@@ -82,6 +82,7 @@ class RoomBackupDataSource(
     userSkillsRoot: Path? = null,
     private val avatarRoot: Path? = null,
     private val embeddingSpaceKey: () -> String? = { null },
+    private val portraitRoot: Path? = null,
 ) : BackupDataSource {
     private val trustedSourceBases = trustedSourceBases.map(FileRestoreJournal::requireTrustedDirectory)
     private val restoreParent = FileRestoreJournal.requireTrustedDirectory(trustedRestoreBase)
@@ -96,6 +97,10 @@ class RoomBackupDataSource(
     private val skillSnapshotter = userSkillsRoot?.let(::SkillBackupSnapshotter)
     private val skillRestore = userSkillsRoot?.let { SkillRestoreTransaction(it, restoreFileOperations, crashHook) }
     private val avatarRestore = avatarRoot?.let { SkillRestoreTransaction(it, restoreFileOperations, crashHook, "avatars") }
+
+    private val portraitRestore = portraitRoot?.let {
+        SkillRestoreTransaction(it, restoreFileOperations, crashHook, "portraits")
+    }
 
     private fun embeddingMetadata(payload: DatabaseBackupPayload, preferences: BackupPreferenceSnapshot): BackupEmbeddingMetadata? =
         com.promenar.infinity.data.backup.embeddingMetadata(payload, preferences, runCatching(embeddingSpaceKey).getOrNull())
@@ -137,6 +142,10 @@ class RoomBackupDataSource(
                     bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
                     counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
                 } catch (error: Exception) { throw BackupValidationException("核心层头像无法估算", error, BackupFailureReason.WORKSPACE_FILE_MISMATCH, BackupFailureDetail.CORE_CONTENT_UNREADABLE) }
+            }
+            PortraitBackupFiles.referencedFiles(payload, portraitRoot).forEach { path ->
+                bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
+                counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
             }
             val secretValues = if (BackupLayer.SECRETS in layers) snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES) else emptyMap()
             try {
@@ -308,16 +317,19 @@ class RoomBackupDataSource(
         val root = Files.createTempDirectory(directory, "snapshot-")
         try {
             requireWorkspaceMutationJournalRecovered()
-            var payload = database.withTransaction {
-                readDiskPayload(root, layers, mediaHistoryOnly = true)
+            val portrait = database.withTransaction {
+                PortraitBackupFiles.snapshotTo(readDiskPayload(root, layers, mediaHistoryOnly = true), portraitRoot, root)
             }
+            var payload = portrait.payload
             SftpMountBackupPolicy.validate(payload)
             val policy = BackupLayerPolicy.Index(payload.tables)
             var prefs = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES, includeVoiceprints = encrypted))
             val voiceprints = prefs.entries.firstOrNull { it.namespace == BackupPreferencePolicy.VOICE_NAMESPACE }
             prefs = prefs.withoutVoiceprints()
-            val skipped = mutableListOf<BackupSkippedItem>()
-            val entries = mutableListOf<BackupSourceEntry>()
+            val skipped = portrait.skipped.toMutableList()
+            val entries = portrait.files.mapTo(mutableListOf()) { (name, blob) ->
+                BackupSourceEntry("${PortraitBackupFiles.PREFIX}$name", BackupLayer.CORE, blob)
+            }
             val fileRows = mutableListOf<JsonObject>()
             val skippedIds = mutableSetOf<String>()
             payload.rows(FILE_TABLE).forEach { row ->
@@ -403,7 +415,9 @@ class RoomBackupDataSource(
             skills?.allBlobs()?.forEach { (path, blob) -> entries += BackupSourceEntry("skills/$path", BackupLayer.CORE, blob) }
             if (entries.sumOf { it.blob.size } > BackupPackageLimits.MAX_TOTAL_BYTES) throw BackupValidationException("内容超过整包容量", reason = BackupFailureReason.CAPACITY_EXCEEDED)
             return BackupSnapshot(databaseSchemaVersion = DATABASE_SCHEMA_VERSION, appVersion = appVersion, layers = layers,
-                streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embeddingMetadata(payload, prefs))
+                streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embeddingMetadata(payload, prefs),
+                portraitReferences = true.takeIf { portrait.files.isNotEmpty() || portrait.skipped.isNotEmpty() },
+            )
         } catch (error: Throwable) { BackupStreams.deleteTree(root); throw error }
     }
 
@@ -430,6 +444,7 @@ class RoomBackupDataSource(
         }
         var files: Map<String, ByteArray> = emptyMap()
         var avatars: Map<String, ByteArray> = emptyMap()
+        var portraits: Map<String, ByteArray> = emptyMap()
         var secretSnapshot: Map<SecretId, ByteArray> = emptyMap()
         var skillSnapshot: SkillBackupPartition? = null
         var databaseBytes = ByteArray(0)
@@ -441,8 +456,7 @@ class RoomBackupDataSource(
                 )
             } else emptyMap()
             val secretBytes = secretSnapshot.values.sumOf { it.size.toLong() }
-            val databaseAndFiles =
-            database.withTransaction {
+            val portraitSnapshot = database.withTransaction {
                 requireWorkspaceMutationJournalRecovered()
                 val payload = readDatabasePayload()
                 val preliminaryDatabase = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
@@ -452,24 +466,28 @@ class RoomBackupDataSource(
                 preliminaryDatabase.fill(0)
                 if (remaining < 0) throw BackupValidationException("数据库与偏好已超过内存安全限制", reason = BackupFailureReason.CAPACITY_EXCEEDED)
                 val result = snapshotFiles(payload, remaining)
-                result.payload to result.files
+                files = result.files
+                PortraitBackupFiles.snapshot(
+                    result.payload, portraitRoot, remaining - files.values.sumOf { it.size.toLong() },
+                    BackupPackageLimits.MAX_ENTRIES - files.size - 2 - (if (secretSnapshot.isEmpty()) 0 else 1),
+                    ::readStableFile,
+                ).also { portraits = it.files }
             }
-            files = databaseAndFiles.second
-            databaseBytes = json.encodeToString(databaseAndFiles.first).toByteArray(Charsets.UTF_8)
+            databaseBytes = json.encodeToString(portraitSnapshot.payload).toByteArray(Charsets.UTF_8)
             val coreTotal = databaseBytes.size.toLong() + preferenceBytes.size + secretBytes +
-                files.values.sumOf { it.size.toLong() }
+                files.values.sumOf { it.size.toLong() } + portraits.values.sumOf { it.size.toLong() }
             skillSnapshot = skillSnapshotter?.snapshot(
                 BackupPackageLimits.MAX_IN_MEMORY_BYTES - coreTotal,
-                BackupPackageLimits.MAX_ENTRIES - files.size - 2 - (if (BackupContent.SECRETS in content) 1 else 0),
+                BackupPackageLimits.MAX_ENTRIES - files.size - portraits.size - 2 - (if (BackupContent.SECRETS in content) 1 else 0),
             )
             // 工作区与技能先占预算，照片仅使用余量，避免可选照片挤占既有备份内容。
             val skillBytes = skillSnapshot?.files.orEmpty().values.sumOf { it.size.toLong() }
             val skillEntries = skillSnapshot?.let { it.files.size + it.metadata.directories.size } ?: 0
-            val avatarReferenceBudget = AvatarBackupFiles.references(databaseAndFiles.first, safePreferences).count() * 512L
+            val avatarReferenceBudget = AvatarBackupFiles.references(portraitSnapshot.payload, safePreferences).count() * 512L
             val avatarSnapshot = AvatarBackupFiles.snapshot(
-                databaseAndFiles.first, safePreferences, avatarRoot,
+                portraitSnapshot.payload, safePreferences, avatarRoot,
                 BackupPackageLimits.MAX_IN_MEMORY_BYTES - coreTotal - skillBytes - avatarReferenceBudget,
-                BackupPackageLimits.MAX_ENTRIES - files.size - skillEntries - 2 - (if (BackupContent.SECRETS in content) 1 else 0),
+                BackupPackageLimits.MAX_ENTRIES - files.size - portraits.size - skillEntries - 2 - (if (BackupContent.SECRETS in content) 1 else 0),
                 ::readStableFile,
             )
             avatars = avatarSnapshot.files
@@ -477,7 +495,7 @@ class RoomBackupDataSource(
             databaseBytes = json.encodeToString(avatarSnapshot.payload).toByteArray(Charsets.UTF_8)
             preferenceBytes.fill(0)
             preferenceBytes = json.encodeToString(avatarSnapshot.preferences).toByteArray(Charsets.UTF_8)
-            validateSnapshotLimits(databaseBytes, preferenceBytes, files, secretSnapshot, skillSnapshot, avatars)
+            validateSnapshotLimits(databaseBytes, preferenceBytes, files, secretSnapshot, skillSnapshot, avatars, portraits)
             BackupSnapshot(
                 database = databaseBytes,
                 preferences = preferenceBytes,
@@ -487,11 +505,15 @@ class RoomBackupDataSource(
                 appVersion = appVersion,
                 skills = skillSnapshot,
                 avatars = avatars,
+                portraits = portraits,
+                portraitReferences = true.takeIf { portraits.isNotEmpty() || portraitSnapshot.skipped.isNotEmpty() },
+                skipped = portraitSnapshot.skipped,
                 embedding = embeddingMetadata(avatarSnapshot.payload, avatarSnapshot.preferences),
             )
         } catch (error: Throwable) {
             files.values.forEach { it.fill(0) }
             avatars.values.forEach { it.fill(0) }
+            portraits.values.forEach { it.fill(0) }
             secretSnapshot.values.forEach { it.fill(0) }
             skillSnapshot?.wipe()
             preferenceBytes.fill(0)
@@ -517,6 +539,7 @@ class RoomBackupDataSource(
         requireCanonicalRestoreContent(validated)
         if (journal.read() != null) throw BackupValidationException("存在未恢复的 restore journal，请先执行 recoverInterruptedRestore")
         validateAvatarPartition(validated)
+        validatePortraitPartition(validated)
         val imported = parseValidatedDatabase(validated)
         if (imported.tables.keys != backupTables().toSet()) throw BackupValidationException("数据库 payload 表清单不完整或包含未知表")
         validateRowsAgainstRoomSchema(imported)
@@ -526,7 +549,10 @@ class RoomBackupDataSource(
             avatarRoot, validated.manifest.formatVersion >= 3,
         )
         val layerSet = validated.manifest.layers?.keys
-        val importedPayload = StoryBackupPolicy.interruptImportedRuns(avatarPlan.payload)
+        val portraitPlan = PortraitBackupFiles.planRestore(
+            avatarPlan.payload, validated.portraitBlobs(), portraitRoot, validated.manifest.portraitReferences == true,
+        )
+        val importedPayload = StoryBackupPolicy.interruptImportedRuns(portraitPlan.payload)
         val localRoot = if (layerSet != null) Files.createTempDirectory(restoreParent, ".merge-") else null
         try {
         val local = localRoot?.let { database.withTransaction { readDiskPayload(it) } }
@@ -574,6 +600,13 @@ class RoomBackupDataSource(
             else -> null
         }
         val plannedAvatars = avatarPartition?.let { requireAvatarRestore().plan(restoreId) }
+        val portraitPartition = portraitRoot?.let { root ->
+            val files = if (localRoot == null) portraitPlan.files
+            else PortraitBackupFiles.retainedFiles(payload, portraitPlan.files, root, localRoot)
+            if (files.isEmpty() && !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) null
+            else SkillBackupPartition(emptyMap(), SkillBackupMetadata(), files)
+        }
+        val plannedPortraits = portraitPartition?.let { requirePortraitRestore().plan(restoreId) }
         preferences.preflightRestore(restoreId, beforePreferences, preferenceSnapshot)
         val eligibleIds = eligibleSecretIds(preferenceSnapshot.providerIds + beforePreferences.providerIds) + validated.secrets.keys
         val includeSecretLayer = validated.manifest.containsSecrets
@@ -596,6 +629,7 @@ class RoomBackupDataSource(
             phase = RestoreJournalPhase.PREPARED,
             skills = plannedSkills,
             avatars = plannedAvatars,
+            portraits = plannedPortraits,
             summary = if (layerSet == null) null else validated.restoreSummary,
             secretsIncluded = includeSecretLayer,
         )
@@ -631,6 +665,14 @@ class RoomBackupDataSource(
                 crashHook.hit(RestoreCrashPoint.AVATARS_STAGED)
             }
 
+            record.portraits?.let { planned ->
+                record = record.copy(portraits = requirePortraitRestore().stage(
+                    restoreId, checkNotNull(portraitPartition), planned, finalRoot,
+                ))
+                journal.write(record)
+                crashHook.hit(RestoreCrashPoint.PORTRAITS_STAGED)
+            }
+
             // Task 8 仍须在应用层冻结其它 DB/文件 writer；本地 mutex 只串行化 restore/recovery。
             restoreFileOperations.verifyAndSync(finalRoot, expectedTree)
             if (currentOldRootIdentity(layerSet) != record.oldRootIdentity) {
@@ -655,6 +697,7 @@ class RoomBackupDataSource(
                 }
                 record.skills?.let { skillRestore!!.commit(restoreId, it) }
                 record.avatars?.let { requireAvatarRestore().commit(restoreId, it) }
+                record.portraits?.let { requirePortraitRestore().commit(restoreId, it) }
                 preferences.commitPrepared(restoreId)
                 if (record.secretsIncluded) secrets.commitPrepared(restoreId)
                 crashHook.hit(RestoreCrashPoint.EXTERNAL_COMMITTED)
@@ -716,6 +759,13 @@ class RoomBackupDataSource(
                 journal.write(record)
             }
         }
+        record.portraits?.let { portraits ->
+            val recovered = requirePortraitRestore().recoverRecord(record.txId, portraits)
+            if (recovered != portraits) {
+                record = record.copy(portraits = recovered)
+                journal.write(record)
+            }
+        }
         val failures = mutableListOf<Throwable>()
         val databaseCommitted = when (record.phase) {
             RestoreJournalPhase.COMMITTED -> true
@@ -739,6 +789,9 @@ class RoomBackupDataSource(
             }
             record.avatars?.let { avatars ->
                 runCatching { requireAvatarRestore().rollback(record.txId, avatars) }.onFailure(failures::add)
+            }
+            record.portraits?.let { portraits ->
+                runCatching { requirePortraitRestore().rollback(record.txId, portraits) }.onFailure(failures::add)
             }
             runCatching { deleteOwnedRestoreRoots(record) }.onFailure(failures::add)
             if (failures.isEmpty()) {
@@ -951,10 +1004,12 @@ class RoomBackupDataSource(
         requireCanonicalRestoreContent(validated)
         val payload = parseValidatedDatabase(validated)
         validateAvatarPartition(validated)
+        validatePortraitPartition(validated)
         validatePayload(payload, validated.fileBlobs(), allowMissingWorkspaceRoots = validated.manifest.layers != null)
         val prefs = parseValidatedPreferences(validated)
         validateSecrets(validated.secrets, prefs.providerIds)
         AvatarBackupFiles.planRestoreBlobs(payload, prefs, validated.avatarBlobs(), avatarRoot, validated.manifest.formatVersion >= 3)
+        PortraitBackupFiles.planRestore(payload, validated.portraitBlobs(), portraitRoot, validated.manifest.portraitReferences == true)
         Unit
     }
 
@@ -2089,14 +2144,15 @@ class RoomBackupDataSource(
         secretValues: Map<SecretId, ByteArray>,
         skills: SkillBackupPartition? = null,
         avatars: Map<String, ByteArray> = emptyMap(),
+        portraits: Map<String, ByteArray> = emptyMap(),
     ) {
         if (databaseBytes.size.toLong() > BackupPackageLimits.MAX_ENTRY_BYTES ||
             preferenceBytes.size.toLong() > BackupPackageLimits.MAX_ENTRY_BYTES ||
-            files.size + avatars.size + 2 + (if (secretValues.isEmpty()) 0 else 1) +
+            files.size + avatars.size + portraits.size + 2 + (if (secretValues.isEmpty()) 0 else 1) +
                 (skills?.let { it.files.size + it.metadata.directories.size } ?: 0) > BackupPackageLimits.MAX_ENTRIES
         ) throw BackupValidationException("snapshot 超过备份 entry 限制", reason = BackupFailureReason.CAPACITY_EXCEEDED)
         var total = databaseBytes.size.toLong() + preferenceBytes.size.toLong()
-        (files.values + secretValues.values + skills?.files.orEmpty().values + avatars.values).forEach { bytes ->
+        (files.values + secretValues.values + skills?.files.orEmpty().values + avatars.values + portraits.values).forEach { bytes ->
             if (bytes.size > BackupPackageLimits.MAX_ENTRY_BYTES) {
                 throw BackupValidationException("snapshot 内容项超过大小限制", reason = BackupFailureReason.CAPACITY_EXCEEDED)
             }
@@ -2131,7 +2187,8 @@ class RoomBackupDataSource(
         skills?.let { SkillBackupPaths.validate(it.metadata, it.files.keys, it.files.values.sumOf { bytes -> bytes.size.toLong() }) }
         val materializedTotal = validated.database.size.toLong() + validated.preferences.size +
             validated.files.values.sumOf { it.size.toLong() } + validated.secrets.values.sumOf { it.size.toLong() } +
-            skills?.files.orEmpty().values.sumOf { it.size.toLong() } + validated.avatars.values.sumOf { it.size.toLong() }
+            skills?.files.orEmpty().values.sumOf { it.size.toLong() } + validated.avatars.values.sumOf { it.size.toLong() } +
+            validated.portraits.values.sumOf { it.size.toLong() }
         if (materializedTotal > BackupPackageLimits.MAX_IN_MEMORY_BYTES) {
             throw BackupValidationException("恢复包超过 Android 内存安全限制")
         }
@@ -2222,6 +2279,7 @@ class RoomBackupDataSource(
         requireOwnedRestoreRoot(restoreParent.resolve(record.newRootIdentity), record)
         record.skills?.let { requireSkillRestore().finish(record.txId, it) }
         record.avatars?.let { requireAvatarRestore().finish(record.txId, it) }
+        record.portraits?.let { requirePortraitRestore().finish(record.txId, it) }
         preferences.finalizePrepared(record.txId)
         if (record.secretsIncluded) secrets.finalizePrepared(record.txId)
         deleteOldRoots(record)
@@ -2248,6 +2306,31 @@ class RoomBackupDataSource(
             throw BackupValidationException("暂存头像无法读取", error)
         }
     }
+
+    private fun validatePortraitPartition(validated: ValidatedBackup) {
+        val files = validated.portraitBlobs()
+        val entries = validated.manifest.entries.filter { it.path.startsWith(PortraitBackupFiles.PREFIX) }
+        if (entries.map { it.path.removePrefix(PortraitBackupFiles.PREFIX) }.toSet() != files.keys ||
+            entries.size != files.size ||
+            validated.manifest.formatVersion < 3 && (validated.manifest.portraitReferences == true || entries.isNotEmpty())
+        ) throw BackupValidationException("立绘分区与清单不一致")
+        PortraitBackupFiles.validateSizes(files.mapValues { it.value.size })
+        try {
+            entries.forEach { entry ->
+                val blob = files.getValue(entry.path.removePrefix(PortraitBackupFiles.PREFIX))
+                if ((validated.manifest.layers != null && entry.layer != BackupLayer.CORE) ||
+                    entry.sizeBytes != blob.size || entry.sha256 != BackupStreams.digest(blob)
+                ) {
+                    throw BackupValidationException("立绘文件大小、摘要或层归属不一致")
+                }
+            }
+        } catch (error: java.io.IOException) {
+            throw BackupValidationException("暂存立绘无法读取", error)
+        }
+    }
+
+    private fun requirePortraitRestore(): SkillRestoreTransaction = portraitRestore
+        ?: throw BackupValidationException("立绘恢复 journal 存在，但立绘根目录未配置")
 
     private fun requireAvatarRestore(): SkillRestoreTransaction = avatarRestore
         ?: throw BackupValidationException("头像恢复 journal 存在，但头像根目录未配置")

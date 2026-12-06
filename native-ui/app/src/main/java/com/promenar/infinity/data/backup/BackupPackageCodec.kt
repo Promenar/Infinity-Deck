@@ -88,7 +88,9 @@ class DefaultBackupPackageCodec private constructor(
                     containsSecrets = entries.any { it.first == SECRETS_PATH },
                     kdf = kdf,
                     skills = snapshot.skills?.metadata,
+                    skipped = snapshot.skipped,
                     embedding = snapshot.embedding,
+                    portraitReferences = snapshot.portraitReferences ?: true.takeIf { snapshot.portraits.isNotEmpty() },
                 )
                 val manifestBytes = json.encodeToString(manifest).toByteArray()
                 try {
@@ -166,6 +168,10 @@ class DefaultBackupPackageCodec private constructor(
                 AvatarBackupFiles.validateSizes(snapshot.avatars.mapValues { it.value.size.toLong() })
                 snapshot.avatars.toSortedMap().forEach { (id, bytes) ->
                     result += "${AvatarBackupFiles.PREFIX}$id" to bytes.copyOf()
+                }
+                PortraitBackupFiles.validateSizes(snapshot.portraits.mapValues { it.value.size.toLong() })
+                snapshot.portraits.toSortedMap().forEach { (name, bytes) ->
+                    result += "${PortraitBackupFiles.PREFIX}$name" to bytes.copyOf()
                 }
             }
             snapshot.skills?.let { skills ->
@@ -284,6 +290,9 @@ class DefaultBackupPackageCodec private constructor(
                     avatars = contents.filterKeys { it.startsWith(AvatarBackupFiles.PREFIX) }
                         .mapKeys { (path, _) -> path.removePrefix(AvatarBackupFiles.PREFIX) }
                         .mapValues { (_, bytes) -> bytes.copyOf() },
+                    portraits = contents.filterKeys { it.startsWith(PortraitBackupFiles.PREFIX) }
+                        .mapKeys { (path, _) -> path.removePrefix(PortraitBackupFiles.PREFIX) }
+                        .mapValues { (_, bytes) -> bytes.copyOf() },
                     skills = manifest.skills?.let { metadata ->
                         SkillBackupPartition(
                             contents.filterKeys { it.startsWith(SkillBackupPaths.PREFIX) }
@@ -344,6 +353,9 @@ class DefaultBackupPackageCodec private constructor(
             throw BackupValidationException("旧格式不支持头像分区")
         }
         AvatarBackupFiles.validateSizes(avatarEntries.associate { it.path.removePrefix(AvatarBackupFiles.PREFIX) to it.sizeBytes })
+        val portraitEntries = manifest.entries.filter { it.path.startsWith(PortraitBackupFiles.PREFIX) }
+        if (manifest.formatVersion < 3 && (manifest.portraitReferences == true || portraitEntries.isNotEmpty())) throw BackupValidationException("旧格式不支持立绘分区")
+        PortraitBackupFiles.validateSizes(portraitEntries.associate { it.path.removePrefix(PortraitBackupFiles.PREFIX) to it.sizeBytes })
         if (manifest.containsSecrets != declaresSecrets || declaresSecrets && !manifest.encrypted) {
             throw BackupValidationException("备份密钥元数据不一致")
         }
@@ -483,6 +495,10 @@ class DefaultBackupPackageCodec private constructor(
         }
         if (path.startsWith(AvatarBackupFiles.PREFIX)) {
             AvatarBackupFiles.requireId(path.removePrefix(AvatarBackupFiles.PREFIX))
+            return
+        }
+        if (path.startsWith(PortraitBackupFiles.PREFIX)) {
+            PortraitBackupFiles.requireName(path.removePrefix(PortraitBackupFiles.PREFIX))
             return
         }
         throw BackupValidationException("备份包包含未知内容路径")

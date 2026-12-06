@@ -8,6 +8,7 @@ import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.interop.CardSpecVersion
 import com.promenar.infinity.data.story.interop.ImportedCharacterCard
@@ -204,6 +205,10 @@ internal class TheaterHubViewModel(
 
     fun setDefaultSpeechModel(modelId: String?) {
         defaultModelStore.setSpeechModelId(modelId)
+    }
+
+    fun setDefaultPortraitDisplayMode(mode: StoryPortraitDisplayMode) {
+        defaultModelStore.setPortraitDisplayMode(mode)
     }
 
     fun refreshDailyAgents() {

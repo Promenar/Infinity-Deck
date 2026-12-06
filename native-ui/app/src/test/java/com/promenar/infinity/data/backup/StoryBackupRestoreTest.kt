@@ -10,6 +10,7 @@ import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.story.catalog.*
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
@@ -195,17 +197,191 @@ class StoryBackupRestoreTest {
         assertThat(Files.list(avatarRoot).use { it.toList().toSet() }).isEqualTo(paths)
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `立绘与海报在加密流式和全量包中匿名去重并恢复到新目录`() = withFixture {
+        seedTheater()
+        val (still, animation, video) = seedPortraits()
+        val stillBytes = Files.readAllBytes(Path.of(still.path))
+        val animationBytes = Files.readAllBytes(Path.of(animation.path))
+        val videoBytes = Files.readAllBytes(Path.of(video.path))
+        val videoPoster = requireNotNull(video.posterPath)
+        val posterBytes = Files.readAllBytes(Path.of(videoPoster))
+        val streaming = export()
+        val fullSnapshot = source.snapshot(BackupContent.entries.toSet())
+        assertThat(fullSnapshot.portraits).hasSize(4)
+        val full = try { codec.encode(fullSnapshot, options) } finally { fullSnapshot.wipe() }
+        for ((index, archive) in listOf(streaming, full).withIndex()) {
+            val destination = root.resolve("new-story-portraits-$index")
+            val restore = sourceFor(destination)
+            preferences.snapshot = BackupPreferenceSnapshot(emptyList(), emptySet())
+            archive.useDecoded { backup ->
+                assertThat(backup.portraitBlobs()).hasSize(4)
+                assertThat(backup.manifest.skipped.count { it.reason == BackupSkippedItem.REASON_PORTRAIT_DANGLING })
+                    .isEqualTo(1)
+                val rawCardRows = if (index == 0) {
+                    BackupDatabaseRows.read(backup.blobs.filterKeys { it.startsWith("database/character_cards/") }.values.toList()).toString()
+                } else backup.database.decodeToString()
+                assertThat(rawCardRows).contains("portrait:")
+                assertThat(rawCardRows).doesNotContain(portraitRoot.toString())
+                restore.validateStaged(backup)
+                restore.restore(backup)
+            }
+
+            val card = db.characterCardDao().getById("card")!!
+            val manifest = card.portraitManifest()
+            val over = db.storyRoomDao().getParticipants("room").single { it.id == NPC }
+            val inherited = over.effectivePortraitManifest()
+            val clip = requireNotNull(over.roomPortraitOverride())
+            assertThat(inherited.default).isEqualTo(manifest.default)
+            assertThat(manifest.expressions.keys).containsExactly("happy", "serious")
+            assertThat(manifest.expressions["serious"]).isEqualTo(clip)
+            assertThat(over.roomPortraitOverrideLabel()).isEqualTo("旅行")
+            assertThat(clip.mediaKind).isEqualTo(StoryPortraitMediaKind.LOOP_VIDEO)
+            assertThat(clip.durationMs).isEqualTo(1200L)
+            listOf(
+                manifest.default!!.path to stillBytes,
+                manifest.expressions.getValue("happy").path to animationBytes,
+                clip.path to videoBytes,
+                clip.posterPath!! to posterBytes,
+            ).forEach { (raw, bytes) ->
+                val path = Path.of(raw)
+                assertThat(path.parent).isEqualTo(destination)
+                assertThat(Files.readAllBytes(path)).isEqualTo(bytes)
+            }
+            assertThat(Path.of(clip.posterPath).fileName.toString().substringBeforeLast('.'))
+                .isEqualTo(Path.of(clip.path).fileName.toString().substringBeforeLast('.'))
+            assertThat(card.rawExtensionsJson).contains("custom_extension")
+            assertThat(preferences.snapshot.entries.single().value).isEqualTo("inline_card")
+            assertForeignKeys()
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `仅恢复核心层时保留本地席位立绘并在目录切换中断后恢复原文件`() = withFixture {
+        seedTheater()
+        val (_, _, video) = seedPortraits()
+        val core = export(setOf(BackupLayer.CORE))
+        val pose = db.storyRoomDao().getParticipants("room").single { it.id == NPC }.roomPortraitOverride()
+        val previous = Files.list(portraitRoot).use { it.toList().associateWith(Files::readAllBytes) }
+        val interrupted = sourceFor(portraitRoot, RestoreCrashHook { point ->
+            if (point == RestoreCrashPoint.PORTRAITS_COMMITTED) throw SimulatedRestoreProcessDeath(point)
+        })
+        core.useDecoded {
+            assertThat(runCatching { interrupted.restore(it) }.exceptionOrNull()).isInstanceOf(SimulatedRestoreProcessDeath::class.java)
+        }
+        source.recoverInterruptedRestore()
+        assertThat(Files.list(portraitRoot).use { it.toList().toSet() }).isEqualTo(previous.keys)
+        previous.forEach { (path, bytes) -> assertThat(Files.readAllBytes(path)).isEqualTo(bytes) }
+        assertThat(db.storyRoomDao().getParticipants("room").single { it.id == NPC }.roomPortraitOverride()).isEqualTo(pose)
+        core.useDecoded { source.restore(it) }
+        val retained = db.storyRoomDao().getParticipants("room").single { it.id == NPC }
+        assertThat(retained.roomPortraitOverride()).isEqualTo(video)
+        assertThat(Files.exists(Path.of(video.posterPath!!))).isTrue()
+        assertForeignKeys()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `缺失立绘分区条目和不安全引用拒绝替换`() = withFixture {
+        seedTheater()
+        seedPortraits()
+        val missing = export { entries ->
+            val first = entries.first { it.path.startsWith(PortraitBackupFiles.PREFIX) }
+            entries - first
+        }
+        checkRejected(missing)
+        checkRejected(export { entries -> entries.filterNot { it.path.startsWith(PortraitBackupFiles.PREFIX) } })
+        val traversal = export { entries ->
+            entries.map { entry ->
+                if (!entry.path.startsWith("database/character_cards/")) entry else rewrite(entry) { row ->
+                    val extensions = row.getValue("raw_extensions_json").jsonPrimitive.content
+                    JsonObject(row + ("raw_extensions_json" to JsonPrimitive(
+                        extensions.replaceFirst(Regex("portrait:[a-f0-9-]{36}\\.[a-z]+"), "portrait:../outside.png"),
+                    )))
+                }
+            }
+        }
+        checkRejected(traversal)
+        val outside = Files.write(root.resolve("not-managed.png"), portraitPng())
+        val link = portraitRoot.resolve("90d9d15a-8874-44e2-9753-5eac2be0b80a.png")
+        Files.createSymbolicLink(link, outside)
+        val card = db.characterCardDao().getById("card")!!
+        db.characterCardDao().save(card.withPortraitManifest(StoryPortraitManifest(StoryPortraitAsset(link.toString()))))
+        assertThat(runCatching { export() }.isFailure).isTrue()
+        assertThat(Files.size(outside)).isGreaterThan(0)
+    }
+
+    @Test
+    fun `旧包中同名扩展可恢复且不会激活本机路径`() = withFixture {
+        seedTheater()
+        val archive = export { entries ->
+            entries.map { entry ->
+                if (!entry.path.startsWith("database/character_cards/")) entry else rewrite(entry) { row ->
+                    JsonObject(row + ("raw_extensions_json" to JsonPrimitive(
+                        """{"custom_extension":true,"infinity_portrait":{"default":{"path":"/old-device/some-file.png"}}}""",
+                    )))
+                }
+            }
+        }
+        archive.useDecoded {
+            assertThat(it.manifest.portraitReferences).isNull()
+            source.validateStaged(it)
+            source.restore(it)
+        }
+        val card = db.characterCardDao().getById("card")!!
+        assertThat(card.portraitManifest().default).isNull()
+        assertThat(card.rawExtensionsJson).isEqualTo("""{"custom_extension":true}""")
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `实际存在立绘引用时缺少受管根目录不能生成备份`() = withFixture {
+        seedTheater()
+        seedPortraits()
+        val unconfigured = sourceFor(null)
+        assertThat(runCatching { unconfigured.snapshotTo(BackupLayer.DEFAULT, root) }.exceptionOrNull())
+            .isInstanceOf(BackupValidationException::class.java)
+        assertThat(runCatching { unconfigured.snapshot(BackupContent.entries.toSet()) }.exceptionOrNull())
+            .isInstanceOf(BackupValidationException::class.java)
+    }
+
     private class Fixture(val db: InfinityDatabase, val root: Path) {
         val avatarRoot: Path = Files.createDirectory(root.resolve("avatars"))
         val codec = DefaultBackupPackageCodec()
         val options = BackupOptions(BackupContent.entries.toSet(), password = "fixture-password".toCharArray(), encryptPackage = true)
         val preferences = FakePreferenceStore(BackupPreferenceSnapshot(emptyList(), emptySet()))
-        val source = RoomBackupDataSource(
+        val portraitRoot = root.resolve(StoryPortraitStore.DIRECTORY)
+        val source = sourceFor(portraitRoot)
+
+        fun sourceFor(portraits: Path?, crashHook: RestoreCrashHook = RestoreCrashHook {}) = RoomBackupDataSource(
             db, preferences, FakeSecretStore(),
-            setOf(root), root, "test", journalAuthenticator = TestRestoreJournalAuthenticator,
-            restoreFileOperations = TestRestoreFileOperations(), avatarRoot = avatarRoot,
+            setOf(root), root, "test", journalAuthenticator = TestRestoreJournalAuthenticator, crashHook = crashHook,
+            restoreFileOperations = TestRestoreFileOperations(), avatarRoot = avatarRoot, portraitRoot = portraits,
         )
         private val sql get() = db.openHelper.writableDatabase
+
+        suspend fun seedPortraits(): Triple<StoryPortraitAsset, StoryPortraitAsset, StoryPortraitAsset> {
+            val store = StoryPortraitStore(portraitRoot.toFile(), StoryPortraitStore.VideoInspector {
+                StoryPortraitStore.VideoInspection(320, 180, 1200L, portraitPng())
+            })
+            val still = store.importAsset(portraitPng())
+            val gif = store.importAsset(portraitGif())
+            val video = store.importAsset(byteArrayOf(0, 0, 0, 16) + "ftypisom".toByteArray() + ByteArray(4))
+            val dangling = StoryPortraitAsset(portraitRoot.resolve("7875bd15-e3f4-475c-91b9-c6dbd6268367.png").toString())
+            val manifest = StoryPortraitManifest(still, mapOf("happy" to gif, "serious" to video, "sad" to dangling))
+            val card = db.characterCardDao().getById("card")!!.copy(rawExtensionsJson = """{"custom_extension":true}""")
+            db.characterCardDao().save(card.withPortraitManifest(manifest))
+            val seat = db.storyRoomDao().getParticipants("room").single { it.id == NPC }
+            db.storyRoomDao().saveParticipant(seat.copy(characterSnapshotJson = storySnapshotJson.encodeToString(
+                seat.snapshot().copy(portraitManifest = manifest, roomPortraitOverride = video, roomPortraitOverrideLabel = "旅行"),
+            )))
+            preferences.snapshot = BackupPreferenceSnapshot(listOf(
+                BackupPreferenceEntry("settings", StoryDefaultModelStore.KEY_DEFAULT_PORTRAIT_MODE, "inline_card"),
+            ), emptySet())
+            return Triple(still, gif, video)
+        }
 
         suspend fun seedTheater() {
             fun photo(index: Byte) = Files.write(avatarRoot.resolve("$index.img"), byteArrayOf(9, index)).toString()

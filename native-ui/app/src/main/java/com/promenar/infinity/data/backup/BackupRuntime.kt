@@ -5,6 +5,7 @@ import androidx.core.content.ContextCompat
 import com.promenar.infinity.BuildConfig
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.security.SecretStore
+import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -156,6 +157,7 @@ class BackupRuntime internal constructor(
                     journalAuthenticator = AndroidRestoreJournalAuthenticator(),
                     userSkillsRoot = userSkillsRoot,
                     avatarRoot = appContext.filesDir.resolve("avatars").toPath(),
+                    portraitRoot = StoryPortraitStore.directoryIn(appContext.filesDir).toPath(),
                     embeddingSpaceKey = { (appContext as? com.promenar.infinity.InfinityApplication)?.embeddingClient?.vectorSpaceKey() },
                 )
             return BackupRuntime(

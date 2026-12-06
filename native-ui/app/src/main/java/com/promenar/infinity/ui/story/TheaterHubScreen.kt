@@ -72,6 +72,8 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.portraitManifest
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
@@ -126,6 +128,7 @@ internal fun TheaterHubScreen(
     var showAgentImportSheet by remember { mutableStateOf(false) }
     var showGlobalChatModelPicker by remember { mutableStateOf(false) }
     var showGlobalSpeechModelPicker by remember { mutableStateOf(false) }
+    var showGlobalPortraitModePicker by remember { mutableStateOf(false) }
     var showPersonaEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingPersonaId by rememberSaveable { mutableStateOf<String?>(null) }
     var listPaneExpanded by rememberSaveable { mutableStateOf(true) }
@@ -265,6 +268,7 @@ internal fun TheaterHubScreen(
                     providerModels = providerModels,
                     onPickDefaultChatModel = { showGlobalChatModelPicker = true },
                     onPickDefaultSpeechModel = { showGlobalSpeechModelPicker = true },
+                    onPickDefaultPortraitMode = { showGlobalPortraitModePicker = true },
                     personas = state.personas,
                     lorebooks = state.lorebooks,
                     selectedLorebookId = if (widePaneMode) selectedLorebookId else null,
@@ -532,6 +536,15 @@ internal fun TheaterHubScreen(
         models = speechModels,
         onSelect = vm::setDefaultSpeechModel,
         onDismiss = { showGlobalSpeechModelPicker = false },
+    )
+
+    TheaterPortraitModePickerSheet(
+        show = showGlobalPortraitModePicker,
+        title = stringResource(R.string.theater_global_portrait_mode),
+        selectedMode = state.defaultModels.portraitDisplayMode,
+        followDefaultMode = null,
+        onSelect = { mode -> mode?.let(vm::setDefaultPortraitDisplayMode) },
+        onDismiss = { showGlobalPortraitModePicker = false },
     )
 }
 
@@ -866,7 +879,17 @@ private fun TheaterCharactersListPane(
                     characters.forEachIndexed { idx, card ->
                         if (idx > 0) InfinityGroupDivider()
                         val tags = parseCardTags(card.tagsJson)
+                        val portraitManifest = card.portraitManifest()
+                        val exprCount = portraitManifest.configuredExpressionMoods().size
+                        val defaultPortrait = portraitManifest.default
+                        val portraitLabel = when {
+                            defaultPortrait?.isDynamicMotion() == true -> stringResource(R.string.theater_portrait_hub_meta_dynamic)
+                            defaultPortrait != null -> stringResource(R.string.theater_portrait_hub_meta_main)
+                            else -> null
+                        }
                         val badges = buildList {
+                            portraitLabel?.let { add(it) }
+                            if (exprCount > 0) add(stringResource(R.string.theater_portrait_hub_meta_expr, exprCount))
                             card.modelId?.takeIf(String::isNotBlank)?.let {
                                 val display = resolveModelDisplayName(it, providerModels)
                                 if (display.isNotBlank()) add(display)
@@ -949,6 +972,7 @@ private fun TheaterSetupListPane(
     providerModels: List<ModelInfo>,
     onPickDefaultChatModel: () -> Unit,
     onPickDefaultSpeechModel: () -> Unit,
+    onPickDefaultPortraitMode: () -> Unit,
     personas: List<PlayerPersonaEntity>,
     lorebooks: List<LorebookEntity>,
     selectedLorebookId: String?,
@@ -993,6 +1017,13 @@ private fun TheaterSetupListPane(
                     title = stringResource(R.string.theater_global_speech_model),
                     value = speechModelLabel,
                     onClick = onPickDefaultSpeechModel,
+                )
+                InfinityGroupDivider()
+                TheaterSelectRow(
+                    icon = storyPortraitModeIcon(defaultModels.portraitDisplayMode),
+                    title = stringResource(R.string.theater_global_portrait_mode),
+                    value = stringResource(storyPortraitModeLabelRes(defaultModels.portraitDisplayMode)),
+                    onClick = onPickDefaultPortraitMode,
                 )
             }
         }

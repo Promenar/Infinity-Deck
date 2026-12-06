@@ -31,9 +31,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,10 +89,18 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
+import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.catalog.resolvePortrait
+import com.promenar.infinity.data.story.catalog.roomPortraitOverride
+import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
@@ -264,6 +274,7 @@ internal fun TheaterRoomRoute(
                     onError = showError,
                 )
             },
+            onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
     }
@@ -302,6 +313,7 @@ private fun TheaterRoomContent(
     onRefreshLorebook: (bindingId: String, title: String) -> Unit,
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
+    onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onDeleteRoom: () -> Unit,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -311,12 +323,58 @@ private fun TheaterRoomContent(
 
     var inspectorTab by remember(snapshot?.room?.sessionId) { mutableStateOf(TheaterInspectorTab.STATE) }
     var inspectorSheetOpen by remember { mutableStateOf(false) }
-    var dockedInspectorOpen by remember { mutableStateOf(true) }
+    var dockedInspectorOpen by remember { mutableStateOf(false) }
     var optionsSheetOpen by remember { mutableStateOf(false) }
+    var portraitModeSheetOpen by remember { mutableStateOf(false) }
+    var clearViewMode by remember(snapshot?.room?.sessionId) { mutableStateOf(false) }
+    var manualFocusActorId by remember(snapshot?.room?.sessionId) { mutableStateOf<String?>(null) }
+    var lightboxTarget by remember { mutableStateOf<Pair<SessionParticipantEntity, String?>?>(null) }
     var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
     var deleteConfirmOpen by remember { mutableStateOf(false) }
     val animationsEnabled = rememberAnimationsEnabled()
+
+    val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
+    val roomPortraitModeOverride = snapshot?.room?.portraitDisplayModeOverride()
+    val participantsById = remember(snapshot?.participants) {
+        snapshot?.participants.orEmpty().associateBy { it.id }
+    }
+    val presentActors = remember(snapshot?.participants) {
+        snapshot?.participants.orEmpty().filter { it.presence == "PRESENT" && !it.profile().retired }
+    }
+    val actorMoods = snapshot?.actorMoods.orEmpty()
+    val presentPortraitActors = remember(presentActors, actorMoods) {
+        presentActors.filter { seat -> seat.resolvePortrait(actorMoods[seat.id]) != null }
+    }
+    val latestVisibleSpeakerId = remember(snapshot?.timeline) {
+        snapshot?.timeline.orEmpty()
+            .asReversed()
+            .filterIsInstance<StoryTimelineItem.Visible>()
+            .firstOrNull { it.participantId != null }
+            ?.participantId
+    }
+    LaunchedEffect(state.liveState.activeSpeakerParticipantId) {
+        if (!state.liveState.activeSpeakerParticipantId.isNullOrBlank()) {
+            manualFocusActorId = null
+        }
+    }
+    val ambientActor = remember(
+        presentPortraitActors,
+        state.liveState.activeSpeakerParticipantId,
+        manualFocusActorId,
+        latestVisibleSpeakerId,
+    ) {
+        val streamingId = state.liveState.activeSpeakerParticipantId
+        presentPortraitActors.firstOrNull { it.id == streamingId }
+            ?: presentPortraitActors.firstOrNull { it.id == manualFocusActorId }
+            ?: presentPortraitActors.firstOrNull { it.id == latestVisibleSpeakerId }
+            ?: presentPortraitActors.firstOrNull()
+    }
+    val ambientMood = ambientActor?.let { actorMoods[it.id] }
+    val ambientAsset = ambientActor?.resolvePortrait(ambientMood)
+    val ambientIndex = remember(presentPortraitActors, ambientActor) {
+        presentPortraitActors.indexOfFirst { it.id == ambientActor?.id }.coerceAtLeast(0)
+    }
 
     val listState = rememberLazyListState()
     val timelineSize = snapshot?.timeline?.size ?: 0
@@ -338,6 +396,18 @@ private fun TheaterRoomContent(
     ) {
         val canDockInspector = maxWidth >= 620.dp
         val dockedInspectorWidth = if (maxWidth >= 680.dp) 320.dp else 300.dp
+        val inspectorDockedNow = canDockInspector && dockedInspectorOpen && snapshot != null
+        val wideAmbientLayout = maxWidth >= 600.dp && !inspectorDockedNow
+        val ambientActive = effectivePortraitMode == StoryPortraitDisplayMode.AMBIENT &&
+            ambientActor != null && ambientAsset != null && !inspectorDockedNow
+        val compactTopBarMode = maxWidth < 520.dp || inspectorDockedNow
+        val compactScreen = maxWidth < 520.dp
+        val useCenteredInlineWidth = !ambientActive && !inspectorDockedNow &&
+            effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD && maxWidth >= 640.dp
+
+        LaunchedEffect(ambientActive) {
+            if (!ambientActive && clearViewMode) clearViewMode = false
+        }
         LaunchedEffect(openSettingsTarget, canDockInspector) {
             if (openSettingsTarget) {
                 openSettingsTarget = false
@@ -352,101 +422,108 @@ private fun TheaterRoomContent(
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
+        val topBarContent: @Composable (Boolean) -> Unit = { floatingOverArtwork ->
+            val barBg = if (floatingOverArtwork) {
+                palette.chrome.copy(alpha = if (palette.isDark) 0.56f else 0.78f)
+            } else {
+                palette.chrome
+            }
+            val iconVariant = if (floatingOverArtwork && palette.isDark) {
+                InfinityIconButtonVariant.Surface
+            } else {
+                InfinityIconButtonVariant.Ghost
+            }
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .imePadding(),
+                    .fillMaxWidth()
+                    .background(barBg)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Top Bar（与常规对话页 TopAppBar 64.dp 及左侧 InfinityTabHeader 保持等高对齐）
-                Row(
+                if (showBackButton) {
+                    InfinityIconButton(
+                        onClick = onNavigateBack,
+                        variant = iconVariant,
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(R.string.common_cd_back),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                    }
+                } else if (onToggleListPane != null) {
+                    val expanded = listPaneExpanded == true
+                    InfinityIconButton(
+                        onClick = onToggleListPane,
+                        variant = iconVariant,
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.theater_list_pane_collapse_cd
+                            else R.string.theater_list_pane_expand_cd,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(6.dp))
+                }
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(palette.chrome)
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .heightIn(min = 64.dp)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .weight(1f)
+                        .clickable(role = Role.Button) {
+                            when {
+                                state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
+                                state.isSpoilerLocked -> unlockConfirmOpen = true
+                                else -> peekConfirmOpen = true
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (showBackButton) {
-                        InfinityIconButton(
-                            onClick = onNavigateBack,
-                            size = InfinityIconButtonSize.Compact,
-                            contentDescription = stringResource(R.string.common_cd_back),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Text(
+                        text = snapshot?.session?.title ?: stringResource(R.string.theater_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        val badgeText = when {
+                            state.isDirectorView -> stringResource(R.string.theater_badge_director)
+                            state.isSpoilerLocked -> stringResource(R.string.theater_badge_player_locked)
+                            else -> stringResource(R.string.theater_badge_player)
                         }
-                    } else if (onToggleListPane != null) {
-                        val expanded = listPaneExpanded == true
-                        InfinityIconButton(
-                            onClick = onToggleListPane,
-                            size = InfinityIconButtonSize.Compact,
-                            contentDescription = stringResource(
-                                if (expanded) R.string.theater_list_pane_collapse_cd
-                                else R.string.theater_list_pane_expand_cd,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = if (expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp),
+                        val badgeAccent = when {
+                            state.isDirectorView -> scheme.primary
+                            state.isSpoilerLocked -> domain.warning
+                            else -> domain.info
+                        }
+                        val badgeIcon = when {
+                            state.isDirectorView -> Icons.Rounded.Visibility
+                            state.isSpoilerLocked -> Icons.Rounded.Lock
+                            else -> Icons.Rounded.VisibilityOff
+                        }
+                        TheaterTagBadge(text = badgeText, accent = badgeAccent, icon = badgeIcon)
+                        val loreInfos = snapshot?.lorebookInfos.orEmpty()
+                        if (loreInfos.isNotEmpty()) {
+                            val firstTitle = loreInfos.first().title
+                            val loreBadge = if (loreInfos.size > 1) "$firstTitle +${loreInfos.size - 1}" else firstTitle
+                            TheaterTagBadge(
+                                text = loreBadge,
+                                accent = domain.success,
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
                             )
                         }
-                    } else {
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(role = Role.Button) {
-                                when {
-                                    state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
-                                    state.isSpoilerLocked -> unlockConfirmOpen = true
-                                    else -> peekConfirmOpen = true
-                                }
-                            },
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = snapshot?.session?.title ?: stringResource(R.string.theater_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val badgeText = when {
-                                state.isDirectorView -> stringResource(R.string.theater_badge_director)
-                                state.isSpoilerLocked -> stringResource(R.string.theater_badge_player_locked)
-                                else -> stringResource(R.string.theater_badge_player)
-                            }
-                            val badgeAccent = when {
-                                state.isDirectorView -> scheme.primary
-                                state.isSpoilerLocked -> domain.warning
-                                else -> domain.info
-                            }
-                            val badgeIcon = when {
-                                state.isDirectorView -> Icons.Rounded.Visibility
-                                state.isSpoilerLocked -> Icons.Rounded.Lock
-                                else -> Icons.Rounded.VisibilityOff
-                            }
-                            TheaterTagBadge(text = badgeText, accent = badgeAccent, icon = badgeIcon)
-                            val loreInfos = snapshot?.lorebookInfos.orEmpty()
-                            if (loreInfos.isNotEmpty()) {
-                                val firstTitle = loreInfos.first().title
-                                val loreBadge = if (loreInfos.size > 1) "$firstTitle +${loreInfos.size - 1}" else firstTitle
-                                TheaterTagBadge(
-                                    text = loreBadge,
-                                    accent = domain.success,
-                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
-                                )
-                            }
+                        if (!compactTopBarMode) {
                             snapshot?.room?.schedulingMode?.let { mode ->
                                 Text(
                                     text = stringResource(schedulingLabelRes(mode)),
@@ -458,117 +535,299 @@ private fun TheaterRoomContent(
                             }
                         }
                     }
+                }
+                val modeShortLabel = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
+                val modeIcon = storyPortraitModeIcon(effectivePortraitMode)
+                if (compactTopBarMode) {
                     InfinityIconButton(
-                        onClick = {
-                            when {
-                                canDockInspector -> dockedInspectorOpen = !dockedInspectorOpen
-                                onToggleListPane != null && listPaneExpanded == true -> {
-                                    dockedInspectorOpen = true
-                                    onToggleListPane()
-                                }
-                                else -> inspectorSheetOpen = true
-                            }
-                        },
+                        onClick = { portraitModeSheetOpen = true },
+                        variant = InfinityIconButtonVariant.Surface,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_room_inspector_cd),
+                        contentDescription = stringResource(R.string.theater_portrait_mode_cd, modeShortLabel),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ViewSidebar, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(
+                            imageVector = modeIcon,
+                            contentDescription = null,
+                            tint = if (effectivePortraitMode == StoryPortraitDisplayMode.OFF) scheme.onSurfaceVariant else scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
+                } else {
+                    InfinityButton(
+                        text = modeShortLabel,
+                        onClick = { portraitModeSheetOpen = true },
+                        variant = if (effectivePortraitMode == StoryPortraitDisplayMode.OFF) {
+                            InfinityButtonVariant.Surface
+                        } else {
+                            InfinityButtonVariant.AccentSurface
+                        },
+                        size = InfinityButtonSize.Compact,
+                        icon = modeIcon,
+                    )
+                }
+                if (wideAmbientLayout && ambientActive) {
                     InfinityIconButton(
-                        onClick = { optionsSheetOpen = true },
+                        onClick = { clearViewMode = !clearViewMode },
+                        variant = InfinityIconButtonVariant.Surface,
                         size = InfinityIconButtonSize.Compact,
-                        contentDescription = stringResource(R.string.theater_room_more_cd),
+                        contentDescription = stringResource(R.string.theater_portrait_clear_view_cd),
                     ) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
-                HorizontalDivider(color = palette.hairline)
+                InfinityIconButton(
+                    onClick = {
+                        when {
+                            canDockInspector -> dockedInspectorOpen = !dockedInspectorOpen
+                            onToggleListPane != null && listPaneExpanded == true -> {
+                                dockedInspectorOpen = true
+                                onToggleListPane()
+                            }
+                            else -> inspectorSheetOpen = true
+                        }
+                    },
+                    variant = iconVariant,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_room_inspector_cd),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ViewSidebar, contentDescription = null, modifier = Modifier.size(19.dp))
+                }
+                InfinityIconButton(
+                    onClick = { optionsSheetOpen = true },
+                    variant = iconVariant,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_room_more_cd),
+                ) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(19.dp))
+                }
+            }
+        }
 
-                // Timeline
-                LazyColumn(
-                    state = listState,
+        val timelineAndComposerContent: @Composable (Modifier, Boolean) -> Unit = { hostModifier, frostedReadable ->
+            val itemsList = snapshot?.timeline.orEmpty()
+            val lastVisibleIdx = remember(itemsList) {
+                itemsList.indexOfLast { it is StoryTimelineItem.Visible }
+            }
+            Column(modifier = hostModifier) {
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    val itemsList = snapshot?.timeline.orEmpty()
-                    if (itemsList.isEmpty() && !isActive) {
-                        item(key = "empty-stage") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 24.dp),
-                                shape = InfinityShapeTokens.Large,
-                                color = palette.card,
-                                border = BorderStroke(0.75.dp, palette.hairline),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.theater_room_empty_stage),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(16.dp),
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .then(if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            horizontal = if (useCenteredInlineWidth) 22.dp else 12.dp,
+                            vertical = 12.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD) 15.dp else 12.dp),
+                    ) {
+                        if (itemsList.isEmpty() && !isActive) {
+                            item(key = "empty-stage") {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp),
+                                    shape = InfinityShapeTokens.Large,
+                                    color = if (frostedReadable) palette.card.copy(alpha = 0.76f) else palette.card,
+                                    border = BorderStroke(0.75.dp, palette.hairline),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.theater_room_empty_stage),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(16.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        itemsIndexed(itemsList, key = { _, item ->
+                            when (item) {
+                                is StoryTimelineItem.Visible -> item.messageId
+                                is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+                            }
+                        }) { idx, item ->
+                            when (item) {
+                                is StoryTimelineItem.HiddenPrivateEvent -> HiddenPrivateEventRow(item = item, palette = palette)
+                                is StoryTimelineItem.Visible -> {
+                                    val seat = item.participantId?.let(participantsById::get)
+                                    val resolvedPortrait = seat?.resolvePortrait(item.expressionMood)
+                                    VisibleTimelineRow(
+                                        item = item,
+                                        palette = palette,
+                                        isDirectorView = state.isDirectorView,
+                                        readAloudPhase = readAloudState.phaseFor(item.messageId),
+                                        busy = isActive,
+                                        portraitMode = effectivePortraitMode,
+                                        portraitAsset = resolvedPortrait,
+                                        compactScreen = compactScreen,
+                                        allowInlineAnimatedGif = idx == lastVisibleIdx,
+                                        frostedReadable = frostedReadable,
+                                        onOpenPortrait = if (seat != null && resolvedPortrait != null) {
+                                            { lightboxTarget = seat to item.expressionMood }
+                                        } else {
+                                            null
+                                        },
+                                        onReadAloud = { onReadAloud(item) },
+                                        onReroll = { onReroll(item.messageId) },
+                                        onSwitchBranch = onSwitchBranch,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isActive) {
+                            item(key = "live-streaming") {
+                                LiveStreamingRow(
+                                    liveState = state.liveState,
+                                    participants = snapshot?.participants.orEmpty(),
+                                    palette = palette,
                                 )
                             }
                         }
                     }
+                }
 
-                    items(itemsList, key = { item ->
-                        when (item) {
-                            is StoryTimelineItem.Visible -> item.messageId
-                            is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
-                        }
-                    }) { item ->
-                        when (item) {
-                            is StoryTimelineItem.HiddenPrivateEvent -> HiddenPrivateEventRow(item = item, palette = palette)
-                            is StoryTimelineItem.Visible -> VisibleTimelineRow(
-                                item = item,
-                                palette = palette,
-                                isDirectorView = state.isDirectorView,
-                                readAloudPhase = readAloudState.phaseFor(item.messageId),
-                                busy = isActive,
-                                onReadAloud = { onReadAloud(item) },
-                                onReroll = { onReroll(item.messageId) },
-                                onSwitchBranch = onSwitchBranch,
-                            )
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TheaterComposerDock(
+                        presentActors = presentActors,
+                        composerMode = state.composerMode,
+                        draftText = state.draftText,
+                        privateTargetIds = state.privateTargetIds,
+                        cueParticipantId = state.cueParticipantId,
+                        isGenerating = isActive,
+                        palette = palette,
+                        embeddedInWidePane = embeddedInWidePane,
+                        onDraftChange = onDraftChange,
+                        onModeChange = onModeChange,
+                        onTogglePrivateTarget = onTogglePrivateTarget,
+                        onCueActor = onCueActor,
+                        onSend = onSend,
+                        onCancelRun = onCancelRun,
+                        modifier = if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier,
+                    )
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (ambientActive && ambientActor != null && ambientAsset != null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(palette.canvas),
+                ) {
+                    TheaterAmbientPortraitBackdrop(
+                        actorName = ambientActor.displayName,
+                        actorAvatarPath = ambientActor.avatarPath,
+                        actorSeed = ambientActor.id,
+                        actorColor = ambientActor.profile().avatarColor,
+                        isGm = ambientActor.kind == "GM",
+                        asset = ambientAsset,
+                        moodKey = ambientMood,
+                        presentPortraitCount = presentPortraitActors.size,
+                        selectedPortraitIndex = ambientIndex,
+                        wideLayout = wideAmbientLayout,
+                        clearViewMode = clearViewMode,
+                        palette = palette,
+                        onCycleActor = {
+                            if (presentPortraitActors.size > 1) {
+                                val next = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size]
+                                manualFocusActorId = next.id
+                            }
+                        },
+                        onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
+                        onToggleClearView = { clearViewMode = !clearViewMode },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !clearViewMode,
+                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (wideAmbientLayout) {
+                                timelineAndComposerContent(
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .fillMaxWidth(0.57f)
+                                        .fillMaxHeight()
+                                        .imePadding()
+                                        .windowInsetsPadding(WindowInsets.statusBars)
+                                        .padding(top = 64.dp),
+                                    true,
+                                )
+                            } else {
+                                timelineAndComposerContent(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .imePadding()
+                                        .padding(top = 426.dp),
+                                    false,
+                                )
+                            }
+                            Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                                topBarContent(true)
+                            }
                         }
                     }
 
-                    if (isActive) {
-                        item(key = "live-streaming") {
-                            LiveStreamingRow(
-                                liveState = state.liveState,
-                                participants = snapshot?.participants.orEmpty(),
-                                palette = palette,
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = clearViewMode,
+                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(role = Role.Button) { clearViewMode = false },
+                        ) {
+                            InfinityButton(
+                                text = stringResource(R.string.theater_portrait_exit_clear_view),
+                                onClick = { clearViewMode = false },
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.VisibilityOff,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 24.dp),
                             )
                         }
                     }
                 }
-
-                // Bottom Cue Bar + Composer Island
-                val presentActors = snapshot?.participants.orEmpty()
-                    .filter { it.presence == "PRESENT" && !it.profile().retired }
-                TheaterComposerDock(
-                    presentActors = presentActors,
-                    composerMode = state.composerMode,
-                    draftText = state.draftText,
-                    privateTargetIds = state.privateTargetIds,
-                    cueParticipantId = state.cueParticipantId,
-                    isGenerating = isActive,
-                    palette = palette,
-                    embeddedInWidePane = embeddedInWidePane,
-                    onDraftChange = onDraftChange,
-                    onModeChange = onModeChange,
-                    onTogglePrivateTarget = onTogglePrivateTarget,
-                    onCueActor = onCueActor,
-                    onSend = onSend,
-                    onCancelRun = onCancelRun,
-                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .imePadding(),
+                ) {
+                    topBarContent(false)
+                    HorizontalDivider(color = palette.hairline)
+                    timelineAndComposerContent(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        false,
+                    )
+                }
             }
 
             AnimatedVisibility(
-                visible = canDockInspector && dockedInspectorOpen && snapshot != null,
+                visible = inspectorDockedNow,
                 enter = if (animationsEnabled) expandHorizontally() + fadeIn() else EnterTransition.None,
                 exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
             ) {
@@ -597,6 +856,7 @@ private fun TheaterRoomContent(
                             onAddGuestAgent = onAddGuestAgent,
                             onAddManualStateField = onAddManualStateField,
                             onUpdateRoomModel = onUpdateRoomModel,
+                            onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                             onBindLorebook = onBindLorebook,
                             onUnbindLorebook = onUnbindLorebook,
                             onRefreshLorebook = onRefreshLorebook,
@@ -642,6 +902,7 @@ private fun TheaterRoomContent(
                 onAddGuestAgent = onAddGuestAgent,
                 onAddManualStateField = onAddManualStateField,
                 onUpdateRoomModel = onUpdateRoomModel,
+                onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                 onBindLorebook = onBindLorebook,
                 onUnbindLorebook = onUnbindLorebook,
                 onRefreshLorebook = onRefreshLorebook,
@@ -651,6 +912,33 @@ private fun TheaterRoomContent(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+
+    // Portrait Display Mode Picker Sheet
+    TheaterPortraitModePickerSheet(
+        show = portraitModeSheetOpen,
+        title = stringResource(R.string.theater_portrait_mode_title),
+        selectedMode = roomPortraitModeOverride,
+        followDefaultMode = state.theaterDefaultModels.portraitDisplayMode,
+        onSelect = onUpdateRoomPortraitMode,
+        onDismiss = { portraitModeSheetOpen = false },
+    )
+
+    // Full-screen Portrait Lightbox
+    lightboxTarget?.let { (seat, moodKey) ->
+        TheaterPortraitLightbox(
+            actorName = seat.displayName,
+            subtitle = snapshot?.session?.title,
+            avatarPath = seat.avatarPath,
+            actorSeed = seat.id,
+            actorColor = seat.profile().avatarColor,
+            isGm = seat.kind == "GM",
+            manifest = seat.effectivePortraitManifest(),
+            roomOverride = seat.roomPortraitOverride(),
+            roomOverrideLabel = seat.roomPortraitOverrideLabel(),
+            initialMood = moodKey ?: actorMoods[seat.id],
+            onDismiss = { lightboxTarget = null },
+        )
     }
 
     // Room Options Sheet (compact 460dp grouped menu)
@@ -797,6 +1085,12 @@ private fun VisibleTimelineRow(
     isDirectorView: Boolean,
     readAloudPhase: ReadAloudPhase,
     busy: Boolean,
+    portraitMode: StoryPortraitDisplayMode,
+    portraitAsset: StoryPortraitAsset?,
+    compactScreen: Boolean,
+    allowInlineAnimatedGif: Boolean,
+    frostedReadable: Boolean,
+    onOpenPortrait: (() -> Unit)?,
     onReadAloud: () -> Unit,
     onReroll: () -> Unit,
     onSwitchBranch: (String) -> Unit,
@@ -809,7 +1103,7 @@ private fun VisibleTimelineRow(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = InfinityShapeTokens.Medium,
-                color = palette.chip,
+                color = if (frostedReadable) palette.chip.copy(alpha = 0.78f) else palette.chip,
                 border = BorderStroke(0.75.dp, palette.hairline),
             ) {
                 Row(
@@ -868,17 +1162,43 @@ private fun VisibleTimelineRow(
             val accent = theaterActorAccent(item.participantId ?: item.authorName, item.avatarColor, isGm)
             val isPrivate = !item.privateAudienceNames.isNullOrEmpty()
             val isBackstage = isPrivate && isDirectorView
+            val useInlineCard = portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
+            val moodBadge = item.expressionMood?.takeIf { it != StoryMood.NEUTRAL.key }?.let {
+                stringResource(storyMoodLabelRes(it))
+            }
             val bubbleContent: @Composable () -> Unit = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    TheaterActorAvatar(
-                        name = item.authorName,
-                        avatarPath = item.avatarPath,
-                        avatarColor = item.avatarColor,
-                        seed = item.participantId ?: item.authorName,
-                        isGm = isGm,
-                        size = 30.dp,
-                        highlighted = readAloudPhase != ReadAloudPhase.IDLE,
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (useInlineCard) 12.dp else 8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (useInlineCard && portraitAsset != null) {
+                        TheaterInlinePortraitCard(
+                            asset = portraitAsset,
+                            actorName = item.authorName,
+                            actorSeed = item.participantId ?: item.authorName,
+                            actorColor = item.avatarColor,
+                            isGm = isGm,
+                            cardWidth = if (compactScreen) 50.dp else 62.dp,
+                            cardHeight = if (compactScreen) 74.dp else 90.dp,
+                            allowAnimatedGif = allowInlineAnimatedGif,
+                            onClick = { onOpenPortrait?.invoke() },
+                        )
+                    } else {
+                        TheaterActorAvatar(
+                            name = item.authorName,
+                            avatarPath = item.avatarPath,
+                            avatarColor = item.avatarColor,
+                            seed = item.participantId ?: item.authorName,
+                            isGm = isGm,
+                            size = 30.dp,
+                            highlighted = readAloudPhase != ReadAloudPhase.IDLE,
+                            modifier = if (onOpenPortrait != null) {
+                                Modifier.clickable(role = Role.Button, onClick = onOpenPortrait)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -890,6 +1210,9 @@ private fun VisibleTimelineRow(
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent,
                             )
+                            if (moodBadge != null) {
+                                TheaterTagBadge(text = moodBadge, accent = scheme.primary)
+                            }
                             if (isGm) {
                                 TheaterTagBadge(text = stringResource(R.string.theater_badge_gm), accent = accent)
                             }
@@ -978,7 +1301,7 @@ private fun VisibleTimelineRow(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = InfinityShapeTokens.Large,
-                    color = palette.card,
+                    color = if (frostedReadable) palette.card.copy(alpha = 0.80f) else palette.card,
                     border = BorderStroke(0.85.dp, domain.warning.copy(alpha = 0.42f)),
                 ) {
                     Box(modifier = Modifier.padding(10.dp)) { bubbleContent() }
@@ -988,7 +1311,18 @@ private fun VisibleTimelineRow(
                     item.presenceEvents.forEach { event ->
                         PresenceEventBanner(event = event, fallbackOperator = item.authorName, palette = palette)
                     }
-                    bubbleContent()
+                    if (frostedReadable) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = InfinityShapeTokens.Large,
+                            color = palette.card.copy(alpha = 0.74f),
+                            border = BorderStroke(0.75.dp, palette.hairline),
+                        ) {
+                            Box(modifier = Modifier.padding(11.dp)) { bubbleContent() }
+                        }
+                    } else {
+                        bubbleContent()
+                    }
                 }
             }
         }
@@ -1105,12 +1439,13 @@ private fun TheaterComposerDock(
     onCueActor: (String) -> Unit,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val privateNames = presentActors.filter { it.id in privateTargetIds }.map { it.displayName }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp),

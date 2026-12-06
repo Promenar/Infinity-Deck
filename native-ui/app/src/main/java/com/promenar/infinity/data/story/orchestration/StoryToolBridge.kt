@@ -6,6 +6,8 @@ import com.promenar.infinity.data.remote.protocol.ProtocolToolFunction
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateOperation
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.dice.StoryDiceMode
@@ -22,6 +24,7 @@ internal data class StoryToolContext(
     val gmRelay: Boolean = false,
     val remainingReplies: Int = 0,
 ) {
+    val availableExpressionMoods: Set<String> = actor.effectivePortraitManifest().configuredExpressionMoods()
     val speaker = actor.reader()
     val present = cast.any { it.id == actor.id && it.kind == actor.kind && it.isAvailable() }
     val hasGm = presentGm(cast) != null
@@ -64,6 +67,7 @@ internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     val dice = mutableListOf<StoryPendingDice>()
     var plan: List<StorySpeakerStep> = emptyList()
     var planRejected = false
+    var expressionMood: String? = null
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
 
     fun effectiveCast(cast: List<SessionParticipantEntity>): List<SessionParticipantEntity> {
@@ -85,6 +89,7 @@ class StoryToolBridge(
         if (!context.present) emptyList() else commonTools + listOfNotNull(
             planTool.takeIf { context.canPropose },
             presenceTool.takeIf { context.canManagePresence },
+            context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
         )
 
     internal fun execute(
@@ -98,6 +103,7 @@ class StoryToolBridge(
                 "roll_dice" -> roll(context, buffer, callKey, args)
                 "propose_next_speakers" -> plan(context, buffer, args)
                 "set_actor_presence" -> presence(context, buffer, args)
+                "set_expression" -> expression(context, buffer, args)
                 else -> state(context, buffer, call.name, args)
             }
         } catch (_: IllegalArgumentException) {
@@ -107,6 +113,14 @@ class StoryToolBridge(
                 rejected("接力计划被拒绝，自动接力结束")
             } else rejected("参数无效或当前阶段无权执行")
         }
+    }
+
+    private fun expression(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.allowOnly("mood")
+        val mood = args.requiredString("mood")
+        require(mood == StoryMood.NEUTRAL.key || mood in ctx.availableExpressionMoods)
+        buffer.expressionMood = mood
+        return success(buildJsonObject { put("mood", mood) })
     }
 
     private fun roll(ctx: StoryToolContext, buffer: StoryToolBuffer, key: String, args: JsonObject): StoryToolReceipt {
@@ -250,6 +264,15 @@ class StoryToolBridge(
     private val presenceTool = tool("set_actor_presence", "设置角色暂离或回归，可提供公开去向。",
         """{"participant_id":{"type":"string"},"presence":{"type":"string","enum":["PRESENT","ABSENT"]},"note":{"type":"string","maxLength":160}}""",
         "participant_id", "presence",
+    )
+
+    private fun expressionTool(moods: Set<String>): ProtocolTool = tool(
+        "set_expression", "为当前发言席位切换表情。", buildJsonObject {
+            putJsonObject("mood") {
+                put("type", "string")
+                put("enum", JsonArray((listOf(StoryMood.NEUTRAL.key) + moods.sorted()).map(::JsonPrimitive)))
+            }
+        }.toString(), "mood",
     )
 
     private fun tool(name: String, description: String, properties: String, vararg required: String): ProtocolTool {

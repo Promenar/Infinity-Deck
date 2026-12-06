@@ -2864,7 +2864,7 @@ class RoomBackupDataSourceTest {
     @Test
     fun `interrupted restore recovers to exactly old or new state after datasource recreation`() {
         runBlocking {
-            RestoreCrashPoint.entries.filter { it !in setOf(
+            RestoreCrashPoint.entries.filter { !it.name.startsWith("PORTRAITS_") && it !in setOf(
                 RestoreCrashPoint.SKILLS_STAGED, RestoreCrashPoint.SKILLS_OLD_MOVED, RestoreCrashPoint.SKILLS_COMMITTED,
                 RestoreCrashPoint.AVATARS_STAGED, RestoreCrashPoint.AVATARS_OLD_MOVED, RestoreCrashPoint.AVATARS_COMMITTED,
             ) }.forEach { point ->
@@ -3417,7 +3417,7 @@ class RoomBackupDataSourceTest {
     fun `技能目录在每个事务中断点重启后与数据库一致且恢复幂等`() = runBlocking {
         val skills = sourceBase.resolve("agent_skills")
         val codec = DefaultBackupPackageCodec()
-        RestoreCrashPoint.entries.filterNot { it.name.startsWith("AVATARS_") }.forEach { point ->
+        RestoreCrashPoint.entries.filterNot { it.name.startsWith("AVATARS_") || it.name.startsWith("PORTRAITS_") }.forEach { point ->
             skills.toFile().deleteRecursively()
             Files.createDirectories(skills)
             writeUtf8(skills.resolve("new"), "新")
@@ -3653,7 +3653,7 @@ class RoomBackupDataSourceTest {
     fun `头像恢复每个中断点重启后文件引用一致且可幂等收尾`() = runBlocking {
         val root = sourceBase.resolve("avatars")
         val codec = DefaultBackupPackageCodec()
-        RestoreCrashPoint.entries.filterNot { it.name.startsWith("SKILLS_") }.forEach { point ->
+        RestoreCrashPoint.entries.filterNot { it.name.startsWith("SKILLS_") || it.name.startsWith("PORTRAITS_") }.forEach { point ->
             emptyWorkspaceBackup().wipe()
             root.toFile().deleteRecursively()
             Files.createDirectories(root)

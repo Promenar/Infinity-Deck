@@ -44,6 +44,10 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                         paths.size + (snapshot.skills?.metadata?.directories?.size ?: 0) > BackupPackageLimits.MAX_ENTRIES
                     ) throw BackupValidationException("备份内容路径或层归属无效")
                     val size = source.blob.size
+                    if (source.path.startsWith(PortraitBackupFiles.PREFIX)) {
+                        if (source.layer != BackupLayer.CORE) throw BackupValidationException("立绘条目须属于核心层")
+                        PortraitBackupFiles.validateSize(source.path.removePrefix(PortraitBackupFiles.PREFIX), size)
+                    }
                     if (size < 0 || size > BackupPackageLimits.MAX_ENTRY_BYTES || size > BackupPackageLimits.MAX_TOTAL_BYTES - total) capacity()
                     val digest = MessageDigest.getInstance("SHA-256")
                     zip.putNextEntry(ZipEntry(source.path).apply { time = 0 })
@@ -58,7 +62,11 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                     BackupLayerStats(subset.size, subset.sumOf { it.sizeBytes })
                 }
                 val manifest = BackupManifest(3, snapshot.databaseSchemaVersion, snapshot.appVersion, snapshot.createdAt,
-                    entries, encrypted, options.includeSecrets, kdf, snapshot.skills?.metadata, stats, snapshot.skipped, snapshot.embedding)
+                    entries, encrypted, options.includeSecrets, kdf, snapshot.skills?.metadata, stats, snapshot.skipped, snapshot.embedding,
+                    portraitReferences = snapshot.portraitReferences ?: true.takeIf { entries.any { entry ->
+                        entry.path.startsWith(PortraitBackupFiles.PREFIX)
+                    } },
+                )
                 val bytes = json.encodeToString(manifest).toByteArray()
                 try {
                     if (bytes.size > BackupPackageLimits.MAX_MANIFEST_BYTES) capacity()
@@ -187,12 +195,15 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
         val skillEntries = manifest.entries.filter { it.path.startsWith("skills/") }
         if (skillEntries.isNotEmpty() && manifest.skills == null) throw BackupValidationException("技能元数据缺失")
         manifest.skills?.let { SkillBackupPaths.validate(it, skillEntries.map { entry -> entry.path.removePrefix("skills/") }, skillEntries.sumOf { entry -> entry.sizeBytes }) }
+        PortraitBackupFiles.validateSizes(manifest.entries.filter { it.path.startsWith(PortraitBackupFiles.PREFIX) }
+            .associate { it.path.removePrefix(PortraitBackupFiles.PREFIX) to it.sizeBytes })
         AvatarBackupFiles.validateSizes(manifest.entries.filter { it.path.startsWith("avatars/") }.associate { it.path.removePrefix("avatars/") to it.sizeBytes })
     }
     private fun validatePath(path: String) {
         when {
             path == "preferences.json" || path == "secrets.json" || path == BackupPreferencePolicy.VOICE_ENTRY -> Unit
             path.startsWith("skills/") -> SkillBackupPaths.parts(path.removePrefix("skills/"))
+            path.startsWith(PortraitBackupFiles.PREFIX) -> PortraitBackupFiles.requireName(path.removePrefix(PortraitBackupFiles.PREFIX))
             path.startsWith("avatars/") -> AvatarBackupFiles.requireId(path.removePrefix("avatars/"))
             path.startsWith("files/") -> if (!Regex("files/[A-Za-z0-9._-]{1,128}").matches(path)) throw BackupValidationException("文件标识无效")
             Regex("database/[a-z_]+/[0-9]{6}\\.jsonl").matches(path) -> Unit

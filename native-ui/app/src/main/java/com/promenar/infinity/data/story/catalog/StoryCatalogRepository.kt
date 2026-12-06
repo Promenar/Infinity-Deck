@@ -19,8 +19,15 @@ import kotlinx.serialization.json.*
 class StoryCatalogRepository(
     private val db: InfinityDatabase,
     avatarDirectory: File,
+    private val portraits: StoryPortraitStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    constructor(db: InfinityDatabase, avatarDirectory: File, clock: () -> Long = System::currentTimeMillis) : this(
+        db, avatarDirectory,
+        StoryPortraitStore(StoryPortraitStore.directoryIn(requireNotNull(avatarDirectory.absoluteFile.parentFile))),
+        clock,
+    )
+
     private val cards = db.characterCardDao()
     private val personas = db.playerPersonaDao()
     private val books = db.lorebookDao()
@@ -29,7 +36,15 @@ class StoryCatalogRepository(
 
     suspend fun getCharacter(id: String): CharacterCardEntity? = cards.getById(id)
 
-    suspend fun saveCharacter(card: CharacterCardEntity): CharacterCardEntity {
+    suspend fun saveCharacter(card: CharacterCardEntity): CharacterCardEntity = changePortraitReferences { removed ->
+        val paths = cards.getById(card.id)?.portraitManifest()?.allPaths().orEmpty()
+        val nextPaths = card.readPortraitManifest().allPaths()
+        portraits.validatePaths(nextPaths - paths)
+        removed += paths - nextPaths
+        saveCharacterRow(card)
+    }
+
+    internal suspend fun saveCharacterRow(card: CharacterCardEntity): CharacterCardEntity {
         require(card.name.isNotBlank())
         requireNotNull(StoryJson.decode(card.tagsJson).storyStrings())
         requireNotNull(StoryJson.decode(card.alternateGreetingsJson).storyStrings())
@@ -38,10 +53,118 @@ class StoryCatalogRepository(
 
     suspend fun copyCharacter(id: String, name: String? = null): CharacterCardEntity = db.withTransaction {
         val original = requireNotNull(cards.getById(id))
-        saveCharacter(original.copy(id = storyId(), name = name ?: original.name, createdAt = clock()))
+        saveCharacterRow(original.copy(id = storyId(), name = name ?: original.name, createdAt = clock()))
     }
 
-    suspend fun deleteCharacter(id: String): Int = cards.delete(id)
+    suspend fun deleteCharacter(id: String): Int = changePortraitReferences { removed ->
+        removed += cards.getById(id)?.portraitManifest()?.allPaths().orEmpty()
+        cards.delete(id)
+    }
+
+    suspend fun deleteCharacterCard(cardId: String): Int = deleteCharacter(cardId)
+
+    // 完成数据库提交后再回收。第二个事务中的检查与文件删除共用写锁。
+    internal suspend fun <T> changePortraitReferences(block: suspend (MutableSet<String>) -> T): T {
+        val removed = linkedSetOf<String>()
+        return try {
+            db.withTransaction { block(removed) }
+        } finally {
+            collectUnusedPortraits(removed)
+        }
+    }
+
+    internal suspend fun collectUnusedPortraits(candidates: Set<String>) {
+        if (candidates.isEmpty()) return
+        withContext(NonCancellable) {
+            db.withTransaction {
+                val retained = hashSetOf<String>()
+                cards.getAll().forEach {
+                    val manifest = runCatching { it.readPortraitManifest() }.getOrNull() ?: return@withTransaction
+                    retained += manifest.allPaths()
+                }
+                rooms.getAllParticipantSnapshots().forEach {
+                    val seat = runCatching { storySnapshotJson.decodeFromString<StoryActorSnapshot>(it) }.getOrNull()
+                        ?: return@withTransaction
+                    retained += seat.portraitManifest?.allPaths().orEmpty()
+                    retained += seat.roomPortraitOverride?.paths().orEmpty()
+                }
+                val managedRetained = retained.mapNotNullTo(hashSetOf(), portraits::managedIdentity)
+                (candidates - retained).forEach { path ->
+                    if (portraits.managedIdentity(path) !in managedRetained) {
+                        // 磁盘清理失败时数据库已提交，保留文件供后续重试。
+                        runCatching { portraits.discard(path) }
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun availablePortraits(manifest: StoryPortraitManifest): StoryPortraitManifest =
+        portraits.availableManifest(manifest)
+
+    internal suspend fun validatePortraitPaths(paths: Collection<String>) = portraits.validatePaths(paths)
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun importPortraitAsset(
+        bytes: ByteArray, fileNameHint: String? = null, mimeType: String? = null,
+    ): StoryPortraitAsset = portraits.importAsset(bytes)
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun importPortraitAssetFromFile(file: File, mimeType: String? = null): StoryPortraitAsset =
+        portraits.importAssetFromFile(file)
+
+    suspend fun discardUnreferencedPortrait(asset: StoryPortraitAsset?) =
+        collectUnusedPortraits(asset?.paths().orEmpty().toSet())
+
+    suspend fun renderFaceFirstAvatarPng(
+        sourcePath: String, centerXFraction: Float = 0.5f, centerYFraction: Float = 0.25f, cropScale: Float = 1f,
+    ): ByteArray = portraits.renderFaceFirstAvatarPng(sourcePath, centerXFraction, centerYFraction, cropScale)
+
+    suspend fun updateRoomPortraitMode(sessionId: String, mode: StoryPortraitDisplayMode?): StoryRoomEntity =
+        db.withTransaction {
+            val room = requireNotNull(rooms.getRoom(sessionId)) { "剧场房间不存在" }
+            val snapshot = room.playerSnapshot()
+            if (snapshot.portraitDisplayMode == mode?.key) return@withTransaction room
+            room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(portraitDisplayMode = mode?.key)),
+                updatedAt = clock()).also { check(rooms.updateRoom(it) == 1) }
+        }
+
+    suspend fun updateCharacterPortraitManifest(cardId: String, manifest: StoryPortraitManifest): CharacterCardEntity =
+        editPortraitManifest(cardId) { manifest }
+
+    suspend fun setCharacterDefaultPortrait(cardId: String, asset: StoryPortraitAsset?): CharacterCardEntity =
+        editPortraitManifest(cardId) { it.copy(default = asset) }
+
+    suspend fun setCharacterExpressionPortrait(cardId: String, mood: StoryMood, asset: StoryPortraitAsset?): CharacterCardEntity =
+        editPortraitManifest(cardId) { manifest ->
+            manifest.copy(expressions = if (asset == null) manifest.expressions - mood.key
+            else manifest.expressions + (mood.key to asset))
+        }
+
+    private suspend fun editPortraitManifest(
+        cardId: String, transform: (StoryPortraitManifest) -> StoryPortraitManifest,
+    ): CharacterCardEntity = changePortraitReferences { removed ->
+        val card = requireNotNull(cards.getById(cardId))
+        val previous = card.readPortraitManifest()
+        val next = transform(previous)
+        portraits.validatePaths(next.allPaths() - previous.allPaths())
+        removed += previous.allPaths() - next.allPaths()
+        saveCharacterRow(card.withPortraitManifest(next))
+    }
+
+    suspend fun updateCharacterAvatar(cardId: String, imageBytes: ByteArray?): CharacterCardEntity =
+        withContext(NonCancellable) {
+            val avatar = imageBytes?.let { avatars.saveImage(it) }
+            try {
+                db.withTransaction {
+                    val card = requireNotNull(cards.getById(cardId))
+                    saveCharacterRow(card.copy(avatarPath = avatar))
+                }
+            } catch (error: Exception) {
+                avatar?.let { runCatching { avatars.discard(it) } }
+                throw error
+            }
+        }
 
     suspend fun searchCharacters(keyword: String = "", tags: Set<String> = emptySet()): List<CharacterCardEntity> =
         filterCharacters(cards.getAll(), keyword, tags)
@@ -60,27 +183,35 @@ class StoryCatalogRepository(
     suspend fun importCharacterJson(json: String, importEmbeddedLorebook: Boolean = false): StoryCharacterImport =
         importCard(SillyTavernCardCodec.decode(json), importEmbeddedLorebook, null)
 
+    suspend fun importCharacterCard(png: ByteArray): StoryCharacterImport = importCharacterPng(png)
+
     suspend fun importCharacterPng(png: ByteArray, importEmbeddedLorebook: Boolean = false): StoryCharacterImport {
         require(png.size <= 32 * 1024 * 1024) { "PNG 大小超出剧场头像限制" }
         val source = png.copyOf()
         val imported = withContext(Dispatchers.IO) { SillyTavernPngCodec.readCardFromPng(source) }
         return withContext(NonCancellable) {
             val avatar = avatars.saveImported(source)
+            var portrait: StoryPortraitAsset? = null
             try {
-                importCard(imported, importEmbeddedLorebook, avatar)
+                val asset = portraits.importAsset(avatars.sanitizePng(source))
+                portrait = asset
+                importCard(imported, importEmbeddedLorebook, avatar, asset)
             } catch (error: Exception) {
                 runCatching { avatars.discard(avatar) }
+                portrait?.paths()?.forEach { runCatching { portraits.discard(it) } }
                 throw error
             }
         }
     }
 
-    private suspend fun importCard(imported: ImportedCharacterCard, embed: Boolean, avatar: String?): StoryCharacterImport =
+    private suspend fun importCard(
+        imported: ImportedCharacterCard, embed: Boolean, avatar: String?, portrait: StoryPortraitAsset? = null,
+    ): StoryCharacterImport =
         db.withTransaction {
-            val card = imported.card
+            val card = imported.card.copy(rawExtensionsJson = JsonObject(imported.card.rawExtensionsJson - STORY_PORTRAIT_EXTENSION))
             val overrides = card.modelOverride.storyObject()
             val tts = card.ttsOverride.storyObject()
-            val stored = saveCharacter(CharacterCardEntity(
+            val row = CharacterCardEntity(
                 id = storyId(), name = card.name, descriptionShort = card.introduction.orEmpty(), avatarPath = avatar,
                 description = card.description, personality = card.personality, scenario = card.scenario,
                 firstMessage = card.firstMessage, alternateGreetingsJson = card.alternateGreetings.storyJsonArray().toString(),
@@ -91,7 +222,8 @@ class StoryCatalogRepository(
                 voiceId = tts?.get("voiceId").storyString(), rawExtensionsJson = card.rawExtensionsJson.toString(),
                 rawSpecJson = SillyTavernCardCodec.encode(card, imported.specVersion, includeSecrets = true, includeAppOverrides = true),
                 createdAt = clock(), updatedAt = clock(),
-            ))
+            )
+            val stored = saveCharacterRow(if (portrait == null) row else row.withPortraitManifest(StoryPortraitManifest(default = portrait)))
             val bookId = card.characterBook?.takeIf { embed }?.let {
                 saveLorebook(it.copy(name = it.name ?: "${card.name}世界书")).id
             }
@@ -121,7 +253,7 @@ class StoryCatalogRepository(
             messageExample = row.messageExamples, systemPrompt = row.systemPrompt, postHistoryInstructions = row.postHistoryInstructions,
             tags = StoryJson.decode(row.tagsJson).storyStrings().orEmpty(),
             introduction = row.descriptionShort.takeIf(String::isNotBlank), secretNotes = row.secretNotes.takeIf(String::isNotBlank),
-            rawExtensionsJson = StoryJson.decode(row.rawExtensionsJson).storyObject() ?: EmptyStoryObject,
+            rawExtensionsJson = JsonObject((StoryJson.decode(row.rawExtensionsJson).storyObject() ?: EmptyStoryObject) - STORY_PORTRAIT_EXTENSION),
         )
     }
 
@@ -158,6 +290,7 @@ class StoryCatalogRepository(
             prompt = card.systemPrompt, secretNotes = card.secretNotes, modelId = card.modelId,
             samplingJson = card.samplingJson, speechModelId = card.speechModelId, voiceId = card.voiceId,
             avatarIcon = raw?.get("avatarIcon").storyString(), avatarColor = raw?.get("avatarColor").storyString(),
+            portraitManifest = card.portraitManifest(),
         )
     }
 

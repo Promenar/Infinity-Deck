@@ -120,6 +120,16 @@ internal class StoryRunStore(
             message.id, message.sessionId, lease.id, persisted.committedSteps,
             actor?.speechModelId, actor?.voiceId, message.createdAt,
         ))
+        buffer?.expressionMood?.let { mood ->
+            val participantId = requireNotNull(actor?.id)
+            check(message.storyParticipantId == participantId)
+            artifacts.insertArtifact(StoryArtifactEntity(
+                id = storyId(), sessionId = message.sessionId, anchorMessageId = message.id,
+                kind = EXPRESSION_EVENT_KIND, scopeKey = if (message.visibleToJson == null) "PUBLIC" else "PRIVATE",
+                itemKey = "expression:$participantId", visibleToJson = message.visibleToJson,
+                payloadJson = Json.encodeToString(StoryExpressionEvent(participantId, mood)), createdAt = message.createdAt,
+            ))
+        }
         buffer?.dice.orEmpty().forEach { die ->
             artifacts.insertDiceRoll(StoryDiceRollEntity(
                 storyId(), message.sessionId, message.id, die.callKey, requireNotNull(message.storyAuthorKind),

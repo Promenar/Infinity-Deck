@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.92.0-beta] - 2026-12-06
+
+- **「剧场（Theater）」角色立绘体系（静态图 / 动态图 / 静音循环短视频 · 融景沉浸与流内立绘卡双轻量模式 · 7 组表情差分 · 房内换装 · Room v40 零迁移）**：
+  - **受管立绘资产、头像解耦与加密备份闭环（[StoryPortraitStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/catalog/StoryPortraitStore.kt)、[StoryPortraitModels.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/catalog/StoryPortraitModels.kt)、[StoryCatalogRepository.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/catalog/StoryCatalogRepository.kt)、[PortraitBackupFiles.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/PortraitBackupFiles.kt)、[RoomBackupDataSource.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/RoomBackupDataSource.kt)）**：支持静态图（自动缩放 `<=2048px` 与真实像素透明通道探测）、动态图（GIF / 动态 WebP 保留原帧与透明通道）以及静音循环短视频（MP4 / WebM 20 秒护栏与自动首帧海报）；导入 SillyTavern PNG 角色卡自动生成解耦的圆形头像与主立绘，支持一键人像优先裁切头像；全套立绘与海报资产纳入加密流式与全量备份及原子回滚恢复，全局默认立绘样式同步进入偏好白名单。
+  - **零多余消耗的情绪差分工具与防剧透分支回溯（[StoryToolBridge.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryToolBridge.kt)、[StoryExpressionEvent.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryExpressionEvent.kt)、[StoryRunStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRunStore.kt)、[StoryRoomSnapshotService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomSnapshotService.kt)）**：仅当发言角色配置了至少 1 组非默认表情差分时开放 `set_expression` 工具（未配置时零额外提示词开销）；`EXPRESSION_EVENT` 严格绑定发言消息受众并在快照投影层按 `StoryAccessPolicy` 过滤，确保私聊/后台情绪绝不泄露至玩家视角，切分支与重说自动回溯对应情绪。
+  - **无割裂双轻量会话呈现、角色编辑器管理、房内换装与高清灯箱（[TheaterPortraitViews.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterPortraitViews.kt)、[TheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomScreen.kt)、[TheaterEditorsScreens.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt)、[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)）**：提供「融景沉浸」（内屏右侧羽化融边画布 + 外屏通顶渐变画布，支持一键清屏赏绘与轻点切换在场角色）、「流内立绘卡」（消息左侧精致 `2:3` 竖版立绘卡，多 NPC 群像零空间切割）与「关闭」三种模式，支持全局默认与单房间独立切换；角色编辑器支持主立绘/独立头像管理与 7 组表情差分批量智能导入；房内「← 编辑席位」支持临时换装与装扮备注（写回角色库默认关闭）；点击立绘或头像可打开支持动效播控与差分切换的高清灯箱。
+
 ## [0.91.2-beta] - 2026-12-06
 
 - **折叠屏展开内屏剧场双栏编辑体系、全剧场紧凑浮层与日常智能体编辑居中限宽**：

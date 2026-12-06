@@ -2,6 +2,7 @@ package com.promenar.infinity.data.story.access
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.rag.ExtractedEdge
 import com.promenar.infinity.data.rag.ExtractionResult
 import com.promenar.infinity.data.state.StateBoard
@@ -10,10 +11,13 @@ import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.context.*
 import com.promenar.infinity.data.story.graph.*
 import com.promenar.infinity.data.story.lore.*
+import com.promenar.infinity.data.story.orchestration.*
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.retrieval.toStoryBlob
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +28,54 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryAntiLeakAdversarialTest : StoryTestRoom() {
+    @Test fun `后台表情事件和伪造的公开事件都不会污染玩家投影`() = runBlocking<Unit> {
+        val asset = catalog.importPortraitAsset(portraitGif())
+        val manifest = StoryPortraitManifest(expressions = mapOf("happy" to asset, "sad" to asset, "angry" to asset))
+        val room = room(cast = listOf(
+            actor("甲").copy(portraitManifest = manifest),
+            actor("主持人", true).copy(portraitManifest = manifest),
+        ))
+        val id = room.sessionId
+        val (npc, gm) = manager.getCast(id)
+        var mood: String? = "happy"
+        val gateway = object : StoryLlmGateway {
+            override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+
+            override suspend fun stream(request: StoryLlmRequest) = flow {
+                val current = mood
+                if (current != null && request.messages.last().role != "tool") {
+                    emit(StoryLlmEvent.ToolCall(ProtocolToolCall("expression", "set_expression", """{"mood":"$current"}""")))
+                } else emit(StoryLlmEvent.TextDelta("发言"))
+                emit(StoryLlmEvent.Completed)
+            }
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway)
+        assertThat(orchestrator.triggerActorTurn(id, npc.id).status).isEqualTo("COMPLETED")
+        mood = "sad"
+        assertThat(orchestrator.triggerActorTurn(id, npc.id, listOf(npc.id, "GM")).status).isEqualTo("COMPLETED")
+        mood = "angry"
+        assertThat(orchestrator.triggerActorTurn(id, gm.id, listOf("GM")).status).isEqualTo("COMPLETED")
+        mood = null
+        assertThat(orchestrator.triggerActorTurn(id, npc.id).status).isEqualTo("COMPLETED")
+
+        val dao = db.storyArtifactDao()
+        val private = dao.getArtifacts(id, EXPRESSION_EVENT_KIND).filter { it.scopeKey == "PRIVATE" }
+        assertThat(private).hasSize(2)
+        for (event in private) {
+            val anchor = db.storyRoomDao().getMessage(id, event.anchorMessageId)!!
+            assertThat(event.visibleToJson).isEqualTo(anchor.visibleToJson)
+            dao.insertArtifact(event.copy(id = storyId(), scopeKey = "PUBLIC", visibleToJson = null))
+        }
+        val snapshots = StoryRoomSnapshotService(db)
+        val player = snapshots.observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertThat(player.actorMoods).containsExactly(npc.id, "happy")
+        assertThat(player.timeline.filterIsInstance<StoryTimelineItem.HiddenPrivateEvent>()).hasSize(2)
+        assertThat(player.timeline.filterIsInstance<StoryTimelineItem.Visible>().mapNotNull { it.expressionMood })
+            .containsExactly("happy", "happy")
+        val backstage = snapshots.observeRoomSnapshot(id, StoryReader.Gm).first()!!
+        assertThat(backstage.actorMoods).containsExactly(npc.id, "sad", gm.id, "angry")
+    }
+
     @Test fun `公开阶段即使发言者有权限也只能注入公开数据`() = runBlocking<Unit> {
         val room = room(cast = listOf(actor("甲"), actor("乙"), actor("老陈", true)))
         val seats = db.storyRoomDao().getParticipants(room.sessionId)

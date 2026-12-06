@@ -71,6 +71,7 @@ class StoryCatalogRepositoryTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getLorebookBindings(room.sessionId).single().sourceLorebookId).isNull()
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun `酒馆 JSON 和 PNG 导入原子保存内嵌世界书 且默认导出剔除秘密`() = runBlocking<Unit> {
         val book = Lorebook(listOf(
             LorebookEntry("one", content = "公开词条"),
@@ -88,6 +89,9 @@ class StoryCatalogRepositoryTest : StoryTestRoom() {
             .putInt(foreignMeta.size).put(chunk).putInt(crc).array() + ONE_PIXEL.takeLast(12).toByteArray()
         val png = SillyTavernPngCodec.writeCardToPng(withMetadata, card, includeSecrets = true)
         val fromPng = catalog.importCharacterPng(png)
+        val portrait = fromPng.character.portraitManifest().default!!
+        assertThat(portrait.path).isNotEqualTo(fromPng.character.avatarPath)
+        assertThat(File(portrait.path).isFile).isTrue()
         val avatar = File(fromPng.character.avatarPath!!).readBytes()
         assertThat(avatar.toList()).isEqualTo(ONE_PIXEL.toList())
         assertThat(SillyTavernPngCodec.readCardFromPng(catalog.exportCharacterPng(fromJson.character.id)).card.name)

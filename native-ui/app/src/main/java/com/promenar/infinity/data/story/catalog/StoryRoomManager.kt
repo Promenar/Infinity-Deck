@@ -88,23 +88,34 @@ class StoryRoomManager(
                     absenceNote = oldSnapshot.absenceNote, absenceUpdatedBy = oldSnapshot.absenceUpdatedBy,
                     presenceRevision = oldSnapshot.presenceRevision, presenceBaseline = oldSnapshot.presenceBaseline,
                     presenceNoteArtifactId = oldSnapshot.presenceNoteArtifactId,
+                    portraitManifest = oldSnapshot.portraitManifest,
+                    roomPortraitOverride = oldSnapshot.roomPortraitOverride,
+                    roomPortraitOverrideLabel = oldSnapshot.roomPortraitOverrideLabel,
                 )),
                 secretNotes = actor.secretNotes, promptOverride = actor.prompt,
                 modelId = actor.modelId, samplingJson = actor.samplingJson, speechModelId = actor.speechModelId, voiceId = actor.voiceId,
             )
         }
 
+    suspend fun updateParticipant(
+        sessionId: String,
+        participantId: String,
+        patch: StoryParticipantPatch,
+        writeBackToLibrary: Boolean = false,
+    ): SessionParticipantEntity = updateParticipantInRoom(sessionId, participantId, patch, writeBackToLibrary)
+
     suspend fun updateParticipantInRoom(
         sessionId: String,
         participantId: String,
         patch: StoryParticipantPatch,
         writeBackToLibrary: Boolean = false,
-    ): SessionParticipantEntity = db.withTransaction {
+    ): SessionParticipantEntity = catalog.changePortraitReferences { removed ->
         val displayName = patch.displayName?.trim()
         require(displayName == null || displayName.isNotEmpty()) { "席位名称不能为空" }
+        var writeBackPortrait: StoryPortraitAsset? = null
         val updated = changeParticipant(sessionId, participantId) { room, previous ->
             val old = previous.snapshot()
-            val edited = old.copy(
+            val editedProfile = old.copy(
                 description = patch.description ?: old.description,
                 personality = patch.personality ?: old.personality,
                 scenario = patch.scenario ?: old.scenario,
@@ -112,6 +123,24 @@ class StoryRoomManager(
                 postHistoryInstructions = patch.postHistoryInstructions ?: old.postHistoryInstructions,
                 systemPrompt = patch.systemPrompt ?: old.systemPrompt,
             )
+            val edited = if (!patch.updateRoomPortraitOverride) editedProfile else {
+                val asset = patch.roomPortraitOverride
+                writeBackPortrait = asset?.takeIf { writeBackToLibrary && previous.characterCardId != null }
+                val next = if (writeBackPortrait != null) {
+                    editedProfile.copy(
+                        portraitManifest = previous.effectivePortraitManifest().copy(default = asset),
+                        roomPortraitOverride = null, roomPortraitOverrideLabel = null,
+                    )
+                } else {
+                    editedProfile.copy(roomPortraitOverride = asset,
+                        roomPortraitOverrideLabel = patch.roomPortraitOverrideLabel.takeIf { asset != null })
+                }
+                val oldPaths = previous.portraitPaths()
+                val newPaths = next.portraitManifest?.allPaths().orEmpty() + next.roomPortraitOverride?.paths().orEmpty()
+                catalog.validatePortraitPaths(newPaths - oldPaths)
+                removed += oldPaths - newPaths
+                next
+            }
             val presence = when (patch.present) {
                 true -> "PRESENT"
                 false -> {
@@ -170,7 +199,15 @@ class StoryRoomManager(
                     speechModelId = if (patch.updateSpeechModelId) updated.speechModelId else card.speechModelId,
                     voiceId = if (patch.updateVoiceId) updated.voiceId else card.voiceId,
                 )
-                if (next != card) catalog.saveCharacter(next)
+                val portrait = writeBackPortrait
+                val nextCard = if (portrait == null) next else {
+                    val manifest = card.readPortraitManifest()
+                    val replacement = manifest.copy(default = portrait)
+                    catalog.validatePortraitPaths(replacement.allPaths() - manifest.allPaths())
+                    removed += manifest.allPaths() - replacement.allPaths()
+                    next.withPortraitManifest(replacement)
+                }
+                if (nextCard != card) catalog.saveCharacterRow(nextCard)
             }
         }
         updated
@@ -228,7 +265,9 @@ class StoryRoomManager(
         savePolicyChange(room.copy(
             sourcePlayerPersonaId = persona?.id,
             playerAvatarPath = persona?.avatarPath,
-            playerSnapshotJson = storySnapshotJson.encodeToString(persona.toSnapshot()),
+            playerSnapshotJson = storySnapshotJson.encodeToString(
+                persona.toSnapshot().copy(portraitDisplayMode = room.playerSnapshot().portraitDisplayMode),
+            ),
         ), clock())
     }
 
@@ -311,8 +350,9 @@ class StoryRoomManager(
         if (next == room) room else savePolicyChange(next, clock())
     }
 
-    suspend fun deleteRoom(sessionId: String): Int = db.withTransaction {
-        val room = rooms.getRoom(sessionId) ?: return@withTransaction 0
+    suspend fun deleteRoom(sessionId: String): Int = catalog.changePortraitReferences { removed ->
+        val room = rooms.getRoom(sessionId) ?: return@changePortraitReferences 0
+        rooms.getParticipants(sessionId).forEach { removed += it.portraitPaths() }
         rooms.updateRoom(room.copy(activeHeadMessageId = null, headRevision = room.headRevision + 1, updatedAt = clock()))
         rooms.deleteRoom(sessionId)
     }
@@ -323,11 +363,14 @@ class StoryRoomManager(
         sessionId: String, id: String, order: Int, actor: StoryParticipantDraft, now: Long,
     ): SessionParticipantEntity {
         require(actor.name.isNotBlank())
-        val cardId = actor.characterCardId?.takeIf { catalog.getCharacter(it) != null }
+        val card = actor.characterCardId?.let { catalog.getCharacter(it) }
+        val manifest = if (card == null) {
+            actor.portraitManifest.also { catalog.validatePortraitPaths(it?.allPaths().orEmpty()) }
+        } else catalog.availablePortraits(card.portraitManifest())
         val agentId = actor.sourceAgentId?.takeIf { db.agentDao().getById(it) != null }
         return SessionParticipantEntity(
-            id, sessionId, actor.kind.name, cardId, agentId, actor.name, actor.avatarPath,
-            storySnapshotJson.encodeToString(actor.snapshot()), secretNotes = actor.secretNotes,
+            id, sessionId, actor.kind.name, card?.id, agentId, actor.name, actor.avatarPath,
+            storySnapshotJson.encodeToString(actor.snapshot().copy(portraitManifest = manifest)), secretNotes = actor.secretNotes,
             modelId = actor.modelId, samplingJson = actor.samplingJson,
             speechModelId = actor.speechModelId, voiceId = actor.voiceId, sortIndex = order, createdAt = now, updatedAt = now,
         )

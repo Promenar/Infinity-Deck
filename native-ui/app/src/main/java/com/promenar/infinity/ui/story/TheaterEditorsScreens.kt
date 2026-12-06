@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,19 +22,26 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -64,7 +74,13 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
+import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
+import com.promenar.infinity.data.story.catalog.portraitManifest
 import com.promenar.infinity.data.story.catalog.storyId
+import com.promenar.infinity.ui.theme.InfinityPureBlack
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.data.story.interop.CardSpecVersion
 import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.lore.LorebookEntry
@@ -114,6 +130,13 @@ internal fun TheaterCharacterEditorScreen(
     var name by remember(cardId) { mutableStateOf("") }
     var shortDesc by remember(cardId) { mutableStateOf("") }
     var avatarPath by remember(cardId) { mutableStateOf<String?>(null) }
+    var portraitManifest by remember(cardId) { mutableStateOf(StoryPortraitManifest()) }
+    var importingPortrait by remember(cardId) { mutableStateOf(false) }
+    var activeExpressionPickMood by remember(cardId) { mutableStateOf<StoryMood?>(null) }
+    var slotActionMood by remember(cardId) { mutableStateOf<StoryMood?>(null) }
+    var lightboxMood by remember(cardId) { mutableStateOf<String?>(null) }
+    var showLightbox by remember(cardId) { mutableStateOf(false) }
+    val stagedPortraits = remember(cardId) { mutableStateListOf<StoryPortraitAsset>() }
     var description by remember(cardId) { mutableStateOf("") }
     var personality by remember(cardId) { mutableStateOf("") }
     var scenario by remember(cardId) { mutableStateOf("") }
@@ -141,6 +164,7 @@ internal fun TheaterCharacterEditorScreen(
                 name = row.name
                 shortDesc = row.descriptionShort
                 avatarPath = row.avatarPath
+                portraitManifest = row.portraitManifest()
                 description = row.description
                 personality = row.personality
                 scenario = row.scenario
@@ -164,7 +188,7 @@ internal fun TheaterCharacterEditorScreen(
                 withContext(Dispatchers.IO) {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("无法读取图片")
-                    avatarStore.saveImported(bytes)
+                    avatarStore.saveImage(bytes)
                 }
             }.onSuccess { savedPath ->
                 avatarPath = savedPath
@@ -172,6 +196,98 @@ internal fun TheaterCharacterEditorScreen(
                 notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
             }
         }
+    }
+
+    val pickMainPortrait = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            importingPortrait = true
+            runCatching {
+                importPortraitFromUri(context, app.storyCatalogRepository, uri)
+            }.onSuccess { imported ->
+                stagedPortraits += imported
+                portraitManifest = portraitManifest.copy(default = imported)
+            }.onFailure { err ->
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            }
+            importingPortrait = false
+        }
+    }
+
+    val pickExpressionPortrait = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val targetMood = activeExpressionPickMood
+        activeExpressionPickMood = null
+        if (uri == null || targetMood == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            importingPortrait = true
+            runCatching {
+                importPortraitFromUri(context, app.storyCatalogRepository, uri)
+            }.onSuccess { imported ->
+                stagedPortraits += imported
+                portraitManifest = portraitManifest.copy(
+                    expressions = portraitManifest.expressions + (targetMood.key to imported),
+                )
+            }.onFailure { err ->
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            }
+            importingPortrait = false
+        }
+    }
+
+    val batchImportExpressions = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            importingPortrait = true
+            var importedCount = 0
+            var nextMap = portraitManifest.expressions
+            val unmatched = mutableListOf<StoryPortraitAsset>()
+            for (uri in uris) {
+                val asset = runCatching {
+                    importPortraitFromUri(context, app.storyCatalogRepository, uri)
+                }.onFailure { err ->
+                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                }.getOrNull() ?: continue
+                stagedPortraits += asset
+                val matched = matchMoodFromFileName(queryDisplayName(context, uri))
+                if (matched != null) {
+                    nextMap = nextMap + (matched.key to asset)
+                    importedCount++
+                } else {
+                    unmatched += asset
+                }
+            }
+            if (unmatched.isNotEmpty()) {
+                val openMoods = StoryMood.entries.filter { it.key !in nextMap }
+                unmatched.forEachIndexed { idx, asset ->
+                    val slot = openMoods.getOrNull(idx)
+                    if (slot != null) {
+                        nextMap = nextMap + (slot.key to asset)
+                        importedCount++
+                    } else {
+                        runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(asset) }
+                    }
+                }
+            }
+            portraitManifest = portraitManifest.copy(expressions = nextMap)
+            if (importedCount > 0) {
+                notice?.show(
+                    InfinityNoticeSeverity.SUCCESS,
+                    resources.getString(R.string.theater_portrait_batch_imported, importedCount),
+                )
+            }
+            importingPortrait = false
+        }
+    }
+
+    val discardStagedAndBack: () -> Unit = {
+        val toClean = stagedPortraits.toList()
+        stagedPortraits.clear()
+        if (toClean.isNotEmpty()) {
+            scope.launch {
+                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+            }
+        }
+        onNavigateBack()
     }
 
     val exportPngLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -227,7 +343,7 @@ internal fun TheaterCharacterEditorScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!embeddedInWidePane) {
-                InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
+                InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(R.string.common_cd_back)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
             }
@@ -288,23 +404,283 @@ internal fun TheaterCharacterEditorScreen(
                     .padding(horizontal = 16.dp, vertical = if (embeddedInWidePane) 12.dp else 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // Main Portrait + Decoupled Avatar Card (PortraitV2-05)
+            val mainPortrait = portraitManifest.default
+            val thumbShape = RoundedCornerShape(14.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = InfinityShapeTokens.Large,
+                color = scheme.surfaceContainerLow,
+                border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.50f)),
             ) {
-                TheaterActorAvatar(
-                    name = name.ifBlank { "?" },
-                    avatarPath = avatarPath,
-                    seed = loaded?.id ?: name,
-                    size = 56.dp,
-                )
-                InfinityButton(
-                    text = stringResource(R.string.theater_pick_avatar),
-                    onClick = { pickImage.launch("image/*") },
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    icon = Icons.Rounded.Image,
-                )
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(92.dp)
+                                .height(136.dp)
+                                .clip(thumbShape)
+                                .background(scheme.surfaceContainer)
+                                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), thumbShape)
+                                .clickable(role = Role.Button) {
+                                    if (mainPortrait != null) {
+                                        lightboxMood = StoryMood.NEUTRAL.key
+                                        showLightbox = true
+                                    } else {
+                                        pickMainPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (mainPortrait != null) {
+                                TheaterPortraitMediaSurface(
+                                    asset = mainPortrait,
+                                    contentDescription = name.ifBlank { stringResource(R.string.theater_portrait_main_title) },
+                                    playMotion = false,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (mainPortrait.isDynamicMotion()) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = InfinityPureBlack.copy(alpha = 0.72f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MotionPhotosOn,
+                                                contentDescription = null,
+                                                tint = InfinityPureWhite,
+                                                modifier = Modifier.size(11.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.theater_portrait_badge_loop),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = InfinityPureWhite,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Portrait,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.theater_portrait_pick),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.theater_portrait_main_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (mainPortrait != null) {
+                                    TheaterTagBadge(
+                                        text = stringResource(storyPortraitMediaKindLabelRes(mainPortrait.mediaKind)),
+                                        accent = domain.success,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.theater_portrait_main_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_pick),
+                                    onClick = { pickMainPortrait.launch(THEATER_PORTRAIT_MIME_TYPES) },
+                                    enabled = !importingPortrait,
+                                    variant = InfinityButtonVariant.AccentSurface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Image,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_crop_avatar),
+                                    onClick = {
+                                        val source = mainPortrait
+                                        if (source == null) {
+                                            pickImage.launch("image/*")
+                                        } else {
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        val png = app.storyCatalogRepository.renderFaceFirstAvatarPng(source.path)
+                                                        avatarStore.saveImage(png)
+                                                    }
+                                                }.onSuccess { cropped ->
+                                                    avatarPath = cropped
+                                                    notice?.show(
+                                                        InfinityNoticeSeverity.SUCCESS,
+                                                        resources.getString(R.string.theater_portrait_cropped_notice),
+                                                    )
+                                                }.onFailure { err ->
+                                                    notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !importingPortrait,
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Crop,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TheaterActorAvatar(
+                                    name = name.ifBlank { "?" },
+                                    avatarPath = avatarPath,
+                                    seed = loaded?.id ?: name,
+                                    size = 30.dp,
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_portrait_avatar_independent),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_avatar_pick),
+                                    onClick = { pickImage.launch("image/*") },
+                                    variant = InfinityButtonVariant.Subtle,
+                                    size = InfinityButtonSize.Compact,
+                                )
+                            }
+                        }
+                    }
+                    if (mainPortrait != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfinityButton(
+                                text = stringResource(R.string.theater_portrait_slot_preview),
+                                onClick = {
+                                    lightboxMood = StoryMood.NEUTRAL.key
+                                    showLightbox = true
+                                },
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Fullscreen,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(R.string.theater_portrait_clear),
+                                onClick = { portraitManifest = portraitManifest.copy(default = null) },
+                                variant = InfinityButtonVariant.Subtle,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Delete,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 7-Mood Expression Pack Grid (PortraitV2-05)
+            val filledCount = StoryMood.entries.count { portraitManifest.expressions[it.key] != null }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.theater_portrait_expressions_title, filledCount),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_portrait_expressions_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    InfinityButton(
+                        text = stringResource(R.string.theater_portrait_batch_import),
+                        onClick = { batchImportExpressions.launch(THEATER_PORTRAIT_MIME_TYPES) },
+                        enabled = !importingPortrait,
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Add,
+                    )
+                }
+                val topRowMoods = listOf(StoryMood.NEUTRAL, StoryMood.HAPPY, StoryMood.SURPRISED, StoryMood.SERIOUS)
+                val bottomRowMoods = listOf(StoryMood.SAD, StoryMood.ANGRY, StoryMood.NERVOUS)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    topRowMoods.forEach { mood ->
+                        CharacterExpressionSlotTile(
+                            mood = mood,
+                            asset = portraitManifest.expressions[mood.key],
+                            onClick = {
+                                if (portraitManifest.expressions[mood.key] != null) {
+                                    slotActionMood = mood
+                                } else {
+                                    activeExpressionPickMood = mood
+                                    pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bottomRowMoods.forEach { mood ->
+                        CharacterExpressionSlotTile(
+                            mood = mood,
+                            asset = portraitManifest.expressions[mood.key],
+                            onClick = {
+                                if (portraitManifest.expressions[mood.key] != null) {
+                                    slotActionMood = mood
+                                } else {
+                                    activeExpressionPickMood = mood
+                                    pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
             }
 
             InfinityTextField(
@@ -538,8 +914,15 @@ internal fun TheaterCharacterEditorScreen(
                     )
                     scope.launch {
                         runCatching {
-                            withContext(Dispatchers.IO) { app.storyCatalogRepository.saveCharacter(entity) }
+                            withContext(Dispatchers.IO) {
+                                val saved = app.storyCatalogRepository.saveCharacter(entity)
+                                app.storyCatalogRepository.updateCharacterPortraitManifest(saved.id, portraitManifest)
+                                val keptPaths = portraitManifest.allPaths()
+                                val unused = stagedPortraits.filter { it.path !in keptPaths }
+                                unused.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                            }
                         }.onSuccess {
+                            stagedPortraits.clear()
                             saving = false
                             onNavigateBack()
                         }.onFailure { err ->
@@ -577,6 +960,69 @@ internal fun TheaterCharacterEditorScreen(
         onDismiss = { showSpeechPicker = false },
     )
 
+    // Expression Slot Action Sheet (Preview / Replace / Clear)
+    val activeSlotMood = slotActionMood
+    TheaterCompactOptionSheet(
+        show = activeSlotMood != null,
+        onDismiss = { slotActionMood = null },
+        title = activeSlotMood?.let {
+            stringResource(R.string.theater_portrait_slot_sheet_title, stringResource(storyMoodLabelRes(it.key)))
+        },
+        centeredMaxWidth = 420.dp,
+    ) {
+        if (activeSlotMood != null) {
+            BettboxListGroup {
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_portrait_slot_preview),
+                    leadingIcon = Icons.Rounded.Fullscreen,
+                    onClick = {
+                        slotActionMood = null
+                        lightboxMood = activeSlotMood.key
+                        showLightbox = true
+                    },
+                )
+                InfinityGroupDivider()
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_portrait_slot_replace),
+                    leadingIcon = Icons.Rounded.Image,
+                    onClick = {
+                        slotActionMood = null
+                        activeExpressionPickMood = activeSlotMood
+                        pickExpressionPortrait.launch(THEATER_PORTRAIT_MIME_TYPES)
+                    },
+                )
+                InfinityGroupDivider()
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_portrait_slot_clear),
+                    leadingIcon = Icons.Rounded.Delete,
+                    destructive = true,
+                    onClick = {
+                        slotActionMood = null
+                        portraitManifest = portraitManifest.copy(
+                            expressions = portraitManifest.expressions - activeSlotMood.key,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    if (showLightbox) {
+        TheaterPortraitLightbox(
+            actorName = name.ifBlank { stringResource(R.string.theater_editor_character_edit) },
+            subtitle = shortDesc.takeIf(String::isNotBlank),
+            avatarPath = avatarPath,
+            actorSeed = loaded?.id ?: name,
+            actorColor = null,
+            isGm = false,
+            manifest = portraitManifest,
+            roomOverride = null,
+            roomOverrideLabel = null,
+            initialMood = lightboxMood,
+            onDismiss = { showLightbox = false },
+        )
+    }
+
     if (showDeleteConfirm && loaded != null) {
         InfinityConfirmDialog(
             title = stringResource(R.string.theater_delete_character_title),
@@ -592,6 +1038,95 @@ internal fun TheaterCharacterEditorScreen(
             onCancel = { showDeleteConfirm = false },
             isDestructive = true,
         )
+    }
+}
+
+@Composable
+private fun CharacterExpressionSlotTile(
+    mood: StoryMood,
+    asset: StoryPortraitAsset?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val label = stringResource(storyMoodLabelRes(mood.key))
+    val filled = asset != null
+    val tileShape = RoundedCornerShape(14.dp)
+    Surface(
+        modifier = modifier
+            .clip(tileShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = tileShape,
+        color = if (filled) scheme.surfaceContainerLow else scheme.surfaceContainerLowest,
+        border = BorderStroke(
+            width = if (filled) 1.dp else 0.75.dp,
+            color = if (filled) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (asset != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.72f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.surfaceContainer),
+                ) {
+                    TheaterPortraitMediaSurface(
+                        asset = asset,
+                        contentDescription = label,
+                        playMotion = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (asset.isDynamicMotion()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(InfinityPureBlack.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MotionPhotosOn,
+                                contentDescription = stringResource(R.string.theater_portrait_badge_dynamic),
+                                tint = InfinityPureWhite,
+                                modifier = Modifier.size(10.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.72f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.theater_portrait_slot_add_cd, label),
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

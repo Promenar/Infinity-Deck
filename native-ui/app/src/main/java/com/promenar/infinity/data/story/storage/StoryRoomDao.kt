@@ -96,6 +96,9 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM session_participants WHERE session_id = :sessionId ORDER BY sort_index, id")
     abstract suspend fun getParticipants(sessionId: String): List<SessionParticipantEntity>
 
+    @Query("SELECT character_snapshot_json FROM session_participants")
+    abstract suspend fun getAllParticipantSnapshots(): List<String>
+
     @Query("SELECT * FROM session_participants WHERE session_id = :sessionId AND presence = 'PRESENT' ORDER BY sort_index, id")
     abstract suspend fun getPresentParticipants(sessionId: String): List<SessionParticipantEntity>
 

@@ -9,14 +9,19 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 
-/** 技能与头像目录共用原子替换；before/after 身份由主恢复 journal 认证，不建立独立提交账本。 */
+/** 技能、头像与立绘目录共用原子替换；before/after 身份由主恢复 journal 认证，不建立独立提交账本。 */
 internal class SkillRestoreTransaction(
     root: Path,
     private val operations: RestoreFileOperations,
     private val crashHook: RestoreCrashHook,
     private val partitionName: String = "skills",
 ) {
-    init { require(partitionName == "skills" || partitionName == "avatars") }
+    private val crashPoints = when (partitionName) {
+        "skills" -> RestoreCrashPoint.SKILLS_OLD_MOVED to RestoreCrashPoint.SKILLS_COMMITTED
+        "avatars" -> RestoreCrashPoint.AVATARS_OLD_MOVED to RestoreCrashPoint.AVATARS_COMMITTED
+        "portraits" -> RestoreCrashPoint.PORTRAITS_OLD_MOVED to RestoreCrashPoint.PORTRAITS_COMMITTED
+        else -> error("未注册的恢复分区")
+    }
     private val parent = FileRestoreJournal.requireTrustedDirectory(root.toAbsolutePath().normalize().parent)
     private val root = parent.resolve(root.fileName)
 
@@ -57,9 +62,9 @@ internal class SkillRestoreTransaction(
             record.newRootFileKey == null
         ) throw BackupValidationException("技能恢复提交前目录身份已变化")
         if (record.oldRootFileKey != null) move(parent, root.fileName.toString(), staging, OLD)
-        crashHook.hit(if (partitionName == "avatars") RestoreCrashPoint.AVATARS_OLD_MOVED else RestoreCrashPoint.SKILLS_OLD_MOVED)
+        crashHook.hit(crashPoints.first)
         move(staging, NEW, parent, root.fileName.toString())
-        crashHook.hit(if (partitionName == "avatars") RestoreCrashPoint.AVATARS_COMMITTED else RestoreCrashPoint.SKILLS_COMMITTED)
+        crashHook.hit(crashPoints.second)
     }
 
     fun rollback(txId: String, record: SkillRestoreJournalRecord) {

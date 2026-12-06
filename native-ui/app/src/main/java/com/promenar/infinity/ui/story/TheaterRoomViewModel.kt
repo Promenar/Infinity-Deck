@@ -15,6 +15,7 @@ import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.profile
@@ -548,6 +549,16 @@ internal class TheaterRoomViewModel(
                     }
                     orchestrator.applyManualStateBoard(sessionId, updated)
                 }
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRoomPortraitMode(mode: StoryPortraitDisplayMode?, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { catalog.updateRoomPortraitMode(sessionId, mode) }
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
