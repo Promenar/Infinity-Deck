@@ -1,6 +1,12 @@
 package com.promenar.infinity.ui.story
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -41,6 +49,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -105,6 +114,7 @@ import com.promenar.infinity.ui.common.InfinitySurfaceMood
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
 import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -118,6 +128,8 @@ internal fun TheaterRoomRoute(
     onOpenDefaultModels: () -> Unit,
     showBackButton: Boolean = true,
     embeddedInWidePane: Boolean = false,
+    listPaneExpanded: Boolean? = null,
+    onToggleListPane: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as InfinityApplication
@@ -163,6 +175,8 @@ internal fun TheaterRoomRoute(
             readAloudState = readAloud.uiState,
             showBackButton = showBackButton,
             embeddedInWidePane = embeddedInWidePane,
+            listPaneExpanded = listPaneExpanded,
+            onToggleListPane = onToggleListPane,
             onNavigateBack = onNavigateBack,
             onDraftChange = vm::setDraftText,
             onModeChange = vm::setComposerMode,
@@ -204,6 +218,8 @@ private fun TheaterRoomContent(
     readAloudState: com.promenar.infinity.ui.chat.ChatReadAloudUiState,
     showBackButton: Boolean,
     embeddedInWidePane: Boolean,
+    listPaneExpanded: Boolean?,
+    onToggleListPane: (() -> Unit)?,
     onNavigateBack: () -> Unit,
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
@@ -236,6 +252,7 @@ private fun TheaterRoomContent(
     var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
     var deleteConfirmOpen by remember { mutableStateOf(false) }
+    val animationsEnabled = rememberAnimationsEnabled()
 
     val listState = rememberLazyListState()
     val timelineSize = snapshot?.timeline?.size ?: 0
@@ -253,21 +270,22 @@ private fun TheaterRoomContent(
             .fillMaxSize()
             .background(palette.canvas),
     ) {
-        val canDockInspector = maxWidth >= 720.dp
+        val canDockInspector = maxWidth >= 620.dp
         Row(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .then(if (embeddedInWidePane) Modifier else Modifier.imePadding()),
+                    .imePadding(),
             ) {
-                // Top Bar
+                // Top Bar（与常规对话页 TopAppBar 64.dp 及左侧 InfinityTabHeader 保持等高对齐）
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(palette.chrome)
-                        .then(if (embeddedInWidePane) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -278,6 +296,22 @@ private fun TheaterRoomContent(
                             contentDescription = stringResource(R.string.common_cd_back),
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                        }
+                    } else if (onToggleListPane != null) {
+                        val expanded = listPaneExpanded == true
+                        InfinityIconButton(
+                            onClick = onToggleListPane,
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(
+                                if (expanded) R.string.theater_list_pane_collapse_cd
+                                else R.string.theater_list_pane_expand_cd,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp),
+                            )
                         }
                     } else {
                         Spacer(Modifier.width(6.dp))
@@ -334,8 +368,14 @@ private fun TheaterRoomContent(
                     }
                     InfinityIconButton(
                         onClick = {
-                            if (canDockInspector) dockedInspectorOpen = !dockedInspectorOpen
-                            else inspectorSheetOpen = true
+                            when {
+                                canDockInspector -> dockedInspectorOpen = !dockedInspectorOpen
+                                onToggleListPane != null && listPaneExpanded == true -> {
+                                    dockedInspectorOpen = true
+                                    onToggleListPane()
+                                }
+                                else -> inspectorSheetOpen = true
+                            }
                         },
                         size = InfinityIconButtonSize.Compact,
                         contentDescription = stringResource(R.string.theater_room_inspector_cd),
@@ -434,27 +474,40 @@ private fun TheaterRoomContent(
                 )
             }
 
-            if (canDockInspector && dockedInspectorOpen && snapshot != null) {
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(palette.hairline),
-                )
-                TheaterInspectorPanel(
-                    stateBoard = snapshot.stateBoard,
-                    participants = snapshot.participants,
-                    graph = snapshot.graph,
-                    isDirectorView = state.isDirectorView,
-                    libraryCharacters = state.libraryCharacters,
-                    dailyAgents = state.dailyAgents,
-                    onTogglePresence = onTogglePresence,
-                    onRemoveParticipant = onRemoveParticipant,
-                    onAddCharacter = onAddCharacter,
-                    onAddGuestAgent = onAddGuestAgent,
-                    onAddManualStateField = onAddManualStateField,
-                    modifier = Modifier.width(316.dp),
-                )
+            AnimatedVisibility(
+                visible = canDockInspector && dockedInspectorOpen && snapshot != null,
+                enter = if (animationsEnabled) expandHorizontally() + fadeIn() else EnterTransition.None,
+                exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
+            ) {
+                if (snapshot != null) {
+                    Row(modifier = Modifier.fillMaxHeight()) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(palette.hairline),
+                        )
+                        TheaterInspectorPanel(
+                            stateBoard = snapshot.stateBoard,
+                            participants = snapshot.participants,
+                            graph = snapshot.graph,
+                            isDirectorView = state.isDirectorView,
+                            libraryCharacters = state.libraryCharacters,
+                            dailyAgents = state.dailyAgents,
+                            onTogglePresence = onTogglePresence,
+                            onRemoveParticipant = onRemoveParticipant,
+                            onAddCharacter = onAddCharacter,
+                            onAddGuestAgent = onAddGuestAgent,
+                            onAddManualStateField = onAddManualStateField,
+                            docked = true,
+                            modifier = Modifier
+                                .width(300.dp)
+                                .background(palette.chrome)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .navigationBarsPadding(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1010,7 +1063,7 @@ private fun TheaterComposerDock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (embeddedInWidePane) Modifier else Modifier.navigationBarsPadding())
+            .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

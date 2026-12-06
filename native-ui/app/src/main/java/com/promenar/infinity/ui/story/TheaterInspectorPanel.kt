@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -85,6 +86,7 @@ internal fun TheaterInspectorPanel(
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
     onAddManualStateField: (ownerId: String?, key: String, label: String, type: String, rawValue: String, meterMax: Double?, secret: Boolean) -> Unit,
+    docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -98,7 +100,8 @@ internal fun TheaterInspectorPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .then(if (docked) Modifier.heightIn(min = 64.dp) else Modifier)
+                .padding(horizontal = 12.dp, vertical = if (docked) 8.dp else 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -157,6 +160,7 @@ private fun TheaterStateBoardTab(
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
     onAddManualStateField: (ownerId: String?, key: String, label: String, type: String, rawValue: String, meterMax: Double?, secret: Boolean) -> Unit,
+    docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme

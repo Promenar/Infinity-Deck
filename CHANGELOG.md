@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.90.2-beta] - 2026-12-06
+
+- **「剧场（Theater）」折叠屏展开内屏多栏布局与安全区修复**：
+  - **嵌入式演播室安全区修复（[TheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomScreen.kt)）**：修复折叠屏展开内屏右侧嵌入式演播室跳过 `statusBars`、`navigationBars` 与 `imePadding` 导致标题栏和右侧操作图标与系统状态栏图标重叠、底栏紧贴导航条的问题，并同步为右侧固定停靠检视器补齐状态栏与导航栏内边距。
+  - **内屏可折叠剧场列表与固定停靠检视器联动（[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)、[TheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomScreen.kt)）**：宽屏工作台新增遵循系统减少动态效果的左侧剧场列表平滑收起/展开开关；将右侧固定停靠检视器阈值调优至 `620dp`（宽度 `300dp`），在展开内屏点击「状态与演员面板」自动收起左列并停靠展示状态/演员/图谱侧栏。
+  - **宽屏窄列表双按钮文案防省略（[strings.xml](native-ui/app/src/main/res/values/strings.xml)、[strings.xml](native-ui/app/src/main/res/values-zh-rCN/strings.xml)）**：收紧房间与角色列导入按钮文案（`导入角色卡`、`PNG / JSON`），消除 `304dp` 宽列表下双按钮并排的文字截断，并为宽屏列表列补充底部导航栏安全边距。
+
 ## [0.90.1-beta] - 2026-12-06
 
 - **「剧场（Theater）」真机复测问题修复与界面对齐**：

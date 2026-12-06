@@ -1919,9 +1919,9 @@
     <string name="theater_tab_characters">角色</string>
     <string name="theater_tab_settings">设定</string>
     <string name="theater_section_all_rooms">全部剧场</string>
-    <string name="theater_action_import_card">导入酒馆角色卡</string>
+    <string name="theater_action_import_card">导入角色卡</string>
     <string name="theater_action_new_room">新建房间</string>
-    <string name="theater_action_import_png_json">导入 PNG / JSON</string>
+    <string name="theater_action_import_png_json">PNG / JSON</string>
     <string name="theater_action_import_agent">从智能体引入</string>
     <string name="theater_action_new_character">新建角色</string>
     <string name="theater_action_new_persona">新建人设</string>
@@ -2011,6 +2011,8 @@
     <string name="theater_start_show">开演</string>
     <string name="theater_room_inspector_cd">状态与演员面板</string>
     <string name="theater_room_more_cd">更多房间选项</string>
+    <string name="theater_list_pane_expand_cd">展开剧场列表</string>
+    <string name="theater_list_pane_collapse_cd">收起剧场列表</string>
     <string name="theater_room_empty_stage">舞台已就绪。发送台词、插入旁白，或点击下方角色点名开场。</string>
     <string name="theater_cue_prefix">点名：</string>
     <string name="theater_composer_hint_public">向全场发言…</string>

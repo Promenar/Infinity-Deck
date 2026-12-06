@@ -2,6 +2,13 @@ package com.promenar.infinity.ui.story
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +90,7 @@ import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
@@ -108,6 +118,8 @@ internal fun TheaterHubScreen(
 
     var searchExpanded by remember { mutableStateOf(false) }
     var showAgentImportSheet by remember { mutableStateOf(false) }
+    var listPaneExpanded by rememberSaveable { mutableStateOf(true) }
+    val animationsEnabled = rememberAnimationsEnabled()
 
     val cardFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -157,6 +169,7 @@ internal fun TheaterHubScreen(
             modifier = paneMod
                 .fillMaxHeight()
                 .background(scheme.background)
+                .then(if (widePaneMode) Modifier.navigationBarsPadding() else Modifier)
                 .testTag("theater_hub_root"),
         ) {
             val primaryActionDesc = when (state.subTab) {
@@ -246,14 +259,23 @@ internal fun TheaterHubScreen(
         if (widePaneMode && maxWidth >= 680.dp) {
             val activeRoomId = selectedRoomId?.takeIf { id -> state.rooms.any { it.sessionId == id } }
                 ?: state.rooms.firstOrNull()?.sessionId
+            val showListPane = listPaneExpanded || activeRoomId == null
             Row(modifier = Modifier.fillMaxSize()) {
-                listPane(Modifier.width(304.dp))
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(scheme.outlineVariant.copy(alpha = 0.45f)),
-                )
+                AnimatedVisibility(
+                    visible = showListPane,
+                    enter = if (animationsEnabled) expandHorizontally() + fadeIn() else EnterTransition.None,
+                    exit = if (animationsEnabled) shrinkHorizontally() + fadeOut() else ExitTransition.None,
+                ) {
+                    Row(modifier = Modifier.fillMaxHeight()) {
+                        listPane(Modifier.width(304.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(scheme.outlineVariant.copy(alpha = 0.45f)),
+                        )
+                    }
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     if (activeRoomId != null) {
                         TheaterRoomRoute(
@@ -262,6 +284,8 @@ internal fun TheaterHubScreen(
                             onOpenDefaultModels = onOpenDefaultModels,
                             showBackButton = false,
                             embeddedInWidePane = true,
+                            listPaneExpanded = showListPane,
+                            onToggleListPane = { listPaneExpanded = !showListPane },
                         )
                     } else {
                         Box(

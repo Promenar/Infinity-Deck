@@ -1927,9 +1927,9 @@
     <string name="theater_tab_characters">Cast</string>
     <string name="theater_tab_settings">Setup</string>
     <string name="theater_section_all_rooms">All Rooms</string>
-    <string name="theater_action_import_card">Import Character Card</string>
+    <string name="theater_action_import_card">Import Card</string>
     <string name="theater_action_new_room">New Room</string>
-    <string name="theater_action_import_png_json">Import PNG / JSON</string>
+    <string name="theater_action_import_png_json">PNG / JSON</string>
     <string name="theater_action_import_agent">From Agent</string>
     <string name="theater_action_new_character">New Character</string>
     <string name="theater_action_new_persona">New Persona</string>
@@ -2019,6 +2019,8 @@
     <string name="theater_start_show">Start Scene</string>
     <string name="theater_room_inspector_cd">State &amp; Cast Panel</string>
     <string name="theater_room_more_cd">Room Options</string>
+    <string name="theater_list_pane_expand_cd">Expand theater list</string>
+    <string name="theater_list_pane_collapse_cd">Collapse theater list</string>
     <string name="theater_room_empty_stage">The stage is set. Send a message, inject narration, or tap a character below to begin.</string>
     <string name="theater_cue_prefix">Cue:</string>
     <string name="theater_composer_hint_public">Speak to everyone in the scene…</string>
