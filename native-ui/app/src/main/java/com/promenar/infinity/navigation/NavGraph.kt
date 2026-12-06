@@ -253,6 +253,23 @@ fun InfinityNavGraph(
         val pages = NavControllerSettingsBackStack(navController).takeHubPagesAboveMainTabs() ?: return@LaunchedEffect
         mainTabs.restoreHubStack(pages)
     }
+    // 窗口变宽（展开折叠屏）：剧场打开的整页房间、建房页或角色/世界书编辑页收回剧场双栏右列。
+    LaunchedEffect(settingsTwoPane) {
+        if (!settingsTwoPane || mainTabs.selectedTab != com.promenar.infinity.ui.AppTab.THEATER) return@LaunchedEffect
+        val route = NavControllerSettingsBackStack(navController).takeTheaterPageAboveMainTabs() ?: return@LaunchedEffect
+        when (val target = parseTheaterPaneTarget(route)) {
+            is TheaterPaneTarget.Room -> {
+                mainTabs.theaterRoomId = target.sessionId
+                mainTabs.theaterDetailRoute = null
+            }
+            is TheaterPaneTarget.CreateRoom,
+            is TheaterPaneTarget.EditCharacter,
+            is TheaterPaneTarget.EditLorebook -> {
+                mainTabs.theaterDetailRoute = route
+            }
+            null -> Unit
+        }
+    }
     // 首页会话列：会话与子代理查看页在列内切换，其余页面（默认模型、知识图谱、Linux 等）仍由主导航整页打开。
     val hubPaneGraph: NavGraphBuilder.(HubPaneNavigator) -> Unit = remember(navController, chatDestination, app) {
         { navigator -> hubPaneDestinations(navigator, navController, chatDestination, app) }
@@ -459,6 +476,7 @@ fun InfinityNavGraph(
                 onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
                 onRoomCreated = { roomId ->
                     mainTabs.theaterRoomId = roomId
+                    mainTabs.theaterDetailRoute = null
                     mainTabs.selectTab(com.promenar.infinity.ui.AppTab.THEATER)
                     if (settingsTwoPane) {
                         navController.popBackStackFrom(backStackEntry)

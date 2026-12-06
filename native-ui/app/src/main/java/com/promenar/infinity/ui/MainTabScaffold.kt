@@ -100,10 +100,13 @@ class MainTabsState(
     libraryStack: List<String> = emptyList(),
     libraryExpanded: Boolean = false,
     theaterRoomId: String? = null,
+    theaterDetailRoute: String? = null,
 ) {
     var selectedTab by mutableStateOf(selectedTab)
     /** 宽屏剧场分栏当前选中的房间 ID。 */
     var theaterRoomId by mutableStateOf(theaterRoomId)
+    /** 宽屏剧场右列当前打开的编辑/建房目标路由（为 null 时显示房间）。 */
+    var theaterDetailRoute by mutableStateOf(theaterDetailRoute)
 
     /** 宽屏设置右列的页面层级（具体路由，首项为根）；单列时为空。 */
     var settingsStack by mutableStateOf(settingsStack)
@@ -236,7 +239,7 @@ class MainTabsState(
             save = {
                 listOf(
                     it.selectedTab.name, it.settingsLastRoot, ArrayList(it.settingsStack), ArrayList(it.hubStack), it.hubExpanded,
-                    ArrayList(it.libraryStack), it.libraryExpanded, it.theaterRoomId,
+                    ArrayList(it.libraryStack), it.libraryExpanded, it.theaterRoomId, it.theaterDetailRoute,
                 )
             },
             restore = {
@@ -250,6 +253,7 @@ class MainTabsState(
                     libraryStack = it.getOrNull(5) as? List<String> ?: emptyList(),
                     libraryExpanded = it.getOrNull(6) as? Boolean ?: false,
                     theaterRoomId = it.getOrNull(7) as? String,
+                    theaterDetailRoute = it.getOrNull(8) as? String,
                 )
             },
         )
@@ -322,6 +326,17 @@ fun MainTabScaffold(
     // 资料页两列与展开：可用条件与设置两列相同；展开进度与对话页同样驱动导航栏推出。
     val libraryTwoPane = com.promenar.infinity.ui.settings.settingsTwoPaneAvailable(configuration.screenWidthDp, configuration.screenHeightDp)
     val theaterWidePane = libraryTwoPane
+    var wasTheaterWidePane by rememberSaveable { mutableStateOf(theaterWidePane) }
+    LaunchedEffect(theaterWidePane, selectedTab) {
+        if (!theaterWidePane && wasTheaterWidePane && selectedTab == AppTab.THEATER) {
+            val detail = state.theaterDetailRoute
+            if (detail != null) {
+                state.theaterDetailRoute = null
+                onNavigateToSecondary(detail)
+            }
+        }
+        wasTheaterWidePane = theaterWidePane
+    }
     val libraryTwoPaneShown = libraryTwoPane && selectedTab == AppTab.LIBRARY
     val libraryExpansion = remember { androidx.compose.animation.core.Animatable(if (state.libraryExpanded) 1f else 0f) }
     LaunchedEffect(libraryTwoPane) { if (!libraryTwoPane) state.collapseLibrary() }
@@ -377,21 +392,37 @@ fun MainTabScaffold(
                 ) {
                     com.promenar.infinity.ui.story.TheaterHubScreen(
                         selectedRoomId = state.theaterRoomId,
-                        onSelectRoomInPane = { state.theaterRoomId = it },
+                        detailRoute = state.theaterDetailRoute,
+                        onSelectRoomInPane = { roomId ->
+                            state.theaterDetailRoute = null
+                            state.theaterRoomId = roomId
+                        },
+                        onSelectDetailInPane = { route -> state.theaterDetailRoute = route },
                         onOpenRoomFullScreen = { roomId ->
                             onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterRoom(roomId))
                         },
                         onCreateRoom = {
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM)
+                            if (theaterWidePane) {
+                                state.theaterDetailRoute = com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM
+                            } else {
+                                onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM)
+                            }
                         },
                         onEditCharacter = { cardId ->
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterCharacterEdit(cardId))
-                        },
-                        onEditPersona = { personaId ->
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterPersonaEdit(personaId))
+                            val route = com.promenar.infinity.navigation.NavDestinations.theaterCharacterEdit(cardId)
+                            if (theaterWidePane) {
+                                state.theaterDetailRoute = route
+                            } else {
+                                onNavigateToSecondary(route)
+                            }
                         },
                         onEditLorebook = { bookId ->
-                            onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterLorebookEdit(bookId))
+                            val route = com.promenar.infinity.navigation.NavDestinations.theaterLorebookEdit(bookId)
+                            if (theaterWidePane) {
+                                state.theaterDetailRoute = route
+                            } else {
+                                onNavigateToSecondary(route)
+                            }
                         },
                         onOpenDefaultModels = {
                             onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.DEFAULT_MODELS)

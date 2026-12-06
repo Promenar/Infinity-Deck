@@ -31,6 +31,11 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRouterRequest
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.navigation.SettingsBackStack
+import com.promenar.infinity.navigation.TheaterPaneTarget
+import com.promenar.infinity.navigation.parseTheaterPaneTarget
+import com.promenar.infinity.navigation.takeTheaterPageAboveMainTabs
 import com.promenar.infinity.ui.AppTab
 import com.promenar.infinity.ui.MainTabsState
 import java.io.File
@@ -83,6 +88,7 @@ class TheaterUiLogicTest {
             settingsStack = emptyList(),
             settingsLastRoot = "theme_config",
             theaterRoomId = "room-42",
+            theaterDetailRoute = NavDestinations.theaterLorebookEdit("book-7"),
         )
         val scope = SaverScope { true }
         val saved = with(MainTabsState.Saver) { scope.save(original) }!!
@@ -90,6 +96,37 @@ class TheaterUiLogicTest {
 
         assertThat(restored.selectedTab).isEqualTo(AppTab.THEATER)
         assertThat(restored.theaterRoomId).isEqualTo("room-42")
+        assertThat(restored.theaterDetailRoute).isEqualTo("theater_lorebook_edit?bookId=book-7")
+    }
+
+    @Test
+    fun `展开折叠屏时剧场整页路由应正确解析并收回右列，非剧场路由保持原栈`() {
+        assertThat(parseTheaterPaneTarget("theater_room/room-9")).isEqualTo(TheaterPaneTarget.Room("room-9"))
+        assertThat(parseTheaterPaneTarget("theater_create_room")).isEqualTo(TheaterPaneTarget.CreateRoom)
+        assertThat(parseTheaterPaneTarget("theater_character_edit")).isEqualTo(TheaterPaneTarget.EditCharacter(null))
+        assertThat(parseTheaterPaneTarget("theater_character_edit?cardId=card-1")).isEqualTo(TheaterPaneTarget.EditCharacter("card-1"))
+        assertThat(parseTheaterPaneTarget("theater_lorebook_edit?bookId=book-2")).isEqualTo(TheaterPaneTarget.EditLorebook("book-2"))
+        assertThat(parseTheaterPaneTarget("default_models")).isNull()
+
+        val theaterStack = mutableListOf(NavDestinations.MAIN_TAB_SCAFFOLD, "theater_room/room-9")
+        val fakeBackStack = object : SettingsBackStack {
+            override val topRoute: String? get() = theaterStack.lastOrNull()
+            override val hasPrevious: Boolean get() = theaterStack.size > 1
+            override fun pop() { theaterStack.removeAt(theaterStack.lastIndex) }
+            override fun push(route: String) { theaterStack.add(route) }
+        }
+        assertThat(fakeBackStack.takeTheaterPageAboveMainTabs()).isEqualTo("theater_room/room-9")
+        assertThat(theaterStack).containsExactly(NavDestinations.MAIN_TAB_SCAFFOLD)
+
+        // 栈顶包含非剧场页面时必须原样回滚不吞路由
+        theaterStack.add("theater_room/room-9")
+        theaterStack.add(NavDestinations.DEFAULT_MODELS)
+        assertThat(fakeBackStack.takeTheaterPageAboveMainTabs()).isNull()
+        assertThat(theaterStack).containsExactly(
+            NavDestinations.MAIN_TAB_SCAFFOLD,
+            "theater_room/room-9",
+            NavDestinations.DEFAULT_MODELS,
+        ).inOrder()
     }
 
     @Test

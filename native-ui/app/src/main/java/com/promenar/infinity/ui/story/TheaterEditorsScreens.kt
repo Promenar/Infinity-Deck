@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,12 +28,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,7 +72,6 @@ import com.promenar.infinity.data.story.lore.LorebookFormat
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.ui.common.BettboxListGroup
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -75,10 +79,10 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsSection
-import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -94,6 +98,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal fun TheaterCharacterEditorScreen(
     cardId: String?,
     onNavigateBack: () -> Unit,
+    embeddedInWidePane: Boolean = false,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -106,27 +111,27 @@ internal fun TheaterCharacterEditorScreen(
     val providerModels by ProviderManager.getInstance().providerModels.collectAsState()
 
     var loaded by remember(cardId) { mutableStateOf<CharacterCardEntity?>(null) }
-    var name by remember { mutableStateOf("") }
-    var shortDesc by remember { mutableStateOf("") }
-    var avatarPath by remember { mutableStateOf<String?>(null) }
-    var description by remember { mutableStateOf("") }
-    var personality by remember { mutableStateOf("") }
-    var scenario by remember { mutableStateOf("") }
-    var firstMessage by remember { mutableStateOf("") }
-    var examples by remember { mutableStateOf("") }
-    var systemPrompt by remember { mutableStateOf("") }
-    var postHistory by remember { mutableStateOf("") }
-    var secretNotes by remember { mutableStateOf("") }
-    var tagsText by remember { mutableStateOf("") }
-    var modelId by remember { mutableStateOf<String?>(null) }
-    var speechModelId by remember { mutableStateOf<String?>(null) }
-    var voiceId by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
+    var name by remember(cardId) { mutableStateOf("") }
+    var shortDesc by remember(cardId) { mutableStateOf("") }
+    var avatarPath by remember(cardId) { mutableStateOf<String?>(null) }
+    var description by remember(cardId) { mutableStateOf("") }
+    var personality by remember(cardId) { mutableStateOf("") }
+    var scenario by remember(cardId) { mutableStateOf("") }
+    var firstMessage by remember(cardId) { mutableStateOf("") }
+    var examples by remember(cardId) { mutableStateOf("") }
+    var systemPrompt by remember(cardId) { mutableStateOf("") }
+    var postHistory by remember(cardId) { mutableStateOf("") }
+    var secretNotes by remember(cardId) { mutableStateOf("") }
+    var tagsText by remember(cardId) { mutableStateOf("") }
+    var modelId by remember(cardId) { mutableStateOf<String?>(null) }
+    var speechModelId by remember(cardId) { mutableStateOf<String?>(null) }
+    var voiceId by remember(cardId) { mutableStateOf("") }
+    var saving by remember(cardId) { mutableStateOf(false) }
 
-    var showModelPicker by remember { mutableStateOf(false) }
-    var showSpeechPicker by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showModelPicker by remember(cardId) { mutableStateOf(false) }
+    var showSpeechPicker by remember(cardId) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(cardId) { mutableStateOf(false) }
+    var pendingExportBytes by remember(cardId) { mutableStateOf<ByteArray?>(null) }
 
     LaunchedEffect(cardId) {
         if (cardId != null) {
@@ -210,44 +215,79 @@ internal fun TheaterCharacterEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .heightIn(min = 64.dp)
+                .padding(horizontal = if (embeddedInWidePane) 16.dp else 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+            if (!embeddedInWidePane) {
+                InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                }
             }
-            Text(
-                text = stringResource(
-                    if (cardId == null) R.string.theater_editor_character_new else R.string.theater_editor_character_edit,
-                ),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = stringResource(
+                        if (cardId == null) R.string.theater_editor_character_new else R.string.theater_editor_character_edit,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (embeddedInWidePane && name.isNotBlank()) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (loaded != null) {
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
+                    size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
                     contentDescription = stringResource(R.string.theater_action_delete),
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null)
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
+                }
+            }
+            if (embeddedInWidePane) {
+                InfinityIconButton(
+                    onClick = onNavigateBack,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_action_close),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }
+        if (embeddedInWidePane) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        }
 
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier
+                    .then(if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth())
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = if (embeddedInWidePane) 12.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -453,13 +493,18 @@ internal fun TheaterCharacterEditorScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            }
         }
 
+        if (embeddedInWidePane) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
                 text = stringResource(R.string.theater_action_save),
@@ -505,9 +550,9 @@ internal fun TheaterCharacterEditorScreen(
                 },
                 enabled = name.isNotBlank() && !saving,
                 variant = InfinityButtonVariant.Primary,
-                size = InfinityButtonSize.Large,
+                size = if (embeddedInWidePane) InfinityButtonSize.Compact else InfinityButtonSize.Large,
                 icon = Icons.Rounded.Check,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             )
         }
     }
@@ -550,13 +595,210 @@ internal fun TheaterCharacterEditorScreen(
     }
 }
 
+/**
+ * 玩家人设编辑弹窗：展开内屏以 `520dp` 居中圆角浮层呈现（不切走右侧房间），折叠外屏自动以底部面板呈现。
+ */
+@Composable
+internal fun TheaterPersonaEditorSheet(
+    show: Boolean,
+    personaId: String?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as InfinityApplication
+    val scope = rememberCoroutineScope()
+    val notice = LocalInfinityNoticeController.current
+    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
+
+    var loaded by remember(show, personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
+    var name by remember(show, personaId) { mutableStateOf("") }
+    var avatarPath by remember(show, personaId) { mutableStateOf<String?>(null) }
+    var description by remember(show, personaId) { mutableStateOf("") }
+    var secretNotes by remember(show, personaId) { mutableStateOf("") }
+    var isDefault by remember(show, personaId) { mutableStateOf(false) }
+    var saving by remember(show, personaId) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(show, personaId) { mutableStateOf(false) }
+
+    LaunchedEffect(show, personaId) {
+        if (!show || personaId == null) return@LaunchedEffect
+        val row = withContext(Dispatchers.IO) { app.storyCatalogRepository.getPersona(personaId) }
+        if (row != null) {
+            loaded = row
+            name = row.name
+            avatarPath = row.avatarPath
+            description = row.description
+            secretNotes = row.secretNotes
+            isDefault = row.defaultSlot == 1
+        }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("无法读取图片")
+                    avatarStore.saveImported(bytes)
+                }
+            }.onSuccess { avatarPath = it }
+                .onFailure { notice?.show(InfinityNoticeSeverity.ERROR, it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    TheaterCompactOptionSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = stringResource(
+            if (personaId == null) R.string.theater_editor_persona_new else R.string.theater_editor_persona_edit,
+        ),
+        titleTrailing = if (loaded != null) {
+            {
+                InfinityIconButton(
+                    onClick = { showDeleteConfirm = true },
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_action_delete),
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        } else null,
+        centeredMaxWidth = 520.dp,
+        dragGesturesEnabled = false,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 50.dp)
+                InfinityButton(
+                    text = stringResource(R.string.theater_pick_avatar),
+                    onClick = { pickImage.launch("image/*") },
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Image,
+                )
+            }
+            InfinityTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.theater_field_name)) },
+                singleLine = true,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            InfinityTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text(stringResource(R.string.theater_field_description)) },
+                minLines = 2,
+                maxLines = 4,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            InfinityTextField(
+                value = secretNotes,
+                onValueChange = { secretNotes = it },
+                label = { Text(stringResource(R.string.theater_field_secret_notes)) },
+                minLines = 2,
+                maxLines = 3,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BettboxListGroup {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(stringResource(R.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = isDefault, onCheckedChange = { isDefault = it })
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InfinityButton(
+                    text = stringResource(R.string.common_btn_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Compact,
+                    modifier = Modifier.weight(0.8f),
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_save),
+                    onClick = {
+                        if (saving || name.isBlank()) return@InfinityButton
+                        saving = true
+                        val now = System.currentTimeMillis()
+                        val targetId = loaded?.id ?: storyId()
+                        val row = (loaded ?: PlayerPersonaEntity(
+                            id = targetId,
+                            name = name.trim(),
+                            createdAt = now,
+                            updatedAt = now,
+                        )).copy(
+                            name = name.trim(),
+                            avatarPath = avatarPath,
+                            description = description,
+                            secretNotes = secretNotes,
+                        )
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    app.storyCatalogRepository.savePersona(row)
+                                    if (isDefault) app.storyCatalogRepository.setDefaultPersona(targetId)
+                                    else if (loaded?.defaultSlot == 1) app.storyCatalogRepository.setDefaultPersona(null)
+                                }
+                            }.onSuccess {
+                                saving = false
+                                onDismiss()
+                            }.onFailure { err ->
+                                saving = false
+                                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+                            }
+                        }
+                    },
+                    enabled = name.isNotBlank() && !saving,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    icon = Icons.Rounded.Check,
+                    modifier = Modifier.weight(1.2f),
+                )
+            }
+        }
+    }
+
+    if (showDeleteConfirm && loaded != null) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_delete_persona_title),
+            message = stringResource(R.string.theater_delete_persona_message),
+            confirmText = stringResource(R.string.theater_action_delete),
+            onConfirm = {
+                showDeleteConfirm = false
+                scope.launch {
+                    withContext(Dispatchers.IO) { app.storyCatalogRepository.deletePersona(loaded!!.id) }
+                    onDismiss()
+                }
+            },
+            onCancel = { showDeleteConfirm = false },
+            isDestructive = true,
+        )
+    }
+}
+
 @Composable
 internal fun TheaterPersonaEditorScreen(
     personaId: String?,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val app = context.applicationContext as InfinityApplication
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
@@ -564,13 +806,13 @@ internal fun TheaterPersonaEditorScreen(
     val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
 
     var loaded by remember(personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
-    var name by remember { mutableStateOf("") }
-    var avatarPath by remember { mutableStateOf<String?>(null) }
-    var description by remember { mutableStateOf("") }
-    var secretNotes by remember { mutableStateOf("") }
-    var isDefault by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var name by remember(personaId) { mutableStateOf("") }
+    var avatarPath by remember(personaId) { mutableStateOf<String?>(null) }
+    var description by remember(personaId) { mutableStateOf("") }
+    var secretNotes by remember(personaId) { mutableStateOf("") }
+    var isDefault by remember(personaId) { mutableStateOf(false) }
+    var saving by remember(personaId) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(personaId) { mutableStateOf(false) }
 
     LaunchedEffect(personaId) {
         if (personaId != null) {
@@ -604,11 +846,13 @@ internal fun TheaterPersonaEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 64.dp)
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -635,57 +879,65 @@ internal fun TheaterPersonaEditorScreen(
             }
         }
 
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 56.dp)
-                InfinityButton(
-                    text = stringResource(R.string.theater_pick_avatar),
-                    onClick = { pickImage.launch("image/*") },
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    icon = Icons.Rounded.Image,
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 56.dp)
+                    InfinityButton(
+                        text = stringResource(R.string.theater_pick_avatar),
+                        onClick = { pickImage.launch("image/*") },
+                        variant = InfinityButtonVariant.Surface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.Image,
+                    )
+                }
+                InfinityTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.theater_field_name)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            InfinityTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.theater_field_name)) },
-                singleLine = true,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text(stringResource(R.string.theater_field_description)) },
-                minLines = 3,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = secretNotes,
-                onValueChange = { secretNotes = it },
-                label = { Text(stringResource(R.string.theater_field_secret_notes)) },
-                minLines = 2,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            BettboxListGroup {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(stringResource(R.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
-                    Switch(checked = isDefault, onCheckedChange = { isDefault = it })
+                InfinityTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.theater_field_description)) },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = secretNotes,
+                    onValueChange = { secretNotes = it },
+                    label = { Text(stringResource(R.string.theater_field_secret_notes)) },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                BettboxListGroup {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(stringResource(R.string.theater_field_default_persona), style = MaterialTheme.typography.titleSmall)
+                        Switch(checked = isDefault, onCheckedChange = { isDefault = it })
+                    }
                 }
             }
         }
@@ -695,6 +947,7 @@ internal fun TheaterPersonaEditorScreen(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
                 text = stringResource(R.string.theater_action_save),
@@ -734,7 +987,7 @@ internal fun TheaterPersonaEditorScreen(
                 variant = InfinityButtonVariant.Primary,
                 size = InfinityButtonSize.Large,
                 icon = Icons.Rounded.Check,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             )
         }
     }
@@ -761,6 +1014,7 @@ internal fun TheaterPersonaEditorScreen(
 internal fun TheaterLorebookEditorScreen(
     bookId: String?,
     onNavigateBack: () -> Unit,
+    embeddedInWidePane: Boolean = false,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -769,15 +1023,15 @@ internal fun TheaterLorebookEditorScreen(
     val notice = LocalInfinityNoticeController.current
     val scheme = MaterialTheme.colorScheme
 
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var scanDepth by remember { mutableIntStateOf(20) }
-    val entries = remember { mutableStateListOf<LorebookEntry>() }
-    var saving by remember { mutableStateOf(false) }
-    var editingEntryIndex by remember { mutableStateOf<Int?>(null) }
-    var addingEntry by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+    var name by remember(bookId) { mutableStateOf("") }
+    var description by remember(bookId) { mutableStateOf("") }
+    var scanDepth by remember(bookId) { mutableIntStateOf(20) }
+    val entries = remember(bookId) { mutableStateListOf<LorebookEntry>() }
+    var saving by remember(bookId) { mutableStateOf(false) }
+    var editingEntryIndex by remember(bookId) { mutableStateOf<Int?>(null) }
+    var addingEntry by remember(bookId) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(bookId) { mutableStateOf(false) }
+    var pendingExportJson by remember(bookId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(bookId) {
         if (bookId != null) {
@@ -814,27 +1068,43 @@ internal fun TheaterLorebookEditorScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .heightIn(min = 64.dp)
+                .padding(horizontal = if (embeddedInWidePane) 16.dp else 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+            if (!embeddedInWidePane) {
+                InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                }
             }
-            Text(
-                text = stringResource(
-                    if (bookId == null) R.string.theater_editor_lorebook_new else R.string.theater_editor_lorebook_edit,
-                ),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = stringResource(
+                        if (bookId == null) R.string.theater_editor_lorebook_new else R.string.theater_editor_lorebook_edit,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (embeddedInWidePane && name.isNotBlank()) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (bookId != null) {
                 InfinityIconButton(
                     onClick = {
@@ -851,26 +1121,46 @@ internal fun TheaterLorebookEditorScreen(
                             }
                         }
                     },
+                    size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
                     contentDescription = stringResource(R.string.theater_export_json),
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null)
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
                 }
                 InfinityIconButton(
                     onClick = { showDeleteConfirm = true },
+                    size = if (embeddedInWidePane) InfinityIconButtonSize.Compact else InfinityIconButtonSize.Standard,
                     contentDescription = stringResource(R.string.theater_action_delete),
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null)
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(if (embeddedInWidePane) 18.dp else 22.dp))
+                }
+            }
+            if (embeddedInWidePane) {
+                InfinityIconButton(
+                    onClick = onNavigateBack,
+                    size = InfinityIconButtonSize.Compact,
+                    contentDescription = stringResource(R.string.theater_action_close),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }
+        if (embeddedInWidePane) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        }
 
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier
+                    .then(if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth())
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = if (embeddedInWidePane) 12.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             InfinityTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -981,13 +1271,18 @@ internal fun TheaterLorebookEditorScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            }
         }
 
+        if (embeddedInWidePane) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             InfinityButton(
                 text = stringResource(R.string.theater_action_save),
@@ -1014,9 +1309,9 @@ internal fun TheaterLorebookEditorScreen(
                 },
                 enabled = name.isNotBlank() && !saving,
                 variant = InfinityButtonVariant.Primary,
-                size = InfinityButtonSize.Large,
+                size = if (embeddedInWidePane) InfinityButtonSize.Compact else InfinityButtonSize.Large,
                 icon = Icons.Rounded.Check,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (embeddedInWidePane) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             )
         }
     }

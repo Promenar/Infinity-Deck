@@ -478,69 +478,66 @@ internal fun TheaterSelectRow(
 }
 
 @Composable
-internal fun TheaterModelPickerSheet(
+internal fun TheaterCompactOptionSheet(
     show: Boolean,
-    title: String,
-    defaultLabel: String,
-    selectedModelId: String?,
-    models: List<ModelInfo>,
-    onSelect: (String?) -> Unit,
+    title: String?,
     onDismiss: () -> Unit,
+    titleTrailing: (@Composable () -> Unit)? = null,
+    centeredMaxWidth: Dp = 460.dp,
+    dragGesturesEnabled: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
     InfinityBottomSheet(
         show = show,
         onDismiss = onDismiss,
         title = title,
+        titleTrailing = titleTrailing,
         height = InfinitySheetHeight.Content,
         scrollContent = true,
-        centeredMaxWidth = 460.dp,
-    ) {
-        BettboxListGroup {
-            TheaterModelPickerRow(
-                label = defaultLabel,
-                subtitle = null,
-                selected = selectedModelId.isNullOrBlank(),
-                onClick = {
-                    onSelect(null)
-                    onDismiss()
-                },
-            )
-            models.forEach { model ->
-                InfinityGroupDivider()
-                val isSelected = selectedModelId == model.id
-                val label = resolveModelDisplayName(model.id, models).ifBlank { model.name.ifBlank { model.id } }
-                val provider = model.providerName.takeIf(String::isNotBlank)
-                TheaterModelPickerRow(
-                    label = label,
-                    subtitle = provider,
-                    selected = isSelected,
-                    onClick = {
-                        onSelect(model.id)
-                        onDismiss()
-                    },
-                )
-            }
-        }
-    }
+        dragGesturesEnabled = dragGesturesEnabled,
+        centeredMaxWidth = centeredMaxWidth,
+        content = content,
+    )
 }
 
 @Composable
-private fun TheaterModelPickerRow(
+internal fun TheaterPickerOptionRow(
     label: String,
-    subtitle: String?,
-    selected: Boolean,
+    subtitle: String? = null,
+    selected: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val contentColor = when {
+        destructive -> scheme.error
+        selected -> scheme.primary
+        else -> scheme.onSurface
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (selected) Modifier.background(scheme.primary.copy(alpha = 0.10f)) else Modifier)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .then(
+                when {
+                    destructive -> Modifier.background(scheme.error.copy(alpha = 0.06f))
+                    selected -> Modifier.background(scheme.primary.copy(alpha = 0.10f))
+                    else -> Modifier
+                },
+            )
+            .clickable(role = if (selected) Role.RadioButton else Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = if (destructive) scheme.error else if (selected) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -548,8 +545,8 @@ private fun TheaterModelPickerRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) scheme.primary else scheme.onSurface,
+                fontWeight = if (selected || destructive) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -570,6 +567,51 @@ private fun TheaterModelPickerRow(
                 tint = scheme.primary,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+@Composable
+internal fun TheaterModelPickerSheet(
+    show: Boolean,
+    title: String,
+    defaultLabel: String,
+    selectedModelId: String?,
+    models: List<ModelInfo>,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    TheaterCompactOptionSheet(
+        show = show,
+        onDismiss = onDismiss,
+        title = title,
+        centeredMaxWidth = 460.dp,
+    ) {
+        BettboxListGroup {
+            TheaterPickerOptionRow(
+                label = defaultLabel,
+                subtitle = null,
+                selected = selectedModelId.isNullOrBlank(),
+                onClick = {
+                    onSelect(null)
+                    onDismiss()
+                },
+            )
+            models.forEach { model ->
+                InfinityGroupDivider()
+                val isSelected = selectedModelId == model.id
+                val label = resolveModelDisplayName(model.id, models).ifBlank { model.name.ifBlank { model.id } }
+                val provider = model.providerName.takeIf(String::isNotBlank)
+                TheaterPickerOptionRow(
+                    label = label,
+                    subtitle = provider,
+                    selected = isSelected,
+                    onClick = {
+                        onSelect(model.id)
+                        onDismiss()
+                    },
+                )
+            }
         }
     }
 }

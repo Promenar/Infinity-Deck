@@ -99,11 +99,13 @@ import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.SpeechOverride
 import com.promenar.infinity.ui.chat.rememberChatReadAloudController
 import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -651,74 +653,62 @@ private fun TheaterRoomContent(
         }
     }
 
-    // Room Options BottomSheet
-    InfinityBottomSheet(
+    // Room Options Sheet (compact 460dp grouped menu)
+    TheaterCompactOptionSheet(
         show = optionsSheetOpen,
         onDismiss = { optionsSheetOpen = false },
         title = snapshot?.session?.title ?: stringResource(R.string.theater_room_more_cd),
-        height = InfinitySheetHeight.Content,
+        centeredMaxWidth = 460.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        BettboxListGroup {
             if (state.isDirectorView) {
-                InfinityButton(
-                    text = stringResource(R.string.theater_menu_switch_player),
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_menu_switch_player),
+                    leadingIcon = Icons.Rounded.VisibilityOff,
                     onClick = {
                         optionsSheetOpen = false
                         onSwitchPerspective(StoryPerspective.PLAYER)
                     },
-                    variant = InfinityButtonVariant.Surface,
-                    icon = Icons.Rounded.VisibilityOff,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             } else if (state.isSpoilerLocked) {
-                InfinityButton(
-                    text = stringResource(R.string.theater_menu_conclude_unlock),
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_menu_conclude_unlock),
+                    leadingIcon = Icons.Rounded.LockOpen,
+                    selected = true,
                     onClick = {
                         optionsSheetOpen = false
                         unlockConfirmOpen = true
                     },
-                    variant = InfinityButtonVariant.AccentSurface,
-                    icon = Icons.Rounded.LockOpen,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                InfinityButton(
-                    text = stringResource(R.string.theater_menu_switch_director),
+                TheaterPickerOptionRow(
+                    label = stringResource(R.string.theater_menu_switch_director),
+                    leadingIcon = Icons.Rounded.Visibility,
                     onClick = {
                         optionsSheetOpen = false
                         peekConfirmOpen = true
                     },
-                    variant = InfinityButtonVariant.Surface,
-                    icon = Icons.Rounded.Visibility,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            InfinityButton(
-                text = stringResource(R.string.theater_menu_room_settings),
+            InfinityGroupDivider()
+            TheaterPickerOptionRow(
+                label = stringResource(R.string.theater_menu_room_settings),
+                leadingIcon = Icons.Rounded.Tune,
                 onClick = {
                     optionsSheetOpen = false
                     openSettingsTarget = true
                 },
-                variant = InfinityButtonVariant.Surface,
-                icon = Icons.Rounded.Tune,
-                modifier = Modifier.fillMaxWidth(),
             )
-            InfinityButton(
-                text = stringResource(R.string.theater_menu_delete_room),
+            InfinityGroupDivider()
+            TheaterPickerOptionRow(
+                label = stringResource(R.string.theater_menu_delete_room),
+                leadingIcon = Icons.Rounded.Delete,
+                destructive = true,
                 onClick = {
                     optionsSheetOpen = false
                     deleteConfirmOpen = true
                 },
-                variant = InfinityButtonVariant.Destructive,
-                icon = Icons.Rounded.Delete,
-                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
         }
     }
 

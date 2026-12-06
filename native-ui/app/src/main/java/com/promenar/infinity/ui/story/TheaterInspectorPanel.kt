@@ -84,7 +84,6 @@ import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.ui.chat.resolveModelDisplayName
 import com.promenar.infinity.ui.common.BettboxListGroup
-import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -98,7 +97,6 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
-import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -824,8 +822,8 @@ private fun TheaterCastTab(
         }
     }
 
-    // Add Character or Guest Agent BottomSheet (bounded floating card on wide inner screen)
-    InfinityBottomSheet(
+    // Add Character or Guest Agent Sheet (compact 460dp grouped picker)
+    TheaterCompactOptionSheet(
         show = pickerMode != null,
         onDismiss = { pickerMode = null },
         title = if (pickerMode == "CHAR") {
@@ -833,53 +831,47 @@ private fun TheaterCastTab(
         } else {
             stringResource(R.string.theater_cast_add_guest)
         },
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
+        centeredMaxWidth = 460.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (pickerMode == "CHAR") {
-                if (libraryCharacters.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.theater_empty_characters_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+        if (pickerMode == "CHAR") {
+            if (libraryCharacters.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.theater_empty_characters_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                BettboxListGroup {
+                    libraryCharacters.forEachIndexed { idx, card ->
+                        if (idx > 0) InfinityGroupDivider()
+                        TheaterPickerOptionRow(
+                            label = card.name,
+                            subtitle = card.descriptionShort.ifBlank { card.description.lineSequence().firstOrNull().orEmpty() }.takeIf(String::isNotBlank),
+                            leadingIcon = Icons.Rounded.Group,
+                            onClick = {
+                                onAddCharacter(card.id)
+                                pickerMode = null
+                            },
+                        )
+                    }
                 }
-                libraryCharacters.forEach { card ->
-                    InfinityButton(
-                        text = card.name,
-                        onClick = {
-                            onAddCharacter(card.id)
-                            pickerMode = null
-                        },
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.Group,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            } else if (pickerMode == "AGENT") {
-                dailyAgents.forEach { agent ->
-                    InfinityButton(
-                        text = agent.name,
+            }
+        } else if (pickerMode == "AGENT") {
+            BettboxListGroup {
+                dailyAgents.forEachIndexed { idx, agent ->
+                    if (idx > 0) InfinityGroupDivider()
+                    TheaterPickerOptionRow(
+                        label = agent.name,
+                        subtitle = agent.description.takeIf(String::isNotBlank),
+                        leadingIcon = Icons.Rounded.SmartToy,
                         onClick = {
                             onAddGuestAgent(agent)
                             pickerMode = null
                         },
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.SmartToy,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -1784,83 +1776,67 @@ private fun TheaterRoomSettingsTab(
         onDismiss = { showRoomModelPicker = false },
     )
 
-    InfinityBottomSheet(
+    TheaterCompactOptionSheet(
         show = showLorebookPicker,
         onDismiss = { showLorebookPicker = false },
         title = stringResource(R.string.theater_room_lorebooks_bind),
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
+        centeredMaxWidth = 460.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (availableLorebooks.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.theater_no_available_lorebooks),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
+        if (availableLorebooks.isEmpty()) {
+            Text(
+                text = stringResource(R.string.theater_no_available_lorebooks),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        } else {
+            BettboxListGroup {
+                availableLorebooks.forEachIndexed { idx, book ->
+                    if (idx > 0) InfinityGroupDivider()
+                    TheaterPickerOptionRow(
+                        label = book.name,
+                        subtitle = book.description.ifBlank { stringResource(R.string.theater_lorebook_meta, book.scanDepth) },
+                        leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                        onClick = {
+                            onBindLorebook(book.id, book.name)
+                            showLorebookPicker = false
+                        },
+                    )
+                }
             }
-            availableLorebooks.forEach { book ->
-                InfinityButton(
-                    text = book.name,
-                    icon = Icons.AutoMirrored.Rounded.MenuBook,
-                    onClick = {
-                        onBindLorebook(book.id, book.name)
-                        showLorebookPicker = false
-                    },
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
         }
     }
 
-    InfinityBottomSheet(
+    TheaterCompactOptionSheet(
         show = showPersonaPicker,
         onDismiss = { showPersonaPicker = false },
         title = stringResource(R.string.theater_room_player_persona_switch),
-        height = InfinitySheetHeight.Content,
-        scrollContent = true,
+        centeredMaxWidth = 460.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            InfinityButton(
-                text = stringResource(R.string.theater_player_persona_default),
-                icon = if (room.sourcePlayerPersonaId == null) Icons.Rounded.Check else null,
+        BettboxListGroup {
+            TheaterPickerOptionRow(
+                label = stringResource(R.string.theater_player_persona_default),
+                selected = room.sourcePlayerPersonaId == null,
+                leadingIcon = Icons.Rounded.Person,
                 onClick = {
                     onSwitchPlayerPersona(null)
                     showPersonaPicker = false
                 },
-                variant = if (room.sourcePlayerPersonaId == null) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                size = InfinityButtonSize.Compact,
-                modifier = Modifier.fillMaxWidth(),
             )
             libraryPersonas.forEach { persona ->
+                InfinityGroupDivider()
                 val selected = room.sourcePlayerPersonaId == persona.id
-                InfinityButton(
-                    text = persona.name,
-                    icon = if (selected) Icons.Rounded.Check else null,
+                TheaterPickerOptionRow(
+                    label = persona.name,
+                    subtitle = persona.description.takeIf(String::isNotBlank),
+                    selected = selected,
+                    leadingIcon = Icons.Rounded.Person,
                     onClick = {
                         onSwitchPlayerPersona(persona.id)
                         showPersonaPicker = false
                     },
-                    variant = if (selected) InfinityButtonVariant.AccentSurface else InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Compact,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 }

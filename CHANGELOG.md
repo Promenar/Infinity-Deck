@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.91.2-beta] - 2026-12-06
+
+- **折叠屏展开内屏剧场双栏编辑体系、全剧场紧凑浮层与日常智能体编辑居中限宽**：
+  - **剧场内屏双栏右列编辑与玩家人设居中浮层（[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)、[TheaterEditorsScreens.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt)、[CreateTheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/CreateTheaterRoomScreen.kt)、[MainTabScaffold.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/MainTabScaffold.kt)）**：展开内屏下角色卡编辑、世界书编辑与新建剧场房间直接收进剧场右列（左列保留列表并高亮当前项，顶栏 `64dp` 等高对齐，支持返回键与关闭钮无缝切回房间），玩家人设编辑升级为同源 `TheaterPersonaEditorSheet`（内屏 `520dp` 居中浮层不切走右侧房间，外屏自动为底部面板）；上述四类表单全部补齐 `.imePadding()`。
+  - **剧场全量紧凑选择浮层与合/展屏路由连续性（[TheaterUiPrimitives.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterUiPrimitives.kt)、[TheaterRoomScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomScreen.kt)、[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[TheaterPane.kt](native-ui/app/src/main/java/com/promenar/infinity/navigation/TheaterPane.kt)、[NavGraph.kt](native-ui/app/src/main/java/com/promenar/infinity/navigation/NavGraph.kt)）**：抽取共享 `TheaterCompactOptionSheet` 与 `TheaterPickerOptionRow`，将房间更多菜单、角色卡导入预览、客串智能体、演员/人设/世界书选择等其余 10 处剧场浮层统一收窄至 `460dp` 分组列表；新增 `takeTheaterPageAboveMainTabs()` 实现折叠屏外屏切内屏自动收回 `THEATER_ROOM` / 建房 / 角色与世界书编辑路由至右列、内屏合外屏自动弹出当前编辑页。
+  - **日常智能体编辑页内屏居中限宽（[AgentEditScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/hub/AgentEditScreen.kt)）**：保留顶部通栏，正文表单列在宽屏下居中限宽 `640dp`，消除折叠屏展开内屏整行拉伸。
+
 ## [0.91.1-beta] - 2026-12-06
 
 - **「剧场（Theater）」真机复测 UI 细节修复与聊天模型过滤收口**：

@@ -315,11 +315,17 @@ fun AgentEditScreen(
             val lastSaveError = rememberLastNonNull(saveError)
             val lastConflict = rememberLastNonNull(conflict)
             val localValue = stringResource(R.string.agent_edit_conflict_local_value)
-            LazyColumn(
+            Box(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxSize(),
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
                 item(key = "agent_edit_save_error") {
                     AnimatedVisibility(
                         visible = saveError != null,
@@ -626,7 +632,8 @@ fun AgentEditScreen(
                     )
                 }
             }
-        }
+                }
+            }
         }
         SnackbarHost(
             hostState = snackbarHostState,
