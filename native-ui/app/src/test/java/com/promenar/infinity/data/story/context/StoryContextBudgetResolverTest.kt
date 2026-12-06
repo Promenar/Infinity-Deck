@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoryContextBudgetResolverTest {
+    @Test fun `外部预算保留世界书额度并遵守三档上限`() {
+        for ((preset, cap) in StoryContextBudgetPreset.entries.zip(listOf(500, 2400, 6000))) {
+            val base = StoryContextBudgetResolver.resolve(128000, preset)
+            val enabled = StoryContextBudgetResolver.resolve(128000, preset, externalKnowledgeEnabled = true)
+            assertEquals(0, base.externalTokenBudget)
+            assertEquals(cap, enabled.externalTokenBudget)
+            assertEquals(base.loreAvailableTokens, enabled.loreAvailableTokens)
+        }
+        assertEquals(0, StoryContextBudgetResolver.resolve(4096, externalKnowledgeEnabled = true).externalTokenBudget)
+    }
+
     @Test fun `按路由窗口和三档预算分配世界书及语义额度`() {
         for (preset in StoryContextBudgetPreset.entries) {
             val budgets = listOf(8192, 16384, 128000, 256000, 1000000).map { length ->

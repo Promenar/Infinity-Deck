@@ -59,6 +59,7 @@ class KeywordSearcher(
         memory: ConversationReach?,
         documents: DocumentReach?,
         expectedDimension: Int? = null,
+        rankScopedDocuments: Boolean = false,
     ): List<SearchResult> {
         if (query.isBlank() || (memory == null && documents == null)) return emptyList()
         val effectiveQuery = query.take(60)
@@ -66,8 +67,13 @@ class KeywordSearcher(
             // 两类各自取上限，避免文档命中挤掉记忆命中。
             buildList {
                 memory?.let { addAll(vectorDao.conversationFts(it, effectiveQuery).filter { row -> expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4 }.take(limit)) }
-                documents?.let { addAll(vectorDao.documentFts(it, effectiveQuery).filter { row -> expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4 }.take(limit)) }
-            }.map { rowToSearchResult(it, 1.0f) }
+            }.map { rowToSearchResult(it, 1.0f) } + documents?.let { reach ->
+                val rows = vectorDao.documentFts(reach, effectiveQuery).filter { row ->
+                    expectedDimension == null || row.embedding.size.toLong() == expectedDimension.toLong() * 4
+                }
+                if (rankScopedDocuments) rankByBm25(rows, effectiveQuery).take(limit)
+                else rows.take(limit).map { rowToSearchResult(it, 1.0f) }
+            }.orEmpty()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -81,7 +87,10 @@ class KeywordSearcher(
                 val content = row.content.lowercase()
                 val score = keywords.count { content.contains(it) }.toFloat()
                 if (score > 0f) rowToSearchResult(row, score) else null
-            }.sortedByDescending { it.similarity }.let { ranked ->
+            }.let { matches ->
+                if (rankScopedDocuments) matches.sortedWith(compareByDescending<SearchResult> { it.similarity }.thenBy { it.id })
+                else matches.sortedByDescending { it.similarity }
+            }.let { ranked ->
                 ranked.filter { it.docId == null }.take(limit) + ranked.filter { it.docId != null }.take(limit)
             }
         }

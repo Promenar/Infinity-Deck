@@ -1,6 +1,10 @@
 package com.promenar.infinity.data.story.orchestration
 
 import androidx.room.withTransaction
+import com.promenar.infinity.data.story.context.StoryExternalContext
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.external.StoryExternalResult
+import com.promenar.infinity.data.story.external.estimateExternalTokens
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
@@ -55,6 +59,7 @@ class StoryRoomOrchestrator(
     private val postTurnProcessor: StoryPostTurnProcessor? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val queryEmbed: (suspend (String) -> StoryTurnEmbedding?)? = null,
+    private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val store = StoryRunStore(db, access, clock)
     private val rooms = store.rooms
@@ -356,6 +361,8 @@ class StoryRoomOrchestrator(
                 val actor = branch.participants[actorId]?.takeIf { it.isAvailable() } ?: return@withTransaction null
                 val speaker = actor.reader()
                 val scope = access.withSpeaker(branch, speaker, audience)
+                access.requireCurrent(scope, verifyHistory = true)
+                val query = scope.stageMessages().lastOrNull()?.content.orEmpty()
                 if (gmJudgment && !scope.room.allowBackstageActions) return@withTransaction null
                 if (relayMode != null && (scope.room.schedulingMode != relayMode ||
                         state.value.completedAutoReplies >= scope.room.maxAutoReplies)) return@withTransaction null
@@ -398,16 +405,18 @@ class StoryRoomOrchestrator(
                 } else instruction
                 val modelId = actor.modelId?.takeIf(String::isNotBlank) ?: roomModelId
                 PreparedActor(actor, scope, toolContext, StoryToolBuffer(store.boardFor(scope)),
-                    StoryLlmRequest(sessionId, modelId, listOf(ProtocolMessage("system", guidance)), tools, actor.samplingJson))
+                    StoryLlmRequest(sessionId, modelId, listOf(ProtocolMessage("system", guidance)), tools, actor.samplingJson), query)
             } ?: return null
-            val (actor, scope, toolContext, pending, baseRequest) = prepared
+            val (actor, scope, toolContext, pending, baseRequest, query) = prepared
             val config = scope.room.playerSnapshot().roomConfig
             val modelId = gateway.resolveModelId(baseRequest.modelId)
             val budget = StoryContextBudgetResolver.resolve(gateway.modelContextLength(modelId), config.contextBudgetPreset,
-                config.ragEnabled)
-            val query = scope.stageMessages().lastOrNull()?.content.orEmpty()
+                config.ragEnabled, config.externalKnowledge.enabled)
             var fallbackReason: String? = null
-            val embedding = if (config.ragEnabled && query.isNotBlank()) {
+            val externalConfig = config.externalKnowledge
+            val externalCanSearch = budget.externalTokenBudget > 0 &&
+                (externalConfig.collections.isNotEmpty() || externalConfig.folderIds.isNotEmpty() || externalConfig.documentIds.isNotEmpty())
+            val embedding = if ((config.ragEnabled || externalCanSearch) && query.isNotBlank()) {
                 try {
                     withTimeoutOrNull(10_000) { queryEmbed?.invoke(query) }?.takeIf { it.modelKey.isNotBlank() &&
                         it.values.isNotEmpty() && it.values.all(Float::isFinite) }
@@ -420,39 +429,62 @@ class StoryRoomOrchestrator(
                 }
             } else null
             store.requireFresh(lease, scope, replacement)
+            val external = if (externalConfig.enabled) {
+                val result = try {
+                    externalKnowledgeService.retrieve(sessionId, externalConfig, query, embedding?.values, embedding?.modelKey,
+                        scope.speaker, scope.outputAudience, gmJudgment && scope.room.allowBackstageActions,
+                        budget.externalTokenBudget, ::estimateExternalTokens)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    StoryExternalResult(StoryExternalStatus.SOURCE_UNAVAILABLE)
+                }
+                StoryExternalContext(scope, externalConfig, query, result)
+            } else null
             val details = contextBuilder.build(scope, StoryContextOptions(query, embedding?.values, embedding?.modelKey,
                 loreBudget = budget.toLorebookBudget(), stateToolsAvailable = baseRequest.tools.isNotEmpty(),
-                includeGraph = config.graphEnabled))
+                includeGraph = config.graphEnabled, externalResult = external))
             val request = baseRequest.copy(modelId = modelId,
                 messages = baseRequest.messages + details.messages.map { ProtocolMessage(it.role, it.content) })
-            val trace = details.trace(config.ragEnabled, config.graphEnabled, fallbackReason, scope.outputAudience == null)
+            val trace = details.trace(config.ragEnabled, config.graphEnabled, fallbackReason.takeIf { config.ragEnabled }, scope.outputAudience == null)
             val visibleTo = scope.access.encode(scope.outputAudience)
             state.update {
                 it.copy(activeSpeakerParticipantId = actor.id, activeSpeakerName = actor.displayName,
                     streamingVisibleToJson = visibleTo, streamingText = "",
                     streamingHeadRevision = scope.headRevision, streamingPolicyRevision = scope.policyRevision)
             }
-            val generated = StoryStepGeneration(gateway, toolBridge).generate(request, toolContext, pending,
-                requireFresh = { store.requireFresh(lease, scope, replacement) },
-                onStreaming = { phase(StoryOrchestratorPhase.STREAMING) },
-                onText = { text -> state.update { it.copy(streamingText = text) } },
-                onTools = { phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
-            )
+            val backstage = details.external?.hasBackstage == true
+            suspend fun verifyExternalEvidence() {
+                val result = details.external ?: return
+                check(externalKnowledgeService.sourcesAreCurrent(externalConfig, result)) { "外部资料已变化，请重试当前回合" }
+            }
+            val generated = try {
+                StoryStepGeneration(gateway, toolBridge).generate(request, toolContext, pending,
+                    requireFresh = { store.requireFresh(lease, scope, replacement, ::verifyExternalEvidence) },
+                    onStreaming = { phase(StoryOrchestratorPhase.STREAMING) },
+                    onText = { text -> if (!backstage) state.update { it.copy(streamingText = text) } },
+                    onTools = { phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
+                )
+            } catch (failure: StoryModelFailure) {
+                if (details.external == null) throw failure
+                throw StoryModelFailure("剧场模型未完成发言")
+            }
             val hasPresenceChanges = pending.presenceChanges.isNotEmpty()
             val effects = pending.dice.isNotEmpty() || pending.board != pending.initialBoard ||
                 hasPresenceChanges || pending.expressionMood != null
             if (gmJudgment && !effects) return ActorResult(actor.id, emptyList())
-            val content = generated.text.ifBlank {
-                when {
-                    gmJudgment -> "GM 私密判定"
-                    hasPresenceChanges -> "主持人更新了席位状态"
-                    else -> throw StoryModelFailure("剧场模型未返回发言")
-                }
+            val content = when {
+                backstage -> "GM 私密判定"
+                generated.text.isNotBlank() -> generated.text
+                gmJudgment -> "GM 私密判定"
+                hasPresenceChanges -> "主持人更新了席位状态"
+                else -> throw StoryModelFailure("剧场模型未返回发言")
             }
             val parent = if (replacement != null) replacement.parentMessageId else scope.activeHeadMessageId
-            val message = message(content, actor.kind, parent, visibleTo, actor.id, generated)
+            val output = if (backstage) generated.copy(text = "", thinking = null) else generated
+            val message = message(content, actor.kind, parent, visibleTo, actor.id, output)
             phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commit(lease, message, actor, pending, scope, replacement, trace)
+            lease = store.commit(lease, message, actor, pending, scope, replacement, trace, ::verifyExternalEvidence)
             postTurnProcessor?.enqueue(lease, message, actor.reader(), scope.outputAudience)
             phase(StoryOrchestratorPhase.PLANNING)
             return ActorResult(actor.id, pending.plan)
@@ -484,7 +516,7 @@ class StoryRoomOrchestrator(
     private data class ActorResult(val actorId: String, val plan: List<StorySpeakerStep>)
     private data class PreparedActor(
         val actor: SessionParticipantEntity, val scope: StoryScope, val toolContext: StoryToolContext,
-        val pending: StoryToolBuffer, val request: StoryLlmRequest,
+        val pending: StoryToolBuffer, val request: StoryLlmRequest, val query: String,
     )
 
     companion object {
@@ -508,6 +540,10 @@ private fun StoryTurnContext.trace(
         memorySemanticUsed = publicMemory.any { it.semanticUsed },
         graphEdgeCount = publicGraph.edges.size,
         graphNodeCount = publicGraph.nodes.size,
+        externalEnabled = external != null && isPublicStage,
+        externalStatus = external?.status.takeIf { isPublicStage },
+        externalHitCount = if (isPublicStage) external?.snippets?.size ?: 0 else 0,
+        externalGraphHitCount = if (isPublicStage) external?.graphPaths?.size ?: 0 else 0,
         ragEnabled = rag,
         graphEnabled = graphEnabled,
         reasonSummary = publicFallback ?: "世界书已按当前预算裁剪".takeIf { publicLore.degraded },
@@ -523,6 +559,11 @@ private fun StoryTurnContext.trace(
         memorySemanticUsed = memory.any { it.semanticUsed },
         graphEdgeCount = graph.edges.size,
         graphNodeCount = graph.nodes.size,
+        externalEnabled = external != null,
+        externalStatus = external?.status,
+        externalHitCount = external?.snippets?.size ?: 0,
+        externalGraphHitCount = external?.graphPaths?.size ?: 0,
+        backstageHitCount = external?.let { it.backstageSnippets.size + it.backstageGraphPaths.size }?.takeIf { it > 0 },
         reasonSummary = fallback ?: "世界书已按当前预算裁剪".takeIf { lore.degraded },
     ))
 }

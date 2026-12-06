@@ -1,6 +1,8 @@
 package com.promenar.infinity.data.story.orchestration
 
 import androidx.room.withTransaction
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.external.StoryExternalMountDiagnostic
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
@@ -111,6 +113,7 @@ data class StoryRoomSnapshot(
     val contextBudget: StoryContextBudgetSummary = StoryContextBudgetResolver.resolve(null),
     val quickChoices: List<String> = emptyList(),
     val activeSummary: StorySummary? = null,
+    val externalMountDiagnostics: List<StoryExternalMountDiagnostic> = emptyList(),
 )
 
 class StoryRoomSnapshotService(
@@ -122,6 +125,7 @@ class StoryRoomSnapshotService(
     private val loreIndex: StoryLoreEmbeddingService? = null,
     private val gateway: StoryLlmGateway? = null,
     private val modelChanges: Flow<Long> = flowOf(0L),
+    private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val rooms = db.storyRoomDao()
     private val lorebookDao = db.lorebookDao()
@@ -170,6 +174,7 @@ class StoryRoomSnapshotService(
         db.invalidationTracker.createFlow(
             "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
             "story_turn_commits", "story_dice_rolls", "story_state_board_versions", "story_artifacts", "story_artifact_sources",
+            "workspace_files", "kg_collections", "kg_collection_members", "kg_folder_settings",
         ).combine(defaultModels.distinctUntilChanged()) { _, defaults -> defaults }
             .combine(modelChanges.onEach { loreIndex?.ensureIndexed(sessionId) }) { defaults, _ -> defaults }
             .combine(indexStatus) { defaults, indexes ->
@@ -195,6 +200,11 @@ class StoryRoomSnapshotService(
                     .mapNotNull { row -> runCatching {
                         row.anchorMessageId to Json.decodeFromString<StoryRetrievalTraceViews>(row.payloadJson)
                     }.getOrNull() }.toMap()
+                val player = scope.room.playerSnapshot()
+                val director = viewer == StoryReader.Director
+                val rawExternal = player.roomConfig.externalKnowledge
+                val config = player.roomConfig.copy(externalKnowledge = rawExternal.forViewer(director, scope.room.spoilerLocked))
+                val backstage = director || viewer == StoryReader.Gm
                 val timeline = scope.activeChain.filter { it.content.isNotBlank() && scope.knows(it, viewer) }.mapNotNull { message ->
                     timelineItem(
                         scope, message, visibleIds, siblings[message.parentMessageId].orEmpty(), rolls[message.id].orEmpty(),
@@ -202,16 +212,15 @@ class StoryRoomSnapshotService(
                         presenceHistory, theaterSpeechModelId,
                         message.storyParticipantId?.let { expressionHistory.moodAtMessage(message.id, it) },
                         traceByMessage[message.id]?.let {
-                            if (viewer == StoryReader.Director) it.directorTrace else it.publicTrace
+                            (if (backstage) it.directorTrace else it.publicTrace)
+                                .forExternalViewer(rawExternal.enabled, backstage)
                         },
                     )
                 }
-                val player = scope.room.playerSnapshot()
-                val scenario = if (viewer == StoryReader.Director) player.scenario else player.scenario.publicView()
-                val config = player.roomConfig
+                val scenario = if (director) player.scenario else player.scenario.publicView()
                 val presentedRoom = if (viewer == StoryReader.Director) scope.room else scope.room.copy(
                     activeHeadMessageId = scope.room.activeHeadMessageId?.takeIf(visibleIds::contains),
-                    playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario)),
+                    playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
                 )
                 val choices = if (config.quickChoicesEnabled) {
                     artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
@@ -234,9 +243,11 @@ class StoryRoomSnapshotService(
                     roomConfig = config,
                     scenario = scenario,
                     contextBudget = StoryContextBudgetResolver.resolve(gateway?.modelContextLength(model),
-                        config.contextBudgetPreset, config.ragEnabled),
+                        config.contextBudgetPreset, config.ragEnabled, rawExternal.enabled),
                     quickChoices = choices,
                     activeSummary = activeSummary,
+                    externalMountDiagnostics = if (rawExternal.enabled && (director || !scope.room.spoilerLocked))
+                        externalKnowledgeService.inspectRoomMounts(rawExternal, director, scope.room.spoilerLocked) else emptyList(),
                 )
             }
         }.onStart { loreIndex?.ensureIndexed(sessionId) }.distinctUntilChanged().flowOn(Dispatchers.IO)

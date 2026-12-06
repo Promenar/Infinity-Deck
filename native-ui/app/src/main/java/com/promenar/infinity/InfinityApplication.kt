@@ -51,6 +51,7 @@ import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryDefaultModelStore
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.graph.StoryGraphService
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingRoute
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
@@ -2591,6 +2592,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val storyDefaultModelStore: StoryDefaultModelStore by lazy {
         StoryDefaultModelStore(getSharedPreferences("infinity_settings", MODE_PRIVATE))
     }
+    val storyExternalKnowledgeService: StoryExternalKnowledgeService by lazy { StoryExternalKnowledgeService(database) }
     val storyRoomManager: StoryRoomManager by lazy {
         StoryRoomManager(database, storyCatalogRepository,
             onRoomDeleted = { id ->
@@ -2601,6 +2603,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 storyGraphService.evictSession(id)
                 storyRoomOrchestrator.endRoomDeletion(id)
             },
+            externalKnowledgeService = storyExternalKnowledgeService,
         )
     }
     val storyAccessPolicy: StoryAccessPolicy by lazy { StoryAccessPolicy(database) }
@@ -2610,12 +2613,13 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             StoryRunStore(database, storyAccessPolicy, System::currentTimeMillis),
             StoryAvatarStore(File(filesDir, "avatars")),
             TheaterWorkspaceMedia(this, workspaceMediaResolver, cacheDir),
+            externalKnowledgeService = storyExternalKnowledgeService,
         )
     }
     val storyRetrievalService: StoryRetrievalService by lazy { StoryRetrievalService(database) }
     val storyGraphService: StoryGraphService by lazy { StoryGraphService(database) }
     val storyTurnContextBuilder: StoryTurnContextBuilder by lazy {
-        StoryTurnContextBuilder(database, storyRetrievalService, storyGraphService)
+        StoryTurnContextBuilder(database, storyRetrievalService, storyGraphService, storyExternalKnowledgeService)
     }
     private val storyLlmGateway by lazy {
         RoutedStoryLlmGateway(
@@ -2674,6 +2678,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             database, storyLlmGateway, storyAccessPolicy, storyTurnContextBuilder,
             postTurnProcessor = storyPostTurnProcessor,
             queryEmbed = { storyEmbedding(it, query = true) },
+            externalKnowledgeService = storyExternalKnowledgeService,
         )
     }
     val storyRoomBackgroundStatus get() = storyPostTurnProcessor.status
@@ -2683,7 +2688,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val storyRoomSnapshotService: StoryRoomSnapshotService by lazy {
         StoryRoomSnapshotService(
             database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState, storyDefaultModelStore.state,
-            storyLoreEmbeddingService, storyLlmGateway, providerConfigurationVersion,
+            storyLoreEmbeddingService, storyLlmGateway, providerConfigurationVersion, storyExternalKnowledgeService,
         )
     }
 

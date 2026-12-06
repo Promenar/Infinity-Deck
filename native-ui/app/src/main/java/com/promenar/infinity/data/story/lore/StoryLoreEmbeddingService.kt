@@ -1,6 +1,10 @@
 package com.promenar.infinity.data.story.lore
 
 import androidx.room.withTransaction
+import com.promenar.infinity.data.rag.EmbeddingBatchException
+import com.promenar.infinity.data.rag.EmbeddingTimeoutException
+import java.io.IOException
+import java.net.SocketTimeoutException
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
@@ -134,7 +138,7 @@ class StoryLoreEmbeddingService(
                 unresolved = entries.mapTo(linkedSetOf()) { it.id }
                 modelResult.getOrThrow()
                 if (model == null) {
-                    report(UNCONFIGURED)
+                    report(UNCONFIGURED, StoryLoreEmbeddingFailure.MODEL_NOT_CONFIGURED.summary)
                     continue
                 }
                 indexed += rooms.getLoreEmbeddings(binding.id, binding.bindingRevision, model.modelKey)
@@ -167,9 +171,33 @@ class StoryLoreEmbeddingService(
                 if (indexed.size == total) report(SUCCESS)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                report(FAILED, "世界书向量索引失败")
+            } catch (failure: Exception) {
+                report(FAILED, classifyStoryLoreEmbeddingFailure(failure).summary)
             }
         }
     }
+}
+
+internal enum class StoryLoreEmbeddingFailure(val summary: String) {
+    MODEL_NOT_CONFIGURED("未配置向量模型"),
+    TIMEOUT("世界书向量请求超时"),
+    NETWORK_ERROR("世界书向量请求网络异常"),
+    HTTP_4XX("世界书向量请求被服务拒绝"),
+    HTTP_5XX("世界书向量服务异常"),
+    UNKNOWN("世界书向量索引失败"),
+}
+
+internal fun classifyStoryLoreEmbeddingFailure(failure: Exception): StoryLoreEmbeddingFailure = when (failure) {
+    is CancellationException -> throw failure
+    is EmbeddingTimeoutException, is SocketTimeoutException -> StoryLoreEmbeddingFailure.TIMEOUT
+    is EmbeddingBatchException -> when (failure.httpStatus) {
+        in 400..499 -> StoryLoreEmbeddingFailure.HTTP_4XX
+        in 500..599 -> StoryLoreEmbeddingFailure.HTTP_5XX
+        // EmbeddingClient 当前以无状态码的固定异常包装传输层 IOException。
+        null -> if (failure.message == "向量请求网络错误，请检查连接") StoryLoreEmbeddingFailure.NETWORK_ERROR
+            else StoryLoreEmbeddingFailure.UNKNOWN
+        else -> StoryLoreEmbeddingFailure.UNKNOWN
+    }
+    is IOException -> StoryLoreEmbeddingFailure.NETWORK_ERROR
+    else -> StoryLoreEmbeddingFailure.UNKNOWN
 }

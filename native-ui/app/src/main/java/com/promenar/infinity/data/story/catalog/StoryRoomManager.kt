@@ -10,6 +10,7 @@ import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.state.StoryActorStateCard
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +27,7 @@ class StoryRoomManager(
     private val clock: () -> Long = System::currentTimeMillis,
     private val onRoomDeleted: suspend (String) -> Unit = {},
     private val onRoomDeletionFinished: (String) -> Unit = {},
+    private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val rooms = db.storyRoomDao()
     private val artifacts = db.storyArtifactDao()
@@ -34,6 +36,8 @@ class StoryRoomManager(
     suspend fun createRoom(draft: StoryRoomDraft): StoryRoomEntity = db.withTransaction {
         require(draft.title.isNotBlank())
         require(draft.lorebookIds.distinct().size == draft.lorebookIds.size) { "房间世界书不能重复绑定" }
+        val requestedConfig = draft.roomConfig ?: StoryRoomConfig()
+        val roomConfig = requestedConfig.copy(externalKnowledge = externalKnowledgeService.validate(requestedConfig.externalKnowledge))
         val id = storyId()
         val now = clock()
         val inline = draft.inlinePlayerPersona
@@ -48,7 +52,7 @@ class StoryRoomManager(
         }
         val playerSnapshot = (inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
             ?: player.toSnapshot()).copy(
-            roomConfig = draft.roomConfig ?: StoryRoomConfig(),
+            roomConfig = roomConfig,
             scenario = draft.scenario ?: StoryRoomScenario(),
         )
         val participants = draft.participants.mapIndexed { index, actor -> participant(id, storyId(), index, actor, now) }
@@ -407,6 +411,10 @@ class StoryRoomManager(
     private suspend fun savePolicyChange(room: StoryRoomEntity, now: Long): StoryRoomEntity =
         room.withPolicyChange(now).also { check(rooms.updateRoom(it) == 1) }
 
+    suspend fun updateExternalKnowledge(
+        sessionId: String, config: StoryExternalKnowledgeConfig, isDirectorView: Boolean,
+    ): StoryRoomEntity = updateRoomConfig(sessionId, externalKnowledge = config, isDirectorView = isDirectorView)
+
     suspend fun updateRoomConfig(
         sessionId: String,
         budgetPreset: StoryContextBudgetPreset? = null,
@@ -414,17 +422,26 @@ class StoryRoomManager(
         graphEnabled: Boolean? = null,
         quickChoicesEnabled: Boolean? = null,
         presenceIsolationEnabled: Boolean? = null,
+        externalKnowledge: StoryExternalKnowledgeConfig? = null,
+        isDirectorView: Boolean = false,
     ): StoryRoomEntity {
         val (room, ragChanged) = db.withTransaction {
             val room = requireRoom(sessionId)
             val snapshot = room.playerSnapshot()
             val old = snapshot.roomConfig
+            val external = if (externalKnowledge == null || externalKnowledge == old.externalKnowledge) old.externalKnowledge else {
+                require(room.canChangeExternalKnowledge(isDirectorView)) {
+                    "防剧透锁定时玩家不能修改外部资料挂载"
+                }
+                externalKnowledgeService.validate(externalKnowledge, old.externalKnowledge)
+            }
             val config = old.copy(
                 contextBudgetPreset = budgetPreset ?: old.contextBudgetPreset,
                 ragEnabled = ragEnabled ?: old.ragEnabled,
                 graphEnabled = graphEnabled ?: old.graphEnabled,
                 quickChoicesEnabled = quickChoicesEnabled ?: old.quickChoicesEnabled,
                 presenceIsolationEnabled = presenceIsolationEnabled ?: old.presenceIsolationEnabled,
+                externalKnowledge = external,
             )
             if (config == old) room to false else
                 savePolicyChange(room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config))),

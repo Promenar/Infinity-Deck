@@ -3,7 +3,13 @@ package com.promenar.infinity.data.story.context
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.external.StoryExternalResult
+import com.promenar.infinity.data.story.external.referenceBlock
+import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -21,7 +27,22 @@ data class StoryContextOptions(
     val stateToolsAvailable: Boolean = false,
     val estimateTokens: (String) -> Int = { (it.length + 2) / 3 },
     val includeGraph: Boolean = true,
+    val externalResult: StoryExternalContext? = null,
 )
+
+class StoryExternalContext internal constructor(
+    private val scope: StoryScope,
+    private val config: StoryExternalKnowledgeConfig,
+    private val query: String,
+    private val result: StoryExternalResult,
+) {
+    internal fun resolve(current: StoryScope, configuration: StoryExternalKnowledgeConfig, currentQuery: String): StoryExternalResult =
+        if (config != configuration || scope.sessionId != current.sessionId || scope.headRevision != current.headRevision ||
+            scope.policyRevision != current.policyRevision || scope.activeHeadMessageId != current.activeHeadMessageId ||
+            scope.speaker != current.speaker || scope.outputAudience != current.outputAudience || query != currentQuery
+        ) StoryExternalResult(StoryExternalStatus.STALE_CONTEXT)
+        else result
+}
 
 data class StoryTurnContext(
     val messages: List<StoryPromptMessage>,
@@ -34,12 +55,14 @@ data class StoryTurnContext(
     val publicLore: LorebookMatch = lore,
     val publicGraph: StoryGraphProjection = graph,
     val publicMemory: List<StoryMemoryHit> = memory.filter { it.playerVisible },
+    val external: StoryExternalResult? = null,
 )
 
 class StoryTurnContextBuilder(
     private val db: InfinityDatabase,
     private val retrieval: StoryRetrievalService = StoryRetrievalService(db),
     private val graph: StoryGraphService = StoryGraphService(db),
+    private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val rooms = db.storyRoomDao()
     private val access = StoryAccessPolicy(db)
@@ -54,6 +77,16 @@ class StoryTurnContextBuilder(
             val query = options.query ?: historyText.lastOrNull().orEmpty()
             val player = scope.room.playerSnapshot()
             val config = player.roomConfig
+            val external = options.externalResult?.resolve(scope, config.externalKnowledge, query)
+                ?.takeIf { config.externalKnowledge.enabled }?.let {
+                    if (!externalKnowledgeService.sourcesAreCurrent(config.externalKnowledge, it)) {
+                        return@let StoryExternalResult(StoryExternalStatus.STALE_CONTEXT)
+                    }
+                    if (scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
+                        scope.room.allowBackstageActions &&
+                        config.externalKnowledge.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA
+                    ) it else if (it.hasBackstage) StoryExternalResult(StoryExternalStatus.STALE_CONTEXT) else it
+                }
             val effective = options.copy(
                 queryEmbedding = options.queryEmbedding.takeIf { config.ragEnabled },
                 embeddingModelKey = options.embeddingModelKey.takeIf { config.ragEnabled },
@@ -136,6 +169,10 @@ class StoryTurnContextBuilder(
                 })
                 if (summary != null) add("## 前情摘要\n${summary.text}")
                 add(loreText(LoreInsertionPosition.BEFORE_HISTORY))
+                if (external != null) {
+                    add(referenceBlock(external.snippets, external.graphPaths, backstage = false))
+                    add(referenceBlock(external.backstageSnippets, external.backstageGraphPaths, backstage = true))
+                }
             }.filter(String::isNotBlank).joinToString("\n\n")
             val afterHistory = listOf(loreText(LoreInsertionPosition.AFTER_HISTORY), expand(actor?.postHistoryInstructions.orEmpty()))
                 .filter(String::isNotBlank).joinToString("\n\n")
@@ -145,7 +182,7 @@ class StoryTurnContextBuilder(
                 history.filterNot { it.first in covered }.forEach { add(it.second) }
                 if (afterHistory.isNotBlank()) add(StoryPromptMessage("system", afterHistory))
             }
-            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary, publicLore, publicGraph, publicMemory)
+            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary, publicLore, publicGraph, publicMemory, external)
         }
 
     private fun formatCast(scope: StoryScope): String {

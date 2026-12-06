@@ -11,6 +11,9 @@ import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
+import com.promenar.infinity.data.story.orchestration.StoryRetrievalTrace
+import com.promenar.infinity.data.story.orchestration.StoryRetrievalTraceViews
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
@@ -29,6 +32,48 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryBackupRestoreTest {
+    @Test
+    fun `v22 保留外部资料弱引用及双视角回执并允许恢复后继续编辑`() = withFixture {
+        seedTheater()
+        val external = StoryExternalKnowledgeConfig(true, true,
+            listOf(StoryExternalCollectionMount("work:novel", "chapter-4", 4, "f".repeat(64))),
+            listOf("doc"), listOf("folder"), StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA)
+        val public = StoryRetrievalTrace(externalEnabled = true, externalHitCount = 3,
+            externalStatus = StoryExternalStatus.LEXICAL_ONLY, externalGraphHitCount = 1)
+        val traces = StoryRetrievalTraceViews(public, public.copy(backstageHitCount = 2))
+        val rooms = db.storyRoomDao()
+        val original = requireNotNull(rooms.getRoom("room"))
+        val player = original.playerSnapshot()
+        rooms.updateRoom(original.copy(playerSnapshotJson = storySnapshotJson.encodeToString(
+            player.copy(roomConfig = player.roomConfig.copy(externalKnowledge = external)))))
+        db.openHelper.writableDatabase.execSQL("""INSERT INTO story_artifacts VALUES
+            ('trace','room','line','RETRIEVAL_TRACE','scope','item','["GM"]',?,NULL,NULL,3)""",
+            arrayOf(Json.encodeToString(traces)))
+        val archive = export()
+        db.clearAllTables()
+        archive.useDecoded {
+            assertThat(it.manifest.databaseSchemaVersion).isEqualTo(22)
+            source.validateStaged(it)
+            source.restore(it)
+        }
+        fun verifyTrace() {
+            val payload = rows("story_artifacts").single { it["id"] == "trace" }.getValue("payload_json") as String
+            assertThat(Json.decodeFromString<StoryRetrievalTraceViews>(payload)).isEqualTo(traces)
+        }
+        assertThat(rooms.getRoom("room")!!.playerSnapshot().roomConfig.externalKnowledge).isEqualTo(external)
+        verifyTrace()
+        val manager = StoryRoomManager(db, StoryCatalogRepository(db, avatarRoot.toFile()))
+        manager.updateRoomConfig("room", ragEnabled = false)
+        assertThat(rooms.getRoom("room")!!.playerSnapshot().roomConfig.externalKnowledge).isEqualTo(external)
+        val disabled = external.copy(enabled = false)
+        manager.updateExternalKnowledge("room", disabled, true)
+        val updated = export()
+        updated.useDecoded { source.restore(it) }
+        assertThat(rooms.getRoom("room")!!.playerSnapshot().roomConfig.externalKnowledge).isEqualTo(disabled)
+        verifyTrace()
+        assertForeignKeys()
+    }
+
     @Test
     fun `加密剧场备份往返全部表与头像并清理未完成运行`() = withFixture {
         seedTheater()

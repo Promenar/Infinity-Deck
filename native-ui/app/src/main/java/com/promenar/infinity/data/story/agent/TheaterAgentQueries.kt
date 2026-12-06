@@ -9,6 +9,7 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import kotlinx.serialization.json.*
@@ -18,6 +19,7 @@ internal class TheaterAgentQueries(
     private val catalog: StoryCatalogRepository,
     private val manager: StoryRoomManager,
     private val access: StoryAccessPolicy,
+    private val externalKnowledgeService: StoryExternalKnowledgeService,
 ) {
     private val rooms = db.storyRoomDao()
 
@@ -27,6 +29,32 @@ internal class TheaterAgentQueries(
         return when (action) {
             "list_rooms" -> results(rooms.listTheaterSessions().filter { it.title.contains(keyword, true) }
                 .take(limit).mapNotNull { session -> rooms.getRoom(session.id)?.let { roomSummary(session, it) } })
+            "list_library_collections" -> results(externalKnowledgeService.listAvailableCollections()
+                .filter { it.title.contains(keyword, true) }.take(limit).map {
+                    buildJsonObject {
+                        put("id", it.id)
+                        put("kind", it.kind)
+                        put("title", it.title)
+                        put("document_count", it.documentCount)
+                        put("vectorized_count", it.vectorizedCount)
+                        put("node_count", it.nodeCount)
+                        put("edge_count", it.edgeCount)
+                    }
+                })
+            "list_collection_chapters" -> results(externalKnowledgeService.listCollectionChapters(
+                args.required("collection_id"), args.integer("offset") ?: 0, args.integer("limit") ?: 500,
+            ).map { buildJsonObject { put("doc_id", it.docId); put("title", it.title); put("ordinal", it.ordinal) } })
+            "list_collection_characters" -> results(externalKnowledgeService.listCutoffCharacters(
+                args.required("collection_id"), args.nonBlank("cutoff_doc_id"), args.integer("limit") ?: 24,
+                args.integer("cutoff_ordinal"),
+            ).map {
+                buildJsonObject {
+                    put("node_id", it.nodeId)
+                    put("name", it.name)
+                    put("type", it.type)
+                    put("evidence_count", it.evidenceCount)
+                }
+            })
             "get_room" -> getRoom(args.required("room_id"), args.flag("include_history") ?: true, limit)
             "list_characters" -> results(db.characterCardDao().getAll()
                 .filter { it.name.contains(keyword, true) || it.descriptionShort.contains(keyword, true) }
@@ -109,6 +137,25 @@ internal class TheaterAgentQueries(
         val visibleHistory = if (history && !room.spoilerLocked) projectHistory(id, viewer, limit) else null
         return buildJsonObject {
             roomSummary(session, room).forEach { (key, value) -> put(key, value) }
+            val external = room.playerSnapshot().roomConfig.externalKnowledge
+            putJsonObject("external_knowledge") {
+                put("enabled", external.enabled)
+                put("graph_enabled", external.graphEnabled)
+                if (!room.spoilerLocked || director) {
+                    if (director) put("spoiler_policy", external.spoilerPolicy.name)
+                    putJsonArray("collections") {
+                        external.collections.forEach { mount ->
+                            add(buildJsonObject {
+                                put("collection_id", mount.collectionId)
+                                put("cutoff_doc_id", mount.cutoffDocId)
+                                mount.cutoffOrdinal?.let { put("cutoff_ordinal", it) }
+                            })
+                        }
+                    }
+                    put("document_ids", JsonArray(external.documentIds.map(::JsonPrimitive)))
+                    put("folder_ids", JsonArray(external.folderIds.map(::JsonPrimitive)))
+                }
+            }
             putJsonObject("player") {
                 val player = room.playerSnapshot()
                 put("name", player.name)

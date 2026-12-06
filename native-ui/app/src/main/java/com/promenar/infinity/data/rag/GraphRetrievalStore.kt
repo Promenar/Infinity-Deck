@@ -29,6 +29,7 @@ data class KgRetrievalScope(
     val collectionId: String = KgCollectionRepository.sessionCollectionId(sessionId),
     val restriction: String? = null,
     val asOf: KgAsOf? = null,
+    val documentEvidenceOnly: Boolean = false,
 ) {
     companion object {
         fun of(scope: ResolvedRetrievalScope) = KgRetrievalScope(
@@ -72,7 +73,7 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
                     (if (wanted.second == "卷") matches.lastOrNull() else matches.singleOrNull())?.docId
                 }
             }
-            val timeline = KgTimelineStore(database).snapshot(scope.collectionId, visibleDocs, requested)
+            val timeline = KgTimelineStore(database).snapshot(scope.collectionId, visibleDocs, requested, scope.documentEvidenceOnly)
             // 即时抽取没有位置元数据，不能用于覆盖已经建立的时间线或明确的时间点。
             val temporalRestricted = timeline.knownEdgeIds.isNotEmpty() || queryChapter != null || scope.asOf != null
             val current = timeline.states.associateBy { it.edgeId }
@@ -83,7 +84,9 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
             val rawSeeds = database.query(SimpleSQLiteQuery(seedSql, seedArgs.toTypedArray())).use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
             }
-            val canonical = KgEntityResolutionStore(database).canonicalIds(scope.collectionId)
+            // 合并映射可能只在后续章节建立，外部按直接证据保留原节点身份。
+            val canonical = if (scope.documentEvidenceOnly) emptyMap() else
+                KgEntityResolutionStore(database).canonicalIds(scope.collectionId)
             val groups = canonical.entries.groupBy({ it.value }, { it.key })
             val seeds = rawSeeds.map { canonical[it] ?: it }.distinct()
             if (seeds.isEmpty()) return@withTransaction PersistentGraphResult(0, emptyList(), temporalRestricted)
@@ -103,7 +106,7 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
                     "(0.35*COUNT(p.id)/(COUNT(p.id)+1.0)+0.65*MAX(COALESCE(p.weight,0))) AS score " +
                     "FROM kg_edges e JOIN kg_evidence p ON p.edge_id=e.id " +
                     "WHERE e.id IN (SELECT id FROM kg_edges WHERE source_id IN ($ids) UNION SELECT id FROM kg_edges WHERE target_id IN ($ids)) " +
-                    "AND e.collection_id=? AND e.id IN (${sqlList(allowedEdges)}) AND ${visibleEvidence()} " +
+                    "AND e.collection_id=? AND e.id IN (${sqlList(allowedEdges)}) AND ${visibleEvidence(scope)} " +
                     "AND (e.id NOT IN (${sqlList(timeline.knownEdgeIds)}) OR p.doc_id IN (${sqlList(relevantDocs)})) GROUP BY e.id ORDER BY score DESC,e.id LIMIT ?"
                 val next = linkedSetOf<String>()
                 database.query(SimpleSQLiteQuery(sql, (args + listOf(scope.collectionId, edgeLimit * 8)).toTypedArray())).use { cursor ->
@@ -124,7 +127,7 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
                         if (nodes.map { it.id }.toSet().containsAll(listOf(source, target))) {
                             val knownFilter = if (id in timeline.knownEdgeIds) " AND p.doc_id IN (${sqlList(relevantDocs)})" else ""
                             val documents = database.query(SimpleSQLiteQuery(
-                                "$cte SELECT DISTINCT p.doc_id FROM kg_evidence p WHERE p.edge_id=? AND p.doc_id IS NOT NULL AND ${visibleEvidence()}$knownFilter ORDER BY p.doc_id",
+                                "$cte SELECT DISTINCT p.doc_id FROM kg_evidence p WHERE p.edge_id=? AND p.doc_id IS NOT NULL AND ${visibleEvidence(scope)}$knownFilter ORDER BY p.doc_id",
                                 (args + id).toTypedArray(),
                             )).use { sources -> buildList { while (sources.moveToNext()) add(sources.getString(0)) } }
                             val basePath = KgPath(queryKeywords = listOf(query.take(512)), nodes = nodes,
@@ -193,10 +196,10 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         val matchArgs = mutableListOf<Any>(normalized, normalized, normalized, normalized, normalized)
         tokens.forEach { token -> matches += "instr(n.normalized_name,?)>0"; matchArgs += token }
         val ragIds = ragDocumentIds.distinct().take(64)
-        val ragMatch = "n.id IN (SELECT p.node_id FROM kg_evidence p WHERE p.doc_id IN (${placeholders(ragIds.size)}) AND ${visibleEvidence()})"
+        val ragMatch = "n.id IN (SELECT p.node_id FROM kg_evidence p WHERE p.doc_id IN (${placeholders(ragIds.size)}) AND ${visibleEvidence(scope)})"
         val (cte, args) = scopeQuery(scope)
         val sql = "$cte SELECT n.id FROM kg_nodes n WHERE n.collection_id=? AND (n.id IN (SELECT p.node_id FROM kg_evidence p " +
-            "WHERE p.node_id IS NOT NULL AND ${visibleEvidence()}) OR EXISTS (SELECT 1 FROM kg_edges x JOIN kg_evidence p ON p.edge_id=x.id WHERE x.collection_id=n.collection_id AND (x.source_id=n.id OR x.target_id=n.id) AND ${visibleEvidence()})) AND (${matches.joinToString(" OR ")} OR $ragMatch) " +
+            "WHERE p.node_id IS NOT NULL AND ${visibleEvidence(scope)}) OR EXISTS (SELECT 1 FROM kg_edges x JOIN kg_evidence p ON p.edge_id=x.id WHERE x.collection_id=n.collection_id AND (x.source_id=n.id OR x.target_id=n.id) AND ${visibleEvidence(scope)})) AND (${matches.joinToString(" OR ")} OR $ragMatch) " +
             "ORDER BY (n.normalized_name=?) DESC, instr(?,n.normalized_name)>0 DESC,n.normalized_name,n.type LIMIT ?"
         return sql to (args + listOf(scope.collectionId) + matchArgs + ragIds + listOf(normalized, normalized, limit))
     }
@@ -210,8 +213,12 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         val values = if (docs.isEmpty()) "SELECT NULL WHERE 0" else "VALUES " + docs.joinToString { "(${sqlText(it)})" }
         val folderValues = if (folders.isEmpty()) "NULL" else folders.joinToString { sqlText(it) }
         val liveFiles = "SELECT w.uuid FROM workspace_files w WHERE w.in_recycle_bin=0 AND w.is_directory=0"
-        val explicitLiveDocs = "SELECT d.id FROM explicit_docs d WHERE NOT EXISTS " +
-            "(SELECT 1 FROM workspace_files rejected WHERE rejected.uuid=d.id AND (rejected.in_recycle_bin!=0 OR rejected.is_directory!=0))"
+        val explicitLiveDocs = if (scope.documentEvidenceOnly) {
+            "$liveFiles AND w.uuid IN (SELECT id FROM explicit_docs)"
+        } else {
+            "SELECT d.id FROM explicit_docs d WHERE NOT EXISTS " +
+                "(SELECT 1 FROM workspace_files rejected WHERE rejected.uuid=d.id AND (rejected.in_recycle_bin!=0 OR rejected.is_directory!=0))"
+        }
         val folderLiveDocs = "SELECT f.id FROM folder_tree f JOIN workspace_files w ON w.uuid=f.id WHERE w.in_recycle_bin=0 AND w.is_directory=0"
         val visibleDocs = when (documents) {
             null -> "$explicitLiveDocs UNION $folderLiveDocs UNION $liveFiles AND w.workspace_root_uuid IN " +
@@ -229,13 +236,20 @@ class GraphRetrievalStore(private val database: InfinityDatabase) {
         return sql to listOf(scope.sessionId, if (scope.allowConversation) 1 else 0)
     }
 
-    private fun visibleEvidence(): String = "($ACTIVE_KG_EVIDENCE) AND " +
-        "(p.session_id IS NULL OR p.doc_id IS NOT NULL OR (SELECT allow_conversation FROM ctx)=1) AND " +
-        "(p.doc_id IS NULL OR p.doc_id IN (SELECT id FROM visible_docs)) AND " +
-        "(p.source_type!='jit' OR NOT EXISTS (SELECT 1 FROM kg_evidence dependency " +
-        "WHERE dependency.source_type='jit' AND dependency.task_id=p.task_id AND " +
-        "((dependency.doc_id IS NOT NULL AND dependency.doc_id NOT IN (SELECT id FROM visible_docs)) OR " +
-        "(dependency.session_id IS NOT NULL AND dependency.doc_id IS NULL AND (SELECT allow_conversation FROM ctx)=0))))"
+    private fun visibleEvidence(scope: KgRetrievalScope): String {
+        if (scope.documentEvidenceOnly) {
+            // 外部切片仅采纳直接文档证据，避免来源集合不完整的即时抽取扩大可见范围。
+            return "($ACTIVE_KG_EVIDENCE) AND p.doc_id IN (SELECT id FROM visible_docs) " +
+                "AND p.message_id IS NULL AND p.source_type!='jit'"
+        }
+        return "($ACTIVE_KG_EVIDENCE) AND " +
+            "(p.session_id IS NULL OR p.doc_id IS NOT NULL OR (SELECT allow_conversation FROM ctx)=1) AND " +
+            "(p.doc_id IS NULL OR p.doc_id IN (SELECT id FROM visible_docs)) AND " +
+            "(p.source_type!='jit' OR NOT EXISTS (SELECT 1 FROM kg_evidence dependency " +
+            "WHERE dependency.source_type='jit' AND dependency.task_id=p.task_id AND " +
+            "((dependency.doc_id IS NOT NULL AND dependency.doc_id NOT IN (SELECT id FROM visible_docs)) OR " +
+            "(dependency.session_id IS NOT NULL AND dependency.doc_id IS NULL AND (SELECT allow_conversation FROM ctx)=0))))"
+    }
 
     /** 空列表写成空子查询：`IN (NULL)` 恒为假，`NOT IN (NULL)` 也恒为假，都不能表达“无元素”。 */
     private fun sqlList(values: Collection<String>): String =

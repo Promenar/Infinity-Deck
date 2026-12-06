@@ -173,7 +173,9 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
     internal suspend fun requireCurrent(scope: StoryScope, verifyHistory: Boolean = false) {
         val current = rooms.getRoom(scope.sessionId)
         check(current != null && current.activeHeadMessageId == scope.room.activeHeadMessageId &&
-            current.headRevision == scope.headRevision && current.policyRevision == scope.policyRevision
+            current.headRevision == scope.headRevision && current.policyRevision == scope.policyRevision &&
+            (current.playerSnapshotJson == scope.room.playerSnapshotJson ||
+                current.playerSnapshot().roomConfig.externalKnowledge == scope.room.playerSnapshot().roomConfig.externalKnowledge)
         ) { "剧场分支或授权已变化，请重建作用域" }
         if (verifyHistory) {
             val currentChain = rooms.getMessages(scope.sessionId)

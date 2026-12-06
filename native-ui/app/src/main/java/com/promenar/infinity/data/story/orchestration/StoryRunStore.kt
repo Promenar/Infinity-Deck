@@ -88,11 +88,14 @@ internal class StoryRunStore(
     suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope =
         StoryStateBoardHistory.restore(scope, artifacts.getStateVersions(scope.sessionId))
 
-    suspend fun requireFresh(lease: StoryRunEntity, scope: StoryScope, replacement: MessageEntity?) =
-        db.withTransaction {
-            checked(lease)
-            verifyScope(scope, replacement)
-        }
+    suspend fun requireFresh(
+        lease: StoryRunEntity, scope: StoryScope, replacement: MessageEntity?,
+        verifyExternalEvidence: suspend () -> Unit = {},
+    ) = db.withTransaction {
+        checked(lease)
+        verifyScope(scope, replacement)
+        verifyExternalEvidence()
+    }
 
     private suspend fun verifyScope(scope: StoryScope, replacement: MessageEntity?) {
         access.requireCurrent(scope, verifyHistory = true)
@@ -112,6 +115,7 @@ internal class StoryRunStore(
         scope: StoryScope? = null,
         replacement: MessageEntity? = null,
         retrievalTrace: StoryRetrievalTraceViews? = null,
+        verifyExternalEvidence: suspend () -> Unit = {},
     ): StoryRunEntity = db.withTransaction {
         val persisted = checked(lease)
         val room = room(lease.sessionId)
@@ -121,6 +125,7 @@ internal class StoryRunStore(
                 else rooms.getParticipants(lease.sessionId).firstOrNull { it.id == actor.id }
             check(authorizedSeat == actor && actor.isAvailable()) { "发言席位已变化" }
         }
+        verifyExternalEvidence()
         currentCoroutineContext().ensureActive()
         rooms.insertMessage(message)
         val present = (scope?.participants?.values ?: rooms.getParticipants(message.sessionId)).filter { it.isAvailable() }

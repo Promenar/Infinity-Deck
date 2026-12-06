@@ -7,6 +7,7 @@ data class StoryContextBudgetSummary(
     val modelContextLength: Int,
     val loreAvailableTokens: Int,
     val semanticTokenBudget: Int,
+    val externalTokenBudget: Int = 0,
 ) {
     fun toLorebookBudget() = LorebookBudget(loreAvailableTokens, semanticTokenBudget)
 }
@@ -16,6 +17,7 @@ object StoryContextBudgetResolver {
         modelContextLength: Int?,
         preset: StoryContextBudgetPreset = StoryContextBudgetPreset.AUTO,
         ragEnabled: Boolean = true,
+        externalKnowledgeEnabled: Boolean = false,
     ): StoryContextBudgetSummary {
         val length = modelContextLength?.takeIf { it > 0 } ?: 128_000
         // 为基础提示、最近发言和回复合计预留至少 4608 token，大窗口保留三成。
@@ -26,6 +28,14 @@ object StoryContextBudgetResolver {
             StoryContextBudgetPreset.DEEP -> 0.45 to 40_000
         }
         val lore = minOf(cap, (available * ratio).toInt())
-        return StoryContextBudgetSummary(length, lore, if (ragEnabled) lore / 4 else 0)
+        val external = if (externalKnowledgeEnabled) {
+            val (externalRatio, externalCap) = when (preset) {
+                StoryContextBudgetPreset.COMPACT -> 0.025 to 500
+                StoryContextBudgetPreset.AUTO -> 0.05 to 2_400
+                StoryContextBudgetPreset.DEEP -> 0.075 to 6_000
+            }
+            minOf(externalCap, (length * externalRatio).toInt(), available - lore)
+        } else 0
+        return StoryContextBudgetSummary(length, lore, if (ragEnabled) lore / 4 else 0, external)
     }
 }

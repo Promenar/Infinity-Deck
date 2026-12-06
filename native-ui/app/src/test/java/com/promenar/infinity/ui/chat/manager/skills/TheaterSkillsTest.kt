@@ -9,6 +9,8 @@ import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterWorkspaceMedia
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.subagent.SubagentLimits
@@ -79,6 +81,47 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getRoom(roomId)?.spoilerLocked).isTrue()
         assertThat(run("admin", deletion, approved = true).idFromContent()).isEqualTo(roomId)
         assertThat(db.storyRoomDao().getRoom(roomId)).isNull()
+    }
+
+    @Test fun `资料库工具锚定章序并按房间视角裁剪摘要`() = runBlocking<Unit> {
+        val library = StoryExternalTestLibrary(db)
+        library.seed()
+        library.relation(library.first, "公开角色")
+        library.relation(library.future, "未来角色")
+        val definitions = skills().associateBy { it.name }
+        suspend fun run(tool: String, body: String, approved: Boolean = false) =
+            definitions.getValue("theater_$tool").execute(Json.parseToJsonElement(body).jsonObject, context(approved, null))
+        val query = definitions.getValue("theater_query")
+        val props = Json.parseToJsonElement(query.parametersSchema).jsonObject.getValue("properties").jsonObject
+        assertThat(props.keys).containsAtLeast("collection_id", "cutoff_doc_id", "cutoff_ordinal", "offset", "limit")
+        assertThat(run("query", """{"action":"list_library_collections"}""").content).contains(library.work)
+        assertThat(run("query", """{"action":"list_collection_chapters","collection_id":"${library.work}",
+            "offset":1,"limit":1}""").content).contains(library.future)
+        val characters = run("query", """{"action":"list_collection_characters","collection_id":"${library.work}",
+            "cutoff_ordinal":1,"limit":10}""").content
+        assertThat(characters).contains("公开角色")
+        assertThat(characters).doesNotContain("未来角色")
+        val create = """{"action":"create","title":"穿书","participants":[{"name":"向导"}],
+            "external_knowledge":{"enabled":true,"graph_enabled":true,"spoiler_policy":"GM_BACKSTAGE_INERTIA",
+            "collections":[{"collection_id":"${library.work}","cutoff_ordinal":1}]}}"""
+        val id = run("room", create).idFromContent()
+        val mounted = db.storyRoomDao().getRoom(id)!!.playerSnapshot().roomConfig.externalKnowledge
+        assertThat(mounted.collections.single().cutoffDocId).isEqualTo(library.first)
+        assertThat(mounted.collections.single().orderFingerprint).hasLength(64)
+        assertThat(run("room", """{"action":"update_draft","room_id":"$id",
+            "external_knowledge":{"graph_enabled":false}}""").idFromContent()).isEqualTo(id)
+        val patch = """{"action":"update_started_room","room_id":"$id","external_knowledge":{"enabled":false}}"""
+        assertThat(run("admin", patch).status).isEqualTo("error")
+        assertThat(run("admin", patch, approved = true).idFromContent()).isEqualTo(id)
+        assertThat(db.storyRoomDao().getRoom(id)!!.playerSnapshot().roomConfig.externalKnowledge.enabled).isFalse()
+
+        val locked = run("room", create.replace(""""title":""", """"spoiler_locked":true,"title":""")).idFromContent()
+        val lockedDetail = run("query", """{"action":"get_room","room_id":"$locked"}""").content
+        assertThat(lockedDetail).contains("external_knowledge")
+        for (secret in listOf("spoiler_policy", "GM_BACKSTAGE_INERTIA", "cutoff_doc_id", library.work, library.future)) {
+            assertThat(lockedDetail).doesNotContain(secret)
+        }
+        assertThat(run("admin", patch.replace(id, locked), approved = true).content).contains("防剧透锁定")
     }
 
     @Test fun `剧场工具创建与修改初始状态并声明实际情绪枚举`() = runBlocking<Unit> {

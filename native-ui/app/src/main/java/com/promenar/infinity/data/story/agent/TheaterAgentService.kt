@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.agent
 import androidx.room.withTransaction
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.lore.Lorebook
@@ -22,9 +23,10 @@ internal class TheaterAgentService(
     private val avatars: StoryAvatarStore,
     private val workspace: TheaterWorkspaceMedia,
     private val clock: () -> Long = System::currentTimeMillis,
+    externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val rooms = db.storyRoomDao()
-    private val queries = TheaterAgentQueries(db, catalog, manager, access)
+    private val queries = TheaterAgentQueries(db, catalog, manager, access, externalKnowledgeService)
 
     suspend fun execute(tool: String, arguments: JsonObject, sessionId: String): JsonObject {
         val args = TheaterArgs(arguments)
@@ -131,6 +133,9 @@ internal class TheaterAgentService(
     }
 
     private suspend fun room(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+        if (action !in setOf("create", "update_draft") && args.has("external_knowledge")) {
+            theaterFailure("只有创建房间或更新草稿时可以指定外部资料")
+        }
         if (action == "create") {
             val inline = args.obj("inline_player")?.let {
                 StoryInlinePlayerDraft(it.required("name"), it.multiline("description").orEmpty(),
@@ -155,6 +160,7 @@ internal class TheaterAgentService(
                     args.budgetPreset() ?: StoryContextBudgetPreset.AUTO,
                     args.flag("rag_enabled") ?: true, args.flag("graph_enabled") ?: false,
                     args.flag("quick_choices_enabled") ?: true, args.flag("presence_isolation_enabled") ?: true,
+                    args.externalKnowledge() ?: StoryExternalKnowledgeConfig(),
                 ),
                 scenario = args.roomScenario(),
             ))
@@ -202,6 +208,12 @@ internal class TheaterAgentService(
             theaterFailure("防剧透锁定时不能修改房间保密设置")
         }
         if (!draft && args.has("opening")) theaterFailure("开场白只能在草稿房间修改")
+        val previousConfig = room.playerSnapshot().roomConfig.externalKnowledge
+        val external = args.externalKnowledge(previousConfig)
+        val director = room.perspectiveMode == "DIRECTOR" && room.allowsDirector()
+        if (external != null && external != previousConfig && !room.canChangeExternalKnowledge(director)) {
+            theaterFailure("防剧透锁定时玩家不能修改外部资料挂载")
+        }
         args.nonBlank("title")?.let { db.sessionDao().updateTitle(id, it, clock()) }
         manager.updateSettings(id, args.scheduling(), args.integer("max_auto_replies"),
             args.flag("allow_backstage_actions"), args.flag("allow_self_state_write"))
@@ -210,14 +222,13 @@ internal class TheaterAgentService(
         args.perspective()?.let { manager.setPerspective(id, it) }
         args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
         if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
-        if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
-        if (args.has("budget_preset", "rag_enabled", "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled")) {
+        if (args.has("budget_preset", "rag_enabled", "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge")) {
             manager.updateRoomConfig(id, args.budgetPreset(), args.flag("rag_enabled"), args.flag("graph_enabled"),
-                args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"))
+                args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"), external, director)
         }
+        if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario
         args.roomScenario(previousScenario)?.let {
-            val director = room.perspectiveMode == "DIRECTOR" && room.allowsDirector()
             val proposed = if (director) it else it.copy(
                 hiddenTruth = previousScenario.hiddenTruth, worldTimeline = previousScenario.worldTimeline,
                 privateObjective = previousScenario.privateObjective,
@@ -227,6 +238,9 @@ internal class TheaterAgentService(
     }
 
     private suspend fun admin(action: String, args: TheaterArgs): JsonObject = run {
+        if (action != "update_started_room" && args.has("external_knowledge")) {
+            theaterFailure("只有更新已开演房间时可以指定外部资料")
+        }
         if (action == "delete_room") {
             val id = args.required("room_id")
             writableRoom(id)

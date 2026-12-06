@@ -69,6 +69,7 @@ data class StoryRoomConfig(
     val graphEnabled: Boolean = false,
     val quickChoicesEnabled: Boolean = true,
     val presenceIsolationEnabled: Boolean = true,
+    val externalKnowledge: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig(),
 )
 
 @Serializable

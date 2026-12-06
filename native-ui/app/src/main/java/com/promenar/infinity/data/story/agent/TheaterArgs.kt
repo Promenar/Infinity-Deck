@@ -1,5 +1,8 @@
 package com.promenar.infinity.data.story.agent
 
+import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
+import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryInitialStateDraft
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
@@ -53,6 +56,28 @@ internal class TheaterArgs(val json: JsonObject) {
     fun <T : Enum<T>> enum(key: String, values: List<T>): T? = nonBlank(key)?.let { name ->
         values.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: theaterFailure("参数 $key 的选项无效")
     }
+
+    fun externalKnowledge(previous: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig()): StoryExternalKnowledgeConfig? =
+        obj("external_knowledge")?.let { args ->
+            if (args.json.keys.any { it !in setOf("enabled", "graph_enabled", "spoiler_policy", "collections", "document_ids", "folder_ids") }) {
+                theaterFailure("外部资料参数包含未知字段")
+            }
+            val mounts = if (args.has("collections")) args.objects("collections").map { mount ->
+                if (mount.json.keys.any { it !in setOf("collection_id", "cutoff_doc_id", "cutoff_ordinal") }) {
+                    theaterFailure("合集挂载参数包含未知字段")
+                }
+                StoryExternalCollectionMount(mount.required("collection_id"), mount.nonBlank("cutoff_doc_id"),
+                    mount.integer("cutoff_ordinal"))
+            } else previous.collections
+            previous.copy(
+                enabled = args.flag("enabled") ?: previous.enabled,
+                graphEnabled = args.flag("graph_enabled") ?: previous.graphEnabled,
+                collections = mounts,
+                documentIds = args.strings("document_ids") ?: previous.documentIds,
+                folderIds = args.strings("folder_ids") ?: previous.folderIds,
+                spoilerPolicy = args.enum("spoiler_policy", StoryCanonSpoilerPolicy.entries) ?: previous.spoilerPolicy,
+            )
+        }
 
     fun budgetPreset(): StoryContextBudgetPreset? = enum("budget_preset", StoryContextBudgetPreset.entries)
 
