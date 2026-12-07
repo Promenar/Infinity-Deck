@@ -202,6 +202,12 @@ interface MessageDao {
     fun observeBySession(sessionId: String): Flow<List<MessageEntity>>
 
     @Query("""
+        SELECT * FROM messages WHERE session_id = :sessionId
+        ORDER BY created_at DESC, rowid DESC LIMIT MAX(:limit, 0)
+    """)
+    fun observeRecentBySession(sessionId: String, limit: Int): Flow<List<MessageEntity>>
+
+    @Query("""
         SELECT outcome.* FROM messages AS outcome
         WHERE outcome.name = 'interactive_outcome' AND outcome.role = 'system'
           AND NOT EXISTS (SELECT 1 FROM messages WHERE id = 'interactive_ack_' || outcome.id)

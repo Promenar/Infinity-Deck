@@ -18,6 +18,9 @@ import com.promenar.infinity.data.session.EditedUserMessagePayload
 import com.promenar.infinity.data.generation.isContextCompactionNotice
 import com.promenar.infinity.data.workspace.isWorkspaceSwitchNotice
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
+import com.promenar.infinity.domain.chat.DEFAULT_HISTORY_WINDOW_SIZE
+import com.promenar.infinity.domain.chat.HISTORY_WINDOW_PAGE_STEP
+import com.promenar.infinity.domain.chat.HistoryWindowState
 import com.promenar.infinity.domain.media.ImageAnnotation
 import com.promenar.infinity.domain.media.ImageAnnotationExport
 import com.promenar.infinity.data.media.annotation.ImageAnnotationPreviewCodec
@@ -226,6 +229,7 @@ internal suspend fun resolveChatApprovalExecutionTarget(
 data class ChatUiState(
     val session: Session? = null,
     val agentName: String = "",
+    /** 时间线窗口。需要完整历史的会话操作使用 [session]。 */
     val messages: List<Message> = emptyList(),
     val isGenerating: Boolean = false,
     val isLoading: Boolean = false,
@@ -238,6 +242,7 @@ data class ChatUiState(
     val backgroundWarning: BackgroundGenerationWarning? = null,
     val approvalRequest: ApprovalRequest? = null,
     val isApprovalSubmitting: Boolean = false,
+    val historyWindow: HistoryWindowState = HistoryWindowState(),
 )
 
 internal data class EffectiveApprovalExecutionState(
@@ -614,6 +619,14 @@ class ChatViewModel(
     val isImportingDocument: StateFlow<Boolean> = _isImportingDocument
 
     private val _currentSessionId = MutableStateFlow<String?>(null)
+    private data class HistoryWindowRequest(val sessionId: String? = null, val limit: Int = DEFAULT_HISTORY_WINDOW_SIZE)
+    private val historyWindowRequest = MutableStateFlow(HistoryWindowRequest())
+
+    private fun selectSessionId(sessionId: String) {
+        if (_currentSessionId.value == sessionId) return
+        historyWindowRequest.value = HistoryWindowRequest(sessionId)
+        _currentSessionId.value = sessionId
+    }
     private val timedApprovalGrants = (application as InfinityApplication).timedApprovalGrants
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val activeTimedGrants: StateFlow<Map<com.promenar.infinity.domain.tool.ApprovalGrantCategory, Long>> = _currentSessionId
@@ -1002,7 +1015,7 @@ class ChatViewModel(
     @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<ChatUiState> = combine(
         store.state,
-        _currentSessionId,
+        historyWindowRequest,
         _agentName,
         _isGenerating,
         _isLoading,
@@ -1020,7 +1033,8 @@ class ChatViewModel(
         _isApprovalExecuting,
     ) { args: Array<Any?> ->
         val state = args[0] as com.promenar.infinity.ui.chat.ChatState
-        val sessionId = args[1] as String?
+        val historyRequest = args[1] as HistoryWindowRequest
+        val sessionId = historyRequest.sessionId
         val agentName = args[2] as String
         val rawIsGenerating = args[3] as Boolean
         val isLoading = args[4] as Boolean
@@ -1052,17 +1066,20 @@ class ChatViewModel(
             lastTokenEstimateSession = null
             lastTokenEstimateGenerating = null
         }
-        val visibleMessages = session?.messages.orEmpty().let { messages ->
-            if (replacingMessageIds.isEmpty()) messages else messages.filterNot { it.id in replacingMessageIds }
-        }
+        val visibleMessages = visibleHistoryMessages(session, replacingMessageIds)
         val latestAssistantId = visibleMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
         val matchesLatestAssistant = overlay.messageId == null || overlay.messageId == latestAssistantId
         val effectiveStreamingContent = if (matchesLatestAssistant) overlay.content else ""
         val effectiveStreamingMessageId = overlay.messageId?.takeIf { effectiveStreamingContent.isNotEmpty() }
+        val windowLimit = listOfNotNull(session?.approvalRequest?.assistantMessageId, effectiveStreamingMessageId)
+            .fold(historyRequest.limit) { limit, anchor ->
+                ChatHistoryWindowSlicer.ensureMessageIncluded(visibleMessages, limit, anchor)
+            }
+        val window = ChatHistoryWindowSlicer.slice(visibleMessages, windowLimit)
         ChatUiState(
             session = session,
             agentName = agentName,
-            messages = visibleMessages,
+            messages = window.messages,
             isGenerating = isGenerating,
             isLoading = isLoading,
             status = status,
@@ -1074,8 +1091,34 @@ class ChatViewModel(
             backgroundWarning = backgroundWarning,
             approvalRequest = session?.approvalRequest,
             isApprovalSubmitting = isApprovalSubmitting,
+            historyWindow = window.state,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatUiState())
+
+    fun loadOlderHistory() {
+        val state = uiState.value
+        val sessionId = state.session?.id ?: return
+        val window = state.historyWindow
+        if (!window.hasOlder || sessionId != _currentSessionId.value) return
+        historyWindowRequest.update { request ->
+            if (request.sessionId != sessionId || window.loadedCount < request.limit) request else
+                request.copy(limit = window.loadedCount + minOf(window.remainingCount, HISTORY_WINDOW_PAGE_STEP))
+        }
+    }
+
+    fun ensureMessageVisible(messageId: String) {
+        val sessionId = _currentSessionId.value ?: return
+        val visible = visibleHistoryMessages(store.getSession(sessionId), _replacingMessageIds.value)
+        historyWindowRequest.update { request ->
+            if (request.sessionId != sessionId) request else
+                request.copy(limit = ChatHistoryWindowSlicer.ensureMessageIncluded(visible, request.limit, messageId))
+        }
+    }
+
+    private fun visibleHistoryMessages(session: Session?, replacingIds: Set<String>): List<Message> {
+        val messages = session?.messages.orEmpty()
+        return if (replacingIds.isEmpty()) messages else messages.filterNot { it.id in replacingIds }
+    }
 
     init {
         viewModelScope.launch {
@@ -2914,7 +2957,7 @@ class ChatViewModel(
             }
             _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: existing.draft.orEmpty()
             if (!reattaching) restoreComposerAttachments(sessionId)
-            _currentSessionId.update { sessionId }
+            selectSessionId(sessionId)
             abandonedPermissionSession?.let(generationPresentationStore::markSubmittedDraftRecoverable)
             updateAgentName(existing.agentId)
             viewModelScope.launch { messageManager.reconcileTurnMemory(sessionId) }
@@ -2962,7 +3005,7 @@ class ChatViewModel(
                     }
                     _inputText.value = liveInput ?: generationPresentationStore.composerText(sessionId) ?: hydrated.draft.orEmpty()
                     if (!reattaching) restoreComposerAttachments(sessionId)
-                    _currentSessionId.update { sessionId }
+                    selectSessionId(sessionId)
                     updateAgentName(hydrated.agentId)
                     autoStartBranchIfPending(sessionId)
                     messageManager.reconcileTurnMemory(sessionId)
@@ -3036,7 +3079,7 @@ class ChatViewModel(
     fun createNewSession(agentId: String) {
         viewModelScope.launch {
             val sessionId = insertNewSession(agentId)
-            _currentSessionId.update { sessionId }
+            selectSessionId(sessionId)
             (application as InfinityApplication).generationInteractions.selectSession(sessionId)
             updateAgentName(agentId)
         }

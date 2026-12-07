@@ -72,6 +72,14 @@ class ThemeViewModel(
         store.setGenerationIndicatorStyle(style)
     }
 
+    fun setTheaterComposerGlowStyle(style: com.promenar.infinity.ui.theme.ComposerGlowStyle?) {
+        store.setTheaterComposerGlowStyle(style)
+    }
+
+    fun setTheaterGenerationIndicatorStyle(style: com.promenar.infinity.ui.theme.GenerationIndicatorStyle?) {
+        store.setTheaterGenerationIndicatorStyle(style)
+    }
+
     fun setEmptyChatStyle(style: com.promenar.infinity.ui.theme.EmptyChatStyle) {
         store.setEmptyChatStyle(style)
     }

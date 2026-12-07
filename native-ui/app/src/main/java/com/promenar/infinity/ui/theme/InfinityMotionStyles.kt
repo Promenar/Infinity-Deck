@@ -23,8 +23,11 @@ enum class ComposerGlowStyle {
         internal const val LegacyScopeScreenValue = "scope_screen"
 
         internal fun fromPreferenceValue(value: String?): ComposerGlowStyle =
+            fromOptionalPreferenceValue(value) ?: MATERIAL_ONLY
+
+        internal fun fromOptionalPreferenceValue(value: String?): ComposerGlowStyle? =
             if (value.equals(LegacyScopeScreenValue, ignoreCase = true)) MATERIAL_ONLY
-            else entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: MATERIAL_ONLY
+            else entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
     }
 }
 
@@ -60,7 +63,10 @@ enum class GenerationIndicatorStyle {
 
     companion object {
         internal fun fromPreferenceValue(value: String?): GenerationIndicatorStyle =
-            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: MATRIX
+            fromOptionalPreferenceValue(value) ?: MATRIX
+
+        internal fun fromOptionalPreferenceValue(value: String?): GenerationIndicatorStyle? =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
     }
 }
 
@@ -119,7 +125,12 @@ data class InfinityMotionStyles(
     val runDockScope: Boolean = true,
     /** 运行坞点阵屏是否显示数字读数；关闭时波形铺满整块屏。 */
     val scopeDigits: Boolean = true,
-)
+    val theaterComposer: ComposerGlowStyle? = null,
+    val theaterIndicator: GenerationIndicatorStyle? = null,
+) {
+    fun forTheater(): InfinityMotionStyles =
+        copy(composer = theaterComposer ?: composer, indicator = theaterIndicator ?: indicator)
+}
 
 /** 当前生效的动效样式；由 [InfinityTheme] 按外观设置提供，设置页预览可以局部覆盖。 */
 val LocalInfinityMotionStyles = staticCompositionLocalOf { InfinityMotionStyles() }

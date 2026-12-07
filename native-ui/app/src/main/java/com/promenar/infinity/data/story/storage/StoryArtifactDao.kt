@@ -8,6 +8,8 @@ import androidx.room.Update
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import kotlinx.coroutines.flow.Flow
 
+internal const val STORY_WINDOW_QUERY_BATCH_SIZE = 900
+
 @Dao
 abstract class StoryArtifactDao {
     @Query("SELECT :sessionId IN ($STORY_ROOM_SESSION_IDS)")
@@ -27,6 +29,9 @@ abstract class StoryArtifactDao {
 
     @Query("SELECT * FROM story_turn_commits WHERE session_id = :sessionId AND message_id = :messageId")
     abstract suspend fun getTurnCommit(sessionId: String, messageId: String): StoryTurnCommitEntity?
+
+    @Query("SELECT * FROM story_turn_commits WHERE session_id = :sessionId AND message_id IN (:messageIds)")
+    abstract suspend fun getWindowTurnCommits(sessionId: String, messageIds: List<String>): List<StoryTurnCommitEntity>
 
     @Query("DELETE FROM story_turn_commits WHERE session_id = :sessionId AND message_id = :messageId")
     abstract suspend fun deleteTurnCommit(sessionId: String, messageId: String): Int
@@ -72,6 +77,10 @@ abstract class StoryArtifactDao {
     @Query("SELECT * FROM story_dice_rolls WHERE session_id = :sessionId AND anchor_message_id = :anchorId ORDER BY created_at, id")
     abstract suspend fun getDiceRolls(sessionId: String, anchorId: String): List<StoryDiceRollEntity>
 
+    @Query("""SELECT * FROM story_dice_rolls WHERE session_id = :sessionId AND anchor_message_id IN (:anchorIds)
+        ORDER BY created_at, id""")
+    abstract suspend fun getWindowDiceRolls(sessionId: String, anchorIds: List<String>): List<StoryDiceRollEntity>
+
     @Query("SELECT * FROM story_dice_rolls WHERE session_id = :sessionId ORDER BY created_at, id")
     abstract fun observeDiceRolls(sessionId: String): Flow<List<StoryDiceRollEntity>>
 
@@ -95,6 +104,10 @@ abstract class StoryArtifactDao {
 
     @Query("SELECT * FROM story_artifacts WHERE session_id = :sessionId AND kind = :kind ORDER BY created_at DESC, id")
     abstract suspend fun getArtifacts(sessionId: String, kind: String): List<StoryArtifactEntity>
+
+    @Query("""SELECT * FROM story_artifacts WHERE session_id = :sessionId AND kind = :kind
+        AND anchor_message_id IN (:anchorIds) ORDER BY created_at DESC, id""")
+    abstract suspend fun getWindowArtifacts(sessionId: String, kind: String, anchorIds: List<String>): List<StoryArtifactEntity>
 
     @Query("SELECT * FROM story_artifact_sources WHERE session_id = :sessionId AND artifact_id = :artifactId ORDER BY ordinal")
     abstract suspend fun getArtifactSources(sessionId: String, artifactId: String): List<StoryArtifactSourceEntity>

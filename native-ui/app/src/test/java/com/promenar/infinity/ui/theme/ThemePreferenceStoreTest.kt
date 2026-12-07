@@ -126,6 +126,14 @@ class ThemePreferenceStoreTest {
 
         assertThat(store.state.value.mode).isEqualTo(InfinityThemeMode.LIGHT)
         assertThat(store.state.value.colorSource).isEqualTo(InfinityColorSource.DYNAMIC)
+
+        every { prefs.getString("motion_theater_composer_glow", any()) } returns "mesh"
+        changeListenerSlot.captured.onSharedPreferenceChanged(prefs, "motion_theater_composer_glow")
+        assertThat(store.state.value.motion.theaterComposer).isEqualTo(ComposerGlowStyle.MESH)
+
+        every { prefs.getString("motion_theater_generation_indicator", any()) } returns "ports"
+        changeListenerSlot.captured.onSharedPreferenceChanged(prefs, "motion_theater_generation_indicator")
+        assertThat(store.state.value.motion.theaterIndicator).isEqualTo(GenerationIndicatorStyle.PORTS)
     }
 
     @Test
@@ -218,6 +226,60 @@ class ThemePreferenceStoreTest {
         )
         assertThat(state.schemeStyle).isEqualTo(InfinitySchemeStyle.FIDELITY)
         assertThat(state.recentCustomColors).containsExactly(0xFFFF5A1F.toInt(), 0xFF10B981.toInt()).inOrder()
+    }
+
+    @Test
+    fun `剧场动效独立读写并可分别恢复为跟随会话`() {
+        val values = mutableMapOf(
+            "motion_composer_glow" to "aurora",
+            "motion_generation_indicator" to "wave",
+            "motion_theater_composer_glow" to "scope_screen",
+            "motion_theater_generation_indicator" to "ports",
+        )
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putString(any(), any()) } answers {
+            values[firstArg()] = secondArg()
+            editor
+        }
+        every { editor.remove(any()) } answers {
+            values.remove(firstArg())
+            editor
+        }
+        val prefs = mockk<SharedPreferences>(relaxed = true) {
+            every { getString(any(), any()) } answers { values[firstArg()] }
+            every { edit() } returns editor
+        }
+        val store = ThemePreferenceStore(contextFor(prefs))
+
+        assertThat(store.state.value.motion.forTheater().composer).isEqualTo(ComposerGlowStyle.MATERIAL_ONLY)
+        assertThat(store.state.value.motion.forTheater().indicator).isEqualTo(GenerationIndicatorStyle.PORTS)
+        assertThat(store.state.value.motion.composer).isEqualTo(ComposerGlowStyle.AURORA)
+        assertThat(store.state.value.motion.indicator).isEqualTo(GenerationIndicatorStyle.WAVE)
+
+        store.setTheaterComposerGlowStyle(ComposerGlowStyle.MESH)
+        store.setTheaterGenerationIndicatorStyle(GenerationIndicatorStyle.STACKED)
+        assertThat(values["motion_theater_composer_glow"]).isEqualTo("mesh")
+        assertThat(values["motion_theater_generation_indicator"]).isEqualTo("stacked")
+        assertThat(ThemePreferenceStore(contextFor(prefs)).state.value.motion).isEqualTo(store.state.value.motion)
+
+        store.setTheaterComposerGlowStyle(null)
+        assertThat(store.state.value.motion.forTheater().composer).isEqualTo(ComposerGlowStyle.AURORA)
+        assertThat(store.state.value.motion.forTheater().indicator).isEqualTo(GenerationIndicatorStyle.STACKED)
+        store.setTheaterGenerationIndicatorStyle(null)
+        assertThat(store.state.value.motion.forTheater().indicator).isEqualTo(GenerationIndicatorStyle.WAVE)
+        assertThat(values).doesNotContainKey("motion_theater_composer_glow")
+        assertThat(values).doesNotContainKey("motion_theater_generation_indicator")
+        assertThat(ThemePreferenceStore(contextFor(prefs)).state.value.motion).isEqualTo(store.state.value.motion)
+    }
+
+    @Test
+    fun `剧场动效未知值和空白回退且兼容大小写`() {
+        listOf(null, "", "  ", "removed_style").forEach { invalid ->
+            assertThat(ComposerGlowStyle.fromOptionalPreferenceValue(invalid)).isNull()
+            assertThat(GenerationIndicatorStyle.fromOptionalPreferenceValue(invalid)).isNull()
+        }
+        assertThat(ComposerGlowStyle.fromOptionalPreferenceValue("SCOPE_SCREEN")).isEqualTo(ComposerGlowStyle.MATERIAL_ONLY)
+        assertThat(GenerationIndicatorStyle.fromOptionalPreferenceValue("InFiNiTy_LeD")).isEqualTo(GenerationIndicatorStyle.INFINITY_LED)
     }
 
     @Test

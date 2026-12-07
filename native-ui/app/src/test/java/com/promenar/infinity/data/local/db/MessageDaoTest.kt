@@ -9,6 +9,8 @@ import com.promenar.infinity.data.local.db.dao.MessageDao
 import com.promenar.infinity.data.local.db.dao.SessionDao
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.repository.MessageRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -40,6 +42,26 @@ class MessageDaoTest {
 
     private suspend fun insertTestSession(id: String = "s1") {
         sessionDao.insert(SessionEntity(id = id, agentId = "a1", createdAt = 1000L, updatedAt = 1000L))
+    }
+
+    @Test
+    fun `尾部查询与游标按时间和插入顺序排列且仅统计当前会话`() = runBlocking {
+        insertTestSession()
+        insertTestSession("other")
+        messageDao.insertAll(listOf(
+            MessageEntity(id = "older", sessionId = "s1", role = "user", content = "旧", createdAt = 1),
+            MessageEntity(id = "z-first", sessionId = "s1", role = "user", content = "先", createdAt = 2),
+            MessageEntity(id = "other", sessionId = "other", role = "user", content = "其他会话", createdAt = 3),
+            MessageEntity(id = "a-last", sessionId = "s1", role = "assistant", content = "后", createdAt = 2),
+        ))
+        val repository = MessageRepository(messageDao)
+
+        assertThat(repository.observeRecentBySession("s1", 2).first().map { it.id })
+            .containsExactly("z-first", "a-last").inOrder()
+        assertThat(repository.countBySession("s1")).isEqualTo(3)
+        assertThat(repository.historyBefore("s1", "z-first", 2).map { it.id }).containsExactly("older")
+        assertThat(repository.historyBefore("s1", "other", 2)).isEmpty()
+        assertThat(repository.observeRecentBySession("s1", 0).first()).isEmpty()
     }
 
     @Test

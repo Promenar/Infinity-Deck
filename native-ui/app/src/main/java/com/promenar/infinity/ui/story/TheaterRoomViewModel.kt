@@ -32,6 +32,7 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.state.PublicStoryField
 import com.promenar.infinity.data.story.state.StoryActorStateCard
 import com.promenar.infinity.data.story.state.StoryFieldAcl
@@ -43,6 +44,9 @@ import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactDao
 import com.promenar.infinity.data.story.storage.StoryRoomDao
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import com.promenar.infinity.domain.chat.DEFAULT_HISTORY_WINDOW_SIZE
+import com.promenar.infinity.domain.chat.HISTORY_WINDOW_PAGE_STEP
+import com.promenar.infinity.domain.chat.HistoryWindowState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +57,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,6 +85,7 @@ internal data class TheaterRoomUiState(
     val libraryLorebooks: List<LorebookEntity> = emptyList(),
     val theaterDefaultModels: StoryDefaultModels = StoryDefaultModels(),
     val dailyAgents: List<AgentEntity> = emptyList(),
+    val historyWindow: HistoryWindowState = HistoryWindowState(),
 ) {
     val isDirectorView: Boolean get() = viewer == StoryReader.Director
     val isSpoilerLocked: Boolean get() = snapshot?.room?.let { it.spoilerLocked && !it.allowsDirector() } == true
@@ -107,17 +113,19 @@ internal class TheaterRoomViewModel(
     private val privateTargetIds = MutableStateFlow<Set<String>>(emptySet())
     private val cueParticipantId = MutableStateFlow<String?>(null)
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
+    private val timelineWindowLimit = MutableStateFlow(DEFAULT_HISTORY_WINDOW_SIZE)
 
     private val viewerFlow = roomDao.observeRoom(sessionId)
         .map { room -> effectiveViewer(room) }
         .distinctUntilChanged()
 
     private val snapshotFlow = viewerFlow.flatMapLatest { viewer ->
-        if (viewer == null) flowOf(RoomProjectionBundle(StoryReader.Player, null, StoryOrchestratorLiveState()))
+        if (viewer == null) flowOf(RoomProjectionBundle(StoryReader.Player, null, StoryOrchestratorLiveState(), timelineWindowLimit.value))
         else combine(
-            snapshotService.observeRoomSnapshot(sessionId, viewer),
+            snapshotService.observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit),
             snapshotService.observeLiveState(sessionId, viewer),
-        ) { snap, live -> RoomProjectionBundle(viewer, snap, live) }
+        ) { window, live -> RoomProjectionBundle(viewer, window.snapshot, live, window.limit) }
+            .onStart { emit(RoomProjectionBundle(viewer, null, StoryOrchestratorLiveState(), null)) }
     }
 
     private val composerStateFlow = combine(
@@ -148,7 +156,8 @@ internal class TheaterRoomViewModel(
         composerStateFlow,
         libraryFlow,
         roomBackgroundFlow,
-    ) { projection, composer, library, bgStatus ->
+        timelineWindowLimit,
+    ) { projection, composer, library, bgStatus, requestedLimit ->
         val snapshot = projection.snapshot
         val validIds = snapshot?.participants.orEmpty()
             .filter { it.presence == "PRESENT" && !it.profile().retired }
@@ -156,7 +165,7 @@ internal class TheaterRoomViewModel(
         val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }
         val filteredCue = composer.cue?.takeIf { it in validIds }
         TheaterRoomUiState(
-            loading = false,
+            loading = projection.limit == null,
             viewer = projection.viewer,
             snapshot = snapshot,
             liveState = projection.live,
@@ -170,13 +179,35 @@ internal class TheaterRoomViewModel(
             libraryLorebooks = library.lorebooks,
             theaterDefaultModels = library.defaultModels,
             dailyAgents = library.agents,
+            historyWindow = HistoryWindowState(
+                loadedCount = snapshot?.timeline?.size ?: 0,
+                totalCount = snapshot?.totalTimelineCount ?: 0,
+                hasOlder = snapshot?.hasOlderTimeline == true,
+                loadingOlder = snapshot != null && projection.limit != requestedLimit,
+            ),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TheaterRoomUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), TheaterRoomUiState())
 
     init {
         viewModelScope.launch {
             dailyAgents.value = withContext(Dispatchers.IO) { runCatching { loadAgents() }.getOrDefault(emptyList()) }
         }
+    }
+
+    fun loadOlderHistory() {
+        val snapshot = uiState.value.snapshot ?: return
+        if (!snapshot.hasOlderTimeline) return
+        // 仍有较早消息时，当前条数等于已应用的窗口大小。只接受基于该窗口的第一次扩窗。
+        val displayedLimit = snapshot.timeline.size
+        val nextLimit = (displayedLimit.toLong() + HISTORY_WINDOW_PAGE_STEP).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        timelineWindowLimit.compareAndSet(displayedLimit, nextLimit)
+    }
+
+    fun ensureMessageVisible(messageId: String) {
+        val snapshot = uiState.value.snapshot ?: return
+        if (!snapshot.hasOlderTimeline || snapshot.timeline.any { (it as? StoryTimelineItem.Visible)?.messageId == messageId }) return
+        // 用完整活跃链定位旧消息，并发追加仍由快照按当时的授权和分支投影。
+        timelineWindowLimit.value = Int.MAX_VALUE
     }
 
     fun setDraftText(text: String) {
@@ -735,6 +766,7 @@ internal class TheaterRoomViewModel(
         val viewer: StoryReader,
         val snapshot: StoryRoomSnapshot?,
         val live: StoryOrchestratorLiveState,
+        val limit: Int?,
     )
 
     private data class ComposerInputs(

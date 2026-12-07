@@ -20,6 +20,7 @@ import com.promenar.infinity.data.model.json
 import com.promenar.infinity.data.model.toDomain
 import com.promenar.infinity.data.model.toEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.serializer
 import java.util.UUID
@@ -95,6 +96,18 @@ open class MessageRepository(
     override suspend fun getBySession(sessionId: String): List<Message> {
         return messageDao.getBySession(sessionId).map { it.toDomain() }
     }
+
+    /** 和完整会话使用相同顺序，窗口首条消息的 ID 可作为下一页游标。 */
+    fun observeRecentBySession(sessionId: String, limit: Int): Flow<List<Message>> =
+        messageDao.observeRecentBySession(sessionId, limit).distinctUntilChanged().map { rows ->
+            rows.asReversed().map { it.toDomain() }
+        }
+
+    suspend fun countBySession(sessionId: String): Int = messageDao.countBySession(sessionId)
+
+    suspend fun historyBefore(sessionId: String, cursor: String, limit: Int): List<Message> =
+        messageDao.historyBefore(sessionId, cursor, limit.coerceAtLeast(0), emptyList())
+            .asReversed().map { it.toDomain() }
 
     override suspend fun updateVectorizationStatus(messageId: String, status: String, isArchived: Boolean?) {
         messageDao.updateVectorizationStatus(messageId, status, isArchived?.let { if (it) 1 else 0 })

@@ -8,6 +8,15 @@ import java.nio.file.Path
 
 class BackupPreferenceInventoryTest {
     @Test
+    fun `剧场独立动效偏好属于可移植设置`() {
+        listOf("motion_theater_composer_glow", "motion_theater_generation_indicator").forEach { key ->
+            assertThat(BackupPreferencePolicy.isKnown("settings", key)).isTrue()
+            assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isTrue()
+            assertThat(BackupPreferencePolicy.isAllowed("infinity_settings", key)).isTrue()
+        }
+    }
+
+    @Test
     fun theaterDefaultModelsArePortableSettings() {
         listOf("theater_default_model", "theater_default_speech_model").forEach { key ->
             assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isTrue()

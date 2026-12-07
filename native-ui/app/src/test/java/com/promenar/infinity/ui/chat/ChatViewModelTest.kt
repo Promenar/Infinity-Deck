@@ -75,6 +75,58 @@ private const val BACKGROUND_SERVICE_STOPPED_MESSAGE = "background service stopp
 @Config(application = TestInfinityApplication::class, sdk = [33])
 class ChatViewModelTest {
     @Test
+    fun `长会话扩窗到顶幂等且切换会话恢复默认窗口`() = runTest {
+        val messages = List(150) { Message("history-$it", MessageRole.USER, "消息 $it", createdAt = it.toLong()) }
+        seedSession("history-a", messages)
+        awaitReal { viewModel.uiState.value.session?.id == "history-a" }
+
+        assertThat(viewModel.uiState.value.messages).containsExactlyElementsIn(messages.takeLast(60)).inOrder()
+        assertThat(viewModel.uiState.value.historyWindow.remainingCount).isEqualTo(90)
+        assertThat(viewModel.uiState.value.session?.messages).hasSize(150)
+
+        viewModel.loadOlderHistory()
+        runCurrent()
+        assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(120)
+
+        viewModel.loadOlderHistory()
+        runCurrent()
+        val atTop = viewModel.uiState.value.historyWindow
+        assertThat(atTop.loadedCount).isEqualTo(150)
+        assertThat(atTop.hasOlder).isFalse()
+        viewModel.loadOlderHistory()
+        runCurrent()
+        assertThat(viewModel.uiState.value.historyWindow).isEqualTo(atTop)
+
+        seedSession("history-b", messages.map { it.copy(id = "b-${it.id}") })
+        awaitReal { viewModel.uiState.value.session?.id == "history-b" }
+        assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(60)
+
+        viewModel.loadSession("history-a")
+        awaitReal { viewModel.uiState.value.session?.id == "history-a" }
+        assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(60)
+        viewModel.ensureMessageVisible("history-25")
+        runCurrent()
+        assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(125)
+        assertThat(viewModel.uiState.value.messages.first().id).isEqualTo("history-25")
+        viewModel.loadSession("history-a")
+        runCurrent()
+        assertThat(viewModel.uiState.value.historyWindow.loadedCount).isEqualTo(125)
+    }
+
+    @Test
+    fun `待审批工具即使早于默认窗口仍保留完整回合与预览参数`() = runTest {
+        val assistant = Message("approval-anchor", MessageRole.ASSISTANT, "",
+            toolCalls = listOf(ToolCall("call", "write", """{"path":"draft.md"}""")))
+        val messages = listOf(Message("request", MessageRole.USER, "保存草稿"), assistant) +
+            List(65) { Message("after-$it", MessageRole.USER, "消息 $it") }
+        seedSession("history-approval", messages, ApprovalRequest(assistantMessageId = assistant.id))
+        awaitReal { viewModel.uiState.value.session?.id == "history-approval" }
+
+        assertThat(viewModel.uiState.value.messages).containsAtLeast(messages.first(), assistant).inOrder()
+        assertThat(viewModel.uiState.value.approvalRequest?.assistantMessageId).isEqualTo(assistant.id)
+    }
+
+    @Test
     @org.robolectric.annotation.Config(sdk = [34])
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun `失效画板预览不能恢复编辑或发送且失败还原草稿`() = runTest {

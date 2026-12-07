@@ -23,6 +23,8 @@ class ThemePreferenceStore(context: Context) {
         const val SCHEME_STYLE_KEY = "theme_scheme_style"
         const val COMPOSER_GLOW_STYLE_KEY = "motion_composer_glow"
         const val INDICATOR_STYLE_KEY = "motion_generation_indicator"
+        const val THEATER_COMPOSER_GLOW_STYLE_KEY = "motion_theater_composer_glow"
+        const val THEATER_INDICATOR_STYLE_KEY = "motion_theater_generation_indicator"
         const val EMPTY_CHAT_STYLE_KEY = "motion_empty_chat"
         const val RUN_DOCK_SCOPE_KEY = "motion_run_dock_scope"
         const val SCOPE_DIGITS_KEY = "motion_scope_digits"
@@ -59,6 +61,8 @@ class ThemePreferenceStore(context: Context) {
             SCHEME_STYLE_KEY,
             COMPOSER_GLOW_STYLE_KEY,
             INDICATOR_STYLE_KEY,
+            THEATER_COMPOSER_GLOW_STYLE_KEY,
+            THEATER_INDICATOR_STYLE_KEY,
             EMPTY_CHAT_STYLE_KEY,
             RUN_DOCK_SCOPE_KEY,
             SCOPE_DIGITS_KEY,
@@ -168,6 +172,22 @@ class ThemePreferenceStore(context: Context) {
     fun setGenerationIndicatorStyle(style: GenerationIndicatorStyle) {
         _state.value = _state.value.copy(motion = _state.value.motion.copy(indicator = style))
         preferences.edit().putString(INDICATOR_STYLE_KEY, style.name.lowercase()).apply()
+    }
+
+    fun setTheaterComposerGlowStyle(style: ComposerGlowStyle?) {
+        _state.value = _state.value.copy(motion = _state.value.motion.copy(theaterComposer = style))
+        preferences.edit().apply {
+            if (style == null) remove(THEATER_COMPOSER_GLOW_STYLE_KEY)
+            else putString(THEATER_COMPOSER_GLOW_STYLE_KEY, style.name.lowercase())
+        }.apply()
+    }
+
+    fun setTheaterGenerationIndicatorStyle(style: GenerationIndicatorStyle?) {
+        _state.value = _state.value.copy(motion = _state.value.motion.copy(theaterIndicator = style))
+        preferences.edit().apply {
+            if (style == null) remove(THEATER_INDICATOR_STYLE_KEY)
+            else putString(THEATER_INDICATOR_STYLE_KEY, style.name.lowercase())
+        }.apply()
     }
 
     fun setEmptyChatStyle(style: EmptyChatStyle) {
@@ -284,6 +304,12 @@ class ThemePreferenceStore(context: Context) {
         motion = InfinityMotionStyles(
             composer = ComposerGlowStyle.fromPreferenceValue(preferences.getString(COMPOSER_GLOW_STYLE_KEY, null)),
             indicator = GenerationIndicatorStyle.fromPreferenceValue(preferences.getString(INDICATOR_STYLE_KEY, null)),
+            theaterComposer = ComposerGlowStyle.fromOptionalPreferenceValue(
+                preferences.getString(THEATER_COMPOSER_GLOW_STYLE_KEY, null),
+            ),
+            theaterIndicator = GenerationIndicatorStyle.fromOptionalPreferenceValue(
+                preferences.getString(THEATER_INDICATOR_STYLE_KEY, null),
+            ),
             emptyChat = EmptyChatStyle.fromPreferenceValue(preferences.getString(EMPTY_CHAT_STYLE_KEY, null)),
             surface = ComposerSurfaceStyle.fromPreferenceValue(preferences.getString(COMPOSER_SURFACE_KEY, null)),
             glassLightInfiltration = !preferences.contains(GLASS_LIGHT_INFILTRATION_KEY) ||
