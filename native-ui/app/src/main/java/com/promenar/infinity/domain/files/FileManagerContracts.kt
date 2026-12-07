@@ -363,4 +363,5 @@ interface FileManagerServices {
     val locations: FileLocationsSource
     val operations: FileOperations
     val pins: PinnedFolderStore
+    val explorerSearch: ExplorerSearch? get() = null
 }

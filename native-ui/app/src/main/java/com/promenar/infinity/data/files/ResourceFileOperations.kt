@@ -40,14 +40,14 @@ internal class ResourceFileOperations(private val database: InfinityDatabase) {
             sql.execSQL("""INSERT INTO resource_file_ops
                 (operation_id, op_type, phase, source_uri, target_uri, session_id, payload_json, updated_at)
                 VALUES (?, ?, 'prepared', ?, ?, ?, ?, ?)""",
-                arrayOf(id, type, operationUri(source), operationUri(target), sessionId, payload, System.currentTimeMillis()))
+                arrayOf<Any?>(id, type, operationUri(source), operationUri(target), sessionId, payload, System.currentTimeMillis()))
         }
         return id
     }
 
     suspend fun phase(id: String, phase: String, payload: String? = null) = database.withTransaction {
         database.openHelper.writableDatabase.execSQL("UPDATE resource_file_ops SET phase = ?, payload_json = COALESCE(?, payload_json), updated_at = ? WHERE operation_id = ?",
-            arrayOf(phase, payload, System.currentTimeMillis(), id))
+            arrayOf<Any?>(phase, payload, System.currentTimeMillis(), id))
     }
 
     suspend fun finish(id: String) = database.withTransaction {
