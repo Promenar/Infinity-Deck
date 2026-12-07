@@ -37,6 +37,9 @@ class SingleLineAndMarqueeContractTest {
         assertThat(metaSrc).contains("val singleLine = maxLines == 1")
         assertThat(metaSrc).contains("maxLines = if (singleLine) 1 else Int.MAX_VALUE")
         assertThat(metaSrc).contains("overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip")
+        // 禁止以 maxIntrinsicWidth 锁死 fixedWidth，避免含 Emoji/CJK 混排被低估裁切尾字。
+        assertThat(metaSrc).doesNotContain("Constraints.fixedWidth(")
+        assertThat(metaSrc).contains("if (maxWidth == Constraints.Infinity) Constraints() else Constraints(maxWidth = maxWidth)")
     }
 
     @Test

@@ -74,12 +74,16 @@ fun InfinityMetaLine(
         val segmentMeasurables = measurables.take(count)
         val separators = measurables.subList(count, count * 2 - 1).map { it.measure(Constraints()) }
         val ellipsis = measurables.last().measure(Constraints())
-        // 先取不折行时的自然宽度：放得下就单行排布，放不下则独占一行折行。
-        val naturalWidths = segmentMeasurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val segmentPlaceables = segmentMeasurables.mapIndexed { index, measurable ->
-            val natural = naturalWidths[index]
+        // 无界横滑容器下直接以 Constraints() 实测真实字形宽度（避免含 Emoji/CJK 时 maxIntrinsicWidth 低估导致尾字被裁）；
+        // 有界容器下以 Constraints(maxWidth = maxWidth) 实测，短段取真实宽，长段自然折行或单行省略。
+        val naturalWidths = if (maxWidth == Constraints.Infinity) {
+            emptyList()
+        } else {
+            segmentMeasurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        }
+        val segmentPlaceables = segmentMeasurables.map { measurable ->
             measurable.measure(
-                if (natural <= maxWidth) Constraints.fixedWidth(natural) else Constraints(maxWidth = maxWidth),
+                if (maxWidth == Constraints.Infinity) Constraints() else Constraints(maxWidth = maxWidth),
             )
         }
 
@@ -89,10 +93,13 @@ fun InfinityMetaLine(
         segmentPlaceables.forEachIndexed { index, placeable ->
             val separatorWidth = if (index > 0) separators[index - 1].width else 0
             val current = rows.lastOrNull()
-            val fitsCurrent = current != null &&
-                naturalWidths[index] <= maxWidth &&
-                current.none { naturalWidths[it.segment] > maxWidth } &&
-                x + separatorWidth + placeable.width <= maxWidth
+            val fitsCurrent = current != null && (
+                maxWidth == Constraints.Infinity || (
+                    naturalWidths[index] <= maxWidth &&
+                        current.none { naturalWidths[it.segment] > maxWidth } &&
+                        x + separatorWidth + placeable.width <= maxWidth
+                    )
+                )
             if (fitsCurrent) {
                 current!! += Slot(index, x + separatorWidth, x)
                 x += separatorWidth + placeable.width

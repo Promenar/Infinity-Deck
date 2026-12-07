@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.99.1-beta] - 2026-12-07
+
+- **修复 `InfinityMetaLine` 在含 Emoji / CJK 混排时单段宽度低估导致尾字裁切与跑马灯未触发的问题（[InfinityMetaLine.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityMetaLine.kt)、[SingleLineAndMarqueeContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/SingleLineAndMarqueeContractTest.kt)）**：
+  - 移除按 `maxIntrinsicWidth` 强锁 `Constraints.fixedWidth(natural)` 的测量路径，改为无界横滑容器下以 `Constraints()`、有界容器下以 `Constraints(maxWidth = maxWidth)` 实测真实字形宽度，解决代理管理页 `ProxyStatusCard` 含国旗 Emoji 节点名尾字母被裁切及外层 `InfinityMarqueeLine` 误判未溢出的真机实测缺陷，并补充防退化契约断言。
+
 ## [0.99.0-beta] - 2026-12-07
 
 - **视觉宪法 v1.4 四档文本行高与单行溢出契约 · 全站单行治理（Wave 1–4）· 静态防退化门禁加固**：
