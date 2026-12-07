@@ -34,6 +34,7 @@ class RemoteTransferJournal(noBackupFilesDir: File) {
         val mountSource: String? = null,
         val workspace: RemoteTransferWorkspaceBinding? = null,
         val remoteSourceRevision: String? = null,
+        val resourceTarget: com.promenar.infinity.domain.storage.RemoteResourceTarget? = null,
     )
 
     @Serializable

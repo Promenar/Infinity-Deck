@@ -847,10 +847,21 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         )
     }
 
+    private val sessionKnowledgeRetention by lazy {
+        com.promenar.infinity.data.workspace.SessionKnowledgeRetention(
+            database, globalKnowledgeWorkspaceProvisioner::ensureRoot,
+            verifyRoot = { path, identity ->
+                privateWorkspaceFileOps.ensureRoot(path, initializeIdentity = false, expectedIdentity = identity)
+                Unit
+            },
+            indexEvents = pendingDocumentIndexCoordinator,
+        )
+    }
+
     suspend fun privateWorkspaceSummary(sessionId: String): com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary? =
         withContext(Dispatchers.IO) {
             val session = database.sessionDao().getById(sessionId) ?: return@withContext null
-            if (session.workspaceId != null || session.workspaceRootUuid.isNullOrBlank() || session.workspacePath.isNullOrBlank()) {
+            if (session.workspaceRootUuid.isNullOrBlank() || session.workspacePath.isNullOrBlank()) {
                 return@withContext null
             }
             if (!java.nio.file.Files.exists(File(session.workspacePath).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -942,7 +953,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             journal = journal,
             deleteDatabase = transaction::delete,
             deleteDatabaseKeepingFiles = { target, operationId, retained ->
-                transaction.deleteKeepingFiles(target, operationId, retained.register)
+                transaction.deleteKeepingFiles(target, operationId) {
+                    retained.register()
+                    if (retained.archivePath == null) unifiedResourceRegistry.backfill()
+                }
             },
             afterDatabaseCommit = { target ->
                 pendingDocumentIndexCoordinator.clearCommitted(
@@ -978,17 +992,29 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             retainWorkspace = { target ->
                 withContext(Dispatchers.IO) {
                     val session = checkNotNull(database.sessionDao().getById(target.sessionId))
-                    if (session.workspaceId == null) privateWorkspaceFileRetention.prepare(target.physicalRoot, session.title)
-                    else null
+                    privateWorkspaceFileRetention.prepare(target.physicalRoot, session.title)
+                }
+            },
+            archiveWorkspace = { target ->
+                withContext(Dispatchers.IO) {
+                    val session = checkNotNull(database.sessionDao().getById(target.sessionId))
+                    sessionKnowledgeRetention.prepare(target, session.title)
                 }
             },
         )
     }
 
     suspend fun deleteSessionRecoverably(sessionId: String, keepFiles: Boolean = false):
-        com.promenar.infinity.data.session.SessionDeletionResult = try {
+        com.promenar.infinity.data.session.SessionDeletionResult = deleteSessionRecoverably(
+        sessionId, if (keepFiles) com.promenar.infinity.domain.session.SessionFileRetentionMode.PROMOTE_TO_PROJECT
+        else com.promenar.infinity.domain.session.SessionFileRetentionMode.DELETE,
+    )
+
+    suspend fun deleteSessionRecoverably(
+        sessionId: String, retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+    ): com.promenar.infinity.data.session.SessionDeletionResult = try {
         withContext(Dispatchers.IO) {
-            val result = sessionDeletionCoordinator.delete(sessionId, keepFiles)
+            val result = sessionDeletionCoordinator.delete(sessionId, retentionMode)
             if (result !is com.promenar.infinity.data.session.SessionDeletionResult.Failed) {
                 timedApprovalGrants.revokeAll(sessionId)
                 // 会话删除后，宠物台词记忆与宽屏检视器持久化状态里对应的条目一并清掉。
@@ -1585,6 +1611,37 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
 
     val remotePreviewCache: RemotePreviewCache by lazy { RemotePreviewCache(cacheDir) }
 
+    internal val fileManagerBackends by lazy { com.promenar.infinity.data.files.FileManagerBackends(this) }
+    val unifiedResourceRegistry by lazy {
+        com.promenar.infinity.data.files.UnifiedResourceRegistry(database, sessionWorkspaceResolver.projectsRoot, externalFolderManager)
+    }
+    suspend fun pendingResourceFileOperations(): List<com.promenar.infinity.domain.files.PendingResourceFileOperation> =
+        com.promenar.infinity.data.files.ResourceFileOperations(database).pending()
+
+    private val resourceDownloadWriter by lazy {
+        com.promenar.infinity.data.files.ResourceDownloadWriter(
+            fileManagerBackends::resolve, com.promenar.infinity.data.files.FileMutationGuard(sessionExecutionGate, ::isSessionBusyForUserFileOps),
+            indexExisting = { handle, path ->
+                if (handle.locationId == "kb" && handle.roomRoot != null) {
+                    workspaceRepository.getByMaterializedPath(handle.roomRoot, path)?.let { row ->
+                        pendingDocumentIndexCoordinator.publish(
+                            com.promenar.infinity.data.rag.FileIndexEvent.Changed(handle.roomRoot, row.uuid, row.hash, row.updatedAt.coerceAtLeast(1)),
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    suspend fun enqueueResourceDownload(
+        request: com.promenar.infinity.domain.storage.RemoteTransferRequest,
+        targetDirectory: com.promenar.infinity.domain.files.FileRef,
+        name: String = request.remoteFullPath.substringAfterLast('/'),
+    ): com.promenar.infinity.domain.storage.RemoteTransferTask {
+        val target = resourceDownloadWriter.target(targetDirectory, name)
+        return remoteTransferManager.enqueueDownload(request.copy(localPath = null, resourceTarget = target))
+    }
+
     val remoteTransferManager: RemoteTransferManager by lazy {
         RemoteTransferManager(
             journal = RemoteTransferJournal(noBackupFilesDir),
@@ -1634,6 +1691,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 (workspaceRepository as WorkspaceRepository).reconcileSessionWorkspace(rootId, task.sessionId)
             },
             secureLocalFiles = true,
+            publishResource = resourceDownloadWriter::publish,
         )
     }
 
@@ -2968,7 +3026,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     },
                     resumeVectorQueue = {
                         startupIssueManager.recover(StartupStep.VECTOR_QUEUE, StartupIssueScope.subsystem(StartupSubsystem.VECTOR_QUEUE)) {
-                            withContext(Dispatchers.IO) { vectorizationQueue.resumeInterruptedTasks().getOrThrow() }
+                            withContext(Dispatchers.IO) {
+                                vectorizationQueue.resumeInterruptedTasks().getOrThrow()
+                                sessionKnowledgeRetention.resumeIndexing()
+                            }
                         }
                     },
                     onIsolatedFailure = { step, failure ->
@@ -2987,7 +3048,10 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                                 secretInputLedger.expirePending()
                                 com.promenar.infinity.data.secret.SessionSecretRecovery(database, sessionSecretVault).restoreUnavailableSlots()
                                 }
-                                StartupSubsystem.VECTOR_QUEUE -> withContext(Dispatchers.IO) { vectorizationQueue.resumeInterruptedTasks().getOrThrow() }
+                                StartupSubsystem.VECTOR_QUEUE -> withContext(Dispatchers.IO) {
+                                    vectorizationQueue.resumeInterruptedTasks().getOrThrow()
+                                    sessionKnowledgeRetention.resumeIndexing()
+                                }
                                 else -> throw failure
                             }
                         }
@@ -3079,6 +3143,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
 
     private suspend fun recoverStartupWorkspaces() = withContext(Dispatchers.IO) {
         java.nio.file.Files.createDirectories(sessionWorkspaceParent)
+        sessionKnowledgeRetention.recoverPhysical()
+        unifiedResourceRegistry.backfill()
         StartupWorkspaceRecovery(
             database, startupIssueManager, workspaceFileMutationRecoveryCoordinator, workspaceMutationRecoveryCoordinator,
             LegacyWorkspaceRootAdoptionCoordinator(filesDir, sessionWorkspaceParent.toFile(),

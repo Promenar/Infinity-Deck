@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.session
 
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -15,7 +16,9 @@ data class SessionDeletionTarget(
 
 sealed interface SessionDeletionResult {
     data object Deleted : SessionDeletionResult
-    data class DeletedKeepingFiles(val workspaceId: String, val displayName: String) : SessionDeletionResult
+    data class DeletedKeepingFiles(
+        val workspaceId: String, val displayName: String, val archivePath: String? = null,
+    ) : SessionDeletionResult
     data object AlreadyDeleted : SessionDeletionResult
     data class Failed(val error: SessionDeletionError) : SessionDeletionResult
 }
@@ -67,11 +70,18 @@ class SessionDeletionCoordinator(
     private val cleanupSessionData: suspend (String) -> Unit = {},
     private val retainWorkspace: suspend (SessionDeletionTarget) -> com.promenar.infinity.data.workspace.RetainedSessionWorkspace? = { null },
     private val deleteDatabaseKeepingFiles: suspend (SessionDeletionTarget, String, com.promenar.infinity.data.workspace.RetainedSessionWorkspace) -> Unit = { target, operationId, retained ->
+        check(retained.archivePath == null) { "知识库归档须由 Room 删除事务提交" }
         retained.register()
         deleteDatabase(target, operationId)
     },
+    private val archiveWorkspace: suspend (SessionDeletionTarget) -> com.promenar.infinity.data.workspace.RetainedSessionWorkspace? = {
+        error("会话归档服务未配置")
+    },
 ) {
-    suspend fun delete(sessionId: String, keepFiles: Boolean = false): SessionDeletionResult = try {
+    suspend fun delete(sessionId: String, keepFiles: Boolean = false): SessionDeletionResult =
+        delete(sessionId, if (keepFiles) SessionFileRetentionMode.PROMOTE_TO_PROJECT else SessionFileRetentionMode.DELETE)
+
+    suspend fun delete(sessionId: String, retentionMode: SessionFileRetentionMode): SessionDeletionResult = try {
         gate.withSessionDeletionSequence(sessionId) {
             try {
                 recoverSessionDeletion(sessionId)
@@ -80,7 +90,7 @@ class SessionDeletionCoordinator(
             } catch (failure: Throwable) {
                 return@withSessionDeletionSequence failed(SessionDeletionErrorCode.WORKSPACE, failure)
             }
-            deleteAfterRecovery(sessionId, keepFiles)
+            deleteAfterRecovery(sessionId, retentionMode)
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -88,7 +98,8 @@ class SessionDeletionCoordinator(
         failed(SessionDeletionErrorCode.EXECUTION, failure)
     }
 
-    private suspend fun deleteAfterRecovery(sessionId: String, keepFiles: Boolean): SessionDeletionResult {
+    private suspend fun deleteAfterRecovery(sessionId: String, retentionMode: SessionFileRetentionMode): SessionDeletionResult {
+        val keepFiles = retentionMode != SessionFileRetentionMode.DELETE
         val databaseOnly = try {
             isDatabaseOnlySession(sessionId)
         } catch (cancelled: CancellationException) {
@@ -163,11 +174,15 @@ class SessionDeletionCoordinator(
             try {
                 barrier.awaitReady()
                 val prepareAndDelete: suspend () -> Unit = {
-                    if (keepFiles) retained = retainWorkspace(target)
+                    retained = when (retentionMode) {
+                        SessionFileRetentionMode.DELETE -> null
+                        SessionFileRetentionMode.PROMOTE_TO_PROJECT -> retainWorkspace(target)
+                        SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE -> archiveWorkspace(target)
+                    }
                     staged = journal.stage(target)
                     val kept = retained
                     if (kept == null) deleteDatabase(target, checkNotNull(staged).operationId)
-                    else deleteDatabaseKeepingFiles(target, checkNotNull(staged).operationId, kept)
+                    else kept.aroundCommit { deleteDatabaseKeepingFiles(target, checkNotNull(staged).operationId, kept) }
                     databaseCommitted = true
                 }
                 if (keepFiles) {
@@ -197,9 +212,11 @@ class SessionDeletionCoordinator(
 
             val completionFailure = runCatching {
                 withContext(NonCancellable) {
-                    barrier.commit()
-                    journal.complete(checkNotNull(staged))
-                    afterDatabaseCommit(target)
+                    try {
+                        barrier.commit()
+                        journal.complete(checkNotNull(staged))
+                        afterDatabaseCommit(target)
+                    } finally { retained?.afterCommit?.invoke() }
                 }
             }.exceptionOrNull()
             // 数据库提交后独立尝试私有数据清理，物理收尾失败不应遗留会话授权或输出。
@@ -212,7 +229,7 @@ class SessionDeletionCoordinator(
             } else if (cleanupFailure != null) {
                 failed(SessionDeletionErrorCode.WORKSPACE, cleanupFailure)
             } else {
-                retained?.let { SessionDeletionResult.DeletedKeepingFiles(it.workspaceId, it.displayName) }
+                retained?.let { SessionDeletionResult.DeletedKeepingFiles(it.workspaceId, it.displayName, it.archivePath) }
                     ?: SessionDeletionResult.Deleted
             }
             }

@@ -142,3 +142,13 @@ private fun Char.isUnreserved(): Boolean = this in 'a'..'z' || this in 'A'..'Z' 
 
 private fun invalidSegment(cause: Throwable? = null): Nothing =
     throw ResourceUriException(ResourceUriErrorCode.INVALID_PATH, "资源路径包含无效片段", cause)
+
+/** 访问权限隶属于会话槽位，统一资源身份可由多个槽位共同引用。 */
+data class SessionResourceBinding(
+    val slot: String,
+    val identity: ResourceIdentity,
+    val role: String,
+    val readOnly: Boolean,
+    val alias: String,
+    val grantEpoch: Long,
+)

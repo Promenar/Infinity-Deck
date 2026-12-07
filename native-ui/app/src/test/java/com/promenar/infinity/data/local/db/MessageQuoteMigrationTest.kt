@@ -47,10 +47,10 @@ class MessageQuoteMigrationTest {
                 sqlite.version = 30
             }
             val room = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION, MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION, MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41).allowMainThreadQueries().build()
             try {
                 val sqlite = room.openHelper.writableDatabase
-                assertThat(sqlite.version).isEqualTo(40)
+                assertThat(sqlite.version).isEqualTo(41)
                 sqlite.query("PRAGMA table_info(messages)").use { cursor ->
                     val columns = buildList { while (cursor.moveToNext()) add(cursor.getString(1)) }
                     assertThat(columns).contains("quotes")

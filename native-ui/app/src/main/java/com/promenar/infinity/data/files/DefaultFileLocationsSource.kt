@@ -451,7 +451,7 @@ internal class DefaultFileLocationsSource(
             WorkspaceEntity.KIND_PROJECT, WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME, "branch_shared",
         )
         private val SESSION_MOUNT_SOURCES = setOf(
-            "saf_tree", "real_path", ExternalMountPaths.SFTP_REMOTE_SOURCE,
+            "saf_tree", "real_path", ExternalMountPaths.SFTP_REMOTE_SOURCE, ExternalMountPaths.WORKSPACE_SOURCE,
             ExternalMountPaths.KNOWLEDGE_BASE_SOURCE, ExternalMountPaths.KNOWLEDGE_BASE_RW_SOURCE,
         )
         private val WRITABLE = FileLocationCapabilities(

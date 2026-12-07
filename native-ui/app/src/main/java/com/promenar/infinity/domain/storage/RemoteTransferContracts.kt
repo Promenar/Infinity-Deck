@@ -80,6 +80,10 @@ data class RemoteTransferAuthorization(
 )
 
 /** 调用方在入队前确认本地授权，管理器在每次启动时重新校验挂载身份与权限。 */
+/** 写入目标及入队时校验的父目录身份；队列恢复时重新验证。 */
+@kotlinx.serialization.Serializable
+data class RemoteResourceTarget(val locationId: String, val path: String, val parentIdentity: String)
+
 data class RemoteTransferRequest(
     val mountId: String,
     val hostAlias: String,
@@ -91,6 +95,7 @@ data class RemoteTransferRequest(
     val overwritePolicy: RemoteOverwritePolicy = RemoteOverwritePolicy.REFUSE_DIFFERING,
     val sessionId: String? = null,
     val authorization: RemoteTransferAuthorization? = null,
+    val resourceTarget: RemoteResourceTarget? = null,
 )
 
 interface RemoteTransferController {

@@ -3,9 +3,13 @@ package com.promenar.infinity.data.local.db
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
 
-/** 历史合同由导出 Schema 生成，v40 在冻结的 v39 结构上应用剧场增量。 */
+/** 历史合同由导出结构生成，v40 和 v41 依次应用新增表结构。 */
 internal fun SQLiteDatabase.hasCompleteCurrentRoomSchema(version: Int, identity: String?): Boolean {
-    val expected = (if (version == 40) storyRoomSchema else GeneratedCurrentRoomSchemas.schemas[version]) ?: return false
+    val expected = when (version) {
+        40 -> storyRoomSchema
+        41 -> resourceRoomSchema
+        else -> GeneratedCurrentRoomSchemas.schemas[version]
+    } ?: return false
     if (identity != expected.identityHash) return false
     return expected.tables.all { table ->
         val actualSql = rawQuery(
@@ -45,6 +49,18 @@ private val storyRoomSchema: ExportedRoomSchema by lazy {
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('sessions', 'messages')", null,
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
         ExportedRoomSchema(INFINITY_SCHEMA_V40_IDENTITY_HASH, sharedTables + newTables.map { name ->
+            ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
+        })
+    }
+}
+
+private val resourceRoomSchema: ExportedRoomSchema by lazy {
+    SQLiteDatabase.create(null).use { scratch ->
+        applyResourceRegistrySchema(scratch::execSQL)
+        val newTables = scratch.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table'", null,
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        ExportedRoomSchema(INFINITY_SCHEMA_V41_IDENTITY_HASH, storyRoomSchema.tables + newTables.map { name ->
             ExportedRoomTable(name, scratch.readColumns(name), scratch.readExportedIndices(name), scratch.readForeignKeys(name), null)
         })
     }

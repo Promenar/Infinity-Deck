@@ -123,6 +123,51 @@ class SftpBackupRestoreTest {
     }
 
     @Test
+    fun `五域往返沿用旧备份结构并恢复统一登记 不导出本机和远端内容`() = runBlocking {
+        val registry = com.promenar.infinity.data.files.UnifiedResourceRegistry(db)
+        val session = SessionEntity("chat", "agent", createdAt = 1, updatedAt = 1)
+        db.agentDao().insert(AgentEntity("agent", "助手", createdAt = 1))
+        db.sessionDao().insert(session)
+        val projectPath = Files.createDirectories(base.resolve("projects/local-project"))
+        Files.writeString(projectPath.resolve("project-only.txt"), "只在项目目录")
+        val linuxRootfs = Files.createDirectories(base.resolve("rootfs"))
+        Files.writeString(linuxRootfs.resolve("linux-only.txt"), "只在容器内")
+        val phone = Files.createDirectory(base.resolve("phone"))
+        Files.writeString(phone.resolve("phone-only.txt"), "仅手机存储")
+        val project = com.promenar.infinity.data.local.db.entity.WorkspaceEntity("project", "project", "项目", "local-project", 1)
+        db.workspaceDao().insert(project)
+        val remote = sftp("remote", session.id)
+        dao.insert(remote)
+        dao.insert(local("phone", "real_path").copy(sourceId = phone.toString()))
+        dao.putSnapshot(snapshot(remote.id))
+        registry.backfill()
+        val layers = BackupLayer.entries.toSet()
+        val password = "五域测试密码-fixture".toCharArray()
+        val captured = source().snapshotTo(layers, cache)
+        val archive = try {
+            assertThat(captured.layers).isEqualTo(layers)
+            assertThat(captured.databaseSchemaVersion).isEqualTo(DATABASE_BACKUP_SCHEMA_VERSION)
+            val paths = captured.streamEntries.map { it.path }
+            assertThat(paths.none { path ->
+                listOf("resources/", "resource_legacy_refs/", "resource_source_claims/", "session_resource_bindings/",
+                    "resource_file_ops/", "external_snapshots/", "external_mounts/", "project-only.txt", "linux-only.txt", "phone-only.txt")
+                    .any { it in path }
+            }).isTrue()
+            ByteArrayOutputStream().use { output ->
+                codec.encodeTo(captured, BackupOptions(content + BackupContent.SECRETS, includeSecrets = true, password = password.copyOf()), output)
+                output.toByteArray()
+            }
+        } finally { captured.wipe() }
+        db.clearAllTables()
+        codec.decodeFrom(archive.inputStream(), password, cache).use { source().restore(it, "five-domains") }
+        assertThat(registry.bindings(session.id).single().alias).isEqualTo(remote.alias)
+        assertThat(registry.canonicalIdentity("workspaces", project.id)).isNotNull()
+        assertThat(dao.get("phone")).isNull()
+        assertThat(dao.snapshot(remote.id, "/file.txt", "root")).isNull()
+        assertThat(Files.readString(projectPath.resolve("project-only.txt"))).isEqualTo("只在项目目录")
+    }
+
+    @Test
     fun `流式和完整恢复保留本机其他来源快照并使受影响的 SFTP 快照失效`() = runBlocking {
         val stable = sftp("stable").copy(alias = "old-name")
         val changed = sftp("changed")

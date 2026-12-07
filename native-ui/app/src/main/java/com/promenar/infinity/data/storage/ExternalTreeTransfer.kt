@@ -7,7 +7,7 @@ internal fun externalSha256(bytes: ByteArray): String = MessageDigest.getInstanc
     .digest(bytes).joinToString("") { "%02x".format(it) }
 
 object ExternalTreeTransfer {
-    suspend fun move(source: ExternalFolderBackend, sourcePath: String, target: ExternalFolderBackend, targetPath: String, expectedSha256: String? = null) {
-        ExternalStreamingMove.move(source, sourcePath, target, targetPath, expectedSha256)
+    suspend fun move(source: ExternalFolderBackend, sourcePath: String, target: ExternalFolderBackend, targetPath: String, expectedSha256: String? = null, beforeSourceCleanup: suspend () -> Unit = {}) {
+        ExternalStreamingMove.move(source, sourcePath, target, targetPath, expectedSha256, beforeSourceCleanup)
     }
 }

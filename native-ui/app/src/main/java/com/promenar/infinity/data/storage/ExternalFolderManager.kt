@@ -325,6 +325,24 @@ class ExternalFolderManager(
         }
     }
 
+    /** 使用已登记的工作区作为独立附加挂载，仍经原工作区解析和权限校验。 */
+    internal suspend fun attachRegisteredWorkspace(
+        sessionId: String, workspaceId: String, alias: String, readOnly: Boolean,
+        persist: suspend (ExternalMountEntity) -> Unit,
+    ): ExternalMount = withContext(Dispatchers.IO) { mutex.withLock {
+        requireSession(sessionId)
+        if (ExternalMountPaths.isLibraryScope(sessionId)) fail("INVALID_SESSION", "附加工作区必须属于会话")
+        val mount = newMount(alias, ExternalMountPaths.WORKSPACE_SOURCE, workspaceId, sessionId).copy(readOnly = readOnly)
+        requireDirectory(sourceBackend(mount, sessionId).stat("/"))
+        val existing = dao.visible(sessionId).firstOrNull { it.alias == mount.alias }
+        if (existing?.sourceType == mount.sourceType && existing.sourceId == workspaceId && existing.readOnly == readOnly) {
+            return@withLock existing.model()
+        }
+        checkAlias(mount)
+        persist(mount.entity())
+        mount
+    } }
+
     override suspend fun attachLibraryMount(sessionId: String, libraryMountId: String, alias: String?) =
         withContext(Dispatchers.IO) { mutex.withLock {
             requireSession(sessionId)

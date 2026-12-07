@@ -3,7 +3,8 @@ package com.promenar.infinity.data.backup
 import android.content.ContentValues
 import android.database.Cursor
 import androidx.room.withTransaction
-import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V40_IDENTITY_HASH
+import com.promenar.infinity.data.files.ResourceRegistryBackfill
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
@@ -685,6 +686,7 @@ class RoomBackupDataSource(
                 } else replaceLayers(transformed, local!!, layerSet, validated.manifest.databaseSchemaVersion < 17)
                 SftpMountBackupPolicy.replace(database.externalMountDao(), transformed.rows(SftpMountBackupPolicy.TABLE))
                 val sqlite = database.openHelper.writableDatabase
+                ResourceRegistryBackfill.run(sqlite)
                 sqlite.execSQL("INSERT OR IGNORE INTO kg_collections(id,kind,title,root_ref,created_at) VALUES('shared','shared','通用知识',NULL,0)")
                 sqlite.execSQL("INSERT INTO vectors_fts(vectors_fts) VALUES('rebuild')")
                 com.promenar.infinity.data.rag.KgCollectionRepository(database).reconcileDocuments()
@@ -1787,8 +1789,8 @@ class RoomBackupDataSource(
         val identityHash = sqlite.query(
             "SELECT identity_hash FROM room_master_table WHERE id = 42"
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        if (sqlite.version != 40 || identityHash != INFINITY_SCHEMA_V40_IDENTITY_HASH) {
-            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v40")
+        if (sqlite.version != 41 || identityHash != INFINITY_SCHEMA_V41_IDENTITY_HASH) {
+            throw BackupValidationException("当前 Room schema 不是受支持的精确 schema v41")
         }
         roomBackupTables().forEach { table ->
             val columns = sqlite.query("PRAGMA table_info(`$table`)").use { cursor ->
