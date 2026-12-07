@@ -1,0 +1,62 @@
+<resources>
+    <string name="explorer_group_quick_access">快速访问</string>
+    <string name="explorer_group_local_spaces">本地空间</string>
+    <string name="explorer_group_env_remote">环境与远程</string>
+    <string name="explorer_group_smart_views">智能视图</string>
+
+    <string name="explorer_nav_home">主页</string>
+    <string name="explorer_nav_home_subtitle">最近打开与待处理</string>
+    <string name="explorer_nav_recent">最近访问</string>
+    <string name="explorer_nav_pending_count">待处理 %1$d</string>
+    <string name="explorer_nav_projects">项目空间</string>
+    <string name="explorer_nav_device_storage">本机存储</string>
+    <string name="explorer_nav_skills">技能库</string>
+    <string name="explorer_nav_skills_subtitle">核心备份 · /mnt/skills</string>
+    <string name="explorer_nav_linux_subtitle">Alpine 容器 · ~ | /</string>
+    <string name="explorer_nav_remote_hosts">远程主机</string>
+
+    <string name="explorer_smart_ask">问资料</string>
+    <string name="explorer_smart_memory">记忆</string>
+    <string name="explorer_smart_graph">图谱</string>
+    <string name="explorer_smart_fragments">片段</string>
+
+    <string name="explorer_action_add_location">添加位置</string>
+    <string name="explorer_action_new_project">新建项目空间</string>
+    <string name="explorer_action_manage_device_storage">管理本机存储</string>
+    <string name="explorer_action_add_remote_host">添加远程主机</string>
+    <string name="explorer_action_restore_sidebar">展开完整边栏</string>
+    <string name="explorer_action_quick_switch_label">跨空间快切</string>
+    <string name="explorer_action_start_chat">以此目录新建对话</string>
+    <string name="explorer_action_start_chat_created">已以「%1$s」新建对话</string>
+    <string name="explorer_action_start_chat_failed">无法以此目录新建对话</string>
+    <string name="explorer_action_new_project_title">新建项目空间</string>
+    <string name="explorer_action_new_project_name">项目名称</string>
+    <string name="explorer_action_new_project_hint">例如 data-pipeline</string>
+    <string name="explorer_action_new_project_confirm">创建</string>
+    <string name="explorer_action_new_project_created">已创建项目空间「%1$s」</string>
+
+    <string name="explorer_linux_root_home_short">~</string>
+    <string name="explorer_linux_root_system_short">/</string>
+    <string name="explorer_linux_root_switch_cd">切换 Linux 根目录</string>
+
+    <string name="explorer_trait_backup_knowledge">自动备份</string>
+    <string name="explorer_trait_backup_core">核心备份</string>
+    <string name="explorer_trait_backup_session">随会话备份</string>
+    <string name="explorer_trait_backup_none">不入应用备份</string>
+    <string name="explorer_trait_index_knowledge">AI 全域可搜</string>
+    <string name="explorer_trait_index_session">本会话索引</string>
+    <string name="explorer_trait_index_none">未建索引</string>
+    <string name="explorer_trait_keep_on_uninstall">卸载不丢失</string>
+    <string name="explorer_trait_app_sandbox">应用内目录</string>
+    <string name="explorer_trait_alpine_container">Alpine 容器</string>
+    <string name="explorer_trait_remote_sftp">远程 SFTP</string>
+    <string name="explorer_trait_readonly_guard">只读保护</string>
+    <string name="explorer_trait_start_chat_ready">可直连对话</string>
+
+    <string name="explorer_path_card_title">双层路径与生命周期</string>
+    <string name="explorer_path_logical_uri">逻辑地址</string>
+    <string name="explorer_path_builtin_exec">内置执行路径</string>
+    <string name="explorer_path_linux_exec">Linux 执行路径</string>
+    <string name="explorer_path_copy">复制路径</string>
+    <string name="explorer_path_copied">已复制路径</string>
+</resources>

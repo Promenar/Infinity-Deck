@@ -62,6 +62,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalLibrary
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -265,7 +266,7 @@ private fun libraryContentPadding(): PaddingValues = PaddingValues(
 // ---------------------------------------------------------------------------------------------
 // 外屏首页与概览
 
-/** 外屏首页：问资料、三域统一入口（已固定、知识与记忆、本机工作区与文件、远程存储 SFTP）与概览入口。 */
+/** 外屏资源管理器主页：全局搜索、最近访问快卡、已固定、本地空间、环境与远程及智能视图 2×2 网格。 */
 @Composable
 internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit) {
     val transferSummary by remember(host.remoteTransfers) {
@@ -275,15 +276,17 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
         host.remoteTransfers?.tasks ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val locations by host.viewModel.locations.collectAsStateWithLifecycle()
+    val recent by host.viewModel.recent.collectAsStateWithLifecycle()
+    val pending by host.viewModel.pending.collectAsStateWithLifecycle()
     val hasRemoteStatus = remember(remoteTasks, locations.locations) {
         locations.locations.any { it.storageKind == com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE } ||
             remoteTasks.any {
                 it.state.isActiveTransfer() || it.state == com.promenar.infinity.domain.storage.RemoteTransferState.PAUSED
             }
     }
-    val overview by host.viewModel.overview.collectAsStateWithLifecycle()
     val groups = rememberLibraryNavGroups(host)
     val locationActions = host.locationActions
+    val pinsTitle = stringResource(R.string.library_group_pins)
 
     Column(Modifier.fillMaxSize().testTag(LibraryTags.page("home"))) {
         InfinityTabHeader(title = stringResource(R.string.nav_tab_library)) {
@@ -306,32 +309,61 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
             contentPadding = libraryContentPadding(),
             verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
+            if (recent.isNotEmpty() || pending.isNotEmpty()) {
+                item(key = "home-recent-strip") {
+                    LibraryOuterRecentStrip(
+                        recent = recent.take(2),
+                        pendingCount = pending.size,
+                        onOpenOverview = { host.navigator.push(LibraryPageKeys.OVERVIEW) },
+                        onOpenPending = { host.navigator.push(LibraryPageKeys.PENDING) },
+                        onOpenDocument = { docId -> host.navigator.push(LibraryPageKeys.document(docId)) },
+                    )
+                }
+            }
             groups.forEach { group ->
-                val entries = if (group.kind == LibraryNavGroupKind.KNOWLEDGE_AND_MEMORY) {
+                if (group.kind == LibraryNavGroupKind.SMART_VIEWS) {
+                    item(key = "home-group-smart") {
+                        Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
+                            Text(
+                                text = group.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LibrarySmartViewsGrid(
+                                entries = group.entries,
+                                selectedKey = null,
+                                onSelect = { key ->
+                                    if (key == LibraryPageKeys.ASK) host.ask.onOpen()
+                                    else host.navigator.push(key)
+                                },
+                            )
+                        }
+                    }
+                    return@forEach
+                }
+                val entries = if (group.kind == LibraryNavGroupKind.QUICK_ACCESS && (recent.isNotEmpty() || pending.isNotEmpty())) {
                     group.entries.filterNot { it.key == LibraryPageKeys.OVERVIEW }
                 } else {
                     group.entries
                 }
                 if (entries.isEmpty() && group.action == null) return@forEach
+                val sectionTitle = if (group.kind == LibraryNavGroupKind.QUICK_ACCESS && entries.none { it.key == LibraryPageKeys.OVERVIEW }) {
+                    pinsTitle
+                } else {
+                    group.title
+                }
                 item(key = "home-group-${group.kind}") {
-                    InfinitySettingsSection(title = group.title, footer = group.footer) {
+                    InfinitySettingsSection(title = sectionTitle, footer = group.footer) {
                         entries.forEach { entry ->
-                            val enrichedSubtitle = entry.subtitle ?: when (entry.key) {
-                                LibraryPageKeys.MEMORY -> overview?.let { o ->
-                                    if (o.newLongTermMemories > 0) stringResource(R.string.library_compact_memory_subtitle_new, o.longTermMemories, o.newLongTermMemories)
-                                    else stringResource(R.string.library_compact_memory_subtitle, o.longTermMemories)
-                                }
-                                LibraryPageKeys.FRAGMENTS -> overview?.let { stringResource(R.string.library_compact_fragments_subtitle, it.fragments) }
-                                LibraryPageKeys.GRAPH -> overview?.let { stringResource(R.string.library_compact_graph_subtitle, it.graphEntities, it.graphRelations) }
-                                else -> null
-                            }
                             val hasContextMenu = locationActions != null && (entry.location != null || entry.pinRef != null)
                             var menuOpen by remember(entry.key) { mutableStateOf(false) }
                             Box(Modifier.fillMaxWidth()) {
                                 InfinitySettingsItem(
                                     icon = entry.icon,
                                     title = entry.title,
-                                    subtitle = enrichedSubtitle,
+                                    subtitle = entry.subtitle,
                                     onClick = { host.navigator.push(entry.key) },
                                     onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
                                     showChevron = true,
@@ -369,6 +401,88 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
                 item(key = "home-overview-remote") {
                     LibraryRemoteStatusCard(host)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryOuterRecentStrip(
+    recent: List<LibraryDocumentSummary>,
+    pendingCount: Int,
+    onOpenOverview: () -> Unit,
+    onOpenPending: () -> Unit,
+    onOpenDocument: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.explorer_nav_recent),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            com.promenar.infinity.ui.common.InfinityButton(
+                text = if (pendingCount > 0) stringResource(R.string.explorer_nav_pending_count, pendingCount) else stringResource(R.string.explorer_nav_home),
+                onClick = if (pendingCount > 0) onOpenPending else onOpenOverview,
+                variant = com.promenar.infinity.ui.common.InfinityButtonVariant.Outline,
+                size = com.promenar.infinity.ui.common.InfinityButtonSize.Compact,
+            )
+        }
+        if (recent.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            ) {
+                recent.forEach { doc ->
+                    Surface(
+                        onClick = { onOpenDocument(doc.documentId) },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = scheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    androidx.compose.material.icons.Icons.Rounded.LocalLibrary,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = doc.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.file_manager_location_library),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (recent.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

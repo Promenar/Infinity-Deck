@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.Icon
@@ -63,7 +63,7 @@ import com.promenar.infinity.R
 enum class AppTab(@StringRes val titleRes: Int, val icon: ImageVector) {
     CHAT(R.string.nav_tab_chat, Icons.Rounded.ChatBubble),
     THEATER(R.string.nav_tab_theater, Icons.Rounded.TheaterComedy),
-    LIBRARY(R.string.nav_tab_library, Icons.Rounded.LocalLibrary),
+    LIBRARY(R.string.nav_tab_library, Icons.Rounded.Folder),
     SETTINGS(R.string.nav_tab_settings, Icons.Rounded.Settings)
 }
 

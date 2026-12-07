@@ -158,7 +158,7 @@
     <!-- ============ Navigation ============ -->
     <string name="nav_tab_chat">Chat</string>
     <string name="nav_tab_theater">Theater</string>
-    <string name="nav_tab_library">Library</string>
+    <string name="nav_tab_library">Resources</string>
     <string name="nav_tab_settings">Settings</string>
 
     <!-- ============ Welcome ============ -->

@@ -1,0 +1,62 @@
+<resources>
+    <string name="explorer_group_quick_access">Quick access</string>
+    <string name="explorer_group_local_spaces">Local spaces</string>
+    <string name="explorer_group_env_remote">Environment &amp; remote</string>
+    <string name="explorer_group_smart_views">Smart views</string>
+
+    <string name="explorer_nav_home">Home</string>
+    <string name="explorer_nav_home_subtitle">Recent items &amp; pending</string>
+    <string name="explorer_nav_recent">Recent</string>
+    <string name="explorer_nav_pending_count">%1$d pending</string>
+    <string name="explorer_nav_projects">Projects</string>
+    <string name="explorer_nav_device_storage">Device storage</string>
+    <string name="explorer_nav_skills">Skills</string>
+    <string name="explorer_nav_skills_subtitle">Core backup · /mnt/skills</string>
+    <string name="explorer_nav_linux_subtitle">Alpine container · ~ | /</string>
+    <string name="explorer_nav_remote_hosts">Remote hosts</string>
+
+    <string name="explorer_smart_ask">Ask</string>
+    <string name="explorer_smart_memory">Memory</string>
+    <string name="explorer_smart_graph">Graph</string>
+    <string name="explorer_smart_fragments">Fragments</string>
+
+    <string name="explorer_action_add_location">Add location</string>
+    <string name="explorer_action_new_project">New project</string>
+    <string name="explorer_action_manage_device_storage">Manage device storage</string>
+    <string name="explorer_action_add_remote_host">Add remote host</string>
+    <string name="explorer_action_restore_sidebar">Expand sidebar</string>
+    <string name="explorer_action_quick_switch_label">Switch space</string>
+    <string name="explorer_action_start_chat">Start chat here</string>
+    <string name="explorer_action_start_chat_created">Started new chat in %1$s</string>
+    <string name="explorer_action_start_chat_failed">Unable to start chat in this folder</string>
+    <string name="explorer_action_new_project_title">New project</string>
+    <string name="explorer_action_new_project_name">Project name</string>
+    <string name="explorer_action_new_project_hint">e.g. data-pipeline</string>
+    <string name="explorer_action_new_project_confirm">Create</string>
+    <string name="explorer_action_new_project_created">Created project %1$s</string>
+
+    <string name="explorer_linux_root_home_short">~</string>
+    <string name="explorer_linux_root_system_short">/</string>
+    <string name="explorer_linux_root_switch_cd">Switch Linux root</string>
+
+    <string name="explorer_trait_backup_knowledge">Backed up</string>
+    <string name="explorer_trait_backup_core">Core backup</string>
+    <string name="explorer_trait_backup_session">Session backup</string>
+    <string name="explorer_trait_backup_none">Not backed up</string>
+    <string name="explorer_trait_index_knowledge">AI searchable</string>
+    <string name="explorer_trait_index_session">Session indexed</string>
+    <string name="explorer_trait_index_none">Not indexed</string>
+    <string name="explorer_trait_keep_on_uninstall">Kept on uninstall</string>
+    <string name="explorer_trait_app_sandbox">App sandbox</string>
+    <string name="explorer_trait_alpine_container">Alpine container</string>
+    <string name="explorer_trait_remote_sftp">Remote SFTP</string>
+    <string name="explorer_trait_readonly_guard">Read-only guard</string>
+    <string name="explorer_trait_start_chat_ready">Chat ready</string>
+
+    <string name="explorer_path_card_title">Paths &amp; lifecycle</string>
+    <string name="explorer_path_logical_uri">Logical URI</string>
+    <string name="explorer_path_builtin_exec">Builtin path</string>
+    <string name="explorer_path_linux_exec">Linux path</string>
+    <string name="explorer_path_copy">Copy path</string>
+    <string name="explorer_path_copied">Path copied</string>
+</resources>

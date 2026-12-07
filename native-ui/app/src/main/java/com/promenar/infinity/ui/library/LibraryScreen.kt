@@ -21,8 +21,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.promenar.infinity.data.workspace.CreateFolderResult
+import com.promenar.infinity.domain.files.FileRef
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.theme.forInput
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -126,8 +134,12 @@ fun LibraryScreen(
     val ragViewModel: RagViewModel = viewModel(factory = RagViewModel.factory(app))
     val askViewModel: LibraryAskViewModel = viewModel(factory = LibraryAskViewModel.factory(app))
     var mountsOpen by rememberSaveable { mutableStateOf(false) }
+    var newProjectOpen by rememberSaveable { mutableStateOf(false) }
     var sftpAddOpen by rememberSaveable { mutableStateOf(false) }
     var editingSftpMountId by rememberSaveable { mutableStateOf<String?>(null) }
+    val noticeController = LocalInfinityNoticeController.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val libraryMounts by remember(app) {
         app.externalFolderManager.observeMounts(ExternalMountPaths.LIBRARY_SCOPE)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -140,6 +152,7 @@ fun LibraryScreen(
         collections = remember(app) { DatabaseDocumentCollections(app.database) },
         onNavigateToSecondary = onNavigateToSecondary,
         onOpenSession = onOpenSession,
+        onNewProject = { newProjectOpen = true },
         onManageMounts = { mountsOpen = true },
         onAddRemoteMount = {
             editingSftpMountId = null
@@ -152,6 +165,56 @@ fun LibraryScreen(
         remoteTransfers = app.remoteTransferManager,
         remoteCacheStats = app.remotePreviewCache.stats,
     )
+    if (newProjectOpen) {
+        val twoPane = layout is LibraryLayout.TwoPane
+        val projectNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
+        var projectName by rememberSaveable { mutableStateOf("") }
+        InfinityConfirmDialog(
+            title = stringResource(R.string.explorer_action_new_project_title),
+            message = "",
+            confirmText = stringResource(R.string.explorer_action_new_project_confirm),
+            confirmEnabled = projectName.isNotBlank(),
+            onCancel = { newProjectOpen = false },
+            onConfirm = {
+                val raw = projectName.trim()
+                newProjectOpen = false
+                scope.launch {
+                    try {
+                        when (val created = app.workspaceDirectoryBrowser.createProject(raw)) {
+                            is CreateFolderResult.Created -> {
+                                val entity = app.workspaceDirectoryBrowser.registerProject(created.folder.name)
+                                noticeController?.show(
+                                    InfinityNoticeSeverity.SUCCESS,
+                                    context.getString(R.string.explorer_action_new_project_created, entity.displayName),
+                                )
+                                projectNavigator.openSection(LibraryPageKeys.browse(FileRef("workspace:${entity.id}", "/")))
+                            }
+                            is CreateFolderResult.Rejected -> {
+                                noticeController?.show(
+                                    InfinityNoticeSeverity.WARNING,
+                                    created.error.name,
+                                )
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: raw)
+                    }
+                }
+            },
+        ) {
+            InfinityTextField(
+                value = projectName,
+                onValueChange = { projectName = it },
+                label = { androidx.compose.material3.Text(stringResource(R.string.explorer_action_new_project_name)) },
+                placeholder = { androidx.compose.material3.Text(stringResource(R.string.explorer_action_new_project_hint)) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.forInput(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
     if (mountsOpen) LibraryMountsSheet(onDismiss = { mountsOpen = false })
     val editingMount = editingSftpMountId?.let { id -> libraryMounts.firstOrNull { it.id == id } }
     if (sftpAddOpen || editingMount != null) {
@@ -194,6 +257,7 @@ internal fun LibraryScreenContent(
     collections: LibraryDocumentCollections,
     onNavigateToSecondary: (String) -> Unit,
     onOpenSession: (String) -> Unit,
+    onNewProject: (() -> Unit)? = null,
     onManageMounts: () -> Unit,
     onAddRemoteMount: () -> Unit = {},
     onEditSftpMount: (String) -> Unit = {},
@@ -214,6 +278,9 @@ internal fun LibraryScreenContent(
             onRecord = { context.startActivity(recordingIntent(context)) },
             onImport = { importFiles.launch(arrayOf("*/*")) },
             onNote = { noteOpen = true },
+            onNewProject = onNewProject,
+            onManageDeviceStorage = onManageMounts,
+            onAddRemoteHost = onAddRemoteMount,
         )
     }
     // 外屏的“文件”中转页在两列里没有对应导航项；展开折叠屏时去掉它，左列才能高亮当前位置。

@@ -328,6 +328,15 @@ private fun FileListColumn(state: FileManagerUiState, actions: FileManagerUiActi
                     )
                 }
             }
+            val showTruthStrip = state.search == null && !inInspector && state.location != null
+            val lastTruthLocation = rememberLastNonNull(state.location.takeIf { showTruthStrip })
+            AnimatedVisibility(
+                visible = showTruthStrip,
+                enter = InfinityMotion.expandIn,
+                exit = InfinityMotion.shrinkOut,
+            ) {
+                lastTruthLocation?.let { SpaceTruthStrip(it) }
+            }
             AnimatedVisibility(
                 visible = showGitStrip,
                 enter = InfinityMotion.expandIn,

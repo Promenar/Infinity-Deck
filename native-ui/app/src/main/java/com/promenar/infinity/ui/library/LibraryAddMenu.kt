@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -31,20 +35,52 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forInput
 
 @Composable
-internal fun LibraryAddMenu(onRecord: () -> Unit, onImport: () -> Unit, onNote: () -> Unit) {
+internal fun LibraryAddMenu(
+    onRecord: () -> Unit,
+    onImport: () -> Unit,
+    onNote: () -> Unit,
+    onNewProject: (() -> Unit)? = null,
+    onManageDeviceStorage: (() -> Unit)? = null,
+    onAddRemoteHost: (() -> Unit)? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
+    val hasLocationActions = onNewProject != null || onManageDeviceStorage != null || onAddRemoteHost != null
     Box {
         InfinityTabHeaderCircleAction(
             icon = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.library_add_action),
+            contentDescription = stringResource(R.string.explorer_action_add_location),
             onClick = { expanded = true },
         )
         InfinityDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            minWidth = 196.dp,
+            minWidth = 212.dp,
             alignToAnchorEnd = true,
         ) {
+            if (hasLocationActions) {
+                onNewProject?.let { action ->
+                    InfinityMenuItem(
+                        text = { Text(stringResource(R.string.explorer_action_new_project)) },
+                        leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
+                        onClick = { expanded = false; action() },
+                    )
+                }
+                onManageDeviceStorage?.let { action ->
+                    InfinityMenuItem(
+                        text = { Text(stringResource(R.string.explorer_action_manage_device_storage)) },
+                        leadingIcon = { Icon(Icons.Rounded.Smartphone, contentDescription = null) },
+                        onClick = { expanded = false; action() },
+                    )
+                }
+                onAddRemoteHost?.let { action ->
+                    InfinityMenuItem(
+                        text = { Text(stringResource(R.string.explorer_action_add_remote_host)) },
+                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                        onClick = { expanded = false; action() },
+                    )
+                }
+                InfinityMenuDivider()
+            }
             InfinityMenuItem(
                 text = { Text(stringResource(R.string.recording_entry)) },
                 leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null) },

@@ -52,32 +52,52 @@ import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /**
- * 资料页位置三域归类结果：
- * - [knowledgeDocs]：域一「知识与记忆」中的「知识文档」（原存储空间，`kb`）；
- * - [localWorkspacesAndFiles]：域二「本机工作区与文件」（项目工作区、分支 worktree、会话文件与保留目录、Linux 主目录、本机挂载）；
- * - [remoteSftpMounts]：域三「远程存储（SFTP）」中的所有 SFTP 挂载点；
- * - [retainedSessionCount]：保留会话工作区数量，用于「会话文件」副标题提示。
+ * 资源管理器方案 A（Finder 语义范式）位置归类结果：
+ * - [knowledgeDocs]：本地空间首位「知识库」（`kb`）；
+ * - [projects]：本地空间「项目空间」（应用内项目、删除会话保留目录、分支 worktree）；
+ * - [sessions]：本地空间「会话空间」（`sessions` 汇总入口）；
+ * - [deviceStorage]：本地空间「本机存储」（手机共享目录与外部挂载）；
+ * - [linux]：环境与远程「Linux」（`linux:home` 入口，顶栏原生支持 `~ | /` 切换）；
+ * - [skills]：环境与远程「技能库」（`skills:user`）；
+ * - [remoteSftpMounts]：环境与远程「远程主机」（所有 SFTP 挂载点）。
  */
 internal data class CategorizedLibraryLocations(
     val knowledgeDocs: FileLocation?,
-    val localWorkspacesAndFiles: List<FileLocation>,
-    val remoteSftpMounts: List<FileLocation>,
+    val projects: List<FileLocation> = emptyList(),
+    val sessions: FileLocation? = null,
+    val deviceStorage: List<FileLocation> = emptyList(),
+    val linux: FileLocation? = null,
+    val skills: FileLocation? = null,
+    val remoteSftpMounts: List<FileLocation> = emptyList(),
     val retainedSessionCount: Int = 0,
-)
+) {
+    /** 本地空间有序列表（不含知识库）。 */
+    val localSpaceItems: List<FileLocation>
+        get() = projects + listOfNotNull(sessions) + deviceStorage
+
+    /** 环境与远程有序列表（Linux → 技能库 → 远程主机）。 */
+    val environmentAndRemoteItems: List<FileLocation>
+        get() = listOfNotNull(linux, skills) + remoteSftpMounts
+
+    /** 兼容属性：本地空间与环境条目汇总。 */
+    val localWorkspacesAndFiles: List<FileLocation>
+        get() = localSpaceItems + listOfNotNull(linux, skills)
+}
 
 /**
- * 按资料库三域认知模型对所有位置归类（已固定快捷入口由独立的 `pins` 列表承载）：
- * - 域一「知识与记忆」：`KNOWLEDGE_BASE`（`kb`）；
- * - 域二「本机工作区与文件」：按「共享存储/应用工作区/分支 worktree → 会话文件 → 保留的会话目录 → Linux 主目录 → 本机外部挂载」稳定排序；
- * - 域三「远程存储（SFTP）」：`SFTP_REMOTE`。
+ * 按方案 A（Finder 语义范式）对所有位置归类：
+ * - 本地空间：知识库 → 项目空间（应用项目 / 分支 worktree / 保留目录）→ 会话空间 → 本机存储（共享目录 / 外部挂载）；
+ * - 环境与远程：Linux（~ | /）→ 技能库 → 远程主机（SFTP）。
  */
 internal fun categorizeLibraryLocations(locations: List<FileLocation>): CategorizedLibraryLocations {
     var knowledgeDocs: FileLocation? = null
-    val workspaces = mutableListOf<FileLocation>()
-    val sessions = mutableListOf<FileLocation>()
+    val appProjects = mutableListOf<FileLocation>()
     val retained = mutableListOf<FileLocation>()
-    val linux = mutableListOf<FileLocation>()
-    val localMounts = mutableListOf<FileLocation>()
+    var sessions: FileLocation? = null
+    val sharedStorage = mutableListOf<FileLocation>()
+    val externalMounts = mutableListOf<FileLocation>()
+    var linux: FileLocation? = null
+    var skills: FileLocation? = null
     val remoteSftp = mutableListOf<FileLocation>()
 
     locations.forEach { location ->
@@ -86,22 +106,27 @@ internal fun categorizeLibraryLocations(locations: List<FileLocation>): Categori
                 if (location.kind == com.promenar.infinity.domain.files.FileLocationKind.KNOWLEDGE_BASE) {
                     knowledgeDocs = location
                 } else {
-                    sessions += location
+                    sessions = location
                 }
             }
-            FileLocationStorageKind.SHARED_STORAGE,
             FileLocationStorageKind.APP_PROJECT,
             FileLocationStorageKind.BRANCH_WORKTREE,
-            -> workspaces += location
+            -> appProjects += location
             FileLocationStorageKind.RETAINED_SESSION -> retained += location
-            FileLocationStorageKind.LINUX_HOME -> linux += location
-            FileLocationStorageKind.EXTERNAL_MOUNT, FileLocationStorageKind.USER_SKILLS -> localMounts += location
+            FileLocationStorageKind.SHARED_STORAGE -> sharedStorage += location
+            FileLocationStorageKind.EXTERNAL_MOUNT -> externalMounts += location
+            FileLocationStorageKind.LINUX_HOME -> if (linux == null) linux = location
+            FileLocationStorageKind.USER_SKILLS -> if (skills == null) skills = location
             FileLocationStorageKind.SFTP_REMOTE -> remoteSftp += location
         }
     }
     return CategorizedLibraryLocations(
         knowledgeDocs = knowledgeDocs,
-        localWorkspacesAndFiles = workspaces + sessions + retained + linux + localMounts,
+        projects = appProjects + retained,
+        sessions = sessions,
+        deviceStorage = sharedStorage + externalMounts,
+        linux = linux,
+        skills = skills,
         remoteSftpMounts = remoteSftp,
         retainedSessionCount = retained.size,
     )

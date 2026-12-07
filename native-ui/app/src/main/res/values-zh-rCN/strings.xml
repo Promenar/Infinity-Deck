@@ -152,7 +152,7 @@
     <!-- ============ Navigation ============ -->
     <string name="nav_tab_chat">对话</string>
     <string name="nav_tab_theater">剧场</string>
-    <string name="nav_tab_library">资料</string>
+    <string name="nav_tab_library">资源</string>
     <string name="nav_tab_settings">设置</string>
 
     <!-- ============ Welcome ============ -->

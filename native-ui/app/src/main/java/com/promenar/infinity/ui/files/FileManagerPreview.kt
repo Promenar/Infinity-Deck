@@ -309,6 +309,7 @@ private fun FilePreviewContent(
         item.knowledge?.let { PreviewKnowledgeStatusStrip(it) }
         PreviewActions(item, actions)
         PreviewBody(item, state, state.preview, state.previewLoading, actions) { actions.openWith(item) }
+        state.location?.let { loc -> DualLayerPathTruthCard(location = loc, relativePath = item.ref.path) }
         if (state.preview !is FilePreview.RemoteDetails) {
             PreviewInfoCard(item, state)
         }

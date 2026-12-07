@@ -23,10 +23,10 @@ class LibraryLocationManagementTest {
     private val writable = FileLocationCapabilities(writable = true, deletable = true, archive = true)
 
     @Test
-    fun `资料页位置按三域归类为知识文档本机工作区与文件及远程SFTP且Linux按安装状态显隐`() {
-        val kb = FileLocation("kb", FileLocationKind.KNOWLEDGE_BASE, "知识文档", writable, storageKind = FileLocationStorageKind.BUILTIN)
-        val sessions = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, "会话文件", writable, storageKind = FileLocationStorageKind.BUILTIN)
-        val linux = FileLocation("linux:home", FileLocationKind.LINUX_HOME, "Linux 主目录", writable, storageKind = FileLocationStorageKind.LINUX_HOME, displayPath = "/root")
+    fun `资料页位置按方案AFinder语义归类为知识库项目空间会话空间本机存储环境与远程`() {
+        val kb = FileLocation("kb", FileLocationKind.KNOWLEDGE_BASE, "知识库", writable, storageKind = FileLocationStorageKind.BUILTIN)
+        val sessions = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, "会话空间", writable, storageKind = FileLocationStorageKind.BUILTIN)
+        val linux = FileLocation("linux:home", FileLocationKind.LINUX_HOME, "Linux", writable, storageKind = FileLocationStorageKind.LINUX_HOME, displayPath = "/root")
         val retained = FileLocation("workspace:w1", FileLocationKind.PROJECT, "执行测试文件操作", writable, storageKind = FileLocationStorageKind.RETAINED_SESSION, workspaceId = "w1")
         val branch = FileLocation("workspace:branch:s1", FileLocationKind.BRANCH_WORKTREE, "分支", writable, storageKind = FileLocationStorageKind.BRANCH_WORKTREE)
         val shared = FileLocation("workspace:w2", FileLocationKind.PROJECT, "Personal-Archive", writable, storageKind = FileLocationStorageKind.SHARED_STORAGE, workspaceId = "w2")
@@ -41,42 +41,43 @@ class LibraryLocationManagementTest {
             remoteHostAlias = "fnos",
             remoteRootPath = "/vol1/1000/Codex-Assets",
         )
+        val skills = FileLocation("skills:user", FileLocationKind.USER_SKILLS, "技能库", writable.copy(writable = false))
 
-        val skills = FileLocation("skills:user", FileLocationKind.USER_SKILLS, "用户技能", writable.copy(writable = false))
         val withLinux = categorizeLibraryLocations(listOf(kb, sessions, retained, branch, shared, linux, ext, sftp, skills))
         assertThat(withLinux.knowledgeDocs?.id).isEqualTo("kb")
-        assertThat(withLinux.localWorkspacesAndFiles.map { it.id }).containsExactly(
-            "workspace:branch:s1",
-            "workspace:w2",
-            "sessions",
-            "workspace:w1",
-            "linux:home",
-            "external:m1",
-            "skills:user",
-        ).inOrder()
+        assertThat(withLinux.projects.map { it.id }).containsExactly("workspace:branch:s1", "workspace:w1").inOrder()
+        assertThat(withLinux.sessions?.id).isEqualTo("sessions")
+        assertThat(withLinux.deviceStorage.map { it.id }).containsExactly("workspace:w2", "external:m1").inOrder()
+        assertThat(withLinux.linux?.id).isEqualTo("linux:home")
+        assertThat(withLinux.skills?.id).isEqualTo("skills:user")
         assertThat(withLinux.retainedSessionCount).isEqualTo(1)
         assertThat(withLinux.remoteSftpMounts.map { it.id }).containsExactly("external:sftp1")
 
         val withoutLinux = categorizeLibraryLocations(listOf(kb, sessions, shared))
         assertThat(withoutLinux.knowledgeDocs?.id).isEqualTo("kb")
-        assertThat(withoutLinux.localWorkspacesAndFiles.map { it.id }).containsExactly("workspace:w2", "sessions").inOrder()
+        assertThat(withoutLinux.projects).isEmpty()
+        assertThat(withoutLinux.sessions?.id).isEqualTo("sessions")
+        assertThat(withoutLinux.deviceStorage.map { it.id }).containsExactly("workspace:w2")
+        assertThat(withoutLinux.linux).isNull()
+        assertThat(withoutLinux.skills).isNull()
         assertThat(withoutLinux.retainedSessionCount).isEqualTo(0)
         assertThat(withoutLinux.remoteSftpMounts).isEmpty()
     }
 
     @Test
-    fun `一级位置根目录不重复显示固定按钮，仅子目录具体会话目录与旧固定项显示`() {
+    fun `支持固定任意非汇总位置的根目录与子目录并屏蔽会话汇总根`() {
         val wsRoot = FileLocation("workspace:w1", FileLocationKind.PROJECT, "执行测试文件操作", writable, storageKind = FileLocationStorageKind.RETAINED_SESSION, workspaceId = "w1")
         val sessionRoot = FileLocation("session:s1", FileLocationKind.SESSION_WORKSPACE, "对话1", writable, sessionId = "s1")
+        val sessionsAggregate = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, "会话空间", writable)
 
-        // 工作区根目录且未固定：隐藏固定按钮
-        assertThat(shouldShowPinAction(true, FileManagerUiState(location = wsRoot, path = "/", pinned = false))).isFalse()
-        // 历史遗留已固定根目录：允许取消固定
+        // 工作区根目录与子目录均可固定
+        assertThat(shouldShowPinAction(true, FileManagerUiState(location = wsRoot, path = "/", pinned = false))).isTrue()
         assertThat(shouldShowPinAction(true, FileManagerUiState(location = wsRoot, path = "/", pinned = true))).isTrue()
-        // 工作区子目录：允许固定为快捷入口
         assertThat(shouldShowPinAction(true, FileManagerUiState(location = wsRoot, path = "/docs", pinned = false))).isTrue()
-        // 会话工作区下的具体会话根目录：允许固定
+        // 具体会话根目录允许固定；会话汇总根不允许新固定，已固定允许取消
         assertThat(shouldShowPinAction(true, FileManagerUiState(location = sessionRoot, path = "/", pinned = false))).isTrue()
+        assertThat(shouldShowPinAction(true, FileManagerUiState(location = sessionsAggregate, path = "/", pinned = false))).isFalse()
+        assertThat(shouldShowPinAction(true, FileManagerUiState(location = sessionsAggregate, path = "/", pinned = true))).isTrue()
         // 非资料页宿主（showPin=false）：永不显示
         assertThat(shouldShowPinAction(false, FileManagerUiState(location = wsRoot, path = "/docs", pinned = false))).isFalse()
     }

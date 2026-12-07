@@ -56,7 +56,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Hub
+import com.promenar.infinity.data.model.Session
+import com.promenar.infinity.ui.files.LINUX_ROOT_LOCATION_ID
 import androidx.compose.ui.res.stringResource
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.files.FileHostAction
@@ -229,6 +232,48 @@ internal fun LibraryBrowsePage(ref: FileRef, host: LibraryPageHost, leading: Lib
         }
     }
 
+    val startChatLabel = stringResource(R.string.explorer_action_start_chat)
+    val startChatFailedNotice = stringResource(R.string.explorer_action_start_chat_failed)
+    val startChatActions = buildList {
+        val wsId = currentLocation?.workspaceId
+        if (currentLocation != null && currentLocation.capabilities.supportsStartSession && wsId != null) {
+            add(
+                FileFolderAction("library-start-chat", Icons.Rounded.Forum, startChatLabel) { _, _ ->
+                    scope.launch {
+                        try {
+                            val created = withContext(Dispatchers.IO) {
+                                val agent = app.database.agentDao().getAll()
+                                    .firstOrNull { it.id != "__system__" }
+                                    ?: return@withContext null
+                                val sessionId = UUID.randomUUID().toString()
+                                val session = Session(
+                                    id = sessionId,
+                                    agentId = agent.id,
+                                    title = currentLocation.title,
+                                    workspaceId = wsId,
+                                )
+                                app.sessionRepository.create(session)
+                                sessionId
+                            }
+                            if (created != null) {
+                                noticeController?.show(
+                                    InfinityNoticeSeverity.SUCCESS,
+                                    context.getString(R.string.explorer_action_start_chat_created, currentLocation.title),
+                                )
+                                host.onOpenSession(created)
+                            } else {
+                                noticeController?.show(InfinityNoticeSeverity.ERROR, startChatFailedNotice)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            noticeController?.show(InfinityNoticeSeverity.ERROR, error.message ?: startChatFailedNotice)
+                        }
+                    }
+                },
+            )
+        }
+    }
     val rootManagementActions = buildList {
         if (atLocationRoot && currentLocation != null && locationActions != null) {
             val wsId = currentLocation.workspaceId
@@ -265,6 +310,7 @@ internal fun LibraryBrowsePage(ref: FileRef, host: LibraryPageHost, leading: Lib
             host = FileManagerHostSpec(
                 leading = leading.toFileManagerLeading(),
                 showPin = true,
+                allowLocationSwitch = leading is LibraryLeading.Back,
                 folderBadge = current?.summary?.let { summary ->
                     FileHeaderBadge(
                         text = "${summary.extracted}/${summary.total}",
@@ -314,6 +360,7 @@ internal fun LibraryBrowsePage(ref: FileRef, host: LibraryPageHost, leading: Lib
                             },
                         )
                     }
+                    addAll(startChatActions)
                     addAll(sftpFolderActions)
                     addAll(rootManagementActions)
                 },
@@ -347,9 +394,17 @@ internal fun LibraryBrowsePage(ref: FileRef, host: LibraryPageHost, leading: Lib
                     FileHostAction(
                         id = "library-linux-edit", icon = Icons.Rounded.Edit, label = linuxEditLabel,
                         appliesTo = setOf(FileHostActionScope.FILE), headerAction = true,
-                        visibleFor = { items -> items.singleOrNull()?.ref?.locationId == LINUX_HOME_LOCATION_ID },
+                        visibleFor = { items ->
+                            val item = items.singleOrNull() ?: return@FileHostAction false
+                            item.ref.locationId == LINUX_HOME_LOCATION_ID ||
+                                (item.ref.locationId == LINUX_ROOT_LOCATION_ID && item.ref.path.startsWith("/root/"))
+                        },
                         onInvoke = { items ->
-                            items.singleOrNull()?.let { host.onNavigateToSecondary(NavDestinations.linuxFile(linuxAbsolutePath(it.ref.path))) }
+                            items.singleOrNull()?.let { item ->
+                                val targetPath = if (item.ref.locationId == LINUX_ROOT_LOCATION_ID) item.ref.path
+                                else linuxAbsolutePath(item.ref.path)
+                                host.onNavigateToSecondary(NavDestinations.linuxFile(targetPath))
+                            }
                         },
                     ),
                     FileHostAction(

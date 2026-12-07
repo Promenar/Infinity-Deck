@@ -235,6 +235,14 @@ private fun FileBrowseBar(state: FileManagerUiState, actions: FileManagerUiActio
             )
             // 仅在外屏无额外宿主页头按钮且标签可点（如知识图谱短计数）时放横向短胶囊；其余收进标题下信息行，防止窄屏挤压重叠。
             host.folderBadge?.takeUnless { badgeInMeta }?.let { HostBadge(it) }
+            val currentLoc = state.location
+            if (currentLoc?.capabilities?.supportsRootToggle == true) {
+                LinuxRootToggleControl(
+                    locationId = currentLoc.id,
+                    onSelectLocation = { target -> actions.controller.openLocation(target, "/") },
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
             host.headerActions?.invoke(this)
             InfinityIconButton(
                 icon = Icons.Rounded.Search,
@@ -820,13 +828,13 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
     }
 }
 
-/** 一级位置根目录（非 session:*）本身已是导航入口，仅在已固定（清理旧数据）或处于子目录/具体会话目录时显示固定菜单项。 */
+/** 支持固定任意合法位置的根目录与子目录（排除「会话空间」汇总根，但保留已有旧固定用于取消固定）。 */
 internal fun shouldShowPinAction(hostShowPin: Boolean, state: FileManagerUiState): Boolean {
     if (!hostShowPin) return false
     if (state.pinned) return true
     val locationId = state.location?.id ?: return false
     val isRoot = state.path.trimEnd('/').isEmpty()
-    return !isRoot || locationId.startsWith("session:")
+    return !isRoot || locationId != SESSIONS_LOCATION_ID
 }
 
 @Composable

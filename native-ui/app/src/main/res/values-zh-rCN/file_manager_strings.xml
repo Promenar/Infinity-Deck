@@ -1,5 +1,5 @@
 <resources>
-    <string name="file_manager_location_library">知识文档</string>
-    <string name="file_manager_location_sessions">会话文件</string>
-    <string name="file_manager_location_linux">Linux 主目录</string>
+    <string name="file_manager_location_library">知识库</string>
+    <string name="file_manager_location_sessions">会话空间</string>
+    <string name="file_manager_location_linux">Linux</string>
 </resources>
