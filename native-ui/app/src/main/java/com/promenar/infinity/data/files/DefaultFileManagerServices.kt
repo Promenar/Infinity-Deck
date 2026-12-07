@@ -8,6 +8,7 @@ import com.promenar.infinity.data.storage.RemotePreviewCache
 import com.promenar.infinity.data.workspace.LinuxHomeAvailability
 import com.promenar.infinity.domain.storage.ExternalMount
 import com.promenar.infinity.data.workspace.LinuxHomeWorkspaceSource
+import com.promenar.infinity.domain.files.ExplorerSearch
 import com.promenar.infinity.domain.files.FileLocationsSource
 import com.promenar.infinity.domain.files.FileManagerServices
 import com.promenar.infinity.domain.files.FileOperations
@@ -19,11 +20,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** 三个服务可独立注入，生产环境通过 create 组合现有应用服务。 */
+/** 文件服务可独立注入，生产环境通过 create 组合现有应用服务。 */
 class DefaultFileManagerServices(
     override val locations: FileLocationsSource,
     override val operations: FileOperations,
     override val pins: PinnedFolderStore,
+    override val explorerSearch: ExplorerSearch? = null,
 ) : FileManagerServices {
     companion object {
         fun create(app: InfinityApplication, isSessionBusy: suspend (String) -> Boolean): DefaultFileManagerServices =
@@ -61,7 +63,7 @@ class DefaultFileManagerServices(
                 cachedWorkspaceGitStatus = { workspaceGit.cachedStatus(it) },
                 titles = LocationTitles(app.getString(R.string.file_manager_location_library),
                     app.getString(R.string.file_manager_location_sessions), app.getString(R.string.file_manager_location_linux),
-                    app.getString(R.string.sheet_tool_user_skills)),
+                    app.getString(R.string.explorer_nav_skills)),
                 agentWorkspaceIds = app.database.agentDao().observeAll().map { agents -> agents.mapNotNull { it.defaultWorkspaceId } },
                 resolveSessionDirectory = app::sessionPrivateDirectoryForDisplay,
                 userSkillsPath = { app.userSkillsResourceRoot().path },
@@ -98,7 +100,7 @@ class DefaultFileManagerServices(
                 PreferencesPinPersistence(app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)),
                 locations.observePinnableLocationIds(),
             )
-            return DefaultFileManagerServices(locations, operations, pins)
+            return DefaultFileManagerServices(locations, operations, pins, DefaultExplorerSearch(operations))
         }
     }
 }
