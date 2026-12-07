@@ -6,12 +6,15 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -75,14 +78,21 @@ internal fun rememberSpaceTraitBadges(location: FileLocation): List<SpaceTraitBa
         FileLocationStorageKind.USER_SKILLS -> SpaceTraitBadge(stringResource(R.string.explorer_trait_readonly_guard), TraitChipTone.WARNING)
         FileLocationStorageKind.BUILTIN -> null
     }
-    val backupChip = when (traits?.backupDomain) {
-        ResourceBackupDomain.KNOWLEDGE -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_knowledge), TraitChipTone.POSITIVE)
-        ResourceBackupDomain.CORE -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
-        ResourceBackupDomain.WORKSPACE_FILES,
-        ResourceBackupDomain.SESSIONS,
-        -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_session), TraitChipTone.POSITIVE)
-        ResourceBackupDomain.SECRETS -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
-        null -> if (traits != null) SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_none), TraitChipTone.WARNING) else null
+    val backupChip = when {
+        location.storageKind == FileLocationStorageKind.APP_PROJECT ||
+            location.storageKind == FileLocationStorageKind.RETAINED_SESSION ->
+            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_none), TraitChipTone.WARNING)
+        traits?.backupDomain == ResourceBackupDomain.KNOWLEDGE ->
+            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_knowledge), TraitChipTone.POSITIVE)
+        traits?.backupDomain == ResourceBackupDomain.CORE ->
+            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
+        traits?.backupDomain == ResourceBackupDomain.WORKSPACE_FILES ||
+            traits?.backupDomain == ResourceBackupDomain.SESSIONS ->
+            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_session), TraitChipTone.POSITIVE)
+        traits?.backupDomain == ResourceBackupDomain.SECRETS ->
+            SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_core), TraitChipTone.POSITIVE)
+        traits != null -> SpaceTraitBadge(stringResource(R.string.explorer_trait_backup_none), TraitChipTone.WARNING)
+        else -> null
     }
     val indexChip = when (traits?.aiIndexPolicy) {
         AiIndexPolicy.KNOWLEDGE_MANAGED -> SpaceTraitBadge(stringResource(R.string.explorer_trait_index_knowledge), TraitChipTone.ACCENT)
@@ -164,24 +174,51 @@ internal fun LinuxRootToggleControl(
     onSelectLocation: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val homeShort = stringResource(R.string.explorer_linux_root_home_short)
     val rootShort = stringResource(R.string.explorer_linux_root_system_short)
     val cd = stringResource(R.string.explorer_linux_root_switch_cd)
     val selected = if (locationId == LINUX_ROOT_LOCATION_ID) LINUX_ROOT_LOCATION_ID else "linux:home"
-    InfinitySegmentedControl(
-        segments = remember(homeShort, rootShort) {
-            listOf(
-                InfinitySegment("linux:home", homeShort),
-                InfinitySegment(LINUX_ROOT_LOCATION_ID, rootShort),
-            )
-        },
-        selected = selected,
-        onSelect = { target -> if (target != selected) onSelectLocation(target) },
-        compact = true,
+    val pillShape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = pillShape,
+        color = scheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = modifier
             .semantics { contentDescription = cd }
             .testTag("fm_linux_root_toggle"),
-    )
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("linux:home" to homeShort, LINUX_ROOT_LOCATION_ID to rootShort).forEach { (id, label) ->
+                val active = id == selected
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = 32.dp)
+                        .heightIn(min = 30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) scheme.primaryContainer else scheme.surfaceContainerHigh)
+                        .clickable { if (!active) onSelectLocation(id) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = InfinityMonospace,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
 }
 
 internal fun formatItemLogicalUri(location: FileLocation, relativePath: String): String? {

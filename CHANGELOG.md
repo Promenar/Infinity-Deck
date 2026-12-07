@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.100.1-beta] - 2026-12-07
+
+- **统一资源管理器实机视觉细节修复（[LibraryNav.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryNav.kt)、[ResourceExplorerTraitsUi.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/files/ResourceExplorerTraitsUi.kt)）**：
+  - 移除展开内屏左侧栏「Linux」条目尾部误用的红色默认 `Badge("~|/")`（副标题已标明 `Alpine 容器 · ~ | /`），消除误报错视觉干扰。
+  - 移除收起态 `72dp` `LibraryStrip` 顶部与右侧页头重复的 `≡` 恢复侧栏图标钮及重复语义节点，确保仅保留右侧单入口。
+  - 修正应用项目目录与已保留会话目录在 `SpaceTruthStrip` 中的备份属性胶囊为琥珀警示态「不入应用备份」，与删除会话弹窗及 `workspaces.md` 真实备份边界完全一致。
+  - 将 Linux 页头 `~ | /` 原地根切换器升级为独立等宽加粗扁平胶囊（单键最小宽度 `32dp`），解决单字符 `~` 在紧凑分段控件中过窄难辨认的问题，并同步更新 2 张关联截图基线。
+
 ## [0.100.0-beta] - 2026-12-07
 
 - **统一资源管理器（底栏「资源」）与双层地址空间架构 · Room v41 统一资源登记 · 全空间并发流式搜索（Waves 1–3）**：

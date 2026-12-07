@@ -283,9 +283,6 @@ internal fun rememberLibraryNavGroups(host: LibraryPageHost): List<LibraryNavGro
     val linuxAndSkillsEntries = listOfNotNull(categorized.linux, categorized.skills).map { loc ->
         val base = toEntry(loc)
         when (loc.storageKind) {
-            FileLocationStorageKind.LINUX_HOME -> base.copy(
-                badge = "${stringResource(R.string.explorer_linux_root_home_short)}|${stringResource(R.string.explorer_linux_root_system_short)}",
-            )
             FileLocationStorageKind.USER_SKILLS -> base.copy(
                 title = stringResource(R.string.explorer_nav_skills),
             )
@@ -634,19 +631,6 @@ internal fun LibraryStrip(host: LibraryPageHost) {
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall),
     ) {
         Spacer(Modifier.size(InfinitySpacing.Small))
-        InfinityIconButton(
-            icon = Icons.Rounded.Menu,
-            contentDescription = stringResource(R.string.explorer_action_restore_sidebar),
-            onClick = { host.navigator.toggleExpanded() },
-            variant = InfinityIconButtonVariant.Surface,
-            size = InfinityIconButtonSize.Standard,
-            modifier = Modifier.testTag(LibraryTags.EXPAND),
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        )
         stripEntries.forEach { entry ->
             val isSelected = entry.key == selected
             Box(
