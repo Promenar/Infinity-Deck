@@ -710,6 +710,69 @@ class DefaultFileManagerController(
         }
     }
 
+    override suspend fun saveTextFile(item: FileItem, content: String, expectedSha256: String): FileItem {
+        val saved = withContext(io) {
+            requireAllowed(item.ref)
+            operations.saveTextFile(item.ref, content, expectedSha256)
+        }
+        synchronized(this@DefaultFileManagerController) {
+            val current = state.value
+            if (current.previewItem?.ref == item.ref) {
+                showPreview(saved)
+            }
+            currentRef(current)?.takeIf { it.locationId == saved.ref.locationId }?.let { load(it, silent = true) }
+        }
+        return saved
+    }
+
+    override suspend fun reloadTextPreview(item: FileItem): Pair<String, String>? {
+        val loaded = withContext(io) {
+            requireAllowed(item.ref)
+            operations.preview(item.ref)
+        }
+        val text = loaded as? FilePreview.Text ?: return null
+        val sha = text.sha256 ?: return null
+        if (text.truncated) return null
+        return text.content to sha
+    }
+
+    @Synchronized
+    override fun archiveToKnowledge(items: List<FileItem>) {
+        val parent = currentRef(state.value) ?: return
+        val refs = selected(items)
+        if (refs.isEmpty()) return
+        write(FileManagerNotice.Kind.ARCHIVE_KB, refs.size, parent, protectedRefs = listOf(parent) + refs) {
+            operations.archiveToKnowledge(refs)
+        }
+    }
+
+    @Synchronized
+    override fun archiveCurrentFolderToKnowledge() {
+        val current = currentRef(state.value) ?: return
+        if (current.locationId == "kb" || current.locationId == SESSIONS_ID) return
+        write(FileManagerNotice.Kind.ARCHIVE_KB, 1, current, protectedRefs = listOf(current)) {
+            operations.archiveToKnowledge(listOf(current))
+        }
+    }
+
+    @Synchronized
+    override fun openRootTransferPicker(mode: FileTransferMode) {
+        val current = state.value
+        val location = current.location ?: return
+        if (location.id == SESSIONS_ID || location.id == "kb") return
+        val source = FileRef(location.id, "/")
+        if (!ensureAllowed(listOf(source), mode.noticeKind(), 1)) return
+        val targetLoc = current.locations.firstOrNull { it.id != location.id && it.capabilities.writable && !it.accessLost }
+            ?: current.locations.firstOrNull { it.capabilities.writable && !it.accessLost }
+            ?: location
+        cancelPickerJobs()
+        pickerSessionLocation = null
+        mutableState.update {
+            it.copy(targetPicker = FileTargetPickerState(mode, listOf(source), targetLoc.id, "/", pickerCrumbs(targetLoc, "/"), emptyList(), true, targetLoc))
+        }
+        loadPicker(targetLoc.id, "/")
+    }
+
     @Synchronized
     override fun openTargetPicker(mode: FileTransferMode, items: List<FileItem>) {
         val current = state.value
@@ -888,6 +951,9 @@ class DefaultFileManagerController(
             if (picker.mode == FileTransferMode.MOVE && outcome.succeeded.isNotEmpty()) {
                 val preview = state.value.previewItem?.ref
                 if (preview != null && picker.sources.any { it.containsPath(preview) }) closePreview()
+                if (picker.sources.any { it.path == "/" && it.locationId == origin.locationId }) {
+                    openLocation(target.locationId, target.path)
+                }
             }
         }) {
             if (picker.mode == FileTransferMode.COPY) operations.copy(picker.sources, target)

@@ -2,7 +2,11 @@ package com.promenar.infinity.ui.files
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -10,12 +14,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clipToBounds
+import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.hierarchicalTransition
+import com.promenar.infinity.ui.theme.onSelectionIndicator
+import com.promenar.infinity.ui.theme.selectionIndicator
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -129,23 +135,43 @@ internal fun FileTargetPickerContent(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(InfinitySpacing.Small))
-        // 只列可作为目标的位置；会话工作区本身只读，但可以进入其中的会话作为目标。
+        // 只列可作为目标的位置，按方案 A 分组为「本地空间」与「环境与远程」，取代平铺横向条。
         val targets = locations.filter { it.capabilities.writable || it.id == SESSIONS_LOCATION_ID || it.id == selectedId }
         if (targets.size > 1) {
-            InfinitySegmentedControl(
-                segments = targets.map { location ->
-                    InfinitySegment(
-                        value = location.id,
-                        label = location.title,
-                        tag = UiTags.fmTargetLocation(location.id),
-                        leading = { Icon(locationKindIcon(location.kind), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            val localTargets = targets.filter {
+                it.storageKind !in setOf(
+                    FileLocationStorageKind.LINUX_HOME,
+                    FileLocationStorageKind.USER_SKILLS,
+                    FileLocationStorageKind.SFTP_REMOTE,
+                )
+            }
+            val envTargets = targets.filter {
+                it.storageKind in setOf(
+                    FileLocationStorageKind.LINUX_HOME,
+                    FileLocationStorageKind.USER_SKILLS,
+                    FileLocationStorageKind.SFTP_REMOTE,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (localTargets.isNotEmpty()) {
+                    TargetLocationGroupStrip(
+                        label = stringResource(R.string.explorer_group_local_spaces),
+                        locations = localTargets,
+                        selectedId = selectedId,
+                        onSelect = { id -> if (id != picker.locationId) onLocation(id) },
                     )
-                },
-                selected = selectedId,
-                onSelect = { id -> if (id != picker.locationId) onLocation(id) },
-                compact = true,
-            )
+                }
+                if (envTargets.isNotEmpty()) {
+                    TargetLocationGroupStrip(
+                        label = stringResource(R.string.explorer_group_env_remote),
+                        locations = envTargets,
+                        selectedId = selectedId,
+                        onSelect = { id -> if (id != picker.locationId) onLocation(id) },
+                    )
+                }
+            }
         }
+        targetLocation?.let { loc -> SpaceTruthStrip(loc, modifier = Modifier.padding(top = 4.dp)) }
         FileBreadcrumbs(
             crumbs = withRootCrumb(picker.crumbs, targetLocation?.title.orEmpty(), picker.path),
             onGo = go,
@@ -219,6 +245,63 @@ internal fun FileTargetPickerContent(
                 tone = InfinityPillTone.PRIMARY,
                 modifier = Modifier.testTag(UiTags.FM_TARGET_CONFIRM),
             )
+        }
+    }
+}
+
+@Composable
+private fun TargetLocationGroupStrip(
+    label: String,
+    locations: List<FileLocation>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        InfinityTagScrollRow(spacing = 6.dp) {
+            locations.forEach { location ->
+                val active = location.id == selectedId
+                val container = if (active) scheme.selectionIndicator(scheme.surfaceContainer) else scheme.surfaceContainer
+                val content = if (active) scheme.onSelectionIndicator else scheme.onSurface
+                Surface(
+                    onClick = { onSelect(location.id) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = container,
+                    border = BorderStroke(
+                        width = if (active) 1.dp else 0.5.dp,
+                        color = if (active) scheme.primary else scheme.outlineVariant.copy(alpha = 0.55f),
+                    ),
+                    modifier = Modifier.testTag(UiTags.fmTargetLocation(location.id)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            locationKindIcon(location.kind),
+                            contentDescription = null,
+                            tint = if (active) scheme.onSelectionIndicator else scheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = location.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = content,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

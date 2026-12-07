@@ -50,7 +50,7 @@ sealed interface FileManagerNotice {
     data class Done(val kind: Kind, val count: Int, val target: String? = null) : FileManagerNotice
     data class Failed(val kind: Kind, val code: FileOpCode, val failedCount: Int, val total: Int) : FileManagerNotice
 
-    enum class Kind { CREATE, RENAME, COPY, MOVE, DELETE, COMPRESS, EXTRACT, IMPORT, PIN }
+    enum class Kind { CREATE, RENAME, COPY, MOVE, DELETE, COMPRESS, EXTRACT, IMPORT, PIN, ARCHIVE_KB }
 }
 
 data class FileManagerUiState(
@@ -129,9 +129,15 @@ interface FileManagerController {
     fun extract(item: FileItem)
     fun importUris(uris: List<String>)
     fun importText(text: String, name: String)
+    suspend fun saveTextFile(item: FileItem, content: String, expectedSha256: String): FileItem =
+        throw com.promenar.infinity.domain.files.FileOpException(FileOpCode.UNSUPPORTED)
+    suspend fun reloadTextPreview(item: FileItem): Pair<String, String>? = null
+    fun archiveToKnowledge(items: List<FileItem> = emptyList()) {}
+    fun archiveCurrentFolderToKnowledge() {}
 
     // 复制到 / 移动到
     fun openTargetPicker(mode: FileTransferMode, items: List<FileItem> = emptyList())
+    fun openRootTransferPicker(mode: FileTransferMode) {}
     fun pickerOpenLocation(locationId: String)
     fun pickerGoTo(path: String)
     /** 进入目标选择器列出的子文件夹；会话工作区汇总根里的条目会切到对应会话。 */

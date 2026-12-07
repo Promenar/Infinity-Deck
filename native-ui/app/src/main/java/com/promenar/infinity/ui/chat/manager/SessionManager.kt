@@ -9,6 +9,7 @@ import com.promenar.infinity.data.model.SessionOptions
 import com.promenar.infinity.data.repository.ISessionRepository
 import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.domain.model.ExecutionModeCodec
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.usecase.withResolvedContextTurns
 import com.promenar.infinity.ui.chat.ChatStore
 
@@ -16,19 +17,20 @@ class SessionManager(
     private val store: ChatStore,
     private val sessionRepository: ISessionRepository,
     private val coordinatedDelete: (suspend (String, Boolean) -> SessionDeletionResult)? = null,
+    private val coordinatedRetentionDelete: (suspend (String, SessionFileRetentionMode) -> SessionDeletionResult)? = null,
     private val timedGrants: com.promenar.infinity.data.approval.TimedApprovalGrantStore? = null,
 ) {
     constructor(
         store: ChatStore,
         sessionRepository: ISessionRepository,
         coordinatedDelete: suspend (String, Boolean) -> SessionDeletionResult,
-    ) : this(store, sessionRepository, coordinatedDelete, null)
+    ) : this(store, sessionRepository, coordinatedDelete, null, null)
 
     constructor(
         store: ChatStore,
         sessionRepository: ISessionRepository,
         coordinatedDelete: (suspend (String) -> SessionDeletionResult)?,
-    ) : this(store, sessionRepository, adaptDelete(coordinatedDelete))
+    ) : this(store, sessionRepository, adaptDelete(coordinatedDelete), null, null)
 
     companion object {
         private fun adaptDelete(delete: (suspend (String) -> SessionDeletionResult)?):
@@ -112,12 +114,17 @@ class SessionManager(
             }
         }
 
-    suspend fun deleteSession(id: String, keepFiles: Boolean = false): SessionDeletionResult {
-        val result = coordinatedDelete?.invoke(id, keepFiles) ?: run {
-            check(!keepFiles) { "保留会话文件需要删除协调器" }
-            sessionRepository.delete(id)
-            SessionDeletionResult.Deleted
-        }
+    suspend fun deleteSession(id: String, keepFiles: Boolean = false): SessionDeletionResult =
+        deleteSession(id, if (keepFiles) SessionFileRetentionMode.PROMOTE_TO_PROJECT else SessionFileRetentionMode.DELETE)
+
+    suspend fun deleteSession(id: String, retentionMode: SessionFileRetentionMode): SessionDeletionResult {
+        val result = coordinatedRetentionDelete?.invoke(id, retentionMode)
+            ?: coordinatedDelete?.invoke(id, retentionMode != SessionFileRetentionMode.DELETE)
+            ?: run {
+                check(retentionMode == SessionFileRetentionMode.DELETE) { "保留会话文件需要删除协调器" }
+                sessionRepository.delete(id)
+                SessionDeletionResult.Deleted
+            }
         when (result) {
             SessionDeletionResult.Deleted,
             SessionDeletionResult.AlreadyDeleted -> Unit

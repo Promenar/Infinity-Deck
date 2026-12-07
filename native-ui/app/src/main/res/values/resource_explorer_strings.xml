@@ -59,4 +59,30 @@
     <string name="explorer_path_linux_exec">Linux path</string>
     <string name="explorer_path_copy">Copy path</string>
     <string name="explorer_path_copied">Path copied</string>
+
+    <string name="explorer_action_edit_text">Edit text</string>
+    <string name="explorer_editor_save">Save</string>
+    <string name="explorer_editor_saving">Saving…</string>
+    <string name="explorer_editor_saved">Changes saved</string>
+    <string name="explorer_editor_conflict">File was modified elsewhere. Reload before saving.</string>
+    <string name="explorer_editor_reload">Reload</string>
+    <string name="explorer_editor_discard_title">Discard unsaved changes?</string>
+    <string name="explorer_editor_discard_msg">Your edits have not been saved and will be lost.</string>
+    <string name="explorer_editor_discard_confirm">Discard</string>
+    <string name="explorer_editor_unsaved">Unsaved</string>
+
+    <string name="explorer_action_archive_kb">Archive to Knowledge</string>
+    <string name="explorer_kind_archive_kb">Archive to Knowledge</string>
+    <string name="explorer_notice_archive_kb_done">Archived %1$d item(s) to Knowledge and queued indexing</string>
+    <string name="explorer_action_copy_root">Copy entire space</string>
+    <string name="explorer_action_move_root">Move entire space</string>
+
+    <string name="delete_session_option_archive_kb_title">Archive to Knowledge</string>
+    <string name="delete_session_option_archive_kb_desc">Auto-backed up · AI searchable · Kept permanently</string>
+    <string name="delete_session_option_promote_project_title">Promote to Project</string>
+    <string name="delete_session_option_promote_project_desc">Keeps folder layout · Start new chats · Excluded from backup</string>
+    <string name="delete_session_option_drop_title">Delete files too</string>
+    <string name="delete_session_option_drop_desc">Permanently erase this session\'s private files</string>
+    <string name="delete_session_archived_kb">Session files archived to Knowledge: %1$s</string>
+    <string name="delete_session_promoted_project">Session files promoted to Project: %1$s</string>
 </resources>

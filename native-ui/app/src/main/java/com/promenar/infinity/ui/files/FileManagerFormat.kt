@@ -308,6 +308,7 @@ private fun noticeKindLabel(kind: FileManagerNotice.Kind): Int = when (kind) {
     FileManagerNotice.Kind.EXTRACT -> R.string.fm_kind_extract
     FileManagerNotice.Kind.IMPORT -> R.string.fm_kind_import
     FileManagerNotice.Kind.PIN -> R.string.fm_kind_pin
+    FileManagerNotice.Kind.ARCHIVE_KB -> R.string.explorer_kind_archive_kb
 }
 
 /** 操作结果的 Snackbar 文案。 */
@@ -345,6 +346,7 @@ private fun doneText(resources: Resources, notice: FileManagerNotice.Done): Stri
         FileManagerNotice.Kind.EXTRACT -> resources.getString(R.string.fm_notice_extracted)
         FileManagerNotice.Kind.IMPORT -> resources.getQuantityString(R.plurals.fm_notice_imported, n, n)
         FileManagerNotice.Kind.PIN -> resources.getString(R.string.fm_notice_pinned)
+        FileManagerNotice.Kind.ARCHIVE_KB -> resources.getString(R.string.explorer_notice_archive_kb_done, n)
     }
 }
 

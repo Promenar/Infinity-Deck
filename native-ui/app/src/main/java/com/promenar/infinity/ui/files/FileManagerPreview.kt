@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Movie
@@ -69,6 +70,7 @@ import com.promenar.infinity.domain.files.FileKnowledge
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FilePreview
+import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.files.KnowledgeIndexState
 import com.promenar.infinity.domain.storage.RemoteOverwritePolicy
 import com.promenar.infinity.domain.storage.RemoteTransferRequest
@@ -89,6 +91,7 @@ import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.files.state.FileCrumb
@@ -248,6 +251,18 @@ internal fun FileCompactPreviewPage(
 @Composable
 private fun PreviewHeaderActions(item: FileItem, state: FileManagerUiState, actions: FileManagerUiActions) {
     val headerActions = actions.host.actionsFor(listOf(item)).filter { it.headerAction }
+    val hasHostEdit = headerActions.any { it.id == "library-file-edit" || it.id == "library-linux-edit" }
+    val textPreview = state.preview as? FilePreview.Text
+    if (!hasHostEdit && state.location?.capabilities?.editable == true &&
+        textPreview != null && !textPreview.truncated && textPreview.sha256 != null
+    ) {
+        InfinityIconButton(
+            icon = Icons.Rounded.Edit,
+            contentDescription = stringResource(R.string.explorer_action_edit_text),
+            onClick = { actions.openDialog(FileManagerDialog.EditText(item, textPreview.content, textPreview.sha256)) },
+            modifier = Modifier.testTag("fm_preview_edit_text"),
+        )
+    }
     headerActions.forEach { action ->
         InfinityIconButton(
             icon = action.icon,
@@ -832,23 +847,24 @@ private fun RemoteLargeFileDetailSection(
             locations = state.locations,
             fileName = item.name,
             onDismiss = { downloadPickerOpen = false },
-            onSelectDestination = { targetLocation, targetDir ->
+            onSelectDestination = { targetLocation ->
                 downloadPickerOpen = false
-                val targetFile = File(targetDir, item.name)
                 scope.launch {
                     runCatching {
-                        app.remoteTransferManager.enqueueDownload(
-                            RemoteTransferRequest(
+                        app.enqueueResourceDownload(
+                            request = RemoteTransferRequest(
                                 mountId = details.mountId,
                                 hostAlias = details.hostAlias,
                                 mountVirtualPath = details.virtualPath,
                                 remoteFullPath = details.remotePath,
-                                localPath = targetFile.absolutePath,
+                                localPath = null,
                                 sourceLabel = "${details.hostAlias}:${details.remotePath}",
                                 targetLabel = "${targetLocation.title}/${item.name}",
                                 overwritePolicy = RemoteOverwritePolicy.REFUSE_DIFFERING,
-                                sessionId = state.location?.sessionId,
+                                sessionId = targetLocation.sessionId ?: state.location?.sessionId,
                             ),
+                            targetDirectory = FileRef(targetLocation.id, "/"),
+                            name = item.name,
                         )
                     }.onSuccess {
                         noticeController?.show(InfinityNoticeSeverity.SUCCESS, downloadQueuedText)
@@ -876,18 +892,23 @@ private fun RemoteDownloadDestinationSheet(
     locations: List<FileLocation>,
     fileName: String,
     onDismiss: () -> Unit,
-    onSelectDestination: (FileLocation, File) -> Unit,
+    onSelectDestination: (FileLocation) -> Unit,
 ) {
     val targets = remember(locations) {
-        locations.mapNotNull { loc ->
-            if (!loc.capabilities.writable) return@mapNotNull null
-            if (loc.storageKind == FileLocationStorageKind.SFTP_REMOTE || loc.storageKind == FileLocationStorageKind.BUILTIN) {
-                return@mapNotNull null
-            }
-            val raw = loc.displayPath?.takeIf { it.startsWith("/") } ?: return@mapNotNull null
-            val dir = File(raw)
-            if (dir.isDirectory) loc to dir else null
+        locations.filter { loc ->
+            loc.capabilities.writable &&
+                !loc.accessLost &&
+                loc.id != SESSIONS_LOCATION_ID &&
+                loc.id != LINUX_ROOT_LOCATION_ID &&
+                loc.storageKind != FileLocationStorageKind.SFTP_REMOTE &&
+                loc.storageKind != FileLocationStorageKind.USER_SKILLS
         }
+    }
+    val localTargets = remember(targets) {
+        targets.filter { it.storageKind != FileLocationStorageKind.LINUX_HOME }
+    }
+    val envTargets = remember(targets) {
+        targets.filter { it.storageKind == FileLocationStorageKind.LINUX_HOME }
     }
     InfinityBottomSheet(
         show = true,
@@ -903,31 +924,60 @@ private fun RemoteDownloadDestinationSheet(
                 modifier = Modifier.padding(InfinitySpacing.Large),
             )
         } else {
-            InfinitySettingsGroup {
-                targets.forEach { (loc, dir) ->
-                    val destinationPath = "${loc.displayPath}/$fileName"
-                    InfinitySettingsItem(
-                        icon = Icons.Rounded.Folder,
-                        title = loc.title,
-                        singleLineTitle = true,
-                        subtitleContent = {
-                            InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
-                                Text(
-                                    text = destinationPath,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+            Column(verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
+                if (localTargets.isNotEmpty()) {
+                    InfinitySettingsSection(title = stringResource(R.string.explorer_group_local_spaces)) {
+                        InfinitySettingsGroup {
+                            localTargets.forEach { loc ->
+                                RemoteDownloadTargetRow(loc = loc, fileName = fileName, onClick = { onSelectDestination(loc) })
                             }
-                        },
-                        onClick = { onSelectDestination(loc, dir) },
-                        showChevron = true,
-                    )
+                        }
+                    }
+                }
+                if (envTargets.isNotEmpty()) {
+                    InfinitySettingsSection(title = stringResource(R.string.explorer_group_env_remote)) {
+                        InfinitySettingsGroup {
+                            envTargets.forEach { loc ->
+                                RemoteDownloadTargetRow(loc = loc, fileName = fileName, onClick = { onSelectDestination(loc) })
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RemoteDownloadTargetRow(
+    loc: FileLocation,
+    fileName: String,
+    onClick: () -> Unit,
+) {
+    val destinationPath = loc.displayPath?.let { "$it/$fileName" }
+        ?: formatItemLogicalUri(loc, "/$fileName")
+        ?: "${loc.title}/$fileName"
+    InfinitySettingsItem(
+        icon = locationKindIcon(loc.kind),
+        title = loc.title,
+        singleLineTitle = true,
+        subtitleContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                    Text(
+                        text = destinationPath,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                SpaceTruthStrip(loc, modifier = Modifier.padding(horizontal = 0.dp))
+            }
+        },
+        onClick = onClick,
+        showChevron = true,
+    )
 }
 
 @Composable

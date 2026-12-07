@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -794,12 +795,37 @@ private fun ColumnScope.FolderMoreMenu(state: FileManagerUiState, actions: FileM
         controller.toggleShowHidden()
     }
     InfinityMenuDivider()
-    // 一级位置根目录本身已列在资料页侧栏中，不再提供重复“固定”；仅二级及以上子目录、具体会话目录与已有旧固定可切换。
     val showPinAction = shouldShowPinAction(actions.host.showPin, state)
     if (showPinAction) {
         MenuAction(Icons.Rounded.PushPin, if (state.pinned) R.string.fm_unpin else R.string.fm_pin, UiTags.FM_MENU_PIN) {
             dismiss()
             controller.togglePinCurrentFolder()
+        }
+    }
+    val currentLoc = state.location
+    val atRoot = state.path.trimEnd('/').isEmpty()
+    if (currentLoc != null && currentLoc.id != "kb" && currentLoc.id != SESSIONS_LOCATION_ID &&
+        currentLoc.capabilities.supportsArchiveToKnowledge
+    ) {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_menu_archive_kb") {
+            dismiss()
+            controller.archiveCurrentFolderToKnowledge()
+        }
+    }
+    if (atRoot && currentLoc != null && currentLoc.id != "kb" &&
+        currentLoc.id != SESSIONS_LOCATION_ID && currentLoc.id != LINUX_ROOT_LOCATION_ID
+    ) {
+        MenuAction(Icons.Rounded.ContentCopy, R.string.explorer_action_copy_root, "fm_menu_copy_root") {
+            dismiss()
+            controller.openRootTransferPicker(FileTransferMode.COPY)
+        }
+        if (currentLoc.storageKind == FileLocationStorageKind.APP_PROJECT ||
+            currentLoc.storageKind == FileLocationStorageKind.RETAINED_SESSION
+        ) {
+            MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, R.string.explorer_action_move_root, "fm_menu_move_root") {
+                dismiss()
+                controller.openRootTransferPicker(FileTransferMode.MOVE)
+            }
         }
     }
     MenuAction(Icons.Rounded.Info, R.string.fm_folder_details, UiTags.FM_MENU_FOLDER_DETAILS) {
@@ -891,6 +917,12 @@ internal fun ColumnScope.FileItemMenu(item: FileItem, state: FileManagerUiState,
         MenuAction(Icons.AutoMirrored.Rounded.DriveFileMove, R.string.fm_move_to, UiTags.FM_ITEM_MOVE) {
             dismiss()
             controller.openTargetPicker(FileTransferMode.MOVE, listOf(item))
+        }
+    }
+    if (!sessionEntry && state.location?.capabilities?.supportsArchiveToKnowledge == true && state.location.id != "kb") {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_item_archive_kb") {
+            dismiss()
+            controller.archiveToKnowledge(listOf(item))
         }
     }
     if (!item.isDirectory) {
@@ -1034,6 +1066,12 @@ private fun ColumnScope.SelectionMoreMenu(
                 dismiss()
                 actions.openDialog(FileManagerDialog.Compress(selected, fromSelection = true))
             }
+        }
+    }
+    if (state.location?.capabilities?.supportsArchiveToKnowledge == true && state.location.id != "kb") {
+        MenuAction(Icons.AutoMirrored.Rounded.LibraryBooks, R.string.explorer_action_archive_kb, "fm_selection_archive_kb") {
+            dismiss()
+            controller.archiveToKnowledge(selected)
         }
     }
     actions.host.actionsFor(selected).forEach { action ->

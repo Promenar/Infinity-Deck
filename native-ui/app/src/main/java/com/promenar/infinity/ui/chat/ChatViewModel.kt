@@ -506,9 +506,10 @@ class ChatViewModel(
         }
 
     private val sessionManager = SessionManager(
-        store,
-        sessionRepository,
-        { id: String, keepFiles: Boolean -> (application as InfinityApplication).deleteSessionRecoverably(id, keepFiles) },
+        store = store,
+        sessionRepository = sessionRepository,
+        coordinatedDelete = { id: String, keepFiles: Boolean -> (application as InfinityApplication).deleteSessionRecoverably(id, keepFiles) },
+        coordinatedRetentionDelete = { id, mode -> (application as InfinityApplication).deleteSessionRecoverably(id, mode) },
     )
     private val appContext = application
     private val directoryBusyRegistration = (application as? InfinityApplication)
@@ -4112,10 +4113,21 @@ class ChatViewModel(
     }
 
     fun deleteSession(onDeleted: () -> Unit = {}, keepFiles: Boolean = false) {
+        deleteSession(
+            onDeleted = onDeleted,
+            retentionMode = if (keepFiles) com.promenar.infinity.domain.session.SessionFileRetentionMode.PROMOTE_TO_PROJECT
+            else com.promenar.infinity.domain.session.SessionFileRetentionMode.DELETE,
+        )
+    }
+
+    fun deleteSession(
+        onDeleted: () -> Unit = {},
+        retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+    ) {
         val sessionId = _currentSessionId.value ?: return
         viewModelScope.launch {
             val failure = SessionDeletionUiAction {
-                val result = sessionManager.deleteSession(sessionId, keepFiles)
+                val result = sessionManager.deleteSession(sessionId, retentionMode)
                 com.promenar.infinity.ui.workspace.announceKeptFiles(appContext, result)
                 generationCoordinator.release(sessionId, discardTerminal = true)
                 generationPresentationStore.release(sessionId)

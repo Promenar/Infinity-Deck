@@ -61,6 +61,7 @@ internal sealed interface FileManagerDialog {
     data class PasteAsFile(val text: String, val defaultName: String) : FileManagerDialog
     data class Details(val items: List<FileItem>) : FileManagerDialog
     data object FolderDetails : FileManagerDialog
+    data class EditText(val item: FileItem, val initialText: String, val sha256: String) : FileManagerDialog
 }
 
 @Composable
@@ -176,6 +177,16 @@ internal fun FileManagerDialogHost(
             title = state.currentFolderTitle(),
             detailRows = folderDetailsInfoRows(state),
             copyPath = state.location?.fullDisplayPath(state.path),
+            onDismiss = onDismiss,
+        )
+        is FileManagerDialog.EditText -> FileTextEditorDialog(
+            item = dialog.item,
+            location = state.location,
+            initialText = dialog.initialText,
+            initialSha256 = dialog.sha256,
+            onSave = { content, expectedSha -> controller.saveTextFile(dialog.item, content, expectedSha) },
+            onReload = { controller.reloadTextPreview(dialog.item) },
+            onSaved = { onDismiss() },
             onDismiss = onDismiss,
         )
     }

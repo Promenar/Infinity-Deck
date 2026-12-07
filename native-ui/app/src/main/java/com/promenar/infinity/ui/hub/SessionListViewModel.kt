@@ -42,9 +42,15 @@ class SessionListViewModel(
     coordinatedDelete: (suspend (String, Boolean) -> com.promenar.infinity.data.session.SessionDeletionResult)? = null,
     private val onDeleted: (com.promenar.infinity.data.session.SessionDeletionResult) -> Unit = {},
     private val globalRagConfig: () -> RagConfiguration = { RagConfiguration() },
+    coordinatedRetentionDelete: (suspend (String, com.promenar.infinity.domain.session.SessionFileRetentionMode) -> com.promenar.infinity.data.session.SessionDeletionResult)? = null,
 ) : ViewModel() {
 
-    private val sessionManager = SessionManager(store, sessionRepository, coordinatedDelete)
+    private val sessionManager = SessionManager(
+        store = store,
+        sessionRepository = sessionRepository,
+        coordinatedDelete = coordinatedDelete,
+        coordinatedRetentionDelete = coordinatedRetentionDelete,
+    )
     private val sessionMutationMutex = Mutex()
 
     private val _operationFailed = MutableStateFlow(false)
@@ -95,13 +101,24 @@ class SessionListViewModel(
     }
 
     fun deleteSession(id: String, keepFiles: Boolean = false) {
+        deleteSession(
+            id = id,
+            retentionMode = if (keepFiles) com.promenar.infinity.domain.session.SessionFileRetentionMode.PROMOTE_TO_PROJECT
+            else com.promenar.infinity.domain.session.SessionFileRetentionMode.DELETE,
+        )
+    }
+
+    fun deleteSession(
+        id: String,
+        retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+    ) {
         viewModelScope.launch {
             runSessionOperation {
-                sessionManager.deleteSession(id, keepFiles).also { deleted ->
+                sessionManager.deleteSession(id, retentionMode).also { deleted ->
                     onDeleted(deleted)
                     com.promenar.infinity.utils.InfinityLogger.diagnostic(
                         "session.delete",
-                        mapOf("sessionId" to id, "deleted" to deleted::class.simpleName),
+                        mapOf("sessionId" to id, "retentionMode" to retentionMode.name, "deleted" to deleted::class.simpleName),
                     )
                 }
             }
@@ -151,6 +168,7 @@ class SessionListViewModel(
                         sessionRepository = app.sessionRepository,
                         agentRepository = app.agentRepository,
                         coordinatedDelete = { id, keepFiles -> app.deleteSessionRecoverably(id, keepFiles) },
+                        coordinatedRetentionDelete = { id, mode -> app.deleteSessionRecoverably(id, mode) },
                         onDeleted = { com.promenar.infinity.ui.workspace.announceKeptFiles(app, it) },
                     ) as T
                 }

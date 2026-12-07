@@ -59,4 +59,30 @@
     <string name="explorer_path_linux_exec">Linux 执行路径</string>
     <string name="explorer_path_copy">复制路径</string>
     <string name="explorer_path_copied">已复制路径</string>
+
+    <string name="explorer_action_edit_text">编辑文本</string>
+    <string name="explorer_editor_save">保存</string>
+    <string name="explorer_editor_saving">保存中…</string>
+    <string name="explorer_editor_saved">已保存修改</string>
+    <string name="explorer_editor_conflict">文件已在别处修改，请先重新加载后再保存</string>
+    <string name="explorer_editor_reload">重新加载</string>
+    <string name="explorer_editor_discard_title">放弃未保存修改？</string>
+    <string name="explorer_editor_discard_msg">当前编辑内容尚未保存，关闭后将丢失。</string>
+    <string name="explorer_editor_discard_confirm">放弃修改</string>
+    <string name="explorer_editor_unsaved">未保存</string>
+
+    <string name="explorer_action_archive_kb">归档进知识库</string>
+    <string name="explorer_kind_archive_kb">归档进知识库</string>
+    <string name="explorer_notice_archive_kb_done">已归档 %1$d 项到知识库并排队建索引</string>
+    <string name="explorer_action_copy_root">复制整个空间</string>
+    <string name="explorer_action_move_root">移动整个空间</string>
+
+    <string name="delete_session_option_archive_kb_title">归档进知识库</string>
+    <string name="delete_session_option_archive_kb_desc">自动备份 · AI 全域可搜 · 永久保留</string>
+    <string name="delete_session_option_promote_project_title">转为项目空间</string>
+    <string name="delete_session_option_promote_project_desc">保留原目录 · 可直连新对话 · 不入应用备份</string>
+    <string name="delete_session_option_drop_title">一并删除文件</string>
+    <string name="delete_session_option_drop_desc">永久清除此会话的私有文件，无法撤销</string>
+    <string name="delete_session_archived_kb">会话文件已归档至知识库：%1$s</string>
+    <string name="delete_session_promoted_project">会话文件已转为项目空间：%1$s</string>
 </resources>

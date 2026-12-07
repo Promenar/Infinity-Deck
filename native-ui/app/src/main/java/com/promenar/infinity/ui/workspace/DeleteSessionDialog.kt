@@ -4,18 +4,27 @@ import android.content.Context
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,36 +35,42 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.promenar.infinity.R
 import com.promenar.infinity.data.session.SessionDeletionResult
+import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary
 import com.promenar.infinity.ui.common.InfinityConfirmDialogCard
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.CancellationException
 
 /**
- * 删除会话确认框。会话专用空间里有文件时让用户选择保留（默认，存到内置文件系统）或一并删除；
- * [loadSummary] 未返回前按“保留”处理，后端在空间为空时直接删除。
+ * 删除会话确认框。会话私有空间里有文件时提供清晰三选一：
+ * 默认「归档进知识库」（自动备份 + AI 全域可搜）、或「转为项目空间」（保留原目录结构、可直连新对话）、或「一并删除文件」；
+ * [loadSummary] 未返回前默认归档保护，后端在空间为空时直接删除。
  */
 @Composable
 fun DeleteSessionDialog(
     sessionId: String,
     loadSummary: (suspend (String) -> PrivateWorkspaceSummary?)?,
-    onConfirm: (keepFiles: Boolean, removeWorktree: Boolean) -> Unit,
+    onConfirm: (retentionMode: SessionFileRetentionMode, removeWorktree: Boolean) -> Unit,
     onCancel: () -> Unit,
     /** 分支会话绑定的 worktree 分支名；有绑定时对话框询问是否一并移除。 */
     loadWorktreeBranch: (suspend (String) -> String?)? = null,
 ) {
     var summary by remember(sessionId) { mutableStateOf<PrivateWorkspaceSummary?>(null) }
     var worktreeBranch by remember(sessionId) { mutableStateOf<String?>(null) }
-    var keep by rememberSaveable(sessionId) { mutableStateOf(true) }
+    var retentionMode by rememberSaveable(sessionId) { mutableStateOf(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) }
     var removeWorktree by rememberSaveable(sessionId) { mutableStateOf(false) }
     LaunchedEffect(sessionId, loadSummary) {
         summary = try {
@@ -77,9 +92,14 @@ fun DeleteSessionDialog(
     }
     Dialog(onDismissRequest = onCancel) {
         DeleteSessionDialogContent(
-            summary, keep, onKeepChange = { keep = it },
-            onConfirm = { onConfirm(keep, removeWorktree && worktreeBranch != null) }, onCancel = onCancel,
-            worktreeBranch = worktreeBranch, removeWorktree = removeWorktree, onRemoveWorktreeChange = { removeWorktree = it },
+            summary = summary,
+            retentionMode = retentionMode,
+            onRetentionModeChange = { retentionMode = it },
+            onConfirm = { onConfirm(retentionMode, removeWorktree && worktreeBranch != null) },
+            onCancel = onCancel,
+            worktreeBranch = worktreeBranch,
+            removeWorktree = removeWorktree,
+            onRemoveWorktreeChange = { removeWorktree = it },
         )
     }
 }
@@ -98,18 +118,46 @@ suspend fun removeBranchWorktree(context: Context, controls: com.promenar.infini
     }
 }
 
-/** 保留了文件时提示保存位置；会话页删除后会立即返回，因此用 Toast 而不是页内提示。 */
+/** 保留了文件时提示归档或转正位置；会话页删除后会立即返回，因此用 Toast 而不是页内提示。 */
 fun announceKeptFiles(context: Context, result: SessionDeletionResult) {
     val kept = result as? SessionDeletionResult.DeletedKeepingFiles ?: return
-    val text = context.getString(R.string.delete_session_kept, context.getString(R.string.workspace_picker_shared_folder), kept.displayName)
+    val text = if (kept.archivePath != null) {
+        context.getString(R.string.delete_session_archived_kb, kept.displayName)
+    } else {
+        context.getString(R.string.delete_session_promoted_project, kept.displayName)
+    }
     Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 }
 
+/** 兼容旧调用与既有截图基线签名。 */
 @Composable
 internal fun DeleteSessionDialogContent(
     summary: PrivateWorkspaceSummary?,
     keep: Boolean,
     onKeepChange: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    worktreeBranch: String? = null,
+    removeWorktree: Boolean = false,
+    onRemoveWorktreeChange: (Boolean) -> Unit = {},
+) {
+    DeleteSessionDialogContent(
+        summary = summary,
+        retentionMode = if (keep) SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE else SessionFileRetentionMode.DELETE,
+        onRetentionModeChange = { mode -> onKeepChange(mode != SessionFileRetentionMode.DELETE) },
+        onConfirm = onConfirm,
+        onCancel = onCancel,
+        worktreeBranch = worktreeBranch,
+        removeWorktree = removeWorktree,
+        onRemoveWorktreeChange = onRemoveWorktreeChange,
+    )
+}
+
+@Composable
+internal fun DeleteSessionDialogContent(
+    summary: PrivateWorkspaceSummary?,
+    retentionMode: SessionFileRetentionMode,
+    onRetentionModeChange: (SessionFileRetentionMode) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     /** 分支会话绑定的 worktree 分支名；为空时不显示移除选项。 */
@@ -134,19 +182,35 @@ internal fun DeleteSessionDialogContent(
         confirmButtonModifier = Modifier.testTag("delete_session_confirm"),
     ) {
         AnimatedVisibility(visible = summary != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                KeepOption(
-                    selected = keep,
-                    label = stringResource(R.string.delete_session_keep_files),
-                    detail = stringResource(R.string.delete_session_keep_files_to, stringResource(R.string.workspace_picker_shared_folder)),
-                    onClick = { onKeepChange(true) },
+            Column(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RetentionOptionCard(
+                    selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
+                    icon = Icons.AutoMirrored.Rounded.LibraryBooks,
+                    title = stringResource(R.string.delete_session_option_archive_kb_title),
+                    description = stringResource(R.string.delete_session_option_archive_kb_desc),
+                    destructive = false,
+                    onClick = { onRetentionModeChange(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) },
                     tag = "delete_session_keep",
                 )
-                KeepOption(
-                    selected = !keep,
-                    label = stringResource(R.string.delete_session_drop_files),
-                    detail = null,
-                    onClick = { onKeepChange(false) },
+                RetentionOptionCard(
+                    selected = retentionMode == SessionFileRetentionMode.PROMOTE_TO_PROJECT,
+                    icon = Icons.Rounded.FolderSpecial,
+                    title = stringResource(R.string.delete_session_option_promote_project_title),
+                    description = stringResource(R.string.delete_session_option_promote_project_desc),
+                    destructive = false,
+                    onClick = { onRetentionModeChange(SessionFileRetentionMode.PROMOTE_TO_PROJECT) },
+                    tag = "delete_session_promote_project",
+                )
+                RetentionOptionCard(
+                    selected = retentionMode == SessionFileRetentionMode.DELETE,
+                    icon = Icons.Rounded.DeleteOutline,
+                    title = stringResource(R.string.delete_session_option_drop_title),
+                    description = stringResource(R.string.delete_session_option_drop_desc),
+                    destructive = true,
+                    onClick = { onRetentionModeChange(SessionFileRetentionMode.DELETE) },
                     tag = "delete_session_drop",
                 )
             }
@@ -176,21 +240,63 @@ internal fun DeleteSessionDialogContent(
 }
 
 @Composable
-private fun KeepOption(selected: Boolean, label: String, detail: String?, onClick: () -> Unit, tag: String) {
-    Row(
+private fun RetentionOptionCard(
+    selected: Boolean,
+    icon: ImageVector,
+    title: String,
+    description: String,
+    destructive: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (destructive) scheme.error else scheme.primary
+    val containerColor = when {
+        selected && destructive -> scheme.errorContainer.copy(alpha = 0.28f)
+        selected -> scheme.primaryContainer.copy(alpha = 0.28f)
+        else -> scheme.surfaceContainerLow
+    }
+    val borderColor = if (selected) accent else scheme.outlineVariant.copy(alpha = 0.6f)
+    Surface(
+        shape = InfinityShapeTokens.Field,
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.dp else 0.5.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = InfinitySpacing.MinimumTouchTarget)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.size(InfinitySpacing.Small))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        if (detail != null) {
-            Spacer(Modifier.size(InfinitySpacing.Small))
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected || destructive) accent else scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (destructive && selected) scheme.error else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -60,7 +60,14 @@ class FileManagerViewModel(
     override fun extract(item: FileItem) = controller.extract(item)
     override fun importUris(uris: List<String>) = controller.importUris(uris)
     override fun importText(text: String, name: String) = controller.importText(text, name)
+    override suspend fun saveTextFile(item: FileItem, content: String, expectedSha256: String): FileItem =
+        controller.saveTextFile(item, content, expectedSha256)
+    override suspend fun reloadTextPreview(item: FileItem): Pair<String, String>? =
+        controller.reloadTextPreview(item)
+    override fun archiveToKnowledge(items: List<FileItem>) = controller.archiveToKnowledge(items)
+    override fun archiveCurrentFolderToKnowledge() = controller.archiveCurrentFolderToKnowledge()
     override fun openTargetPicker(mode: FileTransferMode, items: List<FileItem>) = controller.openTargetPicker(mode, items)
+    override fun openRootTransferPicker(mode: FileTransferMode) = controller.openRootTransferPicker(mode)
     override fun pickerOpenLocation(locationId: String) = controller.pickerOpenLocation(locationId)
     override fun pickerGoTo(path: String) = controller.pickerGoTo(path)
     override fun pickerOpenFolder(folder: FileItem) = controller.pickerOpenFolder(folder)

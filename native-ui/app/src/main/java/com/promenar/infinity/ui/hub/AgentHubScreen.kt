@@ -194,7 +194,7 @@ fun AgentHubScreen(
             onCancelDeleteSession = {
                 pendingDeleteSessionId = null
             },
-            onDeleteSession = { sessionId, keepFiles, removeWorktree ->
+            onDeleteSession = { sessionId, retentionMode, removeWorktree ->
                 closeSessions(setOf(sessionId))
                 pendingDeleteSessionId = null
                 val branchApp = context.applicationContext as? com.promenar.infinity.InfinityApplication
@@ -203,10 +203,10 @@ fun AgentHubScreen(
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                             com.promenar.infinity.ui.workspace.removeBranchWorktree(context, branchApp.branchControls, sessionId)
                         }
-                        sessionListViewModel.deleteSession(sessionId, keepFiles)
+                        sessionListViewModel.deleteSession(sessionId, retentionMode)
                     }
                 } else {
-                    sessionListViewModel.deleteSession(sessionId, keepFiles)
+                    sessionListViewModel.deleteSession(sessionId, retentionMode)
                 }
             },
             loadWorkspaceSummary = (LocalContext.current.applicationContext as? com.promenar.infinity.InfinityApplication)
@@ -602,7 +602,11 @@ internal data class AgentHubScreenActions(
     val onToggleSessionPin: (String) -> Unit = {},
     val onRequestDeleteSession: (String) -> Unit = {},
     val onCancelDeleteSession: () -> Unit = {},
-    val onDeleteSession: (sessionId: String, keepFiles: Boolean, removeWorktree: Boolean) -> Unit = { _, _, _ -> },
+    val onDeleteSession: (
+        sessionId: String,
+        retentionMode: com.promenar.infinity.domain.session.SessionFileRetentionMode,
+        removeWorktree: Boolean,
+    ) -> Unit = { _, _, _ -> },
     val loadWorkspaceSummary: (suspend (String) -> com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary?)? = null,
     val loadWorktreeBranch: (suspend (String) -> String?)? = null,
 )
@@ -771,7 +775,7 @@ internal fun AgentHubScreenContent(
             com.promenar.infinity.ui.workspace.DeleteSessionDialog(
                 sessionId = sessionId,
                 loadSummary = actions.loadWorkspaceSummary,
-                onConfirm = { keepFiles, removeWorktree -> actions.onDeleteSession(sessionId, keepFiles, removeWorktree) },
+                onConfirm = { retentionMode, removeWorktree -> actions.onDeleteSession(sessionId, retentionMode, removeWorktree) },
                 loadWorktreeBranch = actions.loadWorktreeBranch,
                 onCancel = actions.onCancelDeleteSession,
             )

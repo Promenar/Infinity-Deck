@@ -1445,7 +1445,7 @@ private fun ChatRouteBody(
         com.promenar.infinity.ui.workspace.DeleteSessionDialog(
             sessionId = sessionId,
             loadSummary = (LocalContext.current.applicationContext as? InfinityApplication)?.let { app -> app::privateWorkspaceSummary },
-            onConfirm = { keep, removeWorktree ->
+            onConfirm = { retentionMode, removeWorktree ->
                 activeOverlayToken = null
                 ChatSessionDockCache.shared.remove(sessionId)
                 if (removeWorktree) {
@@ -1453,10 +1453,10 @@ private fun ChatRouteBody(
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                             com.promenar.infinity.ui.workspace.removeBranchWorktree(deleteContext, application.branchControls, sessionId)
                         }
-                        chatViewModel.deleteSession(onNavigateBack, keepFiles = keep)
+                        chatViewModel.deleteSession(onNavigateBack, retentionMode = retentionMode)
                     }
                 } else {
-                    chatViewModel.deleteSession(onNavigateBack, keepFiles = keep)
+                    chatViewModel.deleteSession(onNavigateBack, retentionMode = retentionMode)
                 }
             },
             onCancel = { activeOverlayToken = null },
