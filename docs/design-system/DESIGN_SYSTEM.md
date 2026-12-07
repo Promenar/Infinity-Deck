@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.4 (2026-12-07)
+> Version: v1.5 (2026-12-08)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` · `native-ui/app/src/main/java/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -154,7 +154,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | `Large` / `ScreenHorizontal` / `RowHorizontal` | `16dp` | 标准页面左右边距、列表行左右内边距、常规块内边距 |
 | `ChatHorizontal` / `ChatMaxWidth` | `20dp` / `720dp` | 聊天正文水平呼吸距、宽屏阅读最大行宽 |
 | `SectionGap` / `XLarge` | `24dp` | 相邻设置分组之间的唯一标准间距（**严禁上下容器叠加产生 40–48dp 双重留白**） |
-| `RowSingleLineHeight` / `RowTwoLineHeight` / `RowMultiLineSubtitleHeight` | `48dp` / `64dp` / `76dp` | 单行/双行/多行副标题列表行标准最小高度 |
+| `RowSingleLineHeight` / `RowTwoLineHeight` / `RowMultiLineSubtitleHeight` | `48dp` / `64dp` / `84dp` | 单行/双行/明确 T4 多行副标题列表行标准最小高度 |
 | `MinimumTouchTarget` | `48dp` | 全站所有可点击控件的无障碍最小触控热区 |
 
 ### 5.2 语义圆角家族
@@ -174,7 +174,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 ### 5.3 高密度、定高与零空腹布局铁律
 
 1. **去框化页脚优先**：`InfinitySettingsSection` 默认启用 `typographicFooter = true`，分组说明直接采用无边框排版注记（`InfinityTypographicFootnote`），不为辅助说明画灰色底盒。
-2. **同页同类列表严格固定等高铁律**：同一页面或同一列表分组内的同类列表项（设置行、云端模型选择行、剧场角色卡、世界书卡、房间卡等）必须保持统一固定行高，明确限定标题、副标题与摘要的最大行数并单行省略；严禁因单条文本较长或标签数量波动导致同一类列表项高度参差不齐。设置分组内混有单行与标准双行副标题项时，经 `UniformRowHeight` 统一按 `64dp` 对齐；仅明确声明 `subtitleMaxLines > 1` 的特殊多行说明项升至 `76dp`，且不得传染撑高相邻项。
+2. **同页同类列表严格固定等高铁律**：同一页面或同一列表分组内的同类列表项（设置行、云端模型选择行、选项表、单选卡片、剧场角色卡、世界书卡、房间卡等）必须保持统一固定行高，明确限定标题、副标题与摘要的最大行数并单行省略或渐隐横滑；严禁因单条文本较长、点选态切换对勾或标签数量波动导致同一类列表项高度参差不齐。公共列表底座（`InfinitySettingsRowLayout`、`InfinityOptionItem`、`InfinityStepperSetting`）默认锁定 `singleLineTitle = true`、`subtitleMaxLines = 1` 与尾部 `20dp` 固定勾选占位；设置分组内混有单行与标准双行副标题项时，经 `UniformRowHeight` 统一按 `64dp` 对齐；仅明确声明合法 T4 多行说明项时升至 `84dp`（对齐 2 行副标题实测高度），且不得传染撑高相邻项。窄屏确认弹窗统一由 `InfinityConfirmDialog` 默认启用 `usePlatformDefaultWidth = false`（水平 `24dp` 边距、上限 `360dp`）释放外屏横向空间，多选项弹窗卡片统一复用 `InfinityChoiceOptionCard`。
 3. **标签默认单行与 `+N` 收敛铁律**：列表项与卡片内的标签行默认严格单行展示，超出可用宽度时通过实测剩余宽度自动收敛为 `+N` 徽章（严禁横向裁切半个字，也严禁放任无约束折行）。仅当该位置的标签数量可预期、并经过预先版式设计确保双行视觉均衡不会出现大半空行时，才允许采用双行标签。
 4. **无框输入行留白守卫**：分组内 `InfinityFieldRow` 的聚焦底线底部内缩 `10dp`，其下方紧跟的状态提示行（如 `ProviderAddressHint`）必须保有上下留白，禁止贴近或重合分组卡片 `20dp` 圆角底边。
 5. **禁止空腹单按钮卡与多层套盒**：不得出现大卡片内部仅放一行简短说明加右下角一颗孤立按钮的空腹布局；操作按钮应紧贴主信息右侧或紧凑底部操作行。
@@ -206,15 +206,16 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 进度与加载指示器 | `InfinityLinearProgressIndicator`（6dp 微光渐变胶囊轨）、`InfinityCircularProgressIndicator`（圆端细环）、`InfinityLoadingIndicator`（三点律动） | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
 | 设置分组与列表行 | `InfinitySettingsSection`（底层共享 `BettboxListGroup` 连续表面）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片 |
 | 折叠分区 | `InfinityCollapsibleSection` | 已退役 `CollapsibleSection` |
-| 确认与提示弹窗 | `InfinityConfirmDialog` / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog` |
-| 底部弹层与选项表 | `InfinityBottomSheet` / `InfinityModalSheet` / `InfinityChoiceSheet` / `InfinityOptionSheet` | 裸 MD3 `ModalBottomSheet` |
+| 确认与提示弹窗 | `InfinityConfirmDialog`（默认 `usePlatformDefaultWidth = false`，水平 `24dp` 边距上限 `360dp`） / `InfinityFullscreenDialog` | 已退役 `ConfirmDialog`、裸 MD3 `AlertDialog`、业务层裸 `Dialog(` |
+| 弹窗/弹层单选卡片 | `InfinityChoiceOptionCard`（标题内联图标 + 通栏单行副标题 + 右侧垂直居中单选指示） | 各页面手写 `Surface`/`Row` 单选选项卡 |
+| 底部弹层与选项表 | `InfinityBottomSheet` / `InfinityModalSheet` / `InfinityChoiceSheet` / `InfinityOptionSheet`（默认严格单行 + `20dp` 固定勾位） | 裸 MD3 `ModalBottomSheet` |
 | 弹出菜单与气泡面板 | `InfinityDropdownMenu` / `InfinityPopover` | 裸 MD3 `DropdownMenu` |
 | 单选分段切换 | `InfinitySegmentedControl` | 裸 MD3 `TabRow` |
 | 滑块与步进 | `InfinitySlider` / `InfinitySliderInt` / `InfinityInlineStepper` | 裸 MD3 `Slider` |
 | 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）；持久阻塞/校验错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、会引发列表跳动的一次性内联结果条 |
 | 单行溢出与多段元数据 | 焦点状态槽 `InfinityMarqueeLine` / `InfinityMarqueeText`（T1）；列表与顶栏 `InfinityScrollingLine` / `InfinityHeaderTitle` / `InfinityTagScrollRow`（T2）；分段元数据 `InfinityMetaLine` | 裸 `.horizontalScroll` 无渐隐、单值框漏写 `singleLine = true`、`maxLines = 1` 漏写 `overflow`、多段 `" · "` 裸拼串 |
 
-> **自动化防退化门禁**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py) 已并入 `scripts/ci/android-static-checks.sh`，每次静态门禁自动拦截 `ui/theme/` 外的裸色 `Color(0x...)`、未受控的原生 MD3 按钮/输入框/筛选芯片/进度条/弹窗直调、已退役组件以及设计系统资产中的 Emoji 与外链。
+> **自动化防退化门禁**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py)、[scripts/ci/check-text-wrapping.py](../../scripts/ci/check-text-wrapping.py) 与 [scripts/ci/check-component-tree-geometry.py](../../scripts/ci/check-component-tree-geometry.py) 已并入 `scripts/ci/android-static-checks.sh`，每次静态门禁自动拦截 `ui/theme/` 外的裸色 `Color(0x...)`、未受控的原生 MD3 控件与裸 `Dialog(`、已退役组件、全量拆分 XML 与 `<plurals>` 新增含 `"·"` 拼接串、新增非 T4 `subtitleMaxLines > 1`、中文列表槽超过 16 净字或带句尾句号的文案，并结合 Layoutlib 组件树几何校验（同组兄弟行高度差 `≤ 2px`）与存量只减不增棘轮（`scripts/ci/baselines/text-wrapping-ratchet.json`）持续收敛。
 
 ---
 
