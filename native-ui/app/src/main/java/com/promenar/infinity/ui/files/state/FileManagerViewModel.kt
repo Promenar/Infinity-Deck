@@ -9,6 +9,7 @@ import com.promenar.infinity.domain.files.FileRef
 import com.promenar.infinity.domain.files.FileSearchHit
 import com.promenar.infinity.domain.files.FileSortKey
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 sealed interface FileManagerScope {
@@ -28,7 +29,13 @@ class FileManagerViewModel(
         when (scope) {
             FileManagerScope.Library -> services.locations.observeLibraryLocations()
             is FileManagerScope.Session -> services.locations.observeSessionLocations(scope.sessionId)
-            FileManagerScope.LinuxHome -> services.locations.observeLinuxHome().map { listOfNotNull(it) }
+            FileManagerScope.LinuxHome -> combine(
+                services.locations.observeLibraryLocations(),
+                services.locations.observeLinuxHome(),
+            ) { library, home ->
+                val linux = library.filter { it.id == "linux:home" || it.id == "linux:root" }
+                if (linux.isNotEmpty()) linux else listOfNotNull(home)
+            }
         },
         initial,
     )

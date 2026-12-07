@@ -30,14 +30,16 @@ import com.promenar.infinity.ui.files.FileHostActionScope
 import com.promenar.infinity.ui.files.FileManagerHostSpec
 import com.promenar.infinity.ui.files.FileManagerLeading
 import com.promenar.infinity.ui.files.FileManagerPane
+import com.promenar.infinity.ui.files.LINUX_ROOT_LOCATION_ID
 import com.promenar.infinity.ui.files.state.FileManagerScope
 import com.promenar.infinity.ui.files.state.FileManagerViewModel
 import com.promenar.infinity.ui.common.InfinitySearchTopBar
 import com.promenar.infinity.ui.testing.UiTags
 
 /*
- * Linux 文件页：用统一资源管理器浏览 Linux 主目录，按设置次级页呈现（标准页头、页头新建），宽屏时在设置右列内推入。
- * 单文件的文本编辑、十六进制、权限与运行仍由 LinuxFileScreen 承担，整个根目录由旧浏览页承担。
+ * Linux 文件页：用统一资源管理器同时浏览 Linux 主目录（~）与系统根目录（/），
+ * 按设置次级页呈现（标准页头、顶栏原地 ~ | / 切换、页头新建），宽屏时在设置右列内推入。
+ * 单文件的文本编辑、十六进制、权限与运行仍由 LinuxFileScreen 承担。
  */
 
 /** 资源管理器里 Linux 主目录的位置 id。 */
@@ -59,7 +61,7 @@ fun LinuxFileManagerScreen(
     onOpenTerminal: (directory: String) -> Unit,
     onOpenEnvironment: () -> Unit,
     onOpenFile: (absolutePath: String) -> Unit,
-    onBrowseSystemRoot: () -> Unit,
+    onBrowseSystemRoot: () -> Unit = {},
     initialPath: String? = null,
 ) {
     val app = LocalContext.current.applicationContext as InfinityApplication
@@ -90,19 +92,25 @@ private fun LinuxHomeFileManager(
     onBack: () -> Unit,
     onOpenTerminal: (directory: String) -> Unit,
     onOpenFile: (absolutePath: String) -> Unit,
-    onBrowseSystemRoot: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onBrowseSystemRoot: () -> Unit,
     initialPath: String?,
 ) {
-    val initial = initialPath?.let(::linuxHomeRelativePath)?.let { FileRef(LINUX_HOME_LOCATION_ID, it) }
+    val initial = initialPath?.let { raw ->
+        val homeRel = linuxHomeRelativePath(raw)
+        if (homeRel != null) FileRef(LINUX_HOME_LOCATION_ID, homeRel)
+        else FileRef(LINUX_ROOT_LOCATION_ID, if (raw.startsWith("/")) raw else "/$raw")
+    }
     val controller: FileManagerViewModel = viewModel(
-        key = "linux-file-manager",
+        key = "linux-file-manager:${initial?.locationId ?: LINUX_HOME_LOCATION_ID}",
         factory = FileManagerViewModel.factory(app.fileManagerServices, FileManagerScope.LinuxHome, initial),
     )
     val details = stringResource(R.string.linux_file_host_details)
     val terminal = stringResource(R.string.linux_files_action_terminal)
     val terminalHere = stringResource(R.string.linux_files_open_terminal_here)
     val systemRoot = stringResource(R.string.linux_files_switch_to_root)
-    val host = remember(details, terminal, terminalHere, systemRoot, onBack, onOpenTerminal, onOpenFile, onBrowseSystemRoot) {
+    fun toAbsoluteLinuxPath(locationId: String, path: String): String =
+        if (locationId == LINUX_ROOT_LOCATION_ID) path else linuxAbsolutePath(path)
+    val host = remember(details, terminal, terminalHere, systemRoot, onBack, onOpenTerminal, onOpenFile, controller) {
         FileManagerHostSpec(
             leading = FileManagerLeading.Leave(onBack),
             settingsPage = true,
@@ -110,19 +118,26 @@ private fun LinuxHomeFileManager(
                 FileHostAction(
                     id = "linux-details", icon = Icons.Rounded.Edit, label = details,
                     appliesTo = setOf(FileHostActionScope.FILE), prominent = false, headerAction = true,
-                    onInvoke = { items -> items.singleOrNull()?.let { onOpenFile(linuxAbsolutePath(it.ref.path)) } },
+                    onInvoke = { items ->
+                        items.singleOrNull()?.let { onOpenFile(toAbsoluteLinuxPath(it.ref.locationId, it.ref.path)) }
+                    },
                 ),
                 FileHostAction(
                     id = "linux-terminal", icon = Icons.Rounded.Terminal, label = terminal,
                     appliesTo = setOf(FileHostActionScope.FOLDER),
-                    onInvoke = { items -> items.singleOrNull()?.let { onOpenTerminal(linuxAbsolutePath(it.ref.path)) } },
+                    onInvoke = { items ->
+                        items.singleOrNull()?.let { onOpenTerminal(toAbsoluteLinuxPath(it.ref.locationId, it.ref.path)) }
+                    },
                 ),
             ),
             folderActions = listOf(
                 FileFolderAction(id = "linux-terminal-here", icon = Icons.Rounded.Terminal, label = terminalHere,
-                    onInvoke = { _, path -> onOpenTerminal(linuxAbsolutePath(path)) }),
+                    onInvoke = { locationId, path -> onOpenTerminal(toAbsoluteLinuxPath(locationId, path)) }),
                 FileFolderAction(id = "linux-system-root", icon = Icons.Rounded.AccountTree, label = systemRoot,
-                    onInvoke = { _, _ -> onBrowseSystemRoot() }),
+                    onInvoke = { locationId, _ ->
+                        val nextId = if (locationId == LINUX_ROOT_LOCATION_ID) LINUX_HOME_LOCATION_ID else LINUX_ROOT_LOCATION_ID
+                        controller.openLocation(nextId, "/")
+                    }),
             ),
         )
     }

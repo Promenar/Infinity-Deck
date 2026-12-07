@@ -848,18 +848,18 @@ internal fun NavGraphBuilder.settingsDestinations(
             )
         }
     }
-    // 整个根目录仍用 Linux 专属浏览页：统一资源管理器只提供主目录位置。
+    // 整个根目录路由统一并入统一资源管理器（支持 ~ | / 顶栏原地切换）。
     composablePage(
         NavDestinations.LINUX_SYSTEM_FILES,
         arguments = listOf(navArgument("path") { type = NavType.StringType; nullable = true; defaultValue = null }),
     ) { entry ->
         navigator.Page(entry) {
-            com.promenar.infinity.ui.linux.files.LinuxFilesScreen(
+            com.promenar.infinity.ui.linux.files.LinuxFileManagerScreen(
                 onBack = { navigator.back() },
-                onOpenTerminal = { directory, command -> navigator.open(NavDestinations.linuxTerminal(directory = directory, command = command)) },
+                onOpenTerminal = { directory -> navigator.open(NavDestinations.linuxTerminal(directory = directory)) },
                 onOpenEnvironment = { navigator.open(NavDestinations.LINUX_ENVIRONMENT) },
-                initialPath = entry.arguments?.getString("path") ?: "/",
                 onOpenFile = { navigator.open(NavDestinations.linuxFile(it)) },
+                initialPath = entry.arguments?.getString("path") ?: "/",
             )
         }
     }

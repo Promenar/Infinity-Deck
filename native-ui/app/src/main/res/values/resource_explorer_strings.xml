@@ -85,4 +85,15 @@
     <string name="delete_session_option_drop_desc">Permanently erase this session\'s private files</string>
     <string name="delete_session_archived_kb">Session files archived to Knowledge: %1$s</string>
     <string name="delete_session_promoted_project">Session files promoted to Project: %1$s</string>
+
+    <string name="explorer_search_files_title">Files across spaces</string>
+    <string name="explorer_search_include_remote">Include remote hosts</string>
+    <string name="explorer_search_searching">Searching…</string>
+    <string name="explorer_search_truncated">%1$s · Truncated</string>
+    <string name="explorer_search_timed_out">%1$s · Timed out</string>
+    <string name="explorer_search_revoked">%1$s · Access revoked</string>
+    <string name="explorer_search_skipped_remote">Remote hosts skipped</string>
+    <string name="explorer_search_failed">%1$s · Unavailable</string>
+    <string name="explorer_search_no_file_hits">No matching files across spaces</string>
+    <string name="explorer_search_hit_count">%1$d match(es)</string>
 </resources>

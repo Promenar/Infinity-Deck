@@ -30,12 +30,17 @@ object LibraryPageKeys {
     private const val FRAGMENT_SESSION_PREFIX = "frag:"
     private const val DOCUMENT_PREFIX = "doc:"
     private const val BROWSE_PREFIX = "browse:"
+    private const val BROWSE_FILE_PREFIX = "browse_file:"
 
     fun fragmentSession(sessionId: String): String = FRAGMENT_SESSION_PREFIX + sessionId
     fun document(documentId: String): String = DOCUMENT_PREFIX + documentId
 
     /** 位置 id 不含“|”（见 files-core 的位置 id 规则），路径放在“|”之后。 */
     fun browse(ref: FileRef): String = BROWSE_PREFIX + ref.locationId + "|" + ref.path
+
+    /** 进入目标文件夹并自动预览指定文件（供全空间搜索结果直达使用）。 */
+    fun browseFile(locationId: String, parentPath: String, filePath: String): String =
+        BROWSE_FILE_PREFIX + locationId + "|" + parentPath + "|" + filePath
 
     fun parse(key: String): LibraryPage = when {
         key == OVERVIEW -> LibraryPage.Overview
@@ -50,6 +55,17 @@ object LibraryPageKeys {
         key == ASK -> LibraryPage.Ask
         key.startsWith(FRAGMENT_SESSION_PREFIX) -> LibraryPage.FragmentSession(key.removePrefix(FRAGMENT_SESSION_PREFIX))
         key.startsWith(DOCUMENT_PREFIX) -> LibraryPage.Document(key.removePrefix(DOCUMENT_PREFIX))
+        key.startsWith(BROWSE_FILE_PREFIX) -> {
+            val parts = key.removePrefix(BROWSE_FILE_PREFIX).split('|', limit = 3)
+            if (parts.size < 3 || parts[0].isEmpty()) {
+                LibraryPage.Overview
+            } else {
+                LibraryPage.Browse(
+                    ref = FileRef(parts[0], parts[1].ifEmpty { "/" }),
+                    previewFilePath = parts[2].ifEmpty { null },
+                )
+            }
+        }
         key.startsWith(BROWSE_PREFIX) -> {
             val body = key.removePrefix(BROWSE_PREFIX)
             val split = body.indexOf('|')
@@ -76,7 +92,7 @@ sealed interface LibraryPage {
     data object Transfers : LibraryPage
     data object Ask : LibraryPage
     data class Document(val documentId: String) : LibraryPage
-    data class Browse(val ref: FileRef) : LibraryPage
+    data class Browse(val ref: FileRef, val previewFilePath: String? = null) : LibraryPage
 }
 
 /** 内屏右列实际显示的层级：空栈显示概览。 */

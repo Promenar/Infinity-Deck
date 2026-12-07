@@ -179,7 +179,7 @@ internal fun LibraryPageContent(
     val title = libraryPageTitle(page, host)
     val crumbs = trail?.let { LibraryCrumbs(it.keys.map { key -> libraryPageTitle(LibraryPageKeys.parse(key), host) }, it.onGo) }
     when (page) {
-        is LibraryPage.Browse -> LibraryBrowsePage(page.ref, host, leading)
+        is LibraryPage.Browse -> LibraryBrowsePage(page.ref, host, leading, previewFilePath = page.previewFilePath)
         LibraryPage.Graph -> LibraryGraphPage(host, leading)
         LibraryPage.Memory -> LibraryMemoryPage(host, title, leading, crumbs)
         LibraryPage.Transfers -> LibraryTransfersPage(leading, crumbs, host.remoteTransfers)

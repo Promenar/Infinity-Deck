@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
@@ -57,6 +58,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.R
+import com.promenar.infinity.domain.files.ExplorerSearchHit
+import com.promenar.infinity.domain.files.ExplorerSearchScopeStatus
+import com.promenar.infinity.domain.files.ExplorerSearchSnapshot
+import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.library.AskErrorCode
 import com.promenar.infinity.domain.library.AskHit
 import com.promenar.infinity.domain.library.AskHitKind
@@ -68,13 +73,22 @@ import com.promenar.infinity.ui.chat.copyToClipboard
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityLoadingIndicator
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
+import com.promenar.infinity.ui.common.LoadingSize
+import com.promenar.infinity.ui.files.FileTypeBadge
+import com.promenar.infinity.ui.production.ProductionStatusChip
+import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
 
@@ -93,6 +107,8 @@ internal class LibraryAskActions(
     val onOpenHit: (AskHit) -> Unit,
     val onOpenSettings: () -> Unit,
     val onCopy: (String) -> Unit,
+    val onToggleIncludeRemoteFiles: () -> Unit = {},
+    val onOpenFileHit: (ExplorerSearchHit) -> Unit = {},
 )
 
 @Composable
@@ -112,6 +128,8 @@ internal fun LibraryAskContent(host: LibraryPageHost, padding: PaddingValues) {
             onOpenSettings = { host.onNavigateToSecondary(NavDestinations.DEFAULT_MODELS) },
             // 系统自带复制提示，这里不再弹提示。
             onCopy = { text -> copyToClipboard(context, text) },
+            onToggleIncludeRemoteFiles = vm::toggleIncludeRemoteFiles,
+            onOpenFileHit = { hit -> openExplorerFileHit(hit, host) },
         )
     }
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
@@ -134,6 +152,15 @@ private fun openAskHit(hit: AskHit, host: LibraryPageHost) {
         AskHitKind.MEMORY -> host.navigator.push(LibraryPageKeys.MEMORY)
         AskHitKind.ENTITY -> host.navigator.push(LibraryPageKeys.GRAPH)
     }
+}
+
+private fun openExplorerFileHit(hit: ExplorerSearchHit, host: LibraryPageHost) {
+    val key = if (hit.item.isDirectory) {
+        LibraryPageKeys.browse(hit.item.ref)
+    } else {
+        LibraryPageKeys.browseFile(hit.locationId, hit.parentPath, hit.item.ref.path)
+    }
+    host.navigator.openSection(key)
 }
 
 @Composable
@@ -165,8 +192,9 @@ internal fun LibraryAskResults(
             val shown = listed.withIndex().filter { state.filter == null || it.value.kind == state.filter }
             val listState = rememberLazyListState()
             val showAnswerCard = state.phase != AskPhase.TYPING
-            // 头部条目数：答案卡（仅提交后）+ 筛选行。
-            val headerCount = if (showAnswerCard) 2 else 1
+            val showFileSearch = state.fileSearch != null && state.query.isNotBlank()
+            // 头部条目数：答案卡（仅提交后）+ 筛选行 + 全空间文件结果卡（有搜索快照时）。
+            val headerCount = (if (showAnswerCard) 2 else 1) + (if (showFileSearch) 1 else 0)
             LaunchedEffect(state.selectedHit) {
                 val selected = state.selectedHit ?: return@LaunchedEffect
                 val position = shown.indexOfFirst { it.index == selected }
@@ -186,7 +214,19 @@ internal fun LibraryAskResults(
                     }
                 }
                 item(key = "filters") { Box(Modifier.animateItem()) { AskFilterRow(state, listed, actions) } }
-                if (shown.isEmpty() && state.phase != AskPhase.RETRIEVING && (state.phase != AskPhase.TYPING || state.query.isNotBlank())) {
+                if (showFileSearch) {
+                    item(key = "explorer_file_search") {
+                        ExplorerFileSearchSection(
+                            snapshot = state.fileSearch!!,
+                            includeRemote = state.includeRemoteFiles,
+                            onToggleIncludeRemote = actions.onToggleIncludeRemoteFiles,
+                            onOpenHit = actions.onOpenFileHit,
+                            modifier = Modifier.animateItem().padding(horizontal = InfinitySpacing.ScreenHorizontal),
+                        )
+                    }
+                }
+                val hasFileHits = state.fileSearch?.allHits?.isNotEmpty() == true || state.fileSearch?.running == true
+                if (shown.isEmpty() && !hasFileHits && state.phase != AskPhase.RETRIEVING && (state.phase != AskPhase.TYPING || state.query.isNotBlank())) {
                     item(key = "empty") {
                         Text(
                             stringResource(R.string.library_ask_no_results),
@@ -585,6 +625,171 @@ internal fun highlightTerms(text: String, terms: List<String>, style: SpanStyle)
             if (at < 0) break
             addStyle(style, at, at + term.length)
             from = at + term.length
+        }
+    }
+}
+
+/** 全空间并发流式文件名检索结果卡：展示即时命中的跨空间文件、各范围状态胶囊与远程主机显式开关。 */
+@Composable
+private fun ExplorerFileSearchSection(
+    snapshot: ExplorerSearchSnapshot,
+    includeRemote: Boolean,
+    onToggleIncludeRemote: () -> Unit,
+    onOpenHit: (ExplorerSearchHit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val hits = snapshot.allHits
+    val hasRemoteScope = snapshot.scopes.any { it.storageKind == FileLocationStorageKind.SFTP_REMOTE }
+    var expanded by remember(snapshot.query.text, includeRemote) { mutableStateOf(false) }
+    val visibleHits = if (expanded) hits else hits.take(6)
+
+    Surface(
+        shape = InfinityShapeTokens.ListGroup,
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = modifier.fillMaxWidth().testTag("explorer_file_search_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .animateContentSize(InfinityMotion.contentSizeSpec())
+                .padding(horizontal = InfinitySpacing.Medium, vertical = InfinitySpacing.Medium),
+            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.explorer_search_files_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (snapshot.running) {
+                    InfinityLoadingIndicator(size = LoadingSize.SMALL)
+                    Text(
+                        text = stringResource(R.string.explorer_search_searching),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                } else if (hits.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.explorer_search_hit_count, hits.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            val statusChips = buildList {
+                if (snapshot.scopes.any { it.status == ExplorerSearchScopeStatus.SKIPPED_REMOTE }) {
+                    add(stringResource(R.string.explorer_search_skipped_remote) to ProductionTone.NEUTRAL)
+                }
+                snapshot.scopes.forEach { scope ->
+                    when (scope.status) {
+                        ExplorerSearchScopeStatus.TRUNCATED -> add(
+                            stringResource(R.string.explorer_search_truncated, scope.locationTitle) to ProductionTone.WARNING,
+                        )
+                        ExplorerSearchScopeStatus.TIMED_OUT -> add(
+                            stringResource(R.string.explorer_search_timed_out, scope.locationTitle) to ProductionTone.WARNING,
+                        )
+                        ExplorerSearchScopeStatus.REVOKED -> add(
+                            stringResource(R.string.explorer_search_revoked, scope.locationTitle) to ProductionTone.ERROR,
+                        )
+                        ExplorerSearchScopeStatus.FAILED -> add(
+                            stringResource(R.string.explorer_search_failed, scope.locationTitle) to ProductionTone.ERROR,
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+
+            if (hasRemoteScope || statusChips.isNotEmpty()) {
+                InfinityTagScrollRow(spacing = 6.dp) {
+                    if (hasRemoteScope) {
+                        InfinityFilterChip(
+                            selected = includeRemote,
+                            onClick = onToggleIncludeRemote,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.explorer_search_include_remote),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            modifier = Modifier.testTag("explorer_search_include_remote"),
+                        )
+                    }
+                    statusChips.forEach { (label, tone) ->
+                        ProductionStatusChip(text = label, tone = tone)
+                    }
+                }
+            }
+
+            if (visibleHits.isEmpty() && !snapshot.running) {
+                Text(
+                    text = stringResource(R.string.explorer_search_no_file_hits),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    visibleHits.forEach { hit ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { onOpenHit(hit) }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FileTypeBadge(hit.item, size = 32.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = hit.item.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                                    InfinityMetaLine(
+                                        segments = listOf(hit.locationTitle, hit.parentPath),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hits.size > 6 && !expanded) {
+                    InfinityButton(
+                        text = stringResource(R.string.library_view_all),
+                        onClick = { expanded = true },
+                        variant = InfinityButtonVariant.Outline,
+                        size = InfinityButtonSize.Compact,
+                    )
+                }
+            }
         }
     }
 }

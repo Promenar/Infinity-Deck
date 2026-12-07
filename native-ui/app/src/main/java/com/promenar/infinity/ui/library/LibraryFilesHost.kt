@@ -90,16 +90,29 @@ internal fun LibraryLeading.toFileManagerLeading(): FileManagerLeading = when (t
 }
 
 @Composable
-internal fun LibraryBrowsePage(ref: FileRef, host: LibraryPageHost, leading: LibraryLeading) {
+internal fun LibraryBrowsePage(
+    ref: FileRef,
+    host: LibraryPageHost,
+    leading: LibraryLeading,
+    previewFilePath: String? = null,
+) {
     val app = LocalContext.current.applicationContext as InfinityApplication
     // 资料页只有一个资源管理器实例：左列切换位置时复用，保留排序、视图等偏好。
     val controller: FileManagerViewModel = viewModel(
         key = LIBRARY_FILES_VIEW_MODEL_KEY,
         factory = FileManagerViewModel.factory(app.fileManagerServices, FileManagerScope.Library, ref),
     )
-    LaunchedEffect(ref) {
+    LaunchedEffect(ref, previewFilePath) {
         val current = controller.state.value
         if (current.location?.id != ref.locationId || current.path != ref.path) controller.openLocation(ref.locationId, ref.path)
+        if (previewFilePath != null) {
+            val targetItem = withContext(Dispatchers.IO) {
+                runCatching { app.fileManagerServices.operations.stat(FileRef(ref.locationId, previewFilePath)) }.getOrNull()
+            }
+            if (targetItem != null && !targetItem.isDirectory) {
+                controller.reveal(com.promenar.infinity.domain.files.FileSearchHit(targetItem, ref.path))
+            }
+        }
     }
     // 存储空间文件夹的合集设置、批量抽取与文档合集归属；面板关闭时清空。
     var settingsFolder by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }

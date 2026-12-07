@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.domain.files.ExplorerSearch
+import com.promenar.infinity.domain.files.ExplorerSearchQuery
+import com.promenar.infinity.domain.files.ExplorerSearchSnapshot
+import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.library.AskErrorCode
 import com.promenar.infinity.domain.library.AskEvent
 import com.promenar.infinity.domain.library.AskHit
@@ -14,6 +18,7 @@ import com.promenar.infinity.domain.library.LibraryAskService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +50,10 @@ internal data class AskUiState(
     val filter: AskHitKind? = null,
     /** 点答案里的编号后选中的结果下标。 */
     val selectedHit: Int? = null,
+    /** 全空间文件名搜索是否显式包含远程 SFTP 主机。 */
+    val includeRemoteFiles: Boolean = false,
+    /** 全空间并发流式文件名搜索快照。 */
+    val fileSearch: ExplorerSearchSnapshot? = null,
 ) {
     /** 当前列出的结果：输入中为关键词结果，其余为检索结果。 */
     val listedHits: List<AskHit> get() = if (phase == AskPhase.TYPING) keywordHits else hits
@@ -80,7 +89,11 @@ internal fun AskUiState.reduce(event: AskEvent): AskUiState = when (event) {
  * 问资料页的状态：输入时 250ms 防抖做本机关键词匹配；按搜索键调用 [LibraryAskService.ask]，
  * 同一时刻只保留最新一次提问，改动输入即取消正在进行的提问。
  */
-class LibraryAskViewModel(private val service: LibraryAskService) : ViewModel() {
+class LibraryAskViewModel(
+    private val service: LibraryAskService,
+    private val explorerSearch: ExplorerSearch? = null,
+    private val locationsFlow: Flow<List<FileLocation>>? = null,
+) : ViewModel() {
     private val _state = MutableStateFlow(AskUiState())
     internal val state: StateFlow<AskUiState> = _state.asStateFlow()
 
@@ -89,19 +102,79 @@ class LibraryAskViewModel(private val service: LibraryAskService) : ViewModel() 
         .catch { emit(AskMode.KEYWORD_ONLY) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
+    private var latestLocations: List<FileLocation> = emptyList()
     private var keywordJob: Job? = null
+    private var fileSearchJob: Job? = null
     private var askJob: Job? = null
+
+    init {
+        if (locationsFlow != null) {
+            viewModelScope.launch {
+                locationsFlow
+                    .catch { emit(emptyList()) }
+                    .collect { locations ->
+                        val hadLocations = latestLocations.isNotEmpty()
+                        latestLocations = locations
+                        val currentQuery = _state.value.query
+                        if (!hadLocations && locations.isNotEmpty() && currentQuery.isNotBlank()) {
+                            launchFileSearch(currentQuery, debounceMs = 0L)
+                        }
+                    }
+            }
+        }
+    }
 
     fun onQueryChange(text: String) {
         askJob?.cancel()
         keywordJob?.cancel()
-        _state.update { it.copy(query = text, phase = AskPhase.TYPING, selectedHit = null, keywordHits = if (text.isBlank()) emptyList() else it.keywordHits) }
+        fileSearchJob?.cancel()
+        _state.update {
+            it.copy(
+                query = text,
+                phase = AskPhase.TYPING,
+                selectedHit = null,
+                keywordHits = if (text.isBlank()) emptyList() else it.keywordHits,
+                fileSearch = if (text.isBlank()) null else it.fileSearch,
+            )
+        }
         if (text.isBlank()) return
         val scope = _state.value.scope
         keywordJob = viewModelScope.launch {
             delay(KEYWORD_DEBOUNCE_MS)
             val hits = runCatchingCancellable { service.keywordSearch(text.trim(), scope) } ?: emptyList()
             _state.update { if (it.query == text) it.copy(keywordHits = hits) else it }
+        }
+        launchFileSearch(text, debounceMs = KEYWORD_DEBOUNCE_MS)
+    }
+
+    fun toggleIncludeRemoteFiles() {
+        val next = !_state.value.includeRemoteFiles
+        _state.update { it.copy(includeRemoteFiles = next) }
+        val currentQuery = _state.value.query
+        if (currentQuery.isNotBlank()) {
+            launchFileSearch(currentQuery, debounceMs = 0L)
+        }
+    }
+
+    private fun launchFileSearch(rawQuery: String, debounceMs: Long) {
+        val engine = explorerSearch ?: return
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return
+        fileSearchJob?.cancel()
+        val includeSftp = _state.value.includeRemoteFiles
+        fileSearchJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val locations = latestLocations
+            if (locations.isEmpty()) return@launch
+            try {
+                engine.search(locations, ExplorerSearchQuery(text = trimmed, includeSftp = includeSftp)).collect { snapshot ->
+                    _state.update { if (it.query == rawQuery) it.copy(fileSearch = snapshot) else it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 搜索异常不影响问资料主流程。
+            }
         }
     }
 
@@ -154,8 +227,9 @@ class LibraryAskViewModel(private val service: LibraryAskService) : ViewModel() 
 
     fun clear() {
         keywordJob?.cancel()
+        fileSearchJob?.cancel()
         askJob?.cancel()
-        _state.update { AskUiState(scope = it.scope) }
+        _state.update { AskUiState(scope = it.scope, includeRemoteFiles = it.includeRemoteFiles) }
     }
 
     private suspend fun <T> runCatchingCancellable(block: suspend () -> T): T? = try {
@@ -172,7 +246,11 @@ class LibraryAskViewModel(private val service: LibraryAskService) : ViewModel() 
 
         fun factory(application: InfinityApplication): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryAskViewModel(application.libraryAskService) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryAskViewModel(
+                service = application.libraryAskService,
+                explorerSearch = application.fileManagerServices.explorerSearch,
+                locationsFlow = application.fileManagerServices.locations.observeLibraryLocations(),
+            ) as T
         }
     }
 }
