@@ -40,8 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -261,12 +259,14 @@ fun InfinityChip(
                 .minimumInteractiveComponentSize()
                 .heightIn(min = ChipHeight)
                 .clip(shape)
-                .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                    onDrawBehind { drawRect(brush = bgBrush) }
-                }
-                .obsidianTopGlint(spec.topGlint, cornerRadius = 10.dp, strokeWidth = 0.7.dp)
-                .border(spec.borderWidth, spec.borderColor, shape)
+                .background(spec.fill)
+                .then(
+                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                        Modifier.border(spec.borderWidth, spec.borderColor, shape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(clickModifier)
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,

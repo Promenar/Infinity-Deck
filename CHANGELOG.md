@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.97.0-beta] - 2026-12-07
+
+- **全站按钮与筛选芯片升级为「精密微边扁平（Flat Precision）」语言 · 视觉宪法 v1.3**：
+  - **移除全站按钮与芯片拟物渐变和顶缘反光弧（[InfinityButtons.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[InfinityChip.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityChip.kt)、[InfinitySegmented.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySegmented.kt)、[InfinityTabHeader.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTabHeader.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[RemoteTransferManagerScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/RemoteTransferManagerScreen.kt)、[AgentActivity.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/AgentActivity.kt)、[PipelineBubble.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/PipelineBubble.kt)）**：经 3 帧四向高保真 Compose Preview 对比原型（`ButtonFlatRevampPrototype.kt` / `button-flat-revamp-proto-v1`）获用户确认「方案 A」后统一落盘；全站所有按钮、圆形图标钮、首页 `+` 钮、会话发送钮与筛选芯片彻底取消纵向明暗鼓包渐变与 `obsidianTopGlint` 顶缘高光弧——`Primary` / `Destructive` 采用高对比纯色实底无描边，`AccentSurface` / `Surface` / `Outline` / `Subtle` / `DestructiveSurface` 与 `InfinityFilterChip` 采用纯色低透微染底面 + `0.5–0.75dp` 极细发丝边，并在亮暗双色与毛玻璃容器中自动保持清晰对比度。
+  - **剧场检视器顶栏与设计系统文档、防退化契约及截图基线同步（[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md)、[InfinitySurfaceMoodContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/InfinitySurfaceMoodContractTest.kt)）**：剧场检视器顶部「状态 / 演员 / 图谱 / 设置」页签从独立芯片升级为同源扁平 `InfinitySegmentedControl`；视觉宪法升级至 `v1.3`；新增防退化单测永久禁止按钮与芯片原语重新引入纵向渐变与顶缘高光弧；全量更新 91 类 991 张截图基准并同步 138 条 Linux 覆盖清单。
+
 ## [0.96.0-beta] - 2026-12-07
 
 - **「剧场（Theater）」Phase B 外部资料库只读挂载与小说穿书 What-If 工作流（Room v40 零迁移 · 严格防剧透 · 零孤儿数据）**：

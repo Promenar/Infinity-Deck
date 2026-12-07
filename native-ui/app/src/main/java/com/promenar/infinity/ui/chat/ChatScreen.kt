@@ -4229,10 +4229,8 @@ private fun GenerationStatusButton(
         enabled = visualEnabled,
     )
     val colorSpec = tween<Color>(InfinityMotion.DurationMedium, easing = InfinityMotion.Standard)
-    val topFill by animateColorAsState(targetValue = targetSpec.topFill, animationSpec = colorSpec, label = "chat_send_top_fill")
-    val bottomFill by animateColorAsState(targetValue = targetSpec.bottomFill, animationSpec = colorSpec, label = "chat_send_bottom_fill")
+    val fill by animateColorAsState(targetValue = targetSpec.fill, animationSpec = colorSpec, label = "chat_send_fill")
     val borderColor by animateColorAsState(targetValue = targetSpec.borderColor, animationSpec = colorSpec, label = "chat_send_border")
-    val topGlint by animateColorAsState(targetValue = targetSpec.topGlint, animationSpec = colorSpec, label = "chat_send_glint")
     val contentColor by animateColorAsState(targetValue = targetSpec.content, animationSpec = colorSpec, label = "chat_send_content")
     val statusDescription = stringResource(
         when (status) {
@@ -4287,11 +4285,7 @@ private fun GenerationStatusButton(
         modifier = Modifier
             .size(40.dp)
             .clip(sendShape)
-            .drawWithCache {
-                val bgBrush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(topFill, bottomFill))
-                onDrawBehind { drawRect(brush = bgBrush) }
-            }
-            .obsidianTopGlint(topGlint, cornerRadius = 20.dp, strokeWidth = targetSpec.topGlintWidth)
+            .background(fill)
             .then(
                 if (targetSpec.borderWidth > 0.dp && borderColor.alpha > 0f) {
                     Modifier.border(targetSpec.borderWidth, borderColor, sendShape)

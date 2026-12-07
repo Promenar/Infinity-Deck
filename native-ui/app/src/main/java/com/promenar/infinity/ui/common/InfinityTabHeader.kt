@@ -31,10 +31,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -144,7 +143,7 @@ fun InfinityTabHeader(
 
 /**
  * 主标签页页头右侧统一的圆形主色图标操作（如对话页「新建会话」、资料页「添加」）。
- * 外层保证 48dp 最小触控区，内层绘制 34dp 方案 C 微光光轨主色圆与 20dp 图标，按压涟漪裁切在圆形内。
+ * 外层保证 48dp 最小触控区，内层绘制 34dp 精密纯平主色圆与 20dp 图标，按压涟漪裁切在圆形内。
  */
 @Composable
 fun InfinityTabHeaderCircleAction(
@@ -172,13 +171,16 @@ fun InfinityTabHeaderCircleAction(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .pressFeedback(interaction, CircleShape)
-                .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                    onDrawBehind { drawRect(brush = bgBrush) }
-                }
-                .obsidianTopGlint(spec.topGlint, cornerRadius = 17.dp, strokeWidth = 0.65.dp)
-                .border(spec.borderWidth, spec.borderColor, CircleShape),
+                .clip(CircleShape)
+                .background(spec.fill)
+                .then(
+                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                        Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .pressFeedback(interaction, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

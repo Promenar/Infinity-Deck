@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,12 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
@@ -48,20 +48,18 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuSelected
 import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
 /**
- * Infinity Deck 全站统一按钮语义层级（方案 C · 微光暗夜光轨胶囊）。
+ * Infinity Deck 全站统一按钮语义层级（精密微边扁平 · Flat Precision）。
  *
- * 零实时模糊契约：
+ * 零实时模糊、零拟物渐变与零顶缘高光契约：
  * - 不调用任何 RenderEffect / FrostedBackdrop，杜绝与毛玻璃面板嵌套导致二次离屏合成；
- * - 暗色模式下主按钮与危险按钮采用低眩光黑曜石宝石底 + 1dp 发光主色轨边 + 顶缘微高光；
- * - 嵌套于毛玻璃面板内时自动读取 [LocalFrostedChromeMaterial] 切为透膜底，零额外模糊开销；
+ * - 主行动与危险主操作采用纯色高对比实底，一眼锚定唯一主操作；
+ * - 次级与强调次按钮采用纯色低透微染底面 + 克制 0.5–0.75dp 发丝线描边，与扁平分段控件和分组卡片浑然一体；
+ * - 嵌套于毛玻璃面板内时自动读取 [LocalFrostedChromeMaterial] 微调底面透度，零额外模糊开销；
  * - 所有变体均带可见轮廓或底面，彻底满足全站「禁止用裸文字替代按钮」门禁。
  */
 enum class InfinityButtonVariant {
@@ -114,8 +112,25 @@ internal data class InfinityButtonVisualSpec(
     val content: Color,
     val borderColor: Color,
     val borderWidth: Dp,
-    val topGlint: Color,
-    val topGlintWidth: Dp = 0.75.dp,
+    val topGlint: Color = Color.Transparent,
+    val topGlintWidth: Dp = 0.dp,
+) {
+    val fill: Color get() = topFill
+}
+
+private fun flatButtonSpec(
+    fill: Color,
+    content: Color,
+    borderColor: Color = Color.Transparent,
+    borderWidth: Dp = 0.dp,
+): InfinityButtonVisualSpec = InfinityButtonVisualSpec(
+    topFill = fill,
+    bottomFill = fill,
+    content = content,
+    borderColor = borderColor,
+    borderWidth = borderWidth,
+    topGlint = Color.Transparent,
+    topGlintWidth = 0.dp,
 )
 
 @Composable
@@ -127,121 +142,72 @@ internal fun resolveInfinityButtonSpec(
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
     val frosted = LocalFrostedChromeMaterial.current?.isFrosted == true
-    val obsidian = LocalInfinitySurfaceMood.current == InfinitySurfaceMood.Obsidian || frosted
 
     if (!enabled) {
-        val disabledFill = if (dark) InfinityPureWhite.copy(alpha = 0.06f) else scheme.onSurface.copy(alpha = 0.07f)
-        return InfinityButtonVisualSpec(
-            topFill = disabledFill,
-            bottomFill = disabledFill,
-            content = scheme.onSurface.copy(alpha = 0.38f),
-            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.onSurface.copy(alpha = 0.10f),
-            borderWidth = 0.6.dp,
-            topGlint = Color.Transparent,
+        return flatButtonSpec(
+            fill = if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.06f),
+            content = scheme.onSurface.copy(alpha = 0.36f),
+            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.onSurface.copy(alpha = 0.08f),
+            borderWidth = 0.5.dp,
         )
     }
 
     val accent = accentOverride ?: scheme.primary
     return when (variant) {
-        InfinityButtonVariant.Primary -> if (dark) {
-            InfinityButtonVisualSpec(
-                topFill = lerp(InfinityObsidianMenuSelected, accent, 0.36f),
-                bottomFill = lerp(InfinityObsidianDialogContainer, accent, 0.22f),
-                content = lerp(accent, InfinityPureWhite, 0.54f),
-                borderColor = accent.copy(alpha = 0.84f),
-                borderWidth = 1.dp,
-                topGlint = lerp(accent, InfinityPureWhite, 0.42f).copy(alpha = 0.72f),
-                topGlintWidth = 0.85.dp,
-            )
-        } else {
-            InfinityButtonVisualSpec(
-                topFill = lerp(accent, InfinityPureWhite, 0.07f),
-                bottomFill = lerp(accent, InfinityPureBlack, 0.10f),
-                content = if (accentOverride == null) scheme.onPrimary else InfinityPureWhite,
-                borderColor = accent.copy(alpha = 0.82f),
-                borderWidth = 0.85.dp,
-                topGlint = InfinityPureWhite.copy(alpha = 0.30f),
+        InfinityButtonVariant.Primary -> {
+            val content = if (accentOverride == null) {
+                scheme.onPrimary
+            } else if (accent.luminance() > 0.36f) {
+                InfinityPureBlack
+            } else {
+                InfinityPureWhite
+            }
+            flatButtonSpec(
+                fill = accent,
+                content = content,
             )
         }
 
-        InfinityButtonVariant.AccentSurface -> InfinityButtonVisualSpec(
-            topFill = if (dark) (if (frosted) accent.copy(alpha = 0.16f) else lerp(InfinityObsidianMenuSelected, accent, 0.16f)) else accent.copy(alpha = 0.11f),
-            bottomFill = if (dark) (if (frosted) accent.copy(alpha = 0.09f) else lerp(InfinityObsidianDialogContainer, accent, 0.09f)) else accent.copy(alpha = 0.06f),
+        InfinityButtonVariant.AccentSurface -> flatButtonSpec(
+            fill = accent.copy(alpha = if (dark) (if (frosted) 0.16f else 0.13f) else 0.10f),
             content = if (dark) lerp(accent, InfinityPureWhite, 0.22f) else lerp(accent, InfinityPureBlack, 0.16f),
-            borderColor = accent.copy(alpha = if (dark) 0.42f else 0.34f),
-            borderWidth = 0.8.dp,
-            topGlint = if (dark) accent.copy(alpha = 0.38f) else Color.Transparent,
+            borderColor = accent.copy(alpha = if (dark) 0.28f else 0.26f),
+            borderWidth = 0.75.dp,
         )
 
-        InfinityButtonVariant.Surface -> if (dark && !obsidian) {
-            val liftFill = scheme.onSurface.copy(alpha = 0.08f)
-            InfinityButtonVisualSpec(
-                topFill = liftFill,
-                bottomFill = liftFill,
-                content = accentOverride ?: scheme.onSurface,
-                borderColor = scheme.onSurface.copy(alpha = 0.12f),
-                borderWidth = 0.6.dp,
-                topGlint = Color.Transparent,
-            )
-        } else {
-            InfinityButtonVisualSpec(
-                topFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.10f) else InfinityObsidianDialogChip) else scheme.surfaceContainerLowest,
-                bottomFill = if (dark) (if (frosted) InfinityPureWhite.copy(alpha = 0.045f) else InfinityObsidianDialogContainer) else lerp(scheme.surfaceContainerLowest, scheme.onSurface, 0.03f),
-                content = accentOverride ?: scheme.onSurface,
-                borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.16f) else scheme.outlineVariant.copy(alpha = 0.72f),
-                borderWidth = 0.8.dp,
-                topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.20f) else Color.Transparent,
-            )
-        }
-
-        InfinityButtonVariant.Outline -> InfinityButtonVisualSpec(
-            topFill = Color.Transparent,
-            bottomFill = Color.Transparent,
+        InfinityButtonVariant.Surface -> flatButtonSpec(
+            fill = if (dark) InfinityPureWhite.copy(alpha = if (frosted) 0.10f else 0.08f) else scheme.surfaceContainerHigh,
             content = accentOverride ?: scheme.onSurface,
-            borderColor = accentOverride?.copy(alpha = if (dark) 0.48f else 0.42f)
-                ?: if (dark) InfinityPureWhite.copy(alpha = 0.22f) else scheme.outline.copy(alpha = 0.40f),
-            borderWidth = 0.8.dp,
-            topGlint = if (dark) (accentOverride ?: InfinityPureWhite).copy(alpha = 0.12f) else Color.Transparent,
+            borderColor = if (dark) InfinityPureWhite.copy(alpha = if (frosted) 0.14f else 0.12f) else scheme.outlineVariant.copy(alpha = 0.65f),
+            borderWidth = 0.6.dp,
         )
 
-        InfinityButtonVariant.Subtle -> InfinityButtonVisualSpec(
-            topFill = if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.042f),
-            bottomFill = if (dark) InfinityPureWhite.copy(alpha = 0.03f) else scheme.onSurface.copy(alpha = 0.032f),
+        InfinityButtonVariant.Outline -> flatButtonSpec(
+            fill = Color.Transparent,
+            content = accentOverride ?: scheme.onSurface,
+            borderColor = accentOverride?.copy(alpha = if (dark) 0.42f else 0.38f)
+                ?: if (dark) InfinityPureWhite.copy(alpha = 0.18f) else scheme.outline.copy(alpha = 0.38f),
+            borderWidth = 0.75.dp,
+        )
+
+        InfinityButtonVariant.Subtle -> flatButtonSpec(
+            fill = if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.045f),
             content = accentOverride ?: scheme.onSurface.copy(alpha = 0.88f),
-            borderColor = accentOverride?.copy(alpha = 0.24f)
-                ?: if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.52f),
-            borderWidth = 0.55.dp,
-            topGlint = Color.Transparent,
+            borderColor = accentOverride?.copy(alpha = 0.22f)
+                ?: if (dark) InfinityPureWhite.copy(alpha = 0.09f) else scheme.outlineVariant.copy(alpha = 0.45f),
+            borderWidth = 0.5.dp,
         )
 
-        InfinityButtonVariant.Destructive -> if (dark) {
-            InfinityButtonVisualSpec(
-                topFill = lerp(InfinityObsidianMenuSelected, scheme.error, 0.34f),
-                bottomFill = lerp(InfinityObsidianDialogContainer, scheme.error, 0.20f),
-                content = lerp(scheme.error, InfinityPureWhite, 0.42f),
-                borderColor = scheme.error.copy(alpha = 0.82f),
-                borderWidth = 1.dp,
-                topGlint = lerp(scheme.error, InfinityPureWhite, 0.30f).copy(alpha = 0.65f),
-                topGlintWidth = 0.85.dp,
-            )
-        } else {
-            InfinityButtonVisualSpec(
-                topFill = lerp(scheme.error, InfinityPureWhite, 0.06f),
-                bottomFill = lerp(scheme.error, InfinityPureBlack, 0.10f),
-                content = scheme.onError,
-                borderColor = scheme.error,
-                borderWidth = 0.85.dp,
-                topGlint = InfinityPureWhite.copy(alpha = 0.24f),
-            )
-        }
+        InfinityButtonVariant.Destructive -> flatButtonSpec(
+            fill = scheme.error,
+            content = scheme.onError,
+        )
 
-        InfinityButtonVariant.DestructiveSurface -> InfinityButtonVisualSpec(
-            topFill = if (dark) lerp(InfinityObsidianMenuSelected, scheme.error, 0.13f) else scheme.error.copy(alpha = 0.08f),
-            bottomFill = if (dark) lerp(InfinityObsidianDialogContainer, scheme.error, 0.08f) else scheme.error.copy(alpha = 0.05f),
+        InfinityButtonVariant.DestructiveSurface -> flatButtonSpec(
+            fill = scheme.error.copy(alpha = if (dark) 0.12f else 0.09f),
             content = scheme.error,
-            borderColor = scheme.error.copy(alpha = 0.40f),
-            borderWidth = 0.8.dp,
-            topGlint = if (dark) scheme.error.copy(alpha = 0.28f) else Color.Transparent,
+            borderColor = scheme.error.copy(alpha = if (dark) 0.30f else 0.28f),
+            borderWidth = 0.75.dp,
         )
     }
 }
@@ -296,11 +262,7 @@ internal fun InfinityButtonSurface(
                 }
                 .heightIn(min = minHeight)
                 .clip(shape)
-                .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                    onDrawBehind { drawRect(brush = bgBrush) }
-                }
-                .obsidianTopGlint(spec.topGlint, cornerRadius = glintCornerRadius, strokeWidth = spec.topGlintWidth)
+                .then(if (spec.fill.alpha > 0f) Modifier.background(spec.fill) else Modifier)
                 .then(
                     if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
                         Modifier.border(spec.borderWidth, spec.borderColor, shape)
@@ -335,9 +297,9 @@ internal fun InfinityButtonSurface(
 }
 
 /**
- * 全站统一文本/图文胶囊按钮（方案 C · 微光暗夜光轨胶囊）。
+ * 全站统一文本/图文胶囊按钮（精密微边扁平 · Flat Precision）。
  *
- * 自动保证 `>= 48.dp` 触控区、单行省略不折行、键鼠手型光标、零重组按压缩放与毛玻璃面板透膜自适应。
+ * 自动保证 `>= 48.dp` 触控区、单行省略不折行、键鼠手型光标、零重组按压缩放与毛玻璃面板透度自适应。
  */
 @Composable
 fun InfinityButton(
@@ -528,17 +490,14 @@ fun InfinityIconButton(
                         scaleY = pressScale
                     }
                     .clip(CircleShape)
-                    .drawWithCache {
-                        val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                        onDrawBehind {
-                            if (spec.topFill.alpha > 0f || spec.bottomFill.alpha > 0f) {
-                                drawRect(brush = bgBrush)
-                            } else if (dark && variant == InfinityIconButtonVariant.Ghost && pressed) {
-                                drawRect(color = InfinityPureWhite.copy(alpha = 0.06f))
-                            }
-                        }
-                    }
-                    .obsidianTopGlint(spec.topGlint, cornerRadius = size.visualSize / 2, strokeWidth = 0.65.dp)
+                    .then(
+                        when {
+                            spec.fill.alpha > 0f -> Modifier.background(spec.fill)
+                            dark && variant == InfinityIconButtonVariant.Ghost && pressed ->
+                                Modifier.background(InfinityPureWhite.copy(alpha = 0.06f))
+                            else -> Modifier
+                        },
+                    )
                     .then(
                         if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
                             Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)

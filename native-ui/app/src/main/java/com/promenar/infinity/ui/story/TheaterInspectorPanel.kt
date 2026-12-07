@@ -237,36 +237,24 @@ internal fun TheaterInspectorPanel(
                         .fillMaxSize()
                         .background(palette.chrome),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (docked) Modifier.heightIn(min = 64.dp) else Modifier)
-                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 10.dp, vertical = if (docked) 8.dp else 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        contentAlignment = Alignment.Center,
                     ) {
-                        InfinityFilterChip(
-                            selected = activeTab == TheaterInspectorTab.STATE,
-                            onClick = { onSelectTab(TheaterInspectorTab.STATE) },
-                            label = { Text(stringResource(R.string.theater_inspector_tab_state)) },
-                        )
-                        InfinityFilterChip(
-                            selected = activeTab == TheaterInspectorTab.CAST,
-                            onClick = { onSelectTab(TheaterInspectorTab.CAST) },
-                            label = { Text(stringResource(R.string.theater_inspector_tab_cast)) },
-                        )
-                        InfinityFilterChip(
-                            selected = activeTab == TheaterInspectorTab.GRAPH,
-                            onClick = { onSelectTab(TheaterInspectorTab.GRAPH) },
-                            leadingIcon = { Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                            label = { Text(stringResource(R.string.theater_inspector_tab_graph)) },
-                        )
-                        InfinityFilterChip(
-                            selected = activeTab == TheaterInspectorTab.SETTINGS,
-                            onClick = { onSelectTab(TheaterInspectorTab.SETTINGS) },
-                            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                            label = { Text(stringResource(R.string.theater_inspector_tab_settings)) },
+                        InfinitySegmentedControl(
+                            segments = listOf(
+                                InfinitySegment(TheaterInspectorTab.STATE, stringResource(R.string.theater_inspector_tab_state)),
+                                InfinitySegment(TheaterInspectorTab.CAST, stringResource(R.string.theater_inspector_tab_cast)),
+                                InfinitySegment(TheaterInspectorTab.GRAPH, stringResource(R.string.theater_inspector_tab_graph)),
+                                InfinitySegment(TheaterInspectorTab.SETTINGS, stringResource(R.string.theater_inspector_tab_settings)),
+                            ),
+                            selected = activeTab,
+                            onSelect = onSelectTab,
+                            fillWidth = true,
+                            compact = true,
                         )
                     }
                     HorizontalDivider(color = palette.hairline)

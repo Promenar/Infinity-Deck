@@ -884,15 +884,7 @@ private fun ErrorMessageSegment(
                                 .semantics { contentDescription = toggleCd }
                                 .minimumInteractiveComponentSize()
                                 .clip(toggleShape)
-                                .drawWithCache {
-                                    val bgBrush = Brush.verticalGradient(listOf(toggleSpec.topFill, toggleSpec.bottomFill))
-                                    onDrawBehind { drawRect(brush = bgBrush) }
-                                }
-                                .obsidianTopGlint(
-                                    toggleSpec.topGlint,
-                                    cornerRadius = 14.dp,
-                                    strokeWidth = toggleSpec.topGlintWidth,
-                                )
+                                .background(toggleSpec.fill)
                                 .then(
                                     if (toggleSpec.borderWidth > 0.dp && toggleSpec.borderColor.alpha > 0f) {
                                         Modifier.border(toggleSpec.borderWidth, toggleSpec.borderColor, toggleShape)
@@ -1034,15 +1026,7 @@ private fun ErrorMessageSegment(
                                             .testTag(UiTags.CHAT_FAILURE_RAW_COPY)
                                             .minimumInteractiveComponentSize()
                                             .clip(copyShape)
-                                            .drawWithCache {
-                                                val bgBrush = Brush.verticalGradient(listOf(copySpec.topFill, copySpec.bottomFill))
-                                                onDrawBehind { drawRect(brush = bgBrush) }
-                                            }
-                                            .obsidianTopGlint(
-                                                copySpec.topGlint,
-                                                cornerRadius = 12.dp,
-                                                strokeWidth = copySpec.topGlintWidth,
-                                            )
+                                            .background(copySpec.fill)
                                             .then(
                                                 if (copySpec.borderWidth > 0.dp && copySpec.borderColor.alpha > 0f) {
                                                     Modifier.border(copySpec.borderWidth, copySpec.borderColor, copyShape)

@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.chat.components
 
 import com.promenar.infinity.ui.theme.InfinityMonospace
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -809,11 +810,7 @@ private fun GrantExactChip(onClick: () -> Unit) {
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .drawWithCache {
-                val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                onDrawBehind { drawRect(brush = bgBrush) }
-            }
-            .obsidianTopGlint(spec.topGlint, cornerRadius = 12.dp, strokeWidth = spec.topGlintWidth)
+            .background(spec.fill)
             .then(
                 if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
                     Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)

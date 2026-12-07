@@ -19,7 +19,6 @@ class InfinitySurfaceMoodContractTest {
             "common/InfinityPopover.kt",
             "common/InfinityDropdownMenu.kt",
             "common/InfinityTextField.kt",
-            "common/InfinityButtons.kt",
         )
         consumers.forEach { rel ->
             val src = File(uiDir, rel).readText()
@@ -36,5 +35,20 @@ class InfinitySurfaceMoodContractTest {
         assertThat(themeScreen).doesNotContain("theme_rich_haptics_switch")
         assertThat(themeScreen).doesNotContain("theme_streaming_haptics_switch")
         assertThat(themeScreen).doesNotContain("theme_status_haptics_switch")
+    }
+
+    @Test
+    fun `全站按钮与芯片原语采用精密微边扁平，禁止纵向拟物渐变与顶缘高光弧`() {
+        val flatPrimitives = listOf(
+            "common/InfinityButtons.kt",
+            "common/InfinityChip.kt",
+            "common/InfinitySegmented.kt",
+            "common/InfinityTabHeader.kt",
+        )
+        flatPrimitives.forEach { rel ->
+            val src = File(uiDir, rel).readText()
+            assertThat(src).doesNotContain("Brush.verticalGradient")
+            assertThat(src).doesNotContain(".obsidianTopGlint(")
+        }
     }
 }

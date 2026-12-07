@@ -198,11 +198,7 @@ internal fun RemoteTransferHeaderButton(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .drawWithCache {
-                        val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                        onDrawBehind { drawRect(brush = bgBrush) }
-                    }
-                    .obsidianTopGlint(spec.topGlint, cornerRadius = 17.dp, strokeWidth = 0.65.dp)
+                    .background(spec.fill)
                     .then(
                         if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
                             Modifier.border(spec.borderWidth, spec.borderColor, CircleShape)

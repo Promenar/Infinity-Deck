@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.2 (2026-12-06)
+> Version: v1.3 (2026-12-07)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` · `native-ui/app/src/main/java/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -8,7 +8,7 @@
 
 ## 1. 品牌人格与视觉宪法总则
 
-Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optical Deck）」**：会话域主打黑曜石毛玻璃沉浸感，非会话域（首页、资料、设置）采用同色阶克制的类 MD3 精修列表与轻描边浮层，以方案 C 品牌行动按钮贯穿全站。
+Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optical Deck）」**：会话域主打黑曜石毛玻璃沉浸感，非会话域（首页、资料、设置）采用同色阶克制的类 MD3 精修列表与轻描边浮层，以**精密微边扁平（Flat Precision）**按钮与筛选芯片体系贯穿全站。
 
 ### 1.1 五条不可违背的宪法铁律
 
@@ -31,7 +31,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 通过 [InfinitySurfaceMood.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySurfaceMood.kt)（`LocalInfinitySurfaceMood`）自动区分两大视觉语境，避免熏黑强立体浮层在密集列表页制造视觉噪点：
 
 - **会话域（`InfinitySurfaceMood.Obsidian`，由 `ChatRoute` / `ChatScreenContent` 根注入）**：聊天画布、毛玻璃浮岛、检视器、工具/审批卡及会话内弹层/对话框/弹出菜单使用 **4 级黑曜石纵深基底 + 细白描边 + `obsidianTopGlint` 顶缘镜面高光**。
-- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：连续列表使用无描边填色分组（`BettboxListGroup`）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框回退并保持熏黑前的类 MD3 精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` 柔灰阶底 + `0.5dp` 柔和描边 + 去顶缘白光弧与深黑凹槽渐变，次操作按钮使用轻盈半透提亮底 `onSurface @ 8%`），同时保留方案 C 主行动/危险按钮、筛选芯片与首页 `+` 钮作为全站品牌锚点。
+- **非会话域（`InfinitySurfaceMood.Standard`，默认，覆盖对话列表首页 / 资料库 / 设置与管理页）**：连续列表使用无描边填色分组（`BettboxListGroup`）；底部弹层、确认弹窗、弹出气泡、下拉菜单与独立表单输入框保持柔灰阶精修质感（深色采用 `surfaceContainer` / `surfaceContainerHigh` / `surfaceContainerHighest` 柔灰阶底 + `0.5dp` 柔和描边），全站按钮与芯片统一采用精密微边扁平（零拟物渐变、零顶缘反光弧）。
 
 ### 2.1 会话域四级黑曜石纵深阶梯（暗色模式）
 
@@ -171,12 +171,12 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 
 ## 6. 组件原语库与选用矩阵
 
-### 6.1 按钮体系（方案 C · 微光暗夜光轨胶囊）
+### 6.1 按钮与芯片体系（精密微边扁平 · Flat Precision）
 
-统一入口：[InfinityButtons.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt) 与 [InfinityPillButton.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityPillButton.kt)。
+统一入口：[InfinityButtons.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityButtons.kt)、[InfinityPillButton.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityPillButton.kt) 与 [InfinityChip.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityChip.kt)。
 
-- **视觉机理**：暗色主按钮采用黑曜石深底与主色垂直微渐变（上 `lerp(#191C26, accent, 0.36)` → 下 `lerp(#0A0B0F, accent, 0.22)`）+ `1dp` 主色发光轨边（`84%`）+ `0.85dp` 顶缘镜面高光 + `graphicsLayer` 按压缩放（`0.975×`，零重组）；位于毛玻璃容器内自动感知 `LocalFrostedChromeMaterial` 切换半透膜底，零额外模糊开销。
-- **7 种语义变体**：`Primary`（主行动）、`AccentSurface`（语义强调次按钮，支持 `accentOverride`）、`Surface`（中性次按钮）、`Outline`（透明细描边）、`Subtle`（轻底细边，替代原生 `TextButton`）、`Destructive`（破坏性主操作）、`DestructiveSurface`（破坏性次操作）。
+- **视觉机理（零拟物渐变 · 零顶缘反光弧）**：全站所有按钮、圆形图标钮与筛选芯片均采用纯平 2D 表面与 `graphicsLayer` 按压缩放（`0.975×`，零重组），严禁叠加纵向明暗鼓包渐变或 `obsidianTopGlint` 顶缘高光弧。主行动（`Primary`）与危险主操作（`Destructive`）采用纯色高对比实底无描边，清晰锚定唯一主操作；强调次按钮（`AccentSurface`）、中性次按钮（`Surface`）、弱描边（`Outline`）、轻量有界（`Subtle`）与危险次按钮（`DestructiveSurface`）采用纯色低透微染底面 + `0.5–0.75dp` 极细发丝边，与扁平分段控件和分组卡片浑然一体；位于毛玻璃容器内自动感知 `LocalFrostedChromeMaterial` 微调透度，零额外模糊开销。
+- **筛选芯片与互斥页签边界**：`InfinityFilterChip` / `InfinityChip` 采用 `10dp` 柔润圆角与纯平底面（选中态 `primary @ 16%` 暗 / `12%` 浅 + `0.75dp` 柔边，未选中态 `surfaceContainerHigh` 暗 / `surfaceContainerLow` 浅 + `0.55dp` 极轻边）；面板顶部等互斥单选页签（含剧场检视器顶部「状态 / 演员 / 图谱 / 设置」）统一采用 `InfinitySegmentedControl` 单轨扁平滑块，避免独立芯片堆叠。
 - **`InfinityButton` vs `InfinityPillButton` 分工边界**：
   - 常规独立按钮、工具栏、底栏与表单操作统一使用 `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton`；
   - 卡片/审批区多按钮自适应防折行行组使用 `InfinityPillRow` + `InfinityPillButton`（底层已收敛至同一 `InfinityButtonSurface`），带附加下拉菜单的主操作使用 `InfinitySplitPillButton` / `InfinityPillMenuButton`。
@@ -189,7 +189,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | :--- | :--- | :--- |
 | 普通 / 图标 / 悬浮按钮 | `InfinityButton` / `InfinityIconButton` / `InfinityFloatingActionButton` | 原生 MD3 `Button`、`OutlinedButton`、`TextButton`、`FilledTonalButton`、`ElevatedButton`、`IconButton`、`FloatingActionButton` |
 | 表单输入框 | `InfinityTextField`（14dp 黑曜石凹槽 + 1.2dp 聚焦光轨）、`InfinityFieldRow`（分组内无框行）、`InfinitySearchBar` | 原生 MD3 `OutlinedTextField` |
-| 筛选芯片 | `InfinityFilterChip` / `InfinityChip`（10dp 圆角 + 方案 C 光轨选中态） | 原生 MD3 `FilterChip`、`InputChip` |
+| 筛选芯片 | `InfinityFilterChip` / `InfinityChip`（10dp 圆角 + 精密微边纯平底面） | 原生 MD3 `FilterChip`、`InputChip` |
 | 进度与加载指示器 | `InfinityLinearProgressIndicator`（6dp 微光渐变胶囊轨）、`InfinityCircularProgressIndicator`（圆端细环）、`InfinityLoadingIndicator`（三点律动） | 原生 MD3 `LinearProgressIndicator`、`CircularProgressIndicator` |
 | 设置分组与列表行 | `InfinitySettingsSection`（底层共享 `BettboxListGroup` 连续表面）+ `InfinitySettingsItem` / `SettingsToggle` / `InfinityValueRow` | 零散手绘套盒卡片 |
 | 折叠分区 | `InfinityCollapsibleSection` | 已退役 `CollapsibleSection` |

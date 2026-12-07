@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.common
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,9 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityIndication
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
-import com.promenar.infinity.ui.theme.InfinityObsidianMenuSelected
+import com.promenar.infinity.ui.theme.InfinityPureBlack
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -58,7 +55,23 @@ internal data class InfinityChipVisualSpec(
     val content: Color,
     val borderColor: Color,
     val borderWidth: Dp,
-    val topGlint: Color,
+    val topGlint: Color = Color.Transparent,
+) {
+    val fill: Color get() = topFill
+}
+
+private fun flatChipSpec(
+    fill: Color,
+    content: Color,
+    borderColor: Color,
+    borderWidth: Dp,
+): InfinityChipVisualSpec = InfinityChipVisualSpec(
+    topFill = fill,
+    bottomFill = fill,
+    content = content,
+    borderColor = borderColor,
+    borderWidth = borderWidth,
+    topGlint = Color.Transparent,
 )
 
 @Composable
@@ -73,56 +86,37 @@ internal fun resolveInfinityChipSpec(
     val accent = accentOverride ?: scheme.primary
 
     if (!enabled) {
-        val disabledFill = if (dark) InfinityPureWhite.copy(alpha = 0.05f) else scheme.onSurface.copy(alpha = 0.06f)
-        return InfinityChipVisualSpec(
-            topFill = disabledFill,
-            bottomFill = disabledFill,
-            content = scheme.onSurface.copy(alpha = 0.38f),
-            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.09f) else scheme.outlineVariant.copy(alpha = 0.45f),
-            borderWidth = 0.7.dp,
-            topGlint = Color.Transparent,
+        return flatChipSpec(
+            fill = if (dark) InfinityPureWhite.copy(alpha = 0.04f) else scheme.onSurface.copy(alpha = 0.05f),
+            content = scheme.onSurface.copy(alpha = 0.36f),
+            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.07f) else scheme.outlineVariant.copy(alpha = 0.40f),
+            borderWidth = 0.5.dp,
         )
     }
 
     return if (selected) {
-        InfinityChipVisualSpec(
-            topFill = when {
-                dark && frosted -> accent.copy(alpha = 0.24f)
-                dark -> lerp(InfinityObsidianMenuSelected, accent, 0.28f)
-                else -> accent.copy(alpha = 0.14f)
-            },
-            bottomFill = when {
-                dark && frosted -> accent.copy(alpha = 0.14f)
-                dark -> lerp(InfinityObsidianDialogContainer, accent, 0.15f)
-                else -> accent.copy(alpha = 0.08f)
-            },
-            content = if (dark) lerp(accent, InfinityPureWhite, 0.45f) else accent,
-            borderColor = accent.copy(alpha = if (dark) 0.78f else 0.56f),
-            borderWidth = 0.9.dp,
-            topGlint = if (dark) accent.copy(alpha = 0.48f) else Color.Transparent,
+        flatChipSpec(
+            fill = accent.copy(alpha = if (dark) (if (frosted) 0.20f else 0.16f) else 0.12f),
+            content = if (dark) lerp(accent, InfinityPureWhite, 0.28f) else lerp(accent, InfinityPureBlack, 0.14f),
+            borderColor = accent.copy(alpha = if (dark) 0.38f else 0.34f),
+            borderWidth = 0.75.dp,
         )
     } else {
-        InfinityChipVisualSpec(
-            topFill = when {
-                dark && frosted -> InfinityPureWhite.copy(alpha = 0.08f)
-                dark -> InfinityObsidianDialogChip
-                else -> scheme.surfaceContainerLowest
-            },
-            bottomFill = when {
-                dark && frosted -> InfinityPureWhite.copy(alpha = 0.04f)
-                dark -> InfinityObsidianDialogContainer
+        flatChipSpec(
+            fill = when {
+                dark && frosted -> InfinityPureWhite.copy(alpha = 0.07f)
+                dark -> scheme.surfaceContainerHigh
                 else -> scheme.surfaceContainerLow
             },
             content = scheme.onSurfaceVariant,
-            borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.65f),
-            borderWidth = 0.7.dp,
-            topGlint = if (dark) InfinityPureWhite.copy(alpha = 0.12f) else Color.Transparent,
+            borderColor = if (dark) InfinityPureWhite.copy(alpha = if (frosted) 0.11f else 0.09f) else scheme.outlineVariant.copy(alpha = 0.55f),
+            borderWidth = 0.55.dp,
         )
     }
 }
 
 /**
- * Infinity Deck 全站统一筛选芯片（10dp 柔润圆角 + 选中态方案 C 光轨底面 + 零实时模糊）。
+ * Infinity Deck 全站统一筛选芯片（10dp 柔润圆角 + 精密微边扁平底面 + 零渐变零顶光零实时模糊）。
  *
  * 自动保证 `>= 48dp` 触控热区、零重组按压缩放、读屏选中态语义与离散轻触反馈。
  */
@@ -168,12 +162,14 @@ fun InfinityFilterChip(
                 }
                 .heightIn(min = 34.dp)
                 .clip(shape)
-                .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(listOf(spec.topFill, spec.bottomFill))
-                    onDrawBehind { drawRect(brush = bgBrush) }
-                }
-                .obsidianTopGlint(spec.topGlint, cornerRadius = 10.dp, strokeWidth = 0.7.dp)
-                .border(spec.borderWidth, spec.borderColor, shape)
+                .background(spec.fill)
+                .then(
+                    if (spec.borderWidth > 0.dp && spec.borderColor.alpha > 0f) {
+                        Modifier.border(spec.borderWidth, spec.borderColor, shape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .infinityPointerHand(enabled)
                 .semantics { this.selected = selected }
                 .clickable(
