@@ -20,10 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -184,7 +185,7 @@ internal fun DeleteSessionDialogContent(
         AnimatedVisibility(visible = summary != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
             Column(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 RetentionOptionCard(
                     selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
@@ -270,18 +271,23 @@ private fun RetentionOptionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RadioButton(selected = selected, onClick = null)
+            Icon(
+                imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) accent else scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected || destructive) accent else scheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,

@@ -78,11 +78,11 @@
     <string name="explorer_action_move_root">Move entire space</string>
 
     <string name="delete_session_option_archive_kb_title">Archive to Knowledge</string>
-    <string name="delete_session_option_archive_kb_desc">Auto-backed up · AI searchable · Kept permanently</string>
+    <string name="delete_session_option_archive_kb_desc">Auto-backed up · AI searchable</string>
     <string name="delete_session_option_promote_project_title">Promote to Project</string>
-    <string name="delete_session_option_promote_project_desc">Keeps folder layout · Start new chats · Excluded from backup</string>
+    <string name="delete_session_option_promote_project_desc">Start new chats · Not backed up</string>
     <string name="delete_session_option_drop_title">Delete files too</string>
-    <string name="delete_session_option_drop_desc">Permanently erase this session\'s private files</string>
+    <string name="delete_session_option_drop_desc">Erase private files permanently</string>
     <string name="delete_session_archived_kb">Session files archived to Knowledge: %1$s</string>
     <string name="delete_session_promoted_project">Session files promoted to Project: %1$s</string>
 
