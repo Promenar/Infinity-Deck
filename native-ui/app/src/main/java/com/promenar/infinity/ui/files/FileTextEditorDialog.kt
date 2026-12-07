@@ -40,7 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +86,7 @@ internal fun FileTextEditorDialog(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val noticeController = LocalInfinityNoticeController.current
 
@@ -189,7 +189,7 @@ internal fun FileTextEditorDialog(
                                         saving = false
                                         noticeController?.show(
                                             InfinityNoticeSeverity.SUCCESS,
-                                            context.getString(R.string.explorer_editor_saved),
+                                            resources.getString(R.string.explorer_editor_saved),
                                         )
                                         onSaved(saved)
                                     } catch (cancelled: CancellationException) {
@@ -198,13 +198,13 @@ internal fun FileTextEditorDialog(
                                         saving = false
                                         if (op.code == FileOpCode.CONFLICT) {
                                             conflictError = true
-                                            errorMessage = context.getString(R.string.explorer_editor_conflict)
+                                            errorMessage = resources.getString(R.string.explorer_editor_conflict)
                                         } else {
-                                            errorMessage = op.message ?: context.getString(opCodeReason(op.code))
+                                            errorMessage = op.message ?: resources.getString(opCodeReason(op.code))
                                         }
                                     } catch (error: Exception) {
                                         saving = false
-                                        errorMessage = error.message ?: context.getString(R.string.fm_error_io)
+                                        errorMessage = error.message ?: resources.getString(R.string.fm_error_io)
                                     }
                                 }
                             },
@@ -273,7 +273,7 @@ internal fun FileTextEditorDialog(
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (error: Exception) {
-                                            errorMessage = error.message ?: context.getString(R.string.fm_error_io)
+                                            errorMessage = error.message ?: resources.getString(R.string.fm_error_io)
                                         } finally {
                                             reloading = false
                                         }

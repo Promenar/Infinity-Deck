@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -166,6 +167,7 @@ fun LibraryScreen(
         remoteCacheStats = app.remotePreviewCache.stats,
     )
     if (newProjectOpen) {
+        val resources = LocalResources.current
         val twoPane = layout is LibraryLayout.TwoPane
         val projectNavigator = remember(state, twoPane) { LibraryNavigator(state, twoPane) }
         var projectName by rememberSaveable { mutableStateOf("") }
@@ -185,7 +187,7 @@ fun LibraryScreen(
                                 val entity = app.workspaceDirectoryBrowser.registerProject(created.folder.name)
                                 noticeController?.show(
                                     InfinityNoticeSeverity.SUCCESS,
-                                    context.getString(R.string.explorer_action_new_project_created, entity.displayName),
+                                    resources.getString(R.string.explorer_action_new_project_created, entity.displayName),
                                 )
                                 projectNavigator.openSection(LibraryPageKeys.browse(FileRef("workspace:${entity.id}", "/")))
                             }

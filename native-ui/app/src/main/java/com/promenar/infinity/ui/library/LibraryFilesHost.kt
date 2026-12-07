@@ -66,6 +66,7 @@ import com.promenar.infinity.ui.files.FileHostAction
 import com.promenar.infinity.ui.files.FileHostActionScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.InfinityApplication
@@ -133,7 +134,7 @@ internal fun LibraryBrowsePage(
     val renameWorkspaceLabel = stringResource(R.string.library_location_action_rename_workspace)
     val deleteWorkspaceLabel = stringResource(R.string.library_location_action_delete_workspace)
     val removeListLabel = stringResource(R.string.library_location_action_remove_list)
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val noticeController = LocalInfinityNoticeController.current
@@ -271,7 +272,7 @@ internal fun LibraryBrowsePage(
                             if (created != null) {
                                 noticeController?.show(
                                     InfinityNoticeSeverity.SUCCESS,
-                                    context.getString(R.string.explorer_action_start_chat_created, currentLocation.title),
+                                    resources.getString(R.string.explorer_action_start_chat_created, currentLocation.title),
                                 )
                                 host.onOpenSession(created)
                             } else {
