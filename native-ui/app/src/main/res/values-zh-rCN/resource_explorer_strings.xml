@@ -78,11 +78,14 @@
     <string name="explorer_action_move_root">移动整个空间</string>
 
     <string name="delete_session_option_archive_kb_title">归档进知识库</string>
-    <string name="delete_session_option_archive_kb_desc">自动备份 · AI 全域可搜 · 永久保留</string>
+    <string name="delete_session_option_archive_kb_meta_1">自动备份</string>
+    <string name="delete_session_option_archive_kb_meta_2">AI 可搜</string>
     <string name="delete_session_option_promote_project_title">转为项目空间</string>
-    <string name="delete_session_option_promote_project_desc">保留原目录 · 可直连新对话 · 不入应用备份</string>
+    <string name="delete_session_option_promote_project_meta_1">直连新对话</string>
+    <string name="delete_session_option_promote_project_meta_2">不入备份</string>
     <string name="delete_session_option_drop_title">一并删除文件</string>
-    <string name="delete_session_option_drop_desc">永久清除此会话的私有文件，无法撤销</string>
+    <string name="delete_session_option_drop_meta_1">永久清除</string>
+    <string name="delete_session_option_drop_meta_2">无法撤销</string>
     <string name="delete_session_archived_kb">会话文件已归档至知识库：%1$s</string>
     <string name="delete_session_promoted_project">会话文件已转为项目空间：%1$s</string>
 

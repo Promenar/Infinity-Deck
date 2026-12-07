@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -42,14 +43,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.R
 import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityConfirmDialogCard
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -91,13 +94,26 @@ fun DeleteSessionDialog(
             null
         }
     }
-    Dialog(onDismissRequest = onCancel) {
-        DeleteSessionDialogContent(
+    val context = LocalContext.current
+    InfinityConfirmDialog(
+        title = stringResource(R.string.chat_dialog_delete_session_title),
+        message = if (summary == null) stringResource(R.string.chat_dialog_delete_session_msg) else "",
+        messageSegments = deleteSessionSummarySegments(context, summary),
+        confirmText = stringResource(R.string.shared_btn_delete),
+        onConfirm = { onConfirm(retentionMode, removeWorktree && worktreeBranch != null) },
+        onCancel = onCancel,
+        isDestructive = true,
+        confirmButtonModifier = Modifier.testTag("delete_session_confirm"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 360.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DeleteSessionDialogBody(
             summary = summary,
             retentionMode = retentionMode,
             onRetentionModeChange = { retentionMode = it },
-            onConfirm = { onConfirm(retentionMode, removeWorktree && worktreeBranch != null) },
-            onCancel = onCancel,
             worktreeBranch = worktreeBranch,
             removeWorktree = removeWorktree,
             onRemoveWorktreeChange = { removeWorktree = it },
@@ -170,71 +186,107 @@ internal fun DeleteSessionDialogContent(
     InfinityConfirmDialogCard(
         title = stringResource(R.string.chat_dialog_delete_session_title),
         message = if (summary == null) stringResource(R.string.chat_dialog_delete_session_msg) else "",
-        messageSegments = summary?.let {
-            listOf(
-                pluralStringResource(R.plurals.delete_session_files, it.fileCount, it.fileCount),
-                Formatter.formatShortFileSize(context, it.totalBytes),
-            )
-        },
+        messageSegments = deleteSessionSummarySegments(context, summary),
         confirmText = stringResource(R.string.shared_btn_delete),
         onConfirm = onConfirm,
         onCancel = onCancel,
         isDestructive = true,
         confirmButtonModifier = Modifier.testTag("delete_session_confirm"),
     ) {
-        AnimatedVisibility(visible = summary != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-            Column(
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RetentionOptionCard(
-                    selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
-                    icon = Icons.AutoMirrored.Rounded.LibraryBooks,
-                    title = stringResource(R.string.delete_session_option_archive_kb_title),
-                    description = stringResource(R.string.delete_session_option_archive_kb_desc),
-                    destructive = false,
-                    onClick = { onRetentionModeChange(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) },
-                    tag = "delete_session_keep",
-                )
-                RetentionOptionCard(
-                    selected = retentionMode == SessionFileRetentionMode.PROMOTE_TO_PROJECT,
-                    icon = Icons.Rounded.FolderSpecial,
-                    title = stringResource(R.string.delete_session_option_promote_project_title),
-                    description = stringResource(R.string.delete_session_option_promote_project_desc),
-                    destructive = false,
-                    onClick = { onRetentionModeChange(SessionFileRetentionMode.PROMOTE_TO_PROJECT) },
-                    tag = "delete_session_promote_project",
-                )
-                RetentionOptionCard(
-                    selected = retentionMode == SessionFileRetentionMode.DELETE,
-                    icon = Icons.Rounded.DeleteOutline,
-                    title = stringResource(R.string.delete_session_option_drop_title),
-                    description = stringResource(R.string.delete_session_option_drop_desc),
-                    destructive = true,
-                    onClick = { onRetentionModeChange(SessionFileRetentionMode.DELETE) },
-                    tag = "delete_session_drop",
-                )
-            }
+        DeleteSessionDialogBody(
+            summary = summary,
+            retentionMode = retentionMode,
+            onRetentionModeChange = onRetentionModeChange,
+            worktreeBranch = worktreeBranch,
+            removeWorktree = removeWorktree,
+            onRemoveWorktreeChange = onRemoveWorktreeChange,
+        )
+    }
+}
+
+@Composable
+private fun deleteSessionSummarySegments(
+    context: Context,
+    summary: PrivateWorkspaceSummary?,
+): List<String>? = summary?.let {
+    listOf(
+        pluralStringResource(R.plurals.delete_session_files, it.fileCount, it.fileCount),
+        Formatter.formatShortFileSize(context, it.totalBytes),
+    )
+}
+
+@Composable
+private fun DeleteSessionDialogBody(
+    summary: PrivateWorkspaceSummary?,
+    retentionMode: SessionFileRetentionMode,
+    onRetentionModeChange: (SessionFileRetentionMode) -> Unit,
+    worktreeBranch: String?,
+    removeWorktree: Boolean,
+    onRemoveWorktreeChange: (Boolean) -> Unit,
+) {
+    AnimatedVisibility(visible = summary != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RetentionOptionCard(
+                selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
+                icon = Icons.AutoMirrored.Rounded.LibraryBooks,
+                title = stringResource(R.string.delete_session_option_archive_kb_title),
+                descriptionSegments = listOf(
+                    stringResource(R.string.delete_session_option_archive_kb_meta_1),
+                    stringResource(R.string.delete_session_option_archive_kb_meta_2),
+                ),
+                destructive = false,
+                onClick = { onRetentionModeChange(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) },
+                tag = "delete_session_keep",
+            )
+            RetentionOptionCard(
+                selected = retentionMode == SessionFileRetentionMode.PROMOTE_TO_PROJECT,
+                icon = Icons.Rounded.FolderSpecial,
+                title = stringResource(R.string.delete_session_option_promote_project_title),
+                descriptionSegments = listOf(
+                    stringResource(R.string.delete_session_option_promote_project_meta_1),
+                    stringResource(R.string.delete_session_option_promote_project_meta_2),
+                ),
+                destructive = false,
+                onClick = { onRetentionModeChange(SessionFileRetentionMode.PROMOTE_TO_PROJECT) },
+                tag = "delete_session_promote_project",
+            )
+            RetentionOptionCard(
+                selected = retentionMode == SessionFileRetentionMode.DELETE,
+                icon = Icons.Rounded.DeleteOutline,
+                title = stringResource(R.string.delete_session_option_drop_title),
+                descriptionSegments = listOf(
+                    stringResource(R.string.delete_session_option_drop_meta_1),
+                    stringResource(R.string.delete_session_option_drop_meta_2),
+                ),
+                destructive = true,
+                onClick = { onRetentionModeChange(SessionFileRetentionMode.DELETE) },
+                tag = "delete_session_drop",
+            )
         }
-        if (worktreeBranch != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                    .toggleable(value = removeWorktree, onValueChange = onRemoveWorktreeChange, role = Role.Checkbox)
-                    .testTag("delete_session_remove_worktree"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(checked = removeWorktree, onCheckedChange = null)
-                Spacer(Modifier.size(InfinitySpacing.Small))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.delete_session_remove_worktree, worktreeBranch), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.delete_session_remove_worktree_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    }
+    if (worktreeBranch != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                .toggleable(value = removeWorktree, onValueChange = onRemoveWorktreeChange, role = Role.Checkbox)
+                .testTag("delete_session_remove_worktree"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = removeWorktree, onCheckedChange = null)
+            Spacer(Modifier.size(InfinitySpacing.Small))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.delete_session_remove_worktree, worktreeBranch), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.delete_session_remove_worktree_detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -245,7 +297,7 @@ private fun RetentionOptionCard(
     selected: Boolean,
     icon: ImageVector,
     title: String,
-    description: String,
+    descriptionSegments: List<String>,
     destructive: Boolean,
     onClick: () -> Unit,
     tag: String,
@@ -271,38 +323,49 @@ private fun RetentionOptionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected || destructive) accent else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    InfinityScrollingLine(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (destructive && selected) scheme.error else scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                InfinityScrollingLine(modifier = Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = descriptionSegments,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
             Icon(
                 imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
                 tint = if (selected) accent else scheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected || destructive) accent else scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (destructive && selected) scheme.error else scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }

@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.101.1-beta] - 2026-12-08
+
+- **修复「删除会话？」弹窗在窄屏外屏下选项卡副标题折出孤字双行且三卡高度不齐的视觉缺陷（[DeleteSessionDialog.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/workspace/DeleteSessionDialog.kt)、[resource_explorer_strings.xml](native-ui/app/src/main/res/values-zh-rCN/resource_explorer_strings.xml)、[values/resource_explorer_strings.xml](native-ui/app/src/main/res/values/resource_explorer_strings.xml)）**：
+  - 经 3 帧高保真 Compose Preview 原型（`DeleteSessionDialogPolishPrototype.kt` / `delete-session-dialog-v2`）确认后落地——弹窗统一改用 `InfinityConfirmDialog` 补齐跨窗虚化与进出动效，并启用 `usePlatformDefaultWidth = false`（水平 `24dp` 边距、上限 `360dp`）释放窄屏外屏宽度。
+  - `RetentionOptionCard` 将分类图标内联至标题行、副标题左缘通栏对齐、单选指示移至右侧垂直居中，标题与原子分段副标题全部收口为严格单行 T2 `InfinityScrollingLine` + `InfinityMetaLine(maxLines = 1)`（精简为「自动备份 · AI 可搜」「直连新对话 · 不入备份」「永久清除 · 无法撤销」），确保任意屏宽与大字号下三张同级选项卡绝对等高、零折行；同步更新 2 张关联截图基线。
+
 ## [0.101.0-beta] - 2026-12-08
 
 - **智能体会话与剧场房间消息流统一 · 共享游标窗口分页 · 外观页双标签独立动效（WP1 + WP2）**：
