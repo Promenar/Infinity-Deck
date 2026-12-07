@@ -289,7 +289,7 @@ class RealPathExternalFolderBackend internal constructor(
                             if (names != listOf(".gitignore")) fail("CONFLICT", "项目存在尚未收尾的文件操作")
                             val marker = internal.stat(".gitignore")
                             if (marker?.isRegularFile != true || marker.size != 2L ||
-                                internal.openRead(".gitignore").use { it.input.readNBytes(3).decodeToString() } != "*\n") {
+                                internal.openRead(".gitignore").use { readPrefix(it.input, 3).decodeToString() } != "*\n") {
                                 fail("CONFLICT", "项目内部文件身份无法确认")
                             }
                             if (internal.stat(".gitignore")?.revision != marker.revision) fail("CONFLICT", "项目内部文件已变化")
@@ -845,6 +845,17 @@ class RealPathExternalFolderBackend internal constructor(
         }
         val verified = readVerifiedRealPath(parent, name) { }
         return entry(path, verified.state, verified.sha256, stableIdentity = parent.readTimestampsMayDrift)
+    }
+
+    private fun readPrefix(input: InputStream, maxBytes: Int): ByteArray {
+        val buffer = ByteArray(maxBytes)
+        var length = 0
+        while (length < buffer.size) {
+            val count = input.read(buffer, length, buffer.size - length)
+            if (count < 0) break
+            length += count
+        }
+        return buffer.copyOf(length)
     }
 
     private suspend fun copyBounded(input: InputStream, output: OutputStream, limit: Long) {
