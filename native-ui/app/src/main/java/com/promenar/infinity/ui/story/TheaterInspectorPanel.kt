@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -86,8 +87,12 @@ import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.external.StoryExternalChapterItem
+import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -171,6 +176,10 @@ internal fun TheaterInspectorPanel(
     onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
     onRetryBackgroundTasks: () -> Unit = {},
+    isSpoilerLocked: Boolean = false,
+    onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit = {},
+    onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>> = { emptyList<StoryExternalCollectionCandidate>() to emptyList() },
+    onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem> = { emptyList() },
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -326,6 +335,10 @@ internal fun TheaterInspectorPanel(
                                 onUpdateRoomSettings = onUpdateRoomSettings,
                                 onUpdateRoomConfig = onUpdateRoomConfig,
                                 onUpdateRoomScenario = onUpdateRoomScenario,
+                                isSpoilerLocked = isSpoilerLocked,
+                                onUpdateExternalKnowledge = onUpdateExternalKnowledge,
+                                onLoadExternalSources = onLoadExternalSources,
+                                onLoadCollectionChapters = onLoadCollectionChapters,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1791,6 +1804,10 @@ private fun TheaterRoomSettingsTab(
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
     onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
+    isSpoilerLocked: Boolean = false,
+    onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit = {},
+    onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>> = { emptyList<StoryExternalCollectionCandidate>() to emptyList() },
+    onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem> = { emptyList() },
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1819,7 +1836,30 @@ private fun TheaterRoomSettingsTab(
     var showLorebookPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
     var showScenarioEditor by remember { mutableStateOf(false) }
+    var showExternalMountPicker by remember { mutableStateOf(false) }
+    var loadingExternalSources by remember { mutableStateOf(false) }
+    var availableExternalCollections by remember { mutableStateOf<List<StoryExternalCollectionCandidate>>(emptyList()) }
+    var availableExternalFiles by remember { mutableStateOf<List<StoryExternalFileCandidate>>(emptyList()) }
+    var cutoffPickerTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var loadingCutoffChapters by remember { mutableStateOf(false) }
+    var cutoffChapters by remember { mutableStateOf<List<StoryExternalChapterItem>>(emptyList()) }
     var editingPersonaInline by remember(room.sessionId) { mutableStateOf(false) }
+
+    LaunchedEffect(showExternalMountPicker) {
+        if (!showExternalMountPicker) return@LaunchedEffect
+        loadingExternalSources = true
+        val (cols, files) = onLoadExternalSources()
+        availableExternalCollections = cols
+        availableExternalFiles = files
+        loadingExternalSources = false
+    }
+
+    LaunchedEffect(cutoffPickerTarget?.first) {
+        val colId = cutoffPickerTarget?.first ?: return@LaunchedEffect
+        loadingCutoffChapters = true
+        cutoffChapters = onLoadCollectionChapters(colId)
+        loadingCutoffChapters = false
+    }
     var playerNameDraft by remember(room.playerSnapshotJson) { mutableStateOf(playerProfile.name) }
     var playerDescDraft by remember(room.playerSnapshotJson) { mutableStateOf(playerProfile.description) }
     var playerSecretDraft by remember(room.playerSnapshotJson) { mutableStateOf(playerProfile.secretNotes) }
@@ -1932,16 +1972,29 @@ private fun TheaterRoomSettingsTab(
             fillWidth = true,
             compact = true,
         )
+        val showExternalBudget = config.externalKnowledge.enabled && budget.externalTokenBudget > 0
         Text(
-            text = if (config.ragEnabled) {
-                stringResource(
+            text = when {
+                config.ragEnabled && showExternalBudget -> stringResource(
+                    R.string.theater_budget_summary_rag_ext,
+                    formatTheaterContextWindow(budget.modelContextLength),
+                    formatTheaterTokenExact(budget.loreAvailableTokens),
+                    formatTheaterTokenExact(budget.semanticTokenBudget),
+                    formatTheaterTokenExact(budget.externalTokenBudget),
+                )
+                !config.ragEnabled && showExternalBudget -> stringResource(
+                    R.string.theater_budget_summary_no_rag_ext,
+                    formatTheaterContextWindow(budget.modelContextLength),
+                    formatTheaterTokenExact(budget.loreAvailableTokens),
+                    formatTheaterTokenExact(budget.externalTokenBudget),
+                )
+                config.ragEnabled -> stringResource(
                     R.string.theater_budget_summary_rag,
                     formatTheaterContextWindow(budget.modelContextLength),
                     formatTheaterTokenExact(budget.loreAvailableTokens),
                     formatTheaterTokenExact(budget.semanticTokenBudget),
                 )
-            } else {
-                stringResource(
+                else -> stringResource(
                     R.string.theater_budget_summary_no_rag,
                     formatTheaterContextWindow(budget.modelContextLength),
                     formatTheaterTokenExact(budget.loreAvailableTokens),
@@ -1979,6 +2032,20 @@ private fun TheaterRoomSettingsTab(
                 onCheckedChange = { onUpdateRoomConfig(null, null, null, null, it) },
             )
         }
+
+        // 0.75 Phase B: Read-Only External Library & Canon Mounts
+        TheaterExternalMountsSection(
+            externalConfig = config.externalKnowledge,
+            diagnostics = snapshot.externalMountDiagnostics,
+            isDirectorView = isDirectorView,
+            isSpoilerLocked = isSpoilerLocked,
+            palette = palette,
+            onUpdateExternal = onUpdateExternalKnowledge,
+            onOpenMountPicker = { showExternalMountPicker = true },
+            onOpenCutoffPicker = { colId, currentDocId ->
+                cutoffPickerTarget = colId to currentDocId
+            },
+        )
 
         // 1. Room default chat model
         Text(
@@ -2375,6 +2442,46 @@ private fun TheaterRoomSettingsTab(
             onSave = { updated ->
                 showScenarioEditor = false
                 onUpdateRoomScenario(updated)
+            },
+        )
+    }
+
+    if (showExternalMountPicker) {
+        TheaterMountSourcePickerDialog(
+            initialConfig = config.externalKnowledge,
+            collections = availableExternalCollections,
+            files = availableExternalFiles,
+            loading = loadingExternalSources,
+            palette = palette,
+            onDismiss = { showExternalMountPicker = false },
+            onConfirm = { updated ->
+                showExternalMountPicker = false
+                onUpdateExternalKnowledge(updated)
+            },
+        )
+    }
+
+    cutoffPickerTarget?.let { (collectionId, currentDocId) ->
+        TheaterChapterCutoffPickerDialog(
+            chapters = cutoffChapters,
+            selectedDocId = currentDocId,
+            loading = loadingCutoffChapters,
+            palette = palette,
+            onDismiss = { cutoffPickerTarget = null },
+            onSelect = { chosen ->
+                cutoffPickerTarget = null
+                val nextCollections = config.externalKnowledge.collections.map { mount ->
+                    if (mount.collectionId == collectionId) {
+                        mount.copy(
+                            cutoffDocId = chosen?.docId,
+                            cutoffOrdinal = chosen?.ordinal,
+                            orderFingerprint = null,
+                        )
+                    } else {
+                        mount
+                    }
+                }
+                onUpdateExternalKnowledge(config.externalKnowledge.copy(collections = nextCollections))
             },
         )
     }

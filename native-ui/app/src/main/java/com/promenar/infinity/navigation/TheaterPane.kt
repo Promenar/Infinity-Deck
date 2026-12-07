@@ -7,18 +7,21 @@ import java.nio.charset.StandardCharsets
 internal sealed interface TheaterPaneTarget {
     data class Room(val sessionId: String) : TheaterPaneTarget
     data object CreateRoom : TheaterPaneTarget
+    data object CreateNovelRoom : TheaterPaneTarget
     data class EditCharacter(val cardId: String?) : TheaterPaneTarget
     data class EditLorebook(val bookId: String?) : TheaterPaneTarget
 }
 
 private val TheaterRoomRouteBase = NavDestinations.THEATER_ROOM.substringBefore('/')
 private val TheaterCreateRoomRouteBase = NavDestinations.THEATER_CREATE_ROOM
+private val TheaterCreateNovelRoomRouteBase = NavDestinations.THEATER_CREATE_NOVEL_ROOM
 private val TheaterCharacterEditRouteBase = NavDestinations.THEATER_CHARACTER_EDIT.substringBefore('?')
 private val TheaterLorebookEditRouteBase = NavDestinations.THEATER_LOREBOOK_EDIT.substringBefore('?')
 
 private val TheaterReclaimableRouteBases = setOf(
     TheaterRoomRouteBase,
     TheaterCreateRoomRouteBase,
+    TheaterCreateNovelRoomRouteBase,
     TheaterCharacterEditRouteBase,
     TheaterLorebookEditRouteBase,
 )
@@ -37,6 +40,7 @@ internal fun parseTheaterPaneTarget(route: String?): TheaterPaneTarget? {
             sessionId.takeIf(String::isNotBlank)?.let(TheaterPaneTarget::Room)
         }
         path == TheaterCreateRoomRouteBase -> TheaterPaneTarget.CreateRoom
+        path == TheaterCreateNovelRoomRouteBase -> TheaterPaneTarget.CreateNovelRoom
         path == TheaterCharacterEditRouteBase -> {
             TheaterPaneTarget.EditCharacter(extractQueryParam(query, "cardId"))
         }

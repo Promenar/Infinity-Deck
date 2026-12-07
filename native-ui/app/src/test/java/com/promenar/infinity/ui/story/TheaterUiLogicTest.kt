@@ -107,6 +107,7 @@ class TheaterUiLogicTest {
     fun `展开折叠屏时剧场整页路由应正确解析并收回右列，非剧场路由保持原栈`() {
         assertThat(parseTheaterPaneTarget("theater_room/room-9")).isEqualTo(TheaterPaneTarget.Room("room-9"))
         assertThat(parseTheaterPaneTarget("theater_create_room")).isEqualTo(TheaterPaneTarget.CreateRoom)
+        assertThat(parseTheaterPaneTarget("theater_create_novel_room")).isEqualTo(TheaterPaneTarget.CreateNovelRoom)
         assertThat(parseTheaterPaneTarget("theater_character_edit")).isEqualTo(TheaterPaneTarget.EditCharacter(null))
         assertThat(parseTheaterPaneTarget("theater_character_edit?cardId=card-1")).isEqualTo(TheaterPaneTarget.EditCharacter("card-1"))
         assertThat(parseTheaterPaneTarget("theater_lorebook_edit?bookId=book-2")).isEqualTo(TheaterPaneTarget.EditLorebook("book-2"))

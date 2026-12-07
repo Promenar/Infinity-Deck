@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -100,8 +101,12 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.external.StoryExternalChapterItem
+import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
@@ -310,6 +315,15 @@ internal fun TheaterRoomRoute(
                     onError = showError,
                 )
             },
+            onUpdateExternalKnowledge = { externalConfig ->
+                vm.updateExternalKnowledge(
+                    config = externalConfig,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_ext_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onLoadExternalSources = vm::loadAvailableExternalSources,
+            onLoadCollectionChapters = vm::loadCollectionChapters,
             onRetryBackgroundTasks = vm::retryBackgroundTasks,
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
@@ -353,6 +367,9 @@ private fun TheaterRoomContent(
     onSelectQuickChoice: (String) -> Unit,
     onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
+    onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
+    onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
+    onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
     onRetryBackgroundTasks: () -> Unit,
     onDeleteRoom: () -> Unit,
 ) {
@@ -533,12 +550,17 @@ private fun TheaterRoomContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
-                        val currentAct = snapshot?.scenario?.currentAct?.takeIf(String::isNotBlank)
-                        if (currentAct != null) {
+                        val externalConfig = snapshot?.roomConfig?.externalKnowledge
+                        val externalMountCount = if (externalConfig?.enabled == true) {
+                            maxOf(snapshot.externalMountDiagnostics.size, externalConfig.totalMountCount())
+                        } else {
+                            0
+                        }
+                        if (externalMountCount > 0) {
                             TheaterTagBadge(
-                                text = currentAct,
-                                accent = scheme.primary,
-                                icon = Icons.Rounded.AutoStories,
+                                text = stringResource(R.string.theater_header_external_badge, externalMountCount),
+                                accent = domain.success,
+                                icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                             )
                         }
                         val loreInfos = snapshot?.lorebookInfos.orEmpty()
@@ -549,6 +571,16 @@ private fun TheaterRoomContent(
                                 text = loreBadge,
                                 accent = domain.success,
                                 icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                modifier = Modifier.widthIn(max = 132.dp),
+                            )
+                        }
+                        val currentAct = snapshot?.scenario?.currentAct?.takeIf(String::isNotBlank)
+                        if (currentAct != null) {
+                            TheaterTagBadge(
+                                text = currentAct,
+                                accent = scheme.primary,
+                                icon = Icons.Rounded.AutoStories,
+                                modifier = Modifier.widthIn(max = 156.dp),
                             )
                         }
                         snapshot?.room?.schedulingMode?.let { mode ->
@@ -962,6 +994,10 @@ private fun TheaterRoomContent(
                             onUpdateRoomConfig = onUpdateRoomConfig,
                             onUpdateRoomScenario = onUpdateRoomScenario,
                             onRetryBackgroundTasks = onRetryBackgroundTasks,
+                            isSpoilerLocked = state.isSpoilerLocked,
+                            onUpdateExternalKnowledge = onUpdateExternalKnowledge,
+                            onLoadExternalSources = onLoadExternalSources,
+                            onLoadCollectionChapters = onLoadCollectionChapters,
                             docked = true,
                             modifier = Modifier
                                 .width(dockedInspectorWidth)
@@ -1012,6 +1048,10 @@ private fun TheaterRoomContent(
                 onUpdateRoomConfig = onUpdateRoomConfig,
                 onUpdateRoomScenario = onUpdateRoomScenario,
                 onRetryBackgroundTasks = onRetryBackgroundTasks,
+                isSpoilerLocked = state.isSpoilerLocked,
+                onUpdateExternalKnowledge = onUpdateExternalKnowledge,
+                onLoadExternalSources = onLoadExternalSources,
+                onLoadCollectionChapters = onLoadCollectionChapters,
                 modifier = Modifier.fillMaxSize(),
             )
         }

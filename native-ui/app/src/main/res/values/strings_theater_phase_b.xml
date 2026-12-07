@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase B: External Knowledge Read-Only Mounts & Novel What-If -->
+    <string name="theater_menu_from_novel">Start from Novel / Library</string>
+    <string name="theater_header_external_badge">Sources %1$d</string>
+
+    <!-- Dynamic budget summary with external allocation -->
+    <string name="theater_budget_summary_rag_ext">Model window %1$s · Worldbook %2$s (semantic %3$s) · External %4$s; graceful priority trim on overflow.</string>
+    <string name="theater_budget_summary_no_rag_ext">Model window %1$s · Worldbook %2$s (keyword &amp; constant) · External %3$s; graceful priority trim on overflow.</string>
+
+    <!-- Settings section: External Knowledge -->
+    <string name="theater_ext_section_title">External Library &amp; Canon Mounts</string>
+    <string name="theater_ext_readonly_badge">Read-Only</string>
+    <string name="theater_ext_toggle_enable_title">Enable External Read-Only Reference</string>
+    <string name="theater_ext_toggle_enable_desc">Off by default; retrieves mounted library collections or docs up to the chosen cutoff</string>
+    <string name="theater_ext_toggle_enable_saved_desc">%1$d saved mount(s) preserved; external retrieval and indicators stay hidden while off</string>
+    <string name="theater_ext_toggle_graph_title">External Knowledge Graph Reference</string>
+    <string name="theater_ext_toggle_graph_desc">Off by default; queries canon character and relation timelines up to the cutoff chapter</string>
+    <string name="theater_ext_kind_work">Work</string>
+    <string name="theater_ext_kind_work_short">Work</string>
+    <string name="theater_ext_kind_shared">Shared</string>
+    <string name="theater_ext_kind_shared_short">Shared</string>
+    <string name="theater_ext_kind_folder">Folder</string>
+    <string name="theater_ext_kind_doc">Document</string>
+    <string name="theater_ext_meta_docs">%1$d docs</string>
+    <string name="theater_ext_meta_vector_ready">Vectors ready</string>
+    <string name="theater_ext_meta_lexical_only">Lexical only</string>
+    <string name="theater_ext_meta_entities">%1$d entities</string>
+    <string name="theater_ext_cutoff_set">Up to #%1$d · %2$s</string>
+    <string name="theater_ext_cutoff_unset">No cutoff (full collection)</string>
+    <string name="theater_ext_cutoff_desc_range">Includes selected chapter; #%1$d–%2$d isolated by spoiler policy</string>
+    <string name="theater_ext_cutoff_desc_end">Covers through final chapter; adjust cutoff anytime</string>
+    <string name="theater_ext_cutoff_desc_unset">Pick an entry chapter to prevent later-chapter spoilers</string>
+    <string name="theater_ext_cutoff_btn">Cutoff</string>
+    <string name="theater_ext_spoiler_policy_label">Future Chapter Spoiler Policy</string>
+    <string name="theater_ext_spoiler_strict">Strict Cutoff</string>
+    <string name="theater_ext_spoiler_strict_full">Strict Cutoff (No Spoilers)</string>
+    <string name="theater_ext_spoiler_gm_inertia">GM Backstage Inertia</string>
+    <string name="theater_ext_spoiler_gm_inertia_full">GM Backstage Canon Inertia</string>
+    <string name="theater_ext_mount_btn">Mount Library Collection or Doc</string>
+    <string name="theater_ext_precedence_hint">Active branch events, state board, and theater memory always override read-only external canon; deleting this room never touches library files.</string>
+    <string name="theater_ext_empty_mounts_hint">No external collections or documents mounted yet. Add read-only sources below.</string>
+    <string name="theater_ext_remove_cd">Remove mount</string>
+    <string name="theater_ext_status_ready">Read-only mount ready</string>
+    <string name="theater_ext_status_missing">Removed from library; skipped automatically</string>
+    <string name="theater_ext_status_cutoff_invalid">Chapter order changed or anchor missing; please reselect cutoff</string>
+    <string name="theater_ext_locked_title">External Mounts &amp; Cutoff Locked</string>
+    <string name="theater_ext_locked_desc">Player anti-spoiler lock is active: mounted sources, entry chapter, and spoiler policy are read-only.</string>
+    <string name="theater_ext_locked_badge">Locked</string>
+    <string name="theater_ext_saved_notice">External library mounts updated</string>
+
+    <!-- Mount source picker dialog -->
+    <string name="theater_ext_picker_title">Mount Library Sources (Read-Only)</string>
+    <string name="theater_ext_picker_subtitle">Select work collections, shared knowledge, folders, or individual docs</string>
+    <string name="theater_ext_picker_tab_collections">Collections</string>
+    <string name="theater_ext_picker_tab_files">Folders &amp; Docs</string>
+    <string name="theater_ext_picker_empty_collections">No collections available yet. Import a novel or setting docs in Library first.</string>
+    <string name="theater_ext_picker_empty_files">No library folders or documents available.</string>
+    <string name="theater_ext_picker_readonly_note">Read-only reference; deleting this theater room never modifies or deletes library files or graphs.</string>
+    <string name="theater_ext_picker_confirm">Confirm Mount (%1$d)</string>
+    <string name="theater_ext_picker_loading">Loading library catalog…</string>
+
+    <!-- Chapter cutoff picker dialog -->
+    <string name="theater_ext_cutoff_dialog_title">Choose Entry Chapter</string>
+    <string name="theater_ext_cutoff_dialog_subtitle">Includes the selected chapter; your branch diverges right after</string>
+    <string name="theater_ext_cutoff_none_option">Full Collection (No Cutoff)</string>
+    <string name="theater_ext_cutoff_none_desc">Allow retrieval across every chapter in this collection</string>
+    <string name="theater_ext_cutoff_chapter_label">#%1$d · %2$s</string>
+    <string name="theater_ext_cutoff_empty">No chapters found in this collection</string>
+
+    <!-- Trace rows for external knowledge -->
+    <string name="theater_trace_external_detail_both">Read-only %1$d chunks + %2$d graph paths</string>
+    <string name="theater_trace_external_detail_lexical_both">Lexical %1$d chunks + %2$d graph paths</string>
+    <string name="theater_trace_external_detail_docs">Read-only %1$d external chunks</string>
+    <string name="theater_trace_external_detail_lexical_docs">Lexical %1$d external chunks</string>
+    <string name="theater_trace_external_detail_graph">Read-only %1$d external graph paths</string>
+    <string name="theater_trace_external_unavailable">External sources unavailable or removed</string>
+    <string name="theater_trace_external_cutoff_invalid">Entry cutoff invalid; reselect in room settings</string>
+    <string name="theater_trace_external_stale">Room config or branch changed; skipped stale external results</string>
+    <string name="theater_trace_row_backstage">Canon Inertia</string>
+    <string name="theater_trace_backstage_detail">Director only · %1$d backstage future clues</string>
+
+    <!-- Novel / Library What-If Wizard -->
+    <string name="theater_novel_wizard_title">Start from Novel / Library</string>
+    <string name="theater_novel_wizard_subtitle">Mount canon read-only and pick a cutoff chapter without editing library data</string>
+    <string name="theater_novel_wizard_fast_badge">Instant Local Setup</string>
+    <string name="theater_novel_wizard_step1">1. Choose Canon Collection</string>
+    <string name="theater_novel_wizard_change_collection">Change</string>
+    <string name="theater_novel_wizard_step2">2. Entry Chapter &amp; Spoiler Policy</string>
+    <string name="theater_novel_wizard_pick_chapter">Choose Chapter</string>
+    <string name="theater_novel_wizard_step3">3. Your Role &amp; Canon Cast</string>
+    <string name="theater_novel_wizard_chars_hint_cutoff">Characters seen up to #%1$d only</string>
+    <string name="theater_novel_wizard_chars_hint_all">Main extracted characters from this collection</string>
+    <string name="theater_novel_wizard_mode_canon">Play Canon Character</string>
+    <string name="theater_novel_wizard_mode_original">Original Transmigrator</string>
+    <string name="theater_novel_wizard_player_name_label">Your Character Name</string>
+    <string name="theater_novel_wizard_player_name_placeholder">e.g. Lin Yan (Traveler)</string>
+    <string name="theater_novel_wizard_player_desc_label">Background &amp; Goal (Optional)</string>
+    <string name="theater_novel_wizard_player_desc_placeholder">Describe your identity or the canon event you intend to change</string>
+    <string name="theater_novel_wizard_room_title_label">Room Title</string>
+    <string name="theater_novel_wizard_cast_hint">Co-starring Cast (includes Canon GM)</string>
+    <string name="theater_novel_wizard_gm_name">Canon Host (GM)</string>
+    <string name="theater_novel_wizard_gm_desc">Runs the world dynamically without forcing the plot back onto canon</string>
+    <string name="theater_novel_wizard_gm_badge">Default</string>
+    <string name="theater_novel_wizard_npc_evidence">%1$d mentions up to cutoff · Canon NPC</string>
+    <string name="theater_novel_wizard_no_chars">No graph characters extracted up to this cutoff yet. You can start directly with the Canon GM and your own identity.</string>
+    <string name="theater_novel_wizard_empty_library_title">No Library Collections Available</string>
+    <string name="theater_novel_wizard_empty_library_desc">Import a novel or world-setting folder in the Library tab first, then mount it read-only here to branch off any chapter.</string>
+    <string name="theater_novel_wizard_footer_hint">Read-only mounts and branch isolation are enabled automatically and can be adjusted anytime.</string>
+    <string name="theater_novel_wizard_create_btn">Create &amp; Enter Theater</string>
+    <string name="theater_novel_wizard_creating">Creating Theater…</string>
+</resources>

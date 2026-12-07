@@ -408,6 +408,13 @@ fun MainTabScaffold(
                                 onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_ROOM)
                             }
                         },
+                        onCreateNovelRoom = {
+                            if (theaterWidePane) {
+                                state.theaterDetailRoute = com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_NOVEL_ROOM
+                            } else {
+                                onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.THEATER_CREATE_NOVEL_ROOM)
+                            }
+                        },
                         onEditCharacter = { cardId ->
                             val route = com.promenar.infinity.navigation.NavDestinations.theaterCharacterEdit(cardId)
                             if (theaterWidePane) {

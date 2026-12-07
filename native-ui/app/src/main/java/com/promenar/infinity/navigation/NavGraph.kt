@@ -113,6 +113,7 @@ object NavDestinations {
     const val LAB_VERSION = "lab_version/{versionId}?record={record}"
     const val THEATER_ROOM = "theater_room/{sessionId}"
     const val THEATER_CREATE_ROOM = "theater_create_room"
+    const val THEATER_CREATE_NOVEL_ROOM = "theater_create_novel_room"
     const val THEATER_CHARACTER_EDIT = "theater_character_edit?cardId={cardId}"
     const val THEATER_PERSONA_EDIT = "theater_persona_edit?personaId={personaId}"
     const val THEATER_LOREBOOK_EDIT = "theater_lorebook_edit?bookId={bookId}"
@@ -263,6 +264,7 @@ fun InfinityNavGraph(
                 mainTabs.theaterDetailRoute = null
             }
             is TheaterPaneTarget.CreateRoom,
+            is TheaterPaneTarget.CreateNovelRoom,
             is TheaterPaneTarget.EditCharacter,
             is TheaterPaneTarget.EditLorebook -> {
                 mainTabs.theaterDetailRoute = route
@@ -483,6 +485,25 @@ fun InfinityNavGraph(
                     } else {
                         navController.navigate(NavDestinations.theaterRoom(roomId)) {
                             popUpTo(NavDestinations.THEATER_CREATE_ROOM) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                },
+            )
+        }
+
+        composablePage(NavDestinations.THEATER_CREATE_NOVEL_ROOM) { backStackEntry ->
+            com.promenar.infinity.ui.story.TheaterNovelWhatIfWizardScreen(
+                onNavigateBack = { navController.popBackStackFrom(backStackEntry) },
+                onRoomCreated = { roomId ->
+                    mainTabs.theaterRoomId = roomId
+                    mainTabs.theaterDetailRoute = null
+                    mainTabs.selectTab(com.promenar.infinity.ui.AppTab.THEATER)
+                    if (settingsTwoPane) {
+                        navController.popBackStackFrom(backStackEntry)
+                    } else {
+                        navController.navigate(NavDestinations.theaterRoom(roomId)) {
+                            popUpTo(NavDestinations.THEATER_CREATE_NOVEL_ROOM) { inclusive = true }
                             launchSingleTop = true
                         }
                     }

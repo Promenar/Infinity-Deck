@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
@@ -120,6 +121,7 @@ internal fun TheaterHubScreen(
     onSelectDetailInPane: (String?) -> Unit = {},
     onOpenRoomFullScreen: (String) -> Unit,
     onCreateRoom: () -> Unit,
+    onCreateNovelRoom: () -> Unit = {},
     onEditCharacter: (String?) -> Unit,
     onEditLorebook: (String?) -> Unit,
     onOpenDefaultModels: () -> Unit,
@@ -223,6 +225,14 @@ internal fun TheaterHubScreen(
                             onClick = {
                                 addMenuExpanded = false
                                 onCreateRoom()
+                            },
+                        )
+                        InfinityMenuItem(
+                            text = { Text(stringResource(R.string.theater_menu_from_novel)) },
+                            leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = {
+                                addMenuExpanded = false
+                                onCreateNovelRoom()
                             },
                         )
                         InfinityMenuItem(
@@ -391,6 +401,11 @@ internal fun TheaterHubScreen(
                     when (val top = stack.last()) {
                         is TheaterWidePanePage.Detail -> when (val target = top.target) {
                             TheaterPaneTarget.CreateRoom -> CreateTheaterRoomScreen(
+                                onNavigateBack = { onSelectDetailInPane(null) },
+                                onRoomCreated = { createdId -> onSelectRoomInPane(createdId) },
+                                embeddedInWidePane = true,
+                            )
+                            TheaterPaneTarget.CreateNovelRoom -> TheaterNovelWhatIfWizardScreen(
                                 onNavigateBack = { onSelectDetailInPane(null) },
                                 onRoomCreated = { createdId -> onSelectRoomInPane(createdId) },
                                 embeddedInWidePane = true,

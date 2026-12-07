@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
@@ -61,6 +62,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalTrace
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
@@ -146,10 +148,17 @@ internal fun TheaterRetrievalTraceInline(
     val showLore = trace.lorebookHitCount > 0 || trace.lorebookTrimmedCount > 0
     val showMemory = trace.ragEnabled && trace.memoryHitCount > 0
     val showGraph = trace.graphEnabled && (trace.graphEdgeCount > 0 || trace.graphNodeCount > 0)
-    val showExternal = trace.externalEnabled && trace.externalHitCount > 0
+    val externalTotalHits = trace.externalHitCount + trace.externalGraphHitCount
+    val externalIssue = trace.externalEnabled && trace.externalStatus in setOf(
+        StoryExternalStatus.SOURCE_UNAVAILABLE,
+        StoryExternalStatus.CUTOFF_INVALID,
+        StoryExternalStatus.STALE_CONTEXT,
+    )
+    val showExternal = trace.externalEnabled && (externalTotalHits > 0 || externalIssue)
+    val showBackstage = trace.externalEnabled && (trace.backstageHitCount ?: 0) > 0
     val hasWarningOrError = trace.status != StoryRetrievalStatus.OK
 
-    if (!showLore && !showMemory && !showGraph && !showExternal && !hasWarningOrError) return
+    if (!showLore && !showMemory && !showGraph && !showExternal && !showBackstage && !hasWarningOrError) return
 
     val segments = buildList {
         if (showLore) {
@@ -166,7 +175,7 @@ internal fun TheaterRetrievalTraceInline(
             add(stringResource(R.string.theater_trace_graph_short, maxOf(trace.graphEdgeCount, trace.graphNodeCount)))
         }
         if (showExternal) {
-            add(stringResource(R.string.theater_trace_external_short, trace.externalHitCount))
+            add(stringResource(R.string.theater_trace_external_short, externalTotalHits))
         }
     }
     val fallbackSummary = when {
@@ -228,12 +237,49 @@ internal fun TheaterRetrievalTraceInline(
             )
         }
         if (showExternal) {
+            val isLexical = trace.externalStatus == StoryExternalStatus.LEXICAL_ONLY
+            val detailText = when (trace.externalStatus) {
+                StoryExternalStatus.SOURCE_UNAVAILABLE -> stringResource(R.string.theater_trace_external_unavailable)
+                StoryExternalStatus.CUTOFF_INVALID -> stringResource(R.string.theater_trace_external_cutoff_invalid)
+                StoryExternalStatus.STALE_CONTEXT -> stringResource(R.string.theater_trace_external_stale)
+                else -> when {
+                    trace.externalHitCount > 0 && trace.externalGraphHitCount > 0 -> stringResource(
+                        if (isLexical) R.string.theater_trace_external_detail_lexical_both
+                        else R.string.theater_trace_external_detail_both,
+                        trace.externalHitCount,
+                        trace.externalGraphHitCount,
+                    )
+                    trace.externalHitCount > 0 -> stringResource(
+                        if (isLexical) R.string.theater_trace_external_detail_lexical_docs
+                        else R.string.theater_trace_external_detail_docs,
+                        trace.externalHitCount,
+                    )
+                    else -> stringResource(R.string.theater_trace_external_detail_graph, trace.externalGraphHitCount)
+                }
+            }
+            val externalTone = when (trace.externalStatus) {
+                StoryExternalStatus.SOURCE_UNAVAILABLE,
+                StoryExternalStatus.CUTOFF_INVALID,
+                StoryExternalStatus.STALE_CONTEXT,
+                StoryExternalStatus.LEXICAL_ONLY -> TheaterIndicatorTone.DEGRADED
+                else -> TheaterIndicatorTone.OK
+            }
             add(
                 TheaterTraceDetailItem(
-                    icon = Icons.Rounded.AutoStories,
+                    icon = Icons.Rounded.LibraryBooks,
                     label = stringResource(R.string.theater_trace_row_external),
-                    text = stringResource(R.string.theater_trace_external_detail, trace.externalHitCount),
-                    tone = TheaterIndicatorTone.OK,
+                    text = detailText,
+                    tone = externalTone,
+                ),
+            )
+        }
+        if (showBackstage) {
+            add(
+                TheaterTraceDetailItem(
+                    icon = Icons.Rounded.Lock,
+                    label = stringResource(R.string.theater_trace_row_backstage),
+                    text = stringResource(R.string.theater_trace_backstage_detail, trace.backstageHitCount ?: 0),
+                    tone = TheaterIndicatorTone.DEGRADED,
                 ),
             )
         }

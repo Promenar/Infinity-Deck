@@ -14,13 +14,19 @@ import com.promenar.infinity.data.story.catalog.StoryActorKind
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.external.StoryExternalChapterItem
+import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
+import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
@@ -93,6 +99,7 @@ internal class TheaterRoomViewModel(
     private val backgroundStatusFlow: StateFlow<Map<String, StoryRoomBackgroundStatus>> = MutableStateFlow(emptyMap()),
     private val onRetryBackgroundTasks: (String) -> Unit = {},
     private val onEnsureLoreIndexed: (String, Boolean) -> Unit = { _, _ -> },
+    private val externalKnowledgeService: StoryExternalKnowledgeService? = null,
 ) : ViewModel() {
 
     private val composerMode = MutableStateFlow(TheaterComposerMode.PUBLIC)
@@ -309,6 +316,51 @@ internal class TheaterRoomViewModel(
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
+        }
+    }
+
+    fun updateExternalKnowledge(
+        config: StoryExternalKnowledgeConfig,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {},
+    ) {
+        val isDirector = uiState.value.isDirectorView
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val effective = if (isDirector) {
+                        config
+                    } else {
+                        val existingPolicy = roomDao.getRoom(sessionId)
+                            ?.playerSnapshot()
+                            ?.roomConfig
+                            ?.externalKnowledge
+                            ?.spoilerPolicy
+                        if (existingPolicy != null) config.copy(spoilerPolicy = existingPolicy) else config
+                    }
+                    roomManager.updateExternalKnowledge(sessionId, effective, isDirector)
+                }
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    suspend fun loadAvailableExternalSources(): Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>> {
+        val service = externalKnowledgeService ?: return emptyList<StoryExternalCollectionCandidate>() to emptyList()
+        return withContext(Dispatchers.IO) {
+            val collections = runCatching { service.listAvailableCollections() }.getOrDefault(emptyList())
+            val files = runCatching { service.listAvailableLibraryFiles() }.getOrDefault(emptyList())
+            collections to files
+        }
+    }
+
+    suspend fun loadCollectionChapters(collectionId: String): List<StoryExternalChapterItem> {
+        val service = externalKnowledgeService ?: return emptyList()
+        return withContext(Dispatchers.IO) {
+            runCatching { service.listCollectionChapters(collectionId) }.getOrDefault(emptyList())
         }
     }
 
@@ -718,6 +770,7 @@ internal class TheaterRoomViewModel(
             backgroundStatusFlow = app.storyRoomBackgroundStatus,
             onRetryBackgroundTasks = app::retryStoryBackgroundTasks,
             onEnsureLoreIndexed = app::ensureStoryLoreIndexed,
+            externalKnowledgeService = app.storyExternalKnowledgeService,
         ) as T
     }
 
