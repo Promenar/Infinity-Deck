@@ -26,9 +26,10 @@ class SingleLineAndMarqueeContractTest {
     }
 
     @Test
-    fun `T2 设置行单行多段副标题与 InfinityMetaLine 单行模式不自折行`() {
+    fun `T2 设置行与选项行默认严格单行等高，取消窄宽与大字号无限行暗门`() {
         val itemSrc = source("ui/common/InfinitySettingsItem.kt")
-        assertThat(itemSrc).contains("singleLineTitle: Boolean = false")
+        assertThat(itemSrc).contains("singleLineTitle: Boolean = true")
+        assertThat(itemSrc).doesNotContain("expandTitle -> Int.MAX_VALUE")
         val segmentsBlock = itemSrc.substringAfter("} else if (segments != null) {").substringBefore("} else if (subtitle != null) {")
         assertThat(segmentsBlock).contains("if (subtitleMaxLines == 1)")
         assertThat(segmentsBlock).contains("InfinityScrollingLine(subtitleModifier.fillMaxWidth())")
@@ -40,6 +41,27 @@ class SingleLineAndMarqueeContractTest {
         // 禁止以 maxIntrinsicWidth 锁死 fixedWidth，避免含 Emoji/CJK 混排被低估裁切尾字。
         assertThat(metaSrc).doesNotContain("Constraints.fixedWidth(")
         assertThat(metaSrc).contains("if (maxWidth == Constraints.Infinity) Constraints() else Constraints(maxWidth = maxWidth)")
+
+        val optionSrc = source("ui/common/InfinityOptionSheet.kt")
+        assertThat(optionSrc).contains("subtitleMaxLines: Int = 1")
+        assertThat(optionSrc).contains("titleMaxLines: Int? = null")
+        assertThat(optionSrc).contains("Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center)")
+
+        val stepperSrc = source("ui/common/InfinityStepperSetting.kt")
+        assertThat(stepperSrc).contains("subtitleMaxLines = 1")
+        assertThat(stepperSrc).doesNotContain("subtitleMaxLines = 2")
+
+        val spacingSrc = source("ui/theme/Spacing.kt")
+        assertThat(spacingSrc).contains("val RowMultiLineSubtitleHeight = 84.dp")
+
+        val dialogSrc = source("ui/common/InfinityConfirmDialog.kt")
+        assertThat(dialogSrc).contains("DialogProperties(usePlatformDefaultWidth = false)")
+        assertThat(dialogSrc).contains(".padding(horizontal = 24.dp)")
+        assertThat(dialogSrc).contains(".widthIn(max = 360.dp)")
+
+        val choiceCardSrc = source("ui/common/InfinityChoiceOptionCard.kt")
+        assertThat(choiceCardSrc).contains("fun InfinityChoiceOptionCard(")
+        assertThat(choiceCardSrc).contains("InfinityScrollingLine(")
     }
 
     @Test

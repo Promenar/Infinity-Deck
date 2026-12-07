@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,8 +46,8 @@ fun InfinitySettingsItem(
     selected: Boolean? = null,
     horizontalPadding: Dp = InfinitySpacing.RowHorizontal,
     subtitleMaxLines: Int = 1,
-    /** 标题始终单行（含窄屏与大字号），放不下时横滑渐隐而不折成两行。 */
-    singleLineTitle: Boolean = false,
+    /** 标题默认始终单行（含窄屏与大字号），放不下时横滑渐隐而不折成两行。 */
+    singleLineTitle: Boolean = true,
     /** 标题最多行数，超出时末尾省略；为 null 时按默认规则（见 [InfinitySettingsRowLayout]）。 */
     titleMaxLines: Int? = null,
     /** 多段元数据副标题：非空时以 [InfinityMetaLine] 排版并取代 [subtitle]。 */
@@ -127,13 +126,13 @@ internal fun InfinitySettingsRowLayout(
     trailingMaxWidthFraction: Float = 1f,
     subtitleModifier: Modifier = Modifier,
     horizontalPadding: Dp = InfinitySpacing.RowHorizontal,
-    // 副标题默认单行；列表项需要完整说明时可放宽到两行。
+    // 副标题默认单行；列表项确属 T4 合法多行时显式放宽并加注原因。
     subtitleMaxLines: Int = 1,
-    /** 标题始终单行（含窄屏与大字号），列表行不会因长标题变成两行。 */
-    singleLineTitle: Boolean = false,
+    /** 标题默认始终单行（含窄屏与大字号），列表行不会因长标题或字号缩放变成多行。 */
+    singleLineTitle: Boolean = true,
     /**
-     * 标题最多行数，超出时末尾省略：用于名称较长、需要尽量读全的条目（例如技能名）。
-     * 为 null 时按默认规则：有副标题时单行横滑，无副标题时两行。窄屏与大字号下标题不限行数。
+     * 标题最多行数，超出时末尾省略：用于名称较长、明确需要多行省略的条目（例如技能名）。
+     * 为 null 时默认单行横滑（[singleLineTitle] 为 false 且无副标题时最多两行）。
      */
     titleMaxLines: Int? = null,
     /** 多段元数据副标题：非空时以 [InfinityMetaLine] 排版并取代 [subtitle]，整段换行、分隔符不落行首行尾。 */
@@ -154,7 +153,6 @@ internal fun InfinitySettingsRowLayout(
     )
     BoxWithConstraints(modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f)) {
         val trailingMaxWidth = maxWidth * trailingMaxWidthFraction
-        val expandTitle = maxWidth < 280.dp || LocalDensity.current.fontScale > 1f
         Row(
             Modifier.fillMaxWidth()
                 .then(rowHeight)
@@ -174,9 +172,8 @@ internal fun InfinitySettingsRowLayout(
                 val titleStyle = titleTextStyle ?: MaterialTheme.typography.bodyLarge
                 val titleTextColor = titleColor ?: MaterialTheme.colorScheme.onSurface
                 val titleLines = when {
-                    singleLineTitle -> 1
-                    expandTitle -> Int.MAX_VALUE
                     titleMaxLines != null -> titleMaxLines
+                    singleLineTitle -> 1
                     !hasSubtitle -> 2
                     else -> 1
                 }

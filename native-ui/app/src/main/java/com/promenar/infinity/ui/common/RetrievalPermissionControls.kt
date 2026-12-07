@@ -1,6 +1,7 @@
 package com.promenar.infinity.ui.common
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -10,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -47,14 +49,16 @@ internal fun <T> PermissionChoiceList(
             horizontalPadding = 0.dp,
             title = stringResource(choice.labelRes),
             subtitle = stringResource(if (choice.enabled) choice.descriptionRes else choice.disabledReason ?: choice.descriptionRes),
-            subtitleMaxLines = 2,
+            subtitleMaxLines = 1,
             role = Role.RadioButton,
             selected = isSelected,
             enabled = allowed,
             modifier = Modifier.testTag("${testTagPrefix}_$index"),
             onClick = { onSelect(choice.value) },
             trailingContent = {
-                if (isSelected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (isSelected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                }
             },
         )
     }

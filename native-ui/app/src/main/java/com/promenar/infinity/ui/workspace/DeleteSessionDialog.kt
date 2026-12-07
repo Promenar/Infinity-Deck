@@ -4,29 +4,21 @@ import android.content.Context
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderSpecial
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,24 +29,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.promenar.infinity.R
 import com.promenar.infinity.data.session.SessionDeletionResult
 import com.promenar.infinity.domain.session.SessionFileRetentionMode
 import com.promenar.infinity.domain.workspace.PrivateWorkspaceSummary
+import com.promenar.infinity.ui.common.InfinityChoiceOptionCard
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityConfirmDialogCard
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityMotion
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.CancellationException
 
@@ -104,11 +92,6 @@ fun DeleteSessionDialog(
         onCancel = onCancel,
         isDestructive = true,
         confirmButtonModifier = Modifier.testTag("delete_session_confirm"),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .widthIn(max = 360.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         DeleteSessionDialogBody(
             summary = summary,
@@ -231,11 +214,11 @@ private fun DeleteSessionDialogBody(
                 .selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RetentionOptionCard(
+            InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE,
                 icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                 title = stringResource(R.string.delete_session_option_archive_kb_title),
-                descriptionSegments = listOf(
+                subtitleSegments = listOf(
                     stringResource(R.string.delete_session_option_archive_kb_meta_1),
                     stringResource(R.string.delete_session_option_archive_kb_meta_2),
                 ),
@@ -243,11 +226,11 @@ private fun DeleteSessionDialogBody(
                 onClick = { onRetentionModeChange(SessionFileRetentionMode.ARCHIVE_TO_KNOWLEDGE) },
                 tag = "delete_session_keep",
             )
-            RetentionOptionCard(
+            InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.PROMOTE_TO_PROJECT,
                 icon = Icons.Rounded.FolderSpecial,
                 title = stringResource(R.string.delete_session_option_promote_project_title),
-                descriptionSegments = listOf(
+                subtitleSegments = listOf(
                     stringResource(R.string.delete_session_option_promote_project_meta_1),
                     stringResource(R.string.delete_session_option_promote_project_meta_2),
                 ),
@@ -255,11 +238,11 @@ private fun DeleteSessionDialogBody(
                 onClick = { onRetentionModeChange(SessionFileRetentionMode.PROMOTE_TO_PROJECT) },
                 tag = "delete_session_promote_project",
             )
-            RetentionOptionCard(
+            InfinityChoiceOptionCard(
                 selected = retentionMode == SessionFileRetentionMode.DELETE,
                 icon = Icons.Rounded.DeleteOutline,
                 title = stringResource(R.string.delete_session_option_drop_title),
-                descriptionSegments = listOf(
+                subtitleSegments = listOf(
                     stringResource(R.string.delete_session_option_drop_meta_1),
                     stringResource(R.string.delete_session_option_drop_meta_2),
                 ),
@@ -288,84 +271,6 @@ private fun DeleteSessionDialogBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun RetentionOptionCard(
-    selected: Boolean,
-    icon: ImageVector,
-    title: String,
-    descriptionSegments: List<String>,
-    destructive: Boolean,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val accent = if (destructive) scheme.error else scheme.primary
-    val containerColor = when {
-        selected && destructive -> scheme.errorContainer.copy(alpha = 0.28f)
-        selected -> scheme.primaryContainer.copy(alpha = 0.28f)
-        else -> scheme.surfaceContainerLow
-    }
-    val borderColor = if (selected) accent else scheme.outlineVariant.copy(alpha = 0.6f)
-    Surface(
-        shape = InfinityShapeTokens.Field,
-        color = containerColor,
-        border = BorderStroke(if (selected) 1.dp else 0.5.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .testTag(tag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (selected || destructive) accent else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    InfinityScrollingLine(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (destructive && selected) scheme.error else scheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                InfinityScrollingLine(modifier = Modifier.fillMaxWidth()) {
-                    InfinityMetaLine(
-                        segments = descriptionSegments,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Icon(
-                imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = null,
-                tint = if (selected) accent else scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
         }
     }
 }

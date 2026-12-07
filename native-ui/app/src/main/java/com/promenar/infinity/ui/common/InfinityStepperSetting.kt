@@ -19,8 +19,16 @@ fun InfinityStepperSetting(
     enabled: Boolean = true,
     leadingSpacer: Boolean = false,
 ) {
-    InfinitySettingsRowLayout(title = title, subtitle = description, subtitleMaxLines = 2, icon = icon, enabled = enabled,
-        leadingSpacer = leadingSpacer, modifier = modifier) {
+    InfinitySettingsRowLayout(
+        title = title,
+        subtitle = description,
+        subtitleMaxLines = 1,
+        singleLineTitle = true,
+        icon = icon,
+        enabled = enabled,
+        leadingSpacer = leadingSpacer,
+        modifier = modifier,
+    ) {
         InfinityInlineStepper(title, value, onDecrease, onIncrease, canDecrease = canDecrease,
             canIncrease = canIncrease, enabled = enabled)
     }

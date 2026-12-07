@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -89,7 +90,7 @@ fun InfinityConfirmDialog(
     confirmEnabled: Boolean = true,
     cancelEnabled: Boolean = true,
     onDismissRequest: () -> Unit = onCancel,
-    properties: DialogProperties = DialogProperties(),
+    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
     icon: ImageVector? = null,
     /** 多段元数据正文：非空时取代 [message]。 */
     messageSegments: List<String>? = null,
@@ -108,6 +109,14 @@ fun InfinityConfirmDialog(
                 launch { alpha.animateTo(1f, tween(DIALOG_FADE_MILLIS)) }
                 launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
             }
+            val dialogWidthModifier = if (properties.usePlatformDefaultWidth) {
+                Modifier
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 360.dp)
+            }
             InfinityConfirmDialogCard(
                 title = title,
                 message = message,
@@ -118,7 +127,8 @@ fun InfinityConfirmDialog(
                 isDestructive = isDestructive,
                 confirmButtonModifier = confirmButtonModifier,
                 cancelButtonModifier = cancelButtonModifier,
-                modifier = modifier
+                modifier = dialogWidthModifier
+                    .then(modifier)
                     .infinityDismissOnEscape(enabled = properties.dismissOnBackPress, onDismiss = onDismissRequest)
                     .graphicsLayer {
                     this.alpha = alpha.value

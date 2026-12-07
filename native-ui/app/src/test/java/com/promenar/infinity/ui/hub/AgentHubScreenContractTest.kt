@@ -200,8 +200,9 @@ class AgentHubScreenContractTest {
         assertThat(row).contains("singleLineTitle = true")
         val layout = projectRoot.resolve("src/main/java/com/promenar/infinity/ui/common/InfinitySettingsItem.kt").readText()
             .substringAfter("internal fun InfinitySettingsRowLayout(")
-        // 窄列（< 280dp）放开行数的规则不得覆盖单行标题。
-        assertThat(layout.indexOf("singleLineTitle -> 1")).isLessThan(layout.indexOf("expandTitle -> Int.MAX_VALUE"))
+        // 默认严格单行且不再允许窄列/大字号退化为无限行。
+        assertThat(layout).contains("singleLineTitle: Boolean = true")
+        assertThat(layout).doesNotContain("expandTitle -> Int.MAX_VALUE")
         // 单行标题走全站统一的横滑渐隐，不用跑马灯。
         assertThat(layout).contains("InfinityScrollingLine(")
         assertThat(layout).doesNotContain("basicMarquee(")

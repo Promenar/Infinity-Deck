@@ -83,7 +83,7 @@ internal fun InfinityOptionSectionHeader(
 }
 
 /**
- * 选项面板标准行：圆角图标底板、多行标题/副标题以及选中态主色对勾。
+ * 选项面板标准行：圆角图标底板、单行渐隐标题/副标题以及固定 20dp 宽度的选中态主色对勾占位（点选零缩宽跳行）。
  */
 @Composable
 internal fun InfinityOptionItem(
@@ -93,8 +93,8 @@ internal fun InfinityOptionItem(
     subtitle: String? = null,
     subtitleSegments: List<String>? = null,
     subtitleIsIdentifier: Boolean = false,
-    subtitleMaxLines: Int = 2,
-    titleMaxLines: Int = 2,
+    subtitleMaxLines: Int = 1,
+    titleMaxLines: Int? = null,
     icon: ImageVector? = null,
     @DrawableRes drawableRes: Int? = null,
     accentColor: Color? = null,
@@ -111,6 +111,7 @@ internal fun InfinityOptionItem(
         subtitleSegments = subtitleSegments,
         subtitleIsIdentifier = subtitleIsIdentifier,
         subtitleMaxLines = subtitleMaxLines,
+        singleLineTitle = titleMaxLines == null,
         titleMaxLines = titleMaxLines,
         titleColor = if (destructive) MaterialTheme.colorScheme.error else null,
         leadingContent = if (hasLeading) {
@@ -132,13 +133,15 @@ internal fun InfinityOptionItem(
         selected = selected,
         modifier = modifier,
         trailingContent = {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
+            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         },
     )

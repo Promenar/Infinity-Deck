@@ -1,12 +1,14 @@
 package com.promenar.infinity.ui.common
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -114,14 +116,16 @@ internal fun ScopeChoiceList(
             horizontalPadding = 0.dp,
             title = stringResource(choice.labelRes),
             subtitle = stringResource(if (allowed) choice.descriptionRes else R.string.settings_ia_scope_above_cap),
-            subtitleMaxLines = 2,
+            subtitleMaxLines = 1,
             role = Role.RadioButton,
             selected = selected,
             enabled = allowed,
             modifier = Modifier.testTag("${testTagPrefix}_${choice.ordinal}"),
             onClick = { onSelect(choice.ordinal) },
             trailingContent = {
-                if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                }
             },
         )
     }

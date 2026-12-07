@@ -14,7 +14,8 @@ object InfinitySpacing {
     val RowHorizontal = 16.dp
     val RowSingleLineHeight = 48.dp
     val RowTwoLineHeight = 64.dp
-    val RowMultiLineSubtitleHeight = 76.dp
+    // 2 行副标题设置行实测高度：12×2 + 22(bodyLarge) + 2 + 18×2(2行bodySmall) = 84dp
+    val RowMultiLineSubtitleHeight = 84.dp
     val RowTwoLineVertical = 12.dp
     val RowTwoLineGap = 2.dp
     val RowIconSize = 20.dp

@@ -17,8 +17,8 @@ import com.promenar.infinity.ui.theme.InfinitySpacing
 /*
  * 同一列表内的行等高：
  * - 组内任一行带副标题时，单行项也按双行项高度（64dp）排版；
- * - 组内任一行声明多行副标题（subtitleMaxLines > 1）时，组内所有行统一按 76dp 最小高度排版，
- *   避免同一卡片或选项组内因某项 1 行、邻项 2 行而出现行高参差。
+ * - 组内任一行显式声明合法 T4 多行副标题（subtitleMaxLines > 1）时，自身按实测 2 行高度（84dp）排版，
+ *   避免 76dp 与 84dp 之间的 8dp 落差。
  */
 
 /** 一组列表行的等高登记表；[forced] 为真时整组固定按双行排版。 */
