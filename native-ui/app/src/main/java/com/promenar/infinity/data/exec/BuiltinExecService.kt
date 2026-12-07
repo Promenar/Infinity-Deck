@@ -512,19 +512,31 @@ class BuiltinExecService(
         val root = checkNotNull(physicalRoot)
         val settled = if (kind == ExecRunKind.LINUX) "会话私有索引已安排后台整理。" else if (directory != null) "自选工作区不做对账，可用 git status 查看改动。" else "工作区已按当前磁盘状态对账。"
         val processFailure = output.processFailure()
+        val diagnosis = if (kind == ExecRunKind.LINUX) {
+            LinuxMissingCommandGuidance.diagnose(output.exitCode, output.stdout + "\n" + output.stderr, messages)
+        } else {
+            null
+        }
+        val timeoutSummary = "命令在 $timeoutSeconds 秒内未结束，已结束整个进程组"
         val (errorCode, guidance) = when {
             output.stoppedByUser -> "EXEC_STOPPED" to
                 "命令已被停止（job_stop、通知栏或聊天界面的停止），已结束整个进程组；${settled}若不是你调用 job_stop 停止的，不要自动重试，先询问用户。"
             output.timedOut -> "EXEC_TIMEOUT" to
-                "命令在 $timeoutSeconds 秒内未结束，已结束整个进程组；${settled}可增大 timeout_seconds（最多 600）或拆分任务。"
+                "$timeoutSummary；${settled}可增大 timeout_seconds（最多 600）或拆分任务。"
             processFailure != null -> processFailure.first to (processFailure.second + settled)
             outcome.reconcileError != null -> "WORKSPACE_RECONCILE_FAILED" to
                 "命令已执行，但工作区索引未能更新（${outcome.reconcileError}）；文件工具可能看到旧状态，可再运行一次 shell_exec（如 true）重新对账。"
             else -> null to warningGuidance(outcome.changes)
         }
+        val userMessage = when {
+            output.stoppedByUser -> "命令已被停止，已结束整个进程组。"
+            output.timedOut -> "$timeoutSummary。"
+            else -> diagnosis?.userMessage
+        }
         val result = CommandToolResult(
             errorCode = errorCode,
-            guidance = listOfNotNull(guidance, if (kind == ExecRunKind.LINUX) LinuxMissingCommandGuidance.hint(output.exitCode, output.stdout + "\n" + output.stderr, messages) else null, pauseGuidance(output.pausedMillis, held.foreground)).joinToString("").ifEmpty { null },
+            guidance = listOfNotNull(guidance, diagnosis?.agentGuidance, pauseGuidance(output.pausedMillis, held.foreground))
+                .joinToString("").ifEmpty { null },
             exitCode = output.exitCode,
             timedOut = output.timedOut,
             stdout = if (kind == ExecRunKind.LINUX) redactLinuxHostRoot(output.stdout, root) else output.stdout,
@@ -534,10 +546,14 @@ class BuiltinExecService(
             stdoutTruncated = output.stdoutTruncated,
             stderrTruncated = output.stderrTruncated,
             removedWhenTruncated = CommandTruncation.HEAD_REMOVED,
-            backendFields = JsonObject(
-                fields + output.resourceFields() +
-                    (if (output.pausedMillis >= PAUSE_REPORT_MILLIS) mapOf("paused_ms" to JsonPrimitive(output.pausedMillis)) else emptyMap()),
-            ),
+            backendFields = buildJsonObject {
+                fields.forEach { (key, value) -> put(key, value) }
+                output.resourceFields().forEach { (key, value) -> put(key, value) }
+                if (output.pausedMillis >= PAUSE_REPORT_MILLIS) put("paused_ms", output.pausedMillis)
+                userMessage?.let { put("user_message", it) }
+                diagnosis?.missingCommand?.let { put("missing_command", it) }
+                diagnosis?.suggestedPackage?.let { put("suggested_package", it) }
+            },
         )
         val captured = if (capture == null) result else capture.complete(checkNotNull(sessionId), checkNotNull(vault), result) { path ->
             withContext(Dispatchers.IO) {

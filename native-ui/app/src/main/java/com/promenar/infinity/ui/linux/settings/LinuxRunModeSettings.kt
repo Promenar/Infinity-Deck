@@ -144,6 +144,7 @@ private fun LinuxRadioRow(title: String, subtitle: String, selected: Boolean, on
 }
 
 internal fun linuxOptionalPackageTitle(item: LinuxOptionalPackage): Int = when (item) {
+    LinuxOptionalPackage.CLI_TOOLS -> R.string.linux_run_mode_package_cli_tools_title
     LinuxOptionalPackage.GIT -> R.string.linux_run_mode_package_git_title
     LinuxOptionalPackage.RIPGREP -> R.string.linux_run_mode_package_ripgrep_title
     LinuxOptionalPackage.PYTHON3 -> R.string.linux_run_mode_package_python_title
@@ -155,6 +156,7 @@ internal fun linuxOptionalPackageTitle(item: LinuxOptionalPackage): Int = when (
 internal fun linuxOptionalPackageSubtitle(item: LinuxOptionalPackage): String {
     val bytes = linuxBytes(linuxOptionalPackageBytes(item))
     return when (item) {
+        LinuxOptionalPackage.CLI_TOOLS -> stringResource(R.string.linux_run_mode_package_cli_tools_subtitle, bytes)
         LinuxOptionalPackage.GIT -> stringResource(R.string.linux_run_mode_package_git_subtitle, bytes)
         LinuxOptionalPackage.RIPGREP -> stringResource(R.string.linux_run_mode_package_ripgrep_subtitle, bytes)
         LinuxOptionalPackage.PYTHON3 -> stringResource(R.string.linux_run_mode_package_python_subtitle, bytes)

@@ -161,14 +161,19 @@ class LinuxSettingsViewModelsTest {
         viewModel.install()
         viewModel.setInstallPackage(LinuxOptionalPackage.PYTHON3, false)
         viewModel.install()
-        val others = setOf(LinuxOptionalPackage.RIPGREP, LinuxOptionalPackage.NODEJS, LinuxOptionalPackage.FFMPEG)
+        val others = setOf(
+            LinuxOptionalPackage.CLI_TOOLS, LinuxOptionalPackage.RIPGREP, LinuxOptionalPackage.NODEJS, LinuxOptionalPackage.FFMPEG,
+        )
         assertThat(runtime.installs).containsExactly(
             LinuxInstallOptions(optionalPackages = others + LinuxOptionalPackage.PYTHON3),
             LinuxInstallOptions(optionalPackages = others),
         ).inOrder()
-        assertThat(runtime.installs.last().packages).containsExactly("bash", "ca-certificates", "curl", "ripgrep", "nodejs", "npm", "ffmpeg")
+        val baseAndCli = listOf("bash", "ca-certificates", "curl") + LinuxOptionalPackage.CLI_TOOLS.packages
+        assertThat(runtime.installs.last().packages)
+            .containsExactlyElementsIn(baseAndCli + listOf("ripgrep", "nodejs", "npm", "ffmpeg"))
+            .inOrder()
         assertThat(linuxInstallOptions(LinuxOptionalPackage.entries.toSet()).packages)
-            .containsExactly("bash", "ca-certificates", "curl", "git", "ripgrep", "python3", "py3-pip", "nodejs", "npm", "ffmpeg")
+            .containsExactlyElementsIn(baseAndCli + listOf("git", "ripgrep", "python3", "py3-pip", "nodejs", "npm", "ffmpeg"))
             .inOrder()
     }
 
@@ -176,12 +181,13 @@ class LinuxSettingsViewModelsTest {
     fun `required space follows the optional selection`() {
         val mb = 1024L * 1024
         assertThat(linuxRequiredBytes(emptySet())).isEqualTo(64 * mb)
+        assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.CLI_TOOLS))).isEqualTo(100 * mb)
         assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.GIT))).isEqualTo(100 * mb)
         assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.PYTHON3))).isEqualTo(164 * mb)
         assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.RIPGREP))).isEqualTo(72 * mb)
         assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.NODEJS))).isEqualTo(164 * mb)
         assertThat(linuxRequiredBytes(setOf(LinuxOptionalPackage.FFMPEG))).isEqualTo(224 * mb)
-        assertThat(linuxRequiredBytes(LinuxOptionalPackage.entries.toSet())).isEqualTo(468 * mb)
+        assertThat(linuxRequiredBytes(LinuxOptionalPackage.entries.toSet())).isEqualTo(504 * mb)
     }
 
     @Test
@@ -229,6 +235,14 @@ class LinuxSettingsViewModelsTest {
         assertThat(installedOptionalPackages(listOf(pkg("nodejs"), pkg("ffmpeg"), pkg("ripgrep"))))
             .containsExactly(LinuxOptionalPackage.FFMPEG, LinuxOptionalPackage.RIPGREP)
         assertThat(installedOptionalPackages(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun `常用命令行工具完整安装后才标记已安装`() {
+        val toolset = LinuxOptionalPackage.CLI_TOOLS
+        val installed = toolset.packages.map { pkg(it) }
+        assertThat(installedOptionalPackages(installed.dropLast(1))).isEmpty()
+        assertThat(installedOptionalPackages(installed)).containsExactly(toolset)
     }
 
     @Test

@@ -2,6 +2,8 @@
 <resources>
     <!-- 安装引导：附加软件包 -->
     <string name="linux_run_mode_install_base">Base: bash, curl, certificates</string>
+    <string name="linux_run_mode_package_cli_tools_title">Common CLI tools</string>
+    <string name="linux_run_mode_package_cli_tools_subtitle">file, jq, zip, GNU utils, sqlite &amp; more · needs about %1$s</string>
     <string name="linux_run_mode_package_git_title">git</string>
     <string name="linux_run_mode_package_git_subtitle">Version control · needs about %1$s</string>
     <string name="linux_run_mode_package_ripgrep_title">ripgrep (rg)</string>

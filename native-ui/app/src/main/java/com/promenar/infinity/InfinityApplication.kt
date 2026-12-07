@@ -1806,6 +1806,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                 com.promenar.infinity.data.exec.RunModeMessage.BUILTIN_TOOL_BLOCKED -> R.string.run_mode_builtin_tool_blocked
                 com.promenar.infinity.data.exec.RunModeMessage.INSTALL_PACKAGE -> R.string.run_mode_install_package
                 com.promenar.infinity.data.exec.RunModeMessage.SEARCH_PACKAGE -> R.string.run_mode_search_package
+                com.promenar.infinity.data.exec.RunModeMessage.USER_MISSING_COMMAND_PACKAGE -> R.string.run_mode_user_missing_command_package
+                com.promenar.infinity.data.exec.RunModeMessage.USER_MISSING_COMMAND_SEARCH -> R.string.run_mode_user_missing_command_search
             }) } }
 
     val backgroundJobController: com.promenar.infinity.domain.jobs.BackgroundJobController get() = backgroundJobs

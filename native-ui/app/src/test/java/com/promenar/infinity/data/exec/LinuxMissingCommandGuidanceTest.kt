@@ -4,10 +4,58 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class LinuxMissingCommandGuidanceTest {
+    @Test fun `Alpine命令别名指向实际提供命令的包`() {
+        val aliases = mapOf(
+            "sqlite3" to "sqlite", "diff" to "diffutils", "awk" to "gawk", "rg" to "ripgrep",
+            "node" to "nodejs", "npx" to "npm", "ffprobe" to "ffmpeg", "g++" to "g++",
+            "ssh" to "openssh-client-default", "scp" to "openssh-client-default", "yq" to "yq-go",
+        )
+        aliases.forEach { (command, pkg) ->
+            assertThat(LinuxMissingCommandGuidance.packageFor(command)).isEqualTo(pkg)
+            assertThat(LinuxMissingCommandGuidance.hint(127, "sh: $command: not found"))
+                .contains("apk add $pkg")
+        }
+    }
+
+    @Test fun `缺命令诊断保留命令 basename 和独立说明`() {
+        val output = "/bin/sh: line 1: /usr/bin/sqlite3: not found"
+        val diagnosis = requireNotNull(LinuxMissingCommandGuidance.diagnose(127, output))
+        assertThat(LinuxMissingCommandGuidance.findMissingCommand(output)).isEqualTo("sqlite3")
+        assertThat(diagnosis.missingCommand).isEqualTo("sqlite3")
+        assertThat(diagnosis.suggestedPackage).isEqualTo("sqlite")
+        assertThat(diagnosis.userMessage).isEqualTo("未找到命令 sqlite3（可通过 apk add sqlite 安装）")
+        assertThat(diagnosis.agentGuidance).isEqualTo(LinuxMissingCommandGuidance.hint(127, output))
+        assertThat(LinuxMissingCommandGuidance.diagnose(1, output)).isNull()
+        assertThat(LinuxMissingCommandGuidance.findMissingCommand("permission denied")).isNull()
+    }
+
+    @Test fun `用户原因支持本地化的命令名和包名占位符`() {
+        val defaults = RunModeMessages()
+        val messages = RunModeMessages { key ->
+            when (key) {
+                RunModeMessage.USER_MISSING_COMMAND_PACKAGE -> "Command \"%1\$s\" not found (install with apk add %2\$s)"
+                RunModeMessage.USER_MISSING_COMMAND_SEARCH -> "Command \"%1\$s\" not found (search with apk search)"
+                else -> defaults(key)
+            }
+        }
+        val mapped = requireNotNull(LinuxMissingCommandGuidance.diagnose(127, "sh: sqlite3: not found", messages))
+        assertThat(mapped.userMessage).isEqualTo("Command \"sqlite3\" not found (install with apk add sqlite)")
+        val unknown = requireNotNull(LinuxMissingCommandGuidance.diagnose(127, "sh: mystery: not found", messages))
+        assertThat(unknown.userMessage).isEqualTo("Command \"mystery\" not found (search with apk search)")
+        assertThat(unknown.suggestedPackage).isNull()
+        assertThat(unknown.agentGuidance).contains("不要改用其它运行环境")
+    }
+
     @Test fun `代理拒绝凭据且禁用交互时引导重新授权而不重试`() {
         listOf("Username", "Password").forEach { field ->
-            val hint = LinuxMissingCommandGuidance.hint(128,
-                "fatal: could not read $field for 'http://127.0.0.1:43123': terminal prompts disabled")
+            val output = "fatal: could not read $field for 'http://127.0.0.1:43123': terminal prompts disabled"
+            val diagnosis = requireNotNull(LinuxGitAuthGuidance.diagnose(128, output))
+            val hint = LinuxMissingCommandGuidance.hint(128, output)
+            assertThat(diagnosis.userMessage).isEqualTo(
+                "远端拒绝了已保存的令牌（HTTP 401），令牌可能已过期或被撤销，请在「设置 → 执行环境与连接 → Git 凭据」重新登录。",
+            )
+            assertThat(diagnosis.agentGuidance).isEqualTo(hint)
+            assertThat(diagnosis.missingCommand).isNull()
             assertThat(hint).contains("已保存的令牌")
             assertThat(hint).contains("设置 → 执行环境与连接 → Git 凭据")
             assertThat(hint).contains("重新登录 GitHub")

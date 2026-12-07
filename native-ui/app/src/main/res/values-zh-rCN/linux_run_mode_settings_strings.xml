@@ -2,6 +2,8 @@
 <resources>
     <!-- 安装引导：附加软件包 -->
     <string name="linux_run_mode_install_base">基础：bash、curl、证书</string>
+    <string name="linux_run_mode_package_cli_tools_title">常用命令行工具</string>
+    <string name="linux_run_mode_package_cli_tools_subtitle">file、jq、zip、GNU 工具、sqlite 等 · 约需 %1$s</string>
     <string name="linux_run_mode_package_git_title">git</string>
     <string name="linux_run_mode_package_git_subtitle">版本控制 · 约需 %1$s</string>
     <string name="linux_run_mode_package_ripgrep_title">ripgrep（rg）</string>

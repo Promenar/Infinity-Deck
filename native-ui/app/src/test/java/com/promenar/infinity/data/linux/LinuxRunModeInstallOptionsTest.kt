@@ -13,6 +13,16 @@ class LinuxRunModeInstallOptionsTest {
         assertEquals(LinuxPackagePresets.BASE, LinuxInstallOptions(false).packages)
     }
 
+    @Test fun `默认安装在基础包后按固定顺序加入常用命令行工具`() {
+        val base = listOf("bash", "ca-certificates", "curl")
+        val cliTools = listOf(
+            "file", "jq", "sqlite", "tree", "less", "nano", "zip", "unzip", "patch",
+            "diffutils", "tar", "xz", "coreutils", "findutils", "grep", "sed", "gawk",
+        )
+        assertEquals(base, LinuxPackagePresets.BASE)
+        assertEquals(base + cliTools, LinuxInstallOptions().packages.take(base.size + cliTools.size))
+    }
+
     @Test fun `可选python包含pip且显式选择覆盖兼容布尔值`() {
         val options = LinuxInstallOptions(installCommonTools = false, optionalPackages = setOf(LinuxOptionalPackage.PYTHON3))
         assertEquals(LinuxPackagePresets.BASE + listOf("python3", "py3-pip"), options.packages)

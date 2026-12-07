@@ -86,6 +86,9 @@ internal fun linuxFailureText(code: LinuxFailureCode): Int = when (code) {
 /** 基础系统所需空间：解包约 10 MB，加 bash、curl、证书与下载缓存余量。 */
 internal const val LINUX_BASE_REQUIRED_BYTES = 64L * 1024 * 1024
 
+/** 常用命令行工具下载约 4.6 MB，安装后约 21 MB，含下载缓存与余量。 */
+internal const val LINUX_CLI_TOOLS_REQUIRED_BYTES = 36L * 1024 * 1024
+
 /** git 及其依赖安装后约 15 MB，按下载缓存与余量估算。 */
 internal const val LINUX_GIT_REQUIRED_BYTES = 36L * 1024 * 1024
 
@@ -98,11 +101,12 @@ internal const val LINUX_RIPGREP_REQUIRED_BYTES = 8L * 1024 * 1024
 /** nodejs 与 npm 在已装 git、Python 之上新增约 63 MB（下载约 23 MB），加下载缓存与余量。 */
 internal const val LINUX_NODEJS_REQUIRED_BYTES = 100L * 1024 * 1024
 
-/** ffmpeg 连同约百个编解码依赖新增约 99 MB（下载约 42 MB），加下载缓存与余量；全选约 470 MB。 */
+/** ffmpeg 连同约百个编解码依赖新增约 99 MB（下载约 42 MB），加下载缓存与余量。 */
 internal const val LINUX_FFMPEG_REQUIRED_BYTES = 160L * 1024 * 1024
 
 /** 单项附加包的空间估算。 */
 internal fun linuxOptionalPackageBytes(item: LinuxOptionalPackage): Long = when (item) {
+    LinuxOptionalPackage.CLI_TOOLS -> LINUX_CLI_TOOLS_REQUIRED_BYTES
     LinuxOptionalPackage.GIT -> LINUX_GIT_REQUIRED_BYTES
     LinuxOptionalPackage.RIPGREP -> LINUX_RIPGREP_REQUIRED_BYTES
     LinuxOptionalPackage.PYTHON3 -> LINUX_PYTHON3_REQUIRED_BYTES

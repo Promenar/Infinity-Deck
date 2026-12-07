@@ -5,5 +5,7 @@
     <string name="run_mode_builtin_tool_blocked">This conversation uses Linux mode. Run Linux commands with shell_exec; do not switch execution environments.</string>
     <string name="run_mode_install_package">Install the missing package with apk add %1$s (subject to command approval). Do not switch execution environments.</string>
     <string name="run_mode_search_package">Use apk search to find a package, then install it with apk add (subject to command approval). Do not switch execution environments.</string>
+    <string name="run_mode_user_missing_command_package">Command \"%1$s\" not found (install with apk add %2$s)</string>
+    <string name="run_mode_user_missing_command_search">Command \"%1$s\" not found (search with apk search)</string>
     <string name="run_mode_changed">The conversation’s run mode changed. This call was not executed. Request the tool again using the current mode.</string>
 </resources>

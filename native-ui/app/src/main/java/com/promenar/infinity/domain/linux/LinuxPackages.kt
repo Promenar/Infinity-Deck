@@ -84,6 +84,10 @@ object LinuxPackagePresets {
 }
 
 enum class LinuxOptionalPackage(val packages: List<String>) {
+    CLI_TOOLS(listOf(
+        "file", "jq", "sqlite", "tree", "less", "nano", "zip", "unzip", "patch",
+        "diffutils", "tar", "xz", "coreutils", "findutils", "grep", "sed", "gawk",
+    )),
     GIT(listOf("git")),
     RIPGREP(listOf("ripgrep")),
     PYTHON3(listOf("python3", "py3-pip")),

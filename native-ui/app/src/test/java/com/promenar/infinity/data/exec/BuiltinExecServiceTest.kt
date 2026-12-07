@@ -377,6 +377,8 @@ class BuiltinExecServiceTest {
         assertThat(value.getValue("error_code").jsonPrimitive.content).isEqualTo("EXEC_TIMEOUT")
         assertThat(value.getValue("timed_out").jsonPrimitive.boolean).isTrue()
         assertThat(value.getValue("exit_code").jsonPrimitive.content).isEqualTo("null")
+        assertThat(value["user_message"]?.jsonPrimitive?.content).isEqualTo("命令在 1 秒内未结束，已结束整个进程组。")
+        assertThat(value.getValue("guidance").jsonPrimitive.content).contains("可增大 timeout_seconds")
     }
 
     @Test
@@ -467,6 +469,7 @@ class BuiltinExecServiceTest {
         val value = json(result.toJson().toString())
         assertThat(value.getValue("error_code").jsonPrimitive.content).isEqualTo("EXEC_STOPPED")
         assertThat(value.getValue("guidance").jsonPrimitive.content).contains("不要自动重试")
+        assertThat(value["user_message"]?.jsonPrimitive?.content).isEqualTo("命令已被停止，已结束整个进程组。")
         assertThat(result.exitCode).isNull()
         assertThat(result.timedOut).isFalse()
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(10_000)

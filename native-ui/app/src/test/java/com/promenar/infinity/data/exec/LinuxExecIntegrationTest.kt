@@ -336,6 +336,23 @@ class LinuxExecIntegrationTest {
     private suspend fun shell(service: BuiltinExecService, command: String, timeout: Int = 3, live: ToolLiveOutputSink = ToolLiveOutputSink.None) =
         service.runShell("root", "s", command, null, timeout, live)
 
+    @Test fun `Linux缺命令的结果按需写入命令和软件包并保留模型指引`() = runBlocking<Unit> {
+        val exec = service()
+        val mapped = shell(exec, "printf '%s\n' 'sh: sqlite3: not found' >&2; exit 127").toJson()
+        assertThat(mapped["exit_code"]?.jsonPrimitive?.intOrNull).isEqualTo(127)
+        assertThat(mapped["guidance"]?.jsonPrimitive?.content).contains("apk add sqlite")
+        assertThat(mapped["user_message"]?.jsonPrimitive?.content).isEqualTo("未找到命令 sqlite3（可通过 apk add sqlite 安装）")
+        assertThat(mapped["missing_command"]?.jsonPrimitive?.content).isEqualTo("sqlite3")
+        assertThat(mapped["suggested_package"]?.jsonPrimitive?.content).isEqualTo("sqlite")
+        assertThat(mapped.keys.drop(13)).containsAtLeast("user_message", "missing_command", "suggested_package").inOrder()
+
+        val unknown = shell(exec, "printf '%s\n' 'sh: mystery: not found' >&2; exit 127").toJson()
+        assertThat(unknown["user_message"]?.jsonPrimitive?.content).isEqualTo("未找到命令 mystery（可用 apk search 查找对应软件包）")
+        assertThat(unknown["missing_command"]?.jsonPrimitive?.content).isEqualTo("mystery")
+        assertThat(unknown).doesNotContainKey("suggested_package")
+        assertThat(shell(exec, "exit 2").toJson()).doesNotContainKey("user_message")
+    }
+
 
     @Test fun `后台 Linux 命令存活期间私有根仍可执行索引写入`() = runBlocking<Unit> {
         val prepared = service().prepareBackgroundCommand(

@@ -5,5 +5,7 @@
     <string name="run_mode_builtin_tool_blocked">该会话使用 Linux 模式，请用 shell_exec 执行 Linux 命令；不要改用其它运行环境。</string>
     <string name="run_mode_install_package">可以用 apk add %1$s 安装缺少的软件包（遵循命令审批）；不要改用其它运行环境。</string>
     <string name="run_mode_search_package">可以用 apk search 查找软件包，再用 apk add 安装（遵循命令审批）；不要改用其它运行环境。</string>
+    <string name="run_mode_user_missing_command_package">未找到命令 %1$s（可通过 apk add %2$s 安装）</string>
+    <string name="run_mode_user_missing_command_search">未找到命令 %1$s（可用 apk search 查找对应软件包）</string>
     <string name="run_mode_changed">会话运行模式已改变，该调用未执行。请按当前模式重新发起工具调用。</string>
 </resources>
