@@ -13,10 +13,7 @@ import java.io.File
 
 class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
     suspend fun deleteKeepingFiles(target: SessionDeletionTarget, operationId: String, register: suspend () -> Unit) {
-        database.withTransaction {
-            register()
-            delete(target, operationId)
-        }
+        delete(target, operationId, register)
     }
 
     suspend fun deleteWithoutWorkspace(sessionId: String): Boolean = database.withTransaction {
@@ -34,12 +31,17 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
         dao.invalidateKgJitCache()
         dao.deleteFileVersionsBySession(sessionId)
         dao.deleteMessages(sessionId)
-        dao.deleteSession(sessionId) == 1
+        (dao.deleteSession(sessionId) == 1).also { deleted ->
+            if (deleted) clearResourceBindings(sessionId)
+        }
     }
 
-    suspend fun delete(target: SessionDeletionTarget, operationId: String) {
+    suspend fun delete(target: SessionDeletionTarget, operationId: String) = delete(target, operationId) {}
+
+    private suspend fun delete(target: SessionDeletionTarget, operationId: String, register: suspend () -> Unit) {
         database.withTransaction {
             validatePreparedJournal(target, operationId)
+            register()
             val dao = database.sessionDeletionDao()
             dao.detachBranches(target.sessionId)
             dao.deleteAttachments(target.sessionId)
@@ -58,10 +60,15 @@ class RoomSessionDeletionTransaction(private val database: InfinityDatabase) {
             dao.deleteMessages(target.sessionId)
             dao.deleteWorkspaceFiles(target.workspaceRootUuid)
             check(dao.deleteSession(target.sessionId) == 1) { "会话删除目标已变化" }
+            clearResourceBindings(target.sessionId)
             check(database.workspaceMutationDao().markDbCommitted(operationId, System.currentTimeMillis()) == 1) {
                 "删除 journal 无法进入 DB_COMMITTED"
             }
         }
+    }
+
+    private fun clearResourceBindings(sessionId: String) {
+        database.openHelper.writableDatabase.execSQL("DELETE FROM session_resource_bindings WHERE session_id = ?", arrayOf(sessionId))
     }
 
     private suspend fun validatePreparedJournal(target: SessionDeletionTarget, operationId: String) {

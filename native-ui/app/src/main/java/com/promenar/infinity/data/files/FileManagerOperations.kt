@@ -21,6 +21,8 @@ import com.promenar.infinity.data.storage.copyExternalStream
 import com.promenar.infinity.data.storage.externalStreamHash
 import com.promenar.infinity.data.storage.streamHash
 import com.promenar.infinity.domain.files.*
+import com.promenar.infinity.domain.repository.IFileOperationRepository
+import com.promenar.infinity.domain.repository.WriteResult
 import com.promenar.infinity.domain.repository.IWorkspaceRepository
 import com.promenar.infinity.domain.repository.RenameResult
 import com.promenar.infinity.domain.storage.ExternalFolderBackend
@@ -79,6 +81,7 @@ internal class DefaultFileOperations(
     private val remotePreviewCache: RemotePreviewCache? = null,
     private val remoteHostIdentity: suspend (ExternalMount) -> String? = { null },
     private val hasPrivateFiles: suspend (SessionEntity) -> Boolean = { false },
+    private val roomWrites: IFileOperationRepository? = null,
 ) : FileOperations {
     private val importer = AndroidSafContentSource(context.contentResolver)
 
@@ -205,6 +208,37 @@ internal class DefaultFileOperations(
         }
     }
 
+    override suspend fun saveTextFile(ref: FileRef, content: String, expectedSha256: String): FileItem = io {
+        val handle = resolve(ref.locationId)
+        val path = normalizeFilePath(ref.path)
+        guard.run(listOf(handle)) {
+            handle.requireMutablePath(path)
+            if (expectedSha256.length != 64 || expectedSha256.any { it !in '0'..'9' && it.lowercaseChar() !in 'a'..'f' }) {
+                throw FileOpException(FileOpCode.CONFLICT, "保存前需要读取完整文件版本")
+            }
+            val expected = expectedSha256.lowercase(java.util.Locale.ROOT)
+            val current = requireEntry(handle.backend, path)
+            if (current.isDirectory || !isTextFile(current.name, mimeFor(current.name))) {
+                throw FileOpException(FileOpCode.UNSUPPORTED, "此文件类型不支持文本保存")
+            }
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            if (handle.backend.streamHash(path) != expected) throw FileOpException(FileOpCode.CONFLICT, "文件版本已变化")
+            if (handle.roomRoot != null) {
+                val row = repository.getByMaterializedPath(handle.roomRoot, path) ?: throw FileOpException(FileOpCode.NOT_FOUND)
+                when (checkNotNull(roomWrites).writeFileAtomicExact(handle.roomRoot, row.uuid, content,
+                    checkNotNull(handle.roomSession), expected)) {
+                    is WriteResult.Success -> Unit
+                    is WriteResult.Conflict -> throw FileOpException(FileOpCode.CONFLICT, "文件版本已变化")
+                    WriteResult.NotFound -> throw FileOpException(FileOpCode.NOT_FOUND)
+                }
+            } else handle.backend.write(path, bytes, expected)
+            checkNotNull(stat(FileRef(ref.locationId, path)))
+        }
+    }
+
+    override suspend fun archiveToKnowledge(sources: List<FileRef>, targetSubdirectory: String): FileOpOutcome =
+        copy(sources, FileRef("kb", normalizeFilePath(targetSubdirectory)))
+
     override suspend fun rename(ref: FileRef, newName: String): FileItem = io {
         val handle = resolve(ref.locationId)
         val source = normalizeFilePath(ref.path)
@@ -242,22 +276,29 @@ internal class DefaultFileOperations(
                     val from = normalizeFilePath(sourceRef.path)
                     val parent = normalizeFilePath(targetDirectory.path)
                     if (moving) source.requireMutablePath(from)
-                    if (from == "/") throw FileOpException(FileOpCode.INVALID_NAME)
+                    if (from == "/" && !source.allowRootCopy) throw FileOpException(FileOpCode.READ_ONLY, "此位置不支持整根复制")
+                    if (moving && from == "/" && source.moveRoot == null) {
+                        throw FileOpException(FileOpCode.READ_ONLY, "只有可独占的应用项目可以整根移动")
+                    }
                     val entry = requireEntry(source.backend, from)
                     requireDirectory(target.backend, parent)
+                    if (entry.isDirectory) validateTransferAncestry(source, from, target, parent, entry)
                     val sourceGuest = linuxGuestPath(sourceRef.locationId, from)
                     val targetGuest = linuxGuestPath(targetDirectory.locationId, parent)
                     if (entry.isDirectory && (sourceRef.locationId == targetDirectory.locationId &&
                             isSameOrChildPath(parent, from) || sourceGuest != null && targetGuest != null &&
                             isSameOrChildPath(targetGuest, sourceGuest))) throw FileOpException(FileOpCode.CONFLICT)
-                    var to = joinFilePath(parent, entry.name)
+                    val name = if (from == "/") source.rootName ?: entry.name else entry.name
+                    var to = joinFilePath(parent, name)
                     target.requireMutablePath(to)
                     if (moving) requireAbsent(target.backend, to)
                     else {
                         var suffix = 2
-                        while (target.backend.stat(to) != null) to = joinFilePath(parent, collisionName(entry.name, entry.isDirectory, suffix++))
+                        while (target.backend.stat(to) != null) to = joinFilePath(parent, collisionName(name, entry.isDirectory, suffix++))
                     }
-                    if (moving && sourceRef.locationId == targetDirectory.locationId && source.roomRoot != null) {
+                    if (moving && from == "/") {
+                        checkNotNull(source.moveRoot).invoke(target, to)
+                    } else if (moving && sourceRef.locationId == targetDirectory.locationId && source.roomRoot != null) {
                         val row = repository.getByMaterializedPath(source.roomRoot, from) ?: throw FileOpException(FileOpCode.NOT_FOUND)
                         val parentRow = repository.getByMaterializedPath(source.roomRoot, parent) ?: throw FileOpException(FileOpCode.NOT_FOUND)
                         publishRename(source.roomRoot, repository.relocate(source.roomRoot, row.uuid, parentRow.uuid, row.name,
@@ -265,10 +306,16 @@ internal class DefaultFileOperations(
                     } else if (moving && sourceRef.locationId == targetDirectory.locationId) {
                         source.backend.move(from, to)
                     } else if (moving) {
-                        try { ExternalTreeTransfer.move(source.backend, from, target.backend, to) }
-                        finally { withContext(NonCancellable) { source.confirmCreated(); target.confirmCreated() } }
+                        val move: suspend (suspend () -> Unit) -> Unit = { beforeCleanup ->
+                            moveAndConfirm(source, target) {
+                                ExternalTreeTransfer.move(source.backend, from, target.backend, to, beforeSourceCleanup = beforeCleanup)
+                            }
+                        }
+                        if (database == null) move {}
+                        else ResourceFileOperations(database).move(sourceRef, FileRef(target.locationId, to), action = move)
                     } else {
-                        try { copyTree(source.backend, from, target.backend, to) }
+                        val forbiddenIdentity = if (sharesIdentityNamespace(source, target)) target.backend.stat(parent)?.identity else null
+                        try { copyTree(source.backend, from, target.backend, to, forbiddenIdentity) }
                         finally { withContext(NonCancellable) { target.confirmCreated() } }
                     }
                     success += FileRef(targetDirectory.locationId, to)
@@ -277,6 +324,27 @@ internal class DefaultFileOperations(
             catch (error: Exception) { failed += FileOpFailure(sourceRef, mapped(error).code) }
         }
         FileOpOutcome(success, failed)
+    }
+
+    private suspend fun moveAndConfirm(source: FileBackendHandle, target: FileBackendHandle, move: suspend () -> Unit) {
+        var primaryFailure: Throwable? = null
+        try { move() }
+        catch (failure: Throwable) { primaryFailure = failure; throw failure }
+        finally {
+            withContext(NonCancellable) {
+                var confirmationFailure: Throwable? = null
+                for (handle in listOf(source, target)) {
+                    try {
+                        if (!handle.confirmCreated()) throw FileOpException(FileOpCode.IO, "文件索引等待重试")
+                    }
+                    catch (failure: Throwable) {
+                        val first = confirmationFailure ?: primaryFailure
+                        if (first == null) confirmationFailure = failure else if (first !== failure) first.addSuppressed(failure)
+                    }
+                }
+                confirmationFailure?.let { throw it }
+            }
+        }
     }
 
     override suspend fun delete(sources: List<FileRef>): FileOpOutcome = io {
@@ -409,7 +477,8 @@ internal class DefaultFileOperations(
                 if (result.isError) result.throwException()
                 chars.flip()
                 FilePreview.Text(chars.toString(), bytes.size > maxTextBytes,
-                    entry.name.endsWith(".md", true) || entry.name.endsWith(".markdown", true))
+                    entry.name.endsWith(".md", true) || entry.name.endsWith(".markdown", true),
+                    sha256 = bytes.takeIf { it.size <= maxTextBytes }?.let { com.promenar.infinity.data.storage.externalSha256(it) })
             }
             else -> if (remote != null) remote.details.copy(mimeType = mime, cachedBytes = cached?.length()) else FilePreview.Unsupported
         }
@@ -604,6 +673,7 @@ internal fun mapped(error: Exception): FileOpException {
         is UnsupportedOperationException -> FileOpCode.UNSUPPORTED
         is com.promenar.infinity.data.repository.WorkspaceFileTooLargeException -> FileOpCode.TOO_LARGE
         is java.nio.file.FileAlreadyExistsException -> FileOpCode.NAME_EXISTS
+        is java.nio.file.FileSystemLoopException -> FileOpCode.CONFLICT
         is com.promenar.infinity.data.session.SessionDeletingException -> FileOpCode.CONFLICT
         is IOException -> if (error.message?.contains("ENOSPC", true) == true) FileOpCode.NO_SPACE else FileOpCode.IO
         else -> FileOpCode.IO
@@ -611,27 +681,37 @@ internal fun mapped(error: Exception): FileOpException {
     return FileOpException(code, cause = error)
 }
 
-internal suspend fun copyTree(source: ExternalFolderBackend, from: String, target: ExternalFolderBackend, to: String) {
+internal suspend fun copyTree(
+    source: ExternalFolderBackend, from: String, target: ExternalFolderBackend, to: String,
+    forbiddenDirectoryIdentity: String? = null,
+) {
     data class Created(val path: String, val receipt: ExternalFolderEntry, val hash: String?)
     data class Snapshot(val path: String, val entry: ExternalFolderEntry, val hash: String?, val children: Set<String>?)
     val created = mutableListOf<Created>()
     val snapshot = mutableListOf<Snapshot>()
+    val ancestors = hashSetOf<String>()
     suspend fun scan(path: String, depth: Int) {
         currentCoroutineContext().ensureActive()
         if (depth > DefaultFileOperations.MAX_DEPTH) throw FileOpException(FileOpCode.TOO_LARGE)
         val entry = requireEntry(source, path)
+        val directoryIdentity = entry.identity.takeIf { entry.isDirectory }
+        if (directoryIdentity != null && (directoryIdentity == forbiddenDirectoryIdentity || !ancestors.add(directoryIdentity))) {
+            throw FileOpException(FileOpCode.CONFLICT, "目录复制检测到自祖先或环路")
+        }
         val children = if (entry.isDirectory) source.list(path) else emptyList()
         if (children.map { it.name }.toSet().size != children.size) throw FileOpException(FileOpCode.CONFLICT)
         val digest = if (entry.isDirectory) null else source.streamHash(path)
         snapshot += Snapshot(path, entry, digest, if (entry.isDirectory) children.map { it.name }.toSet() else null)
         for (child in children) scan(joinFilePath(path, child.name), depth + 1)
+        if (directoryIdentity != null) ancestors.remove(directoryIdentity)
     }
-    source.validateTree(from)
     scan(from, 0)
+    source.validateTree(from)
     try {
         for (node in snapshot) {
             currentCoroutineContext().ensureActive()
-            val destination = to.trimEnd('/') + node.path.removePrefix(from)
+            val relative = if (node.path == from) "" else node.path.removePrefix(from.trimEnd('/'))
+            val destination = to.trimEnd('/') + relative
             if (node.entry.isDirectory) {
                 val receipt = target.createDirectory(destination)
                 created += Created(destination, receipt, null)

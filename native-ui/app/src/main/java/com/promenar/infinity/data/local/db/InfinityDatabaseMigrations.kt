@@ -12,7 +12,7 @@ val INFINITY_DATABASE_MIGRATIONS: Array<Migration>
         MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
         MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30,
         MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36_TIMELINE, MIGRATION_36_37_KEYCHAIN, MIGRATION_37_38_PRODUCTION,
-        MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40,
+        MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41,
     )
 
 /** 引用记录随来源删除；记忆向量仅是可重建缓存。 */
@@ -1046,4 +1046,37 @@ private fun createPostPublishedTables(db: SupportSQLiteDatabase) {
             "ON workspace_mutations(workspace_root_uuid)",
     )
     db.execSQL("CREATE INDEX IF NOT EXISTS index_workspace_mutations_state ON workspace_mutations(state)")
+}
+
+val MIGRATION_40_41 = object : Migration(40, 41) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        applyResourceRegistrySchema(db::execSQL)
+        com.promenar.infinity.data.files.ResourceRegistryBackfill.run(db)
+    }
+}
+
+internal const val INFINITY_SCHEMA_V41_IDENTITY_HASH = "5ca73e7b27417e872aff564e51e4ab5a"
+
+internal fun applyResourceRegistrySchema(exec: (String) -> Unit) {
+    exec("""CREATE TABLE IF NOT EXISTS resources (
+        scheme TEXT NOT NULL, resource_id TEXT NOT NULL, source_type TEXT NOT NULL, locator TEXT NOT NULL,
+        display_name TEXT NOT NULL, availability_state TEXT NOT NULL, generation INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (scheme, resource_id))""")
+    exec("""CREATE TABLE IF NOT EXISTS resource_legacy_refs (
+        legacy_table TEXT NOT NULL, legacy_id TEXT NOT NULL, canonical_scheme TEXT NOT NULL,
+        canonical_resource_id TEXT NOT NULL, PRIMARY KEY (legacy_table, legacy_id))""")
+    exec("""CREATE TABLE IF NOT EXISTS resource_source_claims (
+        provider_namespace TEXT NOT NULL, verified_key TEXT NOT NULL, canonical_scheme TEXT NOT NULL,
+        canonical_resource_id TEXT NOT NULL, verified_at INTEGER NOT NULL,
+        PRIMARY KEY (canonical_scheme, canonical_resource_id))""")
+    exec("""CREATE UNIQUE INDEX IF NOT EXISTS index_resource_source_claims_provider_namespace_verified_key
+        ON resource_source_claims (provider_namespace, verified_key)""")
+    exec("""CREATE TABLE IF NOT EXISTS session_resource_bindings (
+        session_id TEXT NOT NULL, slot TEXT NOT NULL, canonical_scheme TEXT NOT NULL, canonical_resource_id TEXT NOT NULL,
+        role TEXT NOT NULL, access_mode TEXT NOT NULL, alias TEXT NOT NULL, grant_epoch INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, PRIMARY KEY (session_id, slot))""")
+    exec("""CREATE TABLE IF NOT EXISTS resource_file_ops (
+        operation_id TEXT NOT NULL PRIMARY KEY, op_type TEXT NOT NULL, phase TEXT NOT NULL, source_uri TEXT NOT NULL,
+        target_uri TEXT NOT NULL, session_id TEXT, payload_json TEXT NOT NULL, updated_at INTEGER NOT NULL)""")
+    exec("CREATE UNIQUE INDEX IF NOT EXISTS index_resource_file_ops_session_id ON resource_file_ops (session_id)")
 }

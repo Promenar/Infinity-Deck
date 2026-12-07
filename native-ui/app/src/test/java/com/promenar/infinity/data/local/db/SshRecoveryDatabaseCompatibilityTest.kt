@@ -83,7 +83,7 @@ class SshRecoveryDatabaseCompatibilityTest {
             val main = context.getDatabasePath("infinity_v2.db")
             SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READWRITE).use { sqlite ->
                 val currentVersion = sqlite.version
-                assertThat(currentVersion).isEqualTo(40)
+                assertThat(currentVersion).isEqualTo(41)
                 sqlite.enableWriteAheadLogging()
                 sqlite.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { check(it.moveToFirst()) }
                 sqlite.version = 5

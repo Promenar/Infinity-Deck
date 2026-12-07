@@ -69,8 +69,8 @@ class MediaGenerationMigrationTest {
                 db.version = 38
             }
             val room = Room.databaseBuilder(context, InfinityDatabase::class.java, name)
-                .addMigrations(MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40).allowMainThreadQueries().build()
-            try { assertEquals(40, room.openHelper.writableDatabase.version) } finally { room.close() }
+                .addMigrations(MIGRATION_38_39_MEDIA_GENERATION, MIGRATION_39_40, MIGRATION_40_41).allowMainThreadQueries().build()
+            try { assertEquals(41, room.openHelper.writableDatabase.version) } finally { room.close() }
         } finally { context.deleteDatabase(name) }
     }
 

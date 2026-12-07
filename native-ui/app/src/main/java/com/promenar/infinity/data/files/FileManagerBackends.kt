@@ -29,8 +29,12 @@ internal data class FileBackendHandle(
     val roomBackend: PrivateWorkspaceTransferBackend? = null,
     val mount: ExternalMount? = null,
     val requireMutablePath: (String) -> Unit = {},
+    val physicalRoot: File? = null,
+    val rootName: String? = null,
+    val allowRootCopy: Boolean = true,
+    val moveRoot: (suspend (FileBackendHandle, String) -> Unit)? = null,
 ) {
-    suspend fun confirmCreated() { roomBackend?.confirmCreated() }
+    suspend fun confirmCreated(): Boolean = roomBackend?.confirmCreated() ?: true
 }
 
 internal class FileManagerBackends(private val app: InfinityApplication) {
@@ -58,7 +62,54 @@ internal class FileManagerBackends(private val app: InfinityApplication) {
                 ExternalMountPaths.workspaceMountId(directory.workspace.id),
                 StartupFileBackend(app.sessionWorkspaceResolver.backend(directory), owners) { directory.root },
             )
-            FileBackendHandle(locationId, backend, owners, true)
+            val ownProject = branch == null && directory.workspace.kind == "project"
+            FileBackendHandle(locationId, backend, owners, true, physicalRoot = directory.root,
+                rootName = directory.root.name, moveRoot = if (ownProject) { target, path ->
+                    val workspace = directory.workspace
+                    val dao = app.database.workspaceDao()
+                    val projectParent = app.sessionWorkspaceResolver.projectsRoot.canonicalFile
+                    if (directory.root.canonicalFile.parentFile != projectParent) {
+                        throw FileOpException(FileOpCode.CONFLICT, "项目目录已变化")
+                    }
+                    suspend fun requireExclusive() {
+                        if (dao.getById(workspace.id) != workspace || dao.countSessionReferences(workspace.id) != 0 ||
+                            dao.countAgentReferences(workspace.id) != 0 ||
+                            app.database.externalMountDao().all().any {
+                                it.sourceType == ExternalMountPaths.WORKSPACE_SOURCE && it.sourceId == workspace.id
+                            }) {
+                            throw FileOpException(FileOpCode.CONFLICT, "项目正在被引用")
+                        }
+                    }
+                    requireExclusive()
+                    com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(path = directory.root.path)
+                    val projects = com.promenar.infinity.data.storage.RealPathExternalFolderBackend(projectParent)
+                    val rootPath = joinFilePath("/", directory.root.name)
+                    val projectBackend = object : ExternalFolderBackend by projects {
+                        override suspend fun validateTree(path: String) = backend.validateTree("/")
+                        override suspend fun deleteForTransfer(path: String, expected: ExternalFolderEntry, expectedSha256: String?) {
+                            if (path == rootPath) projects.clearEmptyTransferInfrastructure(path)
+                            projects.deleteForTransfer(path, expected, expectedSha256)
+                        }
+                    }
+                    val operations = ResourceFileOperations(app.database)
+                    operations.move(com.promenar.infinity.domain.files.FileRef(locationId, "/"),
+                        com.promenar.infinity.domain.files.FileRef(target.locationId, path), projectId = workspace.id) { beforeCleanup ->
+                        try {
+                            com.promenar.infinity.data.storage.ExternalTreeTransfer.move(projectBackend,
+                                rootPath, target.backend, path, beforeSourceCleanup = {
+                                    requireExclusive()
+                                    com.promenar.infinity.startup.StartupWriteBarrier.requireWritable(path = directory.root.path)
+                                    beforeCleanup()
+                                })
+                            check(dao.deleteIfUnreferenced(workspace.id)) { "移动后项目登记清理未完成" }
+                            app.unifiedResourceRegistry.backfill()
+                        } finally {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                if (!target.confirmCreated()) throw FileOpException(FileOpCode.IO, "目标索引等待重试")
+                            }
+                        }
+                    }
+                } else null)
         }
         is LocationKey.External -> {
             val record = app.database.externalMountDao().get(key.id) ?: throw FileOpException(FileOpCode.NOT_FOUND)
@@ -66,8 +117,16 @@ internal class FileManagerBackends(private val app: InfinityApplication) {
                 ?: throw FileOpException(FileOpCode.NOT_FOUND)
             if (mount.unavailableReason != null && !mount.isSftpRemoteSource) throw FileOpException(FileOpCode.PERMISSION_LOST)
             val backend = app.externalFolderManager.backend(mount.sessionId, mapOf(mount.alias to mount.id))
+            val physical = when (mount.sourceType) {
+                "workspace" -> (app.sessionWorkspaceResolver.resolveWorkspace(mount.sourceId) as? SessionWorkspace.Directory)?.root
+                "knowledge_base", "knowledge_base_rw" ->
+                    app.workspaceRepository.getByUuid(mount.sourceId, mount.sourceId)?.physicalRootPath?.let(::File)
+                "saf_tree" -> sharedSafPhysicalRoot(app, mount.sourceId)
+                else -> mount.realExecutionPath()?.let(::File)
+            }
             FileBackendHandle(locationId, MountedBackend(backend, mount), if (ExternalMountPaths.isLibraryScope(mount.sessionId)) emptyList() else listOf(mount.sessionId),
-                !mount.readOnly && mount.sourceType != "knowledge_base", mount = mount)
+                !mount.readOnly && mount.sourceType != "knowledge_base", mount = mount,
+                physicalRoot = physical, rootName = mount.alias.substringAfterLast('/'))
         }
         LocationKey.UserSkills -> FileBackendHandle(
             locationId, userSkillsBackend(app.userSkillsResourceRoot()), emptyList(), false,
@@ -85,15 +144,19 @@ internal class FileManagerBackends(private val app: InfinityApplication) {
             val guarded = StartupFileBackend(backend, owners) { if (isRoot) home.root().parentFile!! else home.root() }
             val cacheAware = LinuxHomeVersionCleanupBackend(guarded, if (isRoot) "" else "/root", app::forgetLinuxRootfsVersions)
             FileBackendHandle(locationId, cacheAware, owners, true,
-                requireMutablePath = { path -> rootBackend?.requireMutablePath(path) })
+                requireMutablePath = { path -> rootBackend?.requireMutablePath(path) },
+                physicalRoot = if (isRoot) rootfs else home.root(), allowRootCopy = !isRoot)
         }
         LocationKey.Sessions -> throw FileOpException(FileOpCode.READ_ONLY)
         null -> throw FileOpException(FileOpCode.NOT_FOUND)
     }
 
-    private fun room(locationId: String, sessionId: String, root: String): FileBackendHandle {
+    private suspend fun room(locationId: String, sessionId: String, root: String): FileBackendHandle {
         val backend = PrivateWorkspaceTransferBackend(app.workspaceRepository, root, app.pendingDocumentIndexCoordinator)
-        return FileBackendHandle(locationId, backend, listOf(sessionId), true, root, sessionId, backend)
+        return FileBackendHandle(locationId, backend, listOf(sessionId), true, root, sessionId, backend,
+            physicalRoot = app.workspaceRepository.getByUuid(root, root)?.physicalRootPath?.let(::File),
+            rootName = app.database.sessionDao().getById(sessionId)?.title?.let(::safeTransferRootName)
+                ?: "工作区")
     }
 }
 

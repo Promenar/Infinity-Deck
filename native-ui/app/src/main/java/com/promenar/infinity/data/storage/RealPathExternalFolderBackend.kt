@@ -261,9 +261,45 @@ class RealPathExternalFolderBackend internal constructor(
     }
 
     override suspend fun validateTree(path: String) = io {
+        val normalized = ExternalFolderPaths.normalize(path)
+        withRoot { root ->
+            if (normalized == "/") {
+                for (name in root.names().filter(::visibleName)) {
+                    val child = join("/", name)
+                    ensureAllowed(child)
+                    preflightDelete(root, name, child, maxDepth = 31)
+                }
+            } else withParent(root, normalized) { parent, name -> preflightDelete(parent, name, normalized, maxDepth = 32) }
+        }
+    }
+
+    /** 整项目移动仅移除真实路径后端自己创建的空基础目录。 */
+    internal suspend fun clearEmptyTransferInfrastructure(path: String) = io {
         val normalized = mutationPath(path)
         withRoot { root ->
-            withParent(root, normalized) { parent, name -> preflightDelete(parent, name, normalized, maxDepth = 32) }
+            withParent(root, normalized) { parent, name ->
+                parent.openDirectory(name).use { directory ->
+                    val internalName = WorkspaceInternalPaths.DIRECTORY
+                    val original = directory.stat(internalName) ?: return@withParent
+                    requireSupported(original, internalName)
+                    if (!original.isDirectory) fail("CONFLICT", "项目保留目录需要先完成恢复")
+                    directory.openDirectory(internalName).use { internal ->
+                        val names = internal.names()
+                        if (names.isNotEmpty()) {
+                            if (names != listOf(".gitignore")) fail("CONFLICT", "项目存在尚未收尾的文件操作")
+                            val marker = internal.stat(".gitignore")
+                            if (marker?.isRegularFile != true || marker.size != 2L ||
+                                internal.openRead(".gitignore").use { it.input.readNBytes(3).decodeToString() } != "*\n") {
+                                fail("CONFLICT", "项目内部文件身份无法确认")
+                            }
+                            if (internal.stat(".gitignore")?.revision != marker.revision) fail("CONFLICT", "项目内部文件已变化")
+                            internal.deleteFile(".gitignore")
+                        }
+                    }
+                    if (directory.stat(internalName)?.objectId != original.objectId) fail("CONFLICT", "项目内部目录已变化")
+                    directory.deleteDirectory(internalName)
+                }
+            }
         }
     }
 

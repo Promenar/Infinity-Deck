@@ -36,7 +36,7 @@ internal object LegacyDatabasePromoter {
         val currentMain = databaseDirectory.resolve(CURRENT_NAME)
         if (Files.exists(currentMain) && Files.exists(legacyMain)) {
             val currentVersion = validateCurrentDatabase(currentMain)
-            if (currentVersion in 18..40) {
+            if (currentVersion in 18..41) {
                 return LegacyDatabasePromotionResult.CurrentDatabaseExists
             }
             validatePublishedV17WithoutSourceWrites(legacyMain)
@@ -143,7 +143,7 @@ internal object LegacyDatabasePromoter {
             val exactContract = when (version) {
                 5 -> identity == CURRENT_V5_IDENTITY_HASH && commonContract &&
                     !sqlite.hasColumn("messages", "legacy_attachments")
-                in 18..40 -> sqlite.hasCompleteCurrentRoomSchema(version, identity)
+                in 18..41 -> sqlite.hasCompleteCurrentRoomSchema(version, identity)
                 else -> false
             }
             if (!exactContract) {

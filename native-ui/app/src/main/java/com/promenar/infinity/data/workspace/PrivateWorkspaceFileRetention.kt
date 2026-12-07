@@ -24,6 +24,9 @@ class RetainedSessionWorkspace(
     val displayName: String,
     val rollback: suspend () -> Unit,
     val register: suspend () -> Unit = {},
+    val archivePath: String? = null,
+    val aroundCommit: suspend (suspend () -> Unit) -> Unit = { it() },
+    val afterCommit: suspend () -> Unit = {},
 )
 
 /** 调用方在删除屏障内准备文件，登记须与会话数据库删除一起提交。 */

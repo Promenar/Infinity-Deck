@@ -223,7 +223,10 @@ data class FileSearchHit(val item: FileItem, val parentPath: String)
 
 /** 文件预览来源；图片、音频、PDF 由界面用 [uri] 加载。 */
 sealed interface FilePreview {
-    data class Text(val content: String, val truncated: Boolean, val markdown: Boolean) : FilePreview
+    data class Text(
+        val content: String, val truncated: Boolean, val markdown: Boolean,
+        val sha256: String? = null,
+    ) : FilePreview
     data class Image(val uri: String) : FilePreview
     data class Audio(val uri: String, val durationMs: Long?) : FilePreview
     data class Video(val uri: String, val durationMs: Long?) : FilePreview
@@ -268,6 +271,12 @@ data class FileOpOutcome(
     val failed: List<FileOpFailure>,
 )
 
+/** 需要收尾或核查的持久文件操作。 */
+data class PendingResourceFileOperation(
+    val id: String, val type: String, val phase: String, val sourceUri: String, val targetUri: String,
+    val sessionId: String?, val updatedAt: Long,
+)
+
 /** 可访问的位置集合。 */
 interface FileLocationsSource {
     /** 资料页：全部位置（存储空间、会话工作区汇总、项目、Linux 主目录、外部文件夹、分支 worktree）。 */
@@ -293,6 +302,13 @@ interface FileOperations {
 
     suspend fun createFolder(parent: FileRef, name: String): FileItem
     suspend fun createTextFile(parent: FileRef, name: String, content: String = ""): FileItem
+    /** 使用预览返回的字节摘要保存整份 UTF-8 文本。版本变化返回 CONFLICT。 */
+    suspend fun saveTextFile(ref: FileRef, content: String, expectedSha256: String): FileItem =
+        throw FileOpException(FileOpCode.UNSUPPORTED, "当前位置不支持保存文本")
+
+    suspend fun writeText(ref: FileRef, content: String, expectedSha256: String): FileItem =
+        saveTextFile(ref, content, expectedSha256)
+
     suspend fun rename(ref: FileRef, newName: String): FileItem
 
     /** 复制到 [targetDirectory]，可跨位置；同名时自动改为“名称 (2)”。 */
@@ -300,6 +316,10 @@ interface FileOperations {
 
     /** 移动到 [targetDirectory]，可跨位置；同名时该项以 [FileOpCode.NAME_EXISTS] 失败。 */
     suspend fun move(sources: List<FileRef>, targetDirectory: FileRef): FileOpOutcome
+
+    /** 将文件或目录复制进知识库并排队建立索引，保留来源。 */
+    suspend fun archiveToKnowledge(sources: List<FileRef>, targetSubdirectory: String = "/"): FileOpOutcome =
+        throw FileOpException(FileOpCode.UNSUPPORTED, "当前位置不支持归档")
 
     /** 永久删除指定条目，受保护位置与根目录不可删除。 */
     suspend fun delete(sources: List<FileRef>): FileOpOutcome

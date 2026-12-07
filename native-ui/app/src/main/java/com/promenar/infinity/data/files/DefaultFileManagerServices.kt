@@ -67,7 +67,7 @@ class DefaultFileManagerServices(
                 userSkillsPath = { app.userSkillsResourceRoot().path },
                 projectsRootPath = { runCatching { app.sessionWorkspaceResolver.projectsRoot.canonicalPath }.getOrDefault(app.sessionWorkspaceResolver.projectsRoot.path) },
             )
-            val backends = FileManagerBackends(app)
+            val backends = app.fileManagerBackends
             val guard = FileMutationGuard(app.sessionExecutionGate, isSessionBusy)
             val operations = DefaultFileOperations(app, backends::resolve, { app.database.sessionDao().getAll() },
                 app.workspaceRepository, app.database.vectorizationTaskDao(), app.pendingDocumentIndexCoordinator, guard,
@@ -93,7 +93,7 @@ class DefaultFileManagerServices(
                     } catch (_: SecurityException) {
                         false
                     }
-                })
+                }, roomWrites = app.fileOperationRepository)
             val pins = DefaultPinnedFolderStore(
                 PreferencesPinPersistence(app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)),
                 locations.observePinnableLocationIds(),

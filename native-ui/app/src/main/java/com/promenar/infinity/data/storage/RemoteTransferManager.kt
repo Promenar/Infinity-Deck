@@ -42,6 +42,9 @@ class RemoteTransferManager(
     },
     private val refreshWorkspaceIndex: suspend (RemoteTransferTask, String) -> Unit = { _, _ -> },
     secureLocalFiles: Boolean = false,
+    private val publishResource: suspend (RemoteResourceTarget, File, Long, String) -> Boolean = { _, _, _, _ ->
+        throw SshFailure("LOCAL_AUTHORIZATION_CHANGED")
+    },
 ) : RemoteTransferController, AutoCloseable {
     private val localIo = RemoteTransferLocalIo(secureLocalFiles)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,7 +73,12 @@ class RemoteTransferManager(
         ExternalFolderPaths.validateName(name)
         if (name.startsWith(".infinity-part-")) throw SshFailure("INVALID_REMOTE_PATH")
         if (direction == UPLOAD && request.overwritePolicy == RemoteOverwritePolicy.ALLOW_OVERWRITE) throw SshFailure("UNSUPPORTED_OVERWRITE")
-        val local = if (direction == PREVIEW_CACHE) null else validateLocalPath(request.localPath)
+        val resource = request.resourceTarget
+        if (resource != null && (direction != DOWNLOAD || request.localPath != null ||
+                request.overwritePolicy != RemoteOverwritePolicy.REFUSE_DIFFERING || request.authorization?.workspace != null)) {
+            throw SshFailure("INVALID_LOCAL_PATH")
+        }
+        val local = if (direction == PREVIEW_CACHE || resource != null) null else validateLocalPath(request.localPath)
         val authorization = request.authorization
         val timestamp = timeMillis()
         val id = UUID.randomUUID().toString()
@@ -85,7 +93,7 @@ class RemoteTransferManager(
                 task, localSourcePath = if (direction == UPLOAD) local else null,
                 hostIdentity = authorization?.hostIdentity, mountRoot = authorization?.mountRoot,
                 hostId = authorization?.hostId, mountSource = authorization?.mountSource, workspace = authorization?.workspace,
-                remoteSourceRevision = authorization?.remoteSourceRevision,
+                remoteSourceRevision = authorization?.remoteSourceRevision, resourceTarget = resource,
             ))
             schedule()
         }
@@ -422,7 +430,9 @@ class RemoteTransferManager(
                 if (entry != null && sha256File(entry) == hash) true
                 else commitVerifiedDownload(current, endpoint, hash)
             }
-            DOWNLOAD -> {
+            DOWNLOAD -> if (current.resourceTarget != null) {
+                commitVerifiedDownload(current, endpoint, hash)
+            } else {
                 val target = localTarget(task)
                 if (localIo.exists(target) && localIo.attributes(target).size() == task.bytesTotal && localIo.sha256(target) == hash) {
                     true
@@ -464,6 +474,11 @@ class RemoteTransferManager(
             return cache.publishVerified(key, part, hash, requireNotNull(epoch)) ?: throw SshFailure("PREVIEW_CACHE_UNAVAILABLE")
         }
 
+        record.resourceTarget?.let { target ->
+            return localIo.withFile(part, writing = false, expected = verifiedPart) { pinned ->
+                publishResource(target, pinned, task.bytesTotal, hash)
+            }
+        }
         val target = localTarget(task)
         revalidateWorkspace(record, checkRevision = true)
         try {
@@ -696,6 +711,6 @@ class RemoteTransferManager(
         val finished = setOf(CANCELLED, SUCCEEDED, FAILED)
         val knownPublishFailures = setOf("TARGET_CONFLICT", "ATOMIC_PUBLISH_UNSUPPORTED", "ATOMIC_LOCAL_COMMIT_UNSUPPORTED", "CHECKSUM_MISMATCH",
             "INVALID_TEMPORARY_FILE", "CHECKPOINT_INVALID", "ACCESS_DENIED", "NOT_FOUND", "PREVIEW_CACHE_UNAVAILABLE",
-            "HOST_AUTHORIZATION_CHANGED", "CONFLICT", "READ_ONLY")
+            "HOST_AUTHORIZATION_CHANGED", "LOCAL_AUTHORIZATION_CHANGED", "CONFLICT", "READ_ONLY")
     }
 }

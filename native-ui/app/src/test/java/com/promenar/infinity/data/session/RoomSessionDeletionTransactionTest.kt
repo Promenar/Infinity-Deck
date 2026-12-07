@@ -131,14 +131,116 @@ class RoomSessionDeletionTransactionTest {
     fun `保留登记与删除数据库事务一起回滚`() = runBlocking {
         seedAllRelations()
         val kept = com.promenar.infinity.data.local.db.entity.WorkspaceEntity("kept", "project", "保留文件", "session-20261024-0809", 1)
+        val payload = WorkspaceMutationPayloadCodec.encode(WorkspaceMutationPayload(
+            sourceRelativePath = "root", targetRelativePath = ".infinity_session_deletions/promote-op",
+            databaseTargetUuid = SESSION, expectedSha256 = "identity"))
+        database.workspaceMutationDao().insert(WorkspaceMutationEntity(
+            operationId = "promote-op", workspaceRootUuid = ROOT, operationType = WorkspaceMutationType.DELETE,
+            payload = payload, payloadDigest = Sha256Utils.hash(payload), createdAt = 1, updatedAt = 1))
+        database.openHelper.writableDatabase.execSQL("""CREATE TRIGGER deny_promote_delete BEFORE DELETE ON sessions
+            BEGIN SELECT RAISE(ABORT, '注入提交失败'); END""")
         val failure = runCatching {
-            RoomSessionDeletionTransaction(database).deleteKeepingFiles(target(), "missing-op") {
-                database.workspaceDao().insert(kept)
+            RoomSessionDeletionTransaction(database).deleteKeepingFiles(target(), "promote-op") {
+                com.promenar.infinity.data.files.UnifiedResourceRegistry(database).registerWorkspace(kept)
             }
         }.exceptionOrNull()
         assertThat(failure).isNotNull()
         assertThat(database.workspaceDao().getById("kept")).isNull()
+        assertThat(count("resources")).isEqualTo(0)
         assertThat(database.sessionDao().getById(SESSION)).isNotNull()
+    }
+
+    @Test
+    fun `知识库归档提交失败清理暂存和登记并保留会话文件`() = runBlocking {
+        val base = Files.createTempDirectory("session-archive").toFile().canonicalFile.toPath()
+        try {
+            val source = Files.createDirectory(base.resolve("root"))
+            val knowledge = Files.createDirectory(base.resolve("knowledge"))
+            Files.writeString(source.resolve("note.txt"), "待归档")
+            seedAllRelations(rootPath = source.toString())
+            val root = com.promenar.infinity.data.local.db.entity.FileEntry(
+                uuid = "kb-root", workspaceRootUuid = "kb-root", parentUuid = null, name = "知识库",
+                hash = "knowledge-identity", isDirectory = true, physicalRootPath = knowledge.toString(),
+                materializedPath = "/", createdAt = 1, updatedAt = 1,
+            )
+            database.fileEntryDao().insertAbort(root)
+            val retention = com.promenar.infinity.data.workspace.SessionKnowledgeRetention(
+                database, { root }, { _, _ -> }, com.promenar.infinity.data.rag.FileIndexEventSink.None,
+                fileSystem = com.promenar.infinity.data.storage.JvmBoundRealPathFileSystem(),
+            )
+            val target = target(source.toString())
+            val kept = checkNotNull(retention.prepare(target, "示例会话"))
+            val payload = WorkspaceMutationPayloadCodec.encode(WorkspaceMutationPayload(
+                sourceRelativePath = "root", targetRelativePath = ".infinity_session_deletions/archive-op",
+                databaseTargetUuid = SESSION, expectedSha256 = "identity"))
+            database.workspaceMutationDao().insert(WorkspaceMutationEntity(
+                operationId = "archive-op", workspaceRootUuid = ROOT, operationType = WorkspaceMutationType.DELETE,
+                payload = payload, payloadDigest = Sha256Utils.hash(payload), createdAt = 1, updatedAt = 1))
+            database.openHelper.writableDatabase.execSQL("""CREATE TRIGGER deny_archive_delete BEFORE DELETE ON sessions
+                BEGIN SELECT RAISE(ABORT, '注入提交失败'); END""")
+            assertThat(count("resource_file_ops")).isEqualTo(1)
+            assertThat(runCatching {
+                kept.aroundCommit {
+                    RoomSessionDeletionTransaction(database).deleteKeepingFiles(target, "archive-op", kept.register)
+                }
+            }.exceptionOrNull()).isNotNull()
+            kept.rollback()
+            assertThat(database.sessionDao().getById(SESSION)).isNotNull()
+            assertThat(Files.readString(source.resolve("note.txt"))).isEqualTo("待归档")
+            assertThat(knowledge.toFile().list().orEmpty().toList()).isEmpty()
+            assertThat(database.fileEntryDao().getAllStatesByWorkspaceRootForCleanup(root.uuid)).containsExactly(root)
+            assertThat(count("resource_file_ops")).isEqualTo(0)
+        } finally { base.toFile().deleteRecursively() }
+    }
+
+    @Test
+    fun `归档提交后重启补投知识索引并结清操作日志`() = runBlocking<Unit> {
+        val base = Files.createTempDirectory("archive-recovery").toFile().canonicalFile.toPath()
+        try {
+            val source = Files.createDirectory(base.resolve("root"))
+            val knowledge = Files.createDirectory(base.resolve("knowledge"))
+            Files.writeString(source.resolve("note.txt"), "归档内容")
+            seedAllRelations(rootPath = source.toString())
+            val root = com.promenar.infinity.data.local.db.entity.FileEntry(
+                uuid = "kb-root", workspaceRootUuid = "kb-root", parentUuid = null, name = "知识库",
+                hash = "knowledge-identity", isDirectory = true, physicalRootPath = knowledge.toString(),
+                materializedPath = "/", createdAt = 1, updatedAt = 1,
+            )
+            database.fileEntryDao().insertAbort(root)
+            val indexed = mutableListOf<com.promenar.infinity.data.rag.FileIndexEvent>()
+            fun retention() = com.promenar.infinity.data.workspace.SessionKnowledgeRetention(
+                database, { root }, { _, _ -> }, com.promenar.infinity.data.rag.FileIndexEventSink { indexed += it },
+                fileSystem = com.promenar.infinity.data.storage.JvmBoundRealPathFileSystem(),
+            )
+            val target = target(source.toString())
+            val payload = WorkspaceMutationPayloadCodec.encode(WorkspaceMutationPayload(
+                sourceRelativePath = "root", targetRelativePath = ".infinity_session_deletions/archive-op",
+                databaseTargetUuid = SESSION, expectedSha256 = "identity"))
+            database.workspaceMutationDao().insert(WorkspaceMutationEntity(
+                operationId = "archive-op", workspaceRootUuid = ROOT, operationType = WorkspaceMutationType.DELETE,
+                payload = payload, payloadDigest = Sha256Utils.hash(payload), createdAt = 1, updatedAt = 1))
+            val kept = checkNotNull(retention().prepare(target, "示例会话"))
+            val returnFailure = runCatching {
+                kept.aroundCommit {
+                    RoomSessionDeletionTransaction(database).deleteKeepingFiles(target, "archive-op", kept.register)
+                    throw kotlinx.coroutines.CancellationException("注入提交后的取消")
+                }
+            }.exceptionOrNull()
+            assertThat(returnFailure).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+            kept.rollback()
+            assertThat(database.sessionDao().getById(SESSION)).isNull()
+            assertThat(indexed).isEmpty()
+            val path = checkNotNull(kept.archivePath).removePrefix("/")
+            assertThat(Files.readString(knowledge.resolve(path).resolve("note.txt"))).isEqualTo("归档内容")
+            assertThat(count("resource_file_ops")).isEqualTo(1)
+
+            retention().recoverPhysical()
+            retention().resumeIndexing()
+            retention().resumeIndexing()
+            assertThat(indexed).hasSize(1)
+            assertThat(count("resource_file_ops")).isEqualTo(0)
+            assertThat(knowledge.toFile().list().orEmpty().toList()).containsExactly(path)
+        } finally { base.toFile().deleteRecursively() }
     }
 
     @Test

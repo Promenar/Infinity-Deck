@@ -14,7 +14,7 @@ internal object ExternalStreamingMove {
     private fun path(root: String, relative: String) = root.trimEnd('/') + relative
     private fun conflict(): Nothing = throw ExternalFolderException("CONFLICT", "复制期间来源发生变化，移动已取消 / Source changed during move")
 
-    suspend fun move(source: ExternalFolderBackend, sourcePath: String, target: ExternalFolderBackend, targetPath: String, expected: String?) {
+    suspend fun move(source: ExternalFolderBackend, sourcePath: String, target: ExternalFolderBackend, targetPath: String, expected: String?, beforeSourceCleanup: suspend () -> Unit) {
         val from = ExternalFolderPaths.normalize(sourcePath)
         val to = ExternalFolderPaths.normalize(targetPath)
         source.validateTree(from)
@@ -47,6 +47,7 @@ internal object ExternalStreamingMove {
             verifyTarget(target, to, created)
             currentCoroutineContext().ensureActive()
             if (!sameTree(nodes, scan(source, from), identities = true)) conflict()
+            beforeSourceCleanup()
             val removalOrder = created.filterNot { it.node.entry.isDirectory } + created.asReversed().filter { it.node.entry.isDirectory }
             for ((node, receipt) in removalOrder) {
                 val sourceItem = path(from, node.relative)

@@ -55,14 +55,14 @@ class CurrentDatabaseSchemaValidationJvmTest {
     fun productionMigrationChainFromV18PassesBothProductionGatesAtEveryVersion() {
         createLegacyDatabase()
         createCurrentDatabase(18, Mutation.NONE)
-        for (version in 18..40) {
+        for (version in 18..41) {
             for (gate in Gate.entries) {
                 val source = context.getDatabasePath("infinity_v2.db")
                 val originalBytes = source.readBytes()
                 validate(gate, version)
                 assertThat(source.readBytes()).isEqualTo(originalBytes)
             }
-            if (version < 40) migrateCurrentDatabase(version + 1)
+            if (version < 41) migrateCurrentDatabase(version + 1)
         }
     }
 
@@ -237,6 +237,7 @@ class CurrentDatabaseSchemaValidationJvmTest {
             38 -> MIGRATION_37_38_PRODUCTION
             39 -> MIGRATION_38_39_MEDIA_GENERATION
             40 -> MIGRATION_39_40
+            41 -> MIGRATION_40_41
             else -> error("数据库测试没有对应的生产迁移")
         }
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -256,7 +257,9 @@ class CurrentDatabaseSchemaValidationJvmTest {
                     check(oldVersion == targetVersion - 1 && newVersion == targetVersion)
                     migration.migrate(db)
                     // 生产迁移负责业务结构，Room 在迁移后更新该版本的身份记录。
-                    exportedSchema(targetVersion).getValue("setupQueries").jsonArray.forEach {
+                    if (targetVersion == 41) {
+                        db.execSQL("UPDATE room_master_table SET identity_hash = ? WHERE id = 42", arrayOf(INFINITY_SCHEMA_V41_IDENTITY_HASH))
+                    } else exportedSchema(targetVersion).getValue("setupQueries").jsonArray.forEach {
                         db.execSQL(it.jsonPrimitive.content)
                     }
                 }
