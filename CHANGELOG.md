@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.100.2-beta] - 2026-12-07
+
+- **统一资源管理器外屏实机文案与位置快切细节修复（[FileManagerHostSpec.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/files/FileManagerHostSpec.kt)、[FileManagerHeader.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/files/FileManagerHeader.kt)、[LibraryFilesHost.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryFilesHost.kt)、[FileManagerHeaderSubtitleTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/files/FileManagerHeaderSubtitleTest.kt)）**：
+  - 独立「资源」页外屏标题位置快切菜单标题由聊天抽屉文案「这个会话能访问的位置」改为「切换位置」（会话内资源面板维持原语境），并在同时存在 Linux 主目录与根目录时于快切列表折叠重复的「Linux 根目录」且在浏览根目录时同步高亮「Linux」，补充单元测试回归。
+  - 统一「概览」页最近加入 / 待处理与「问资料」范围筛选及命中位置中的旧称「存储空间 / Storage」为「知识库 / Knowledge base」。
+
 ## [0.100.1-beta] - 2026-12-07
 
 - **统一资源管理器实机视觉细节修复（[LibraryNav.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryNav.kt)、[ResourceExplorerTraitsUi.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/files/ResourceExplorerTraitsUi.kt)）**：

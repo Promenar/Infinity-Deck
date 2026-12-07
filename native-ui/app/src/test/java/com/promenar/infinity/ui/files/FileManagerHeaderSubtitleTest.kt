@@ -14,13 +14,33 @@ class FileManagerHeaderSubtitleTest {
         kind: FileLocationKind,
         storageKind: FileLocationStorageKind,
         writable: Boolean = true,
+        id: String = "loc",
+        title: String = "Workspace",
     ) = FileLocation(
-        id = "loc",
+        id = id,
         kind = kind,
-        title = "Workspace",
+        title = title,
         capabilities = FileLocationCapabilities(writable = writable, deletable = writable, archive = writable),
         storageKind = storageKind,
     )
+
+    @Test
+    fun `位置快切菜单在含 Linux 主目录时折叠根目录并在浏览根目录时高亮 Linux`() {
+        val kb = sampleLocation(FileLocationKind.KNOWLEDGE_BASE, FileLocationStorageKind.BUILTIN, id = "kb", title = "知识库")
+        val linuxHome = sampleLocation(FileLocationKind.LINUX_HOME, FileLocationStorageKind.LINUX_HOME, id = LINUX_HOME_LOCATION_ID, title = "Linux")
+        val linuxRoot = sampleLocation(FileLocationKind.LINUX_HOME, FileLocationStorageKind.LINUX_HOME, id = LINUX_ROOT_LOCATION_ID, title = "Linux 根目录")
+
+        assertThat(quickSwitchLocations(listOf(kb, linuxHome, linuxRoot)).map { it.id })
+            .containsExactly("kb", LINUX_HOME_LOCATION_ID)
+            .inOrder()
+        assertThat(quickSwitchLocations(listOf(kb, linuxRoot)).map { it.id })
+            .containsExactly("kb", LINUX_ROOT_LOCATION_ID)
+            .inOrder()
+
+        assertThat(isQuickSwitchLocationSelected(LINUX_HOME_LOCATION_ID, LINUX_ROOT_LOCATION_ID)).isTrue()
+        assertThat(isQuickSwitchLocationSelected(LINUX_HOME_LOCATION_ID, LINUX_HOME_LOCATION_ID)).isTrue()
+        assertThat(isQuickSwitchLocationSelected("kb", LINUX_ROOT_LOCATION_ID)).isFalse()
+    }
 
     @Test
     fun `非Git普通文件夹按存储来源映射清晰副标题`() {

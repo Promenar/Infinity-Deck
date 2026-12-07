@@ -35,7 +35,7 @@
     <string name="library_ask_match_both">精准匹配</string>
     <string name="library_ask_scope">范围：%1$s</string>
     <string name="library_ask_scope_all">全部已索引</string>
-    <string name="library_ask_scope_library">存储空间</string>
+    <string name="library_ask_scope_library">知识库</string>
     <string name="library_ask_kind_document">文档</string>
     <string name="library_ask_kind_memory">记忆</string>
     <string name="library_ask_kind_entity">图谱实体</string>

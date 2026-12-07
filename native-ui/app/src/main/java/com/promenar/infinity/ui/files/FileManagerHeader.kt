@@ -440,6 +440,23 @@ internal fun shouldPlaceFolderBadgeInTitleMeta(
     hasHeaderActions: Boolean,
 ): Boolean = badge != null && (isInnerScreen || inInspector || badge.onClick == null || hasHeaderActions)
 
+/** 位置快切菜单去重：同时存在 Linux 主目录与根目录时仅保留「Linux」，根目录由页头 ~ | / 原地切换。 */
+internal fun quickSwitchLocations(locations: List<FileLocation>): List<FileLocation> {
+    val hasLinuxHome = locations.any { it.id == LINUX_HOME_LOCATION_ID }
+    return if (hasLinuxHome) {
+        locations.filterNot { it.id == LINUX_ROOT_LOCATION_ID }
+    } else {
+        locations
+    }
+}
+
+/** 判断快切菜单项是否对应当前所在位置（浏览 Linux 根目录时同步高亮「Linux」）。 */
+internal fun isQuickSwitchLocationSelected(
+    candidateId: String,
+    currentLocationId: String?,
+): Boolean = candidateId == currentLocationId ||
+    (candidateId == LINUX_HOME_LOCATION_ID && currentLocationId == LINUX_ROOT_LOCATION_ID)
+
 @Composable
 private fun FileHeaderTitle(
     state: FileManagerUiState,
@@ -457,7 +474,8 @@ private fun FileHeaderTitle(
     } else {
         host.title ?: state.currentFolderTitle()
     }
-    val switchable = host.allowLocationSwitch && state.locations.size > 1
+    val menuLocations = quickSwitchLocations(state.locations)
+    val switchable = host.allowLocationSwitch && menuLocations.size > 1
     val locationTitle = state.location?.title.orEmpty()
     val freeBytes = state.location?.freeBytes
     val plainInspectorSubtitle = if (inInspector && !hasGitHeader) {
@@ -656,15 +674,16 @@ private fun FileHeaderTitle(
             }
         }
         InfinityDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            InfinityMenuHeader(stringResource(R.string.fm_locations_title))
-            state.locations.forEach { location ->
+            InfinityMenuHeader(host.locationSwitchHeader ?: stringResource(R.string.fm_locations_title))
+            menuLocations.forEach { location ->
+                val selected = isQuickSwitchLocationSelected(location.id, state.location?.id)
                 InfinityMenuItem(
                     text = { Text(location.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(locationKindIcon(location.kind), contentDescription = null, modifier = Modifier.size(MenuIconSize)) },
-                    selected = location.id == state.location?.id,
+                    selected = selected,
                     onClick = {
                         open = false
-                        if (location.id != state.location?.id) actions.controller.openLocation(location.id)
+                        if (!selected) actions.controller.openLocation(location.id)
                     },
                     modifier = Modifier.testTag(UiTags.fmLocation(location.id)),
                 )

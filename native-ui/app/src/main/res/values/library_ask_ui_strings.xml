@@ -36,7 +36,7 @@
     <string name="library_ask_match_both">Best match</string>
     <string name="library_ask_scope">Scope: %1$s</string>
     <string name="library_ask_scope_all">All indexed</string>
-    <string name="library_ask_scope_library">Storage</string>
+    <string name="library_ask_scope_library">Knowledge base</string>
     <string name="library_ask_kind_document">Document</string>
     <string name="library_ask_kind_memory">Memory</string>
     <string name="library_ask_kind_entity">Graph entity</string>

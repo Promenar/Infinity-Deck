@@ -88,6 +88,7 @@ data class FileManagerHostSpec(
     val folderActions: List<FileFolderAction> = emptyList(),
     val showPin: Boolean = false,
     val allowLocationSwitch: Boolean = false,
+    val locationSwitchHeader: String? = null,
     val backNavigatesUp: Boolean = true,
     val onOpenGit: (() -> Unit)? = null,
     val folderHeader: (@Composable (FileFolderHeaderScope) -> Unit)? = null,

@@ -325,6 +325,7 @@ internal fun LibraryBrowsePage(
                 leading = leading.toFileManagerLeading(),
                 showPin = true,
                 allowLocationSwitch = leading is LibraryLeading.Back,
+                locationSwitchHeader = stringResource(R.string.fm_switch_location),
                 folderBadge = current?.summary?.let { summary ->
                     FileHeaderBadge(
                         text = "${summary.extracted}/${summary.total}",

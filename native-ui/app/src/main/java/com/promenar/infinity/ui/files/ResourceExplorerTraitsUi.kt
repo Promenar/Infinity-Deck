@@ -55,6 +55,7 @@ import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
+internal const val LINUX_HOME_LOCATION_ID = "linux:home"
 internal const val LINUX_ROOT_LOCATION_ID = "linux:root"
 
 internal enum class TraitChipTone { NEUTRAL, POSITIVE, WARNING, ACCENT }
