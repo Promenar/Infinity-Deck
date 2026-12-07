@@ -119,6 +119,22 @@ class CheckDesignSystemTest(unittest.TestCase):
             problems = MOD.run(root)
             self.assertEqual(len(problems), 2)
 
+    def test_flags_raw_dialog_outside_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_minimal_repo(root)
+            (root / "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/NewModal.kt").write_text(
+                """
+                fun NewModal(onDismiss: () -> Unit) {
+                    Dialog(onDismissRequest = onDismiss) { }
+                }
+                """,
+                encoding="utf-8",
+            )
+            problems = MOD.run(root)
+            self.assertEqual(len(problems), 1)
+            self.assertIn("Dialog(...)", problems[0])
+
 
 if __name__ == "__main__":
     unittest.main()

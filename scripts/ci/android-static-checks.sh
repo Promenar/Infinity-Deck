@@ -11,6 +11,7 @@ python3 scripts/model-catalog/update-model-catalog.py \
   --manifest native-ui/app/src/main/assets/model-catalog/manifest.json
 python3 scripts/ci/tests/check-text-wrapping-test.py
 python3 scripts/ci/check-text-wrapping.py
+python3 scripts/ci/tests/check-component-tree-geometry-test.py
 python3 scripts/ci/tests/check-design-system-test.py
 python3 scripts/ci/check-design-system.py
 python3 scripts/ci/tests/check-distribution-manifests-test.py

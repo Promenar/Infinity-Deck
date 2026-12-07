@@ -14,6 +14,7 @@
 3. 禁止使用已退役旧组件：ConfirmDialog / CollapsibleSection。
 4. 禁止在设计系统归档与 Infinity* 公共原语中引入 Emoji 符号充当图标。
 5. 校验 docs/design-system/ 核心资产完整、tokens.json 合法且 vi-board.html 零外部 CDN。
+6. 禁止业务代码绕过 `InfinityConfirmDialog` / `InfinityFullscreenDialog` / `InfinityBottomSheet` 直接调用裸 `Dialog(...)`（仅登记底座与既有全屏/自定义弹层白名单可调用）。
 
 极特殊场景需豁免时，在同一行注释 `design-system-check: allow <原因>`。
 """
@@ -61,6 +62,29 @@ RETIRED_COMPONENTS = (
 RETIRED_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(" + "|".join(RETIRED_COMPONENTS) + r")\s*\("
 )
+RAW_DIALOG_RE = re.compile(r"(?<![A-Za-z0-9_.])Dialog\s*\(")
+
+# 允许直接调用原生 Dialog(...) 的受控底座与存量全屏/宽弹层白名单（只减不增）
+RAW_DIALOG_ALLOWLIST: set[str] = {
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/FloatingCodeEditor.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityBottomSheet.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityConfirmDialog.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityFullscreenDialog.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/chat/TouchLock.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/BackgroundJobLogDialog.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/media/WorkspaceMediaPlayers.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/EChartsRenderer.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/HtmlArtifactRenderer.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/ImageLightbox.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/renderer/MermaidRenderer.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ComfySettingsScreens.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ComfyWorkflowEditorScreen.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterEditorsScreens.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterExternalKnowledgeViews.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterObservabilityViews.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterPortraitViews.kt",
+    "native-ui/app/src/main/java/com/promenar/infinity/recording/RecordingDialog.kt",
+}
 
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF]")
 EXT_URL_RE = re.compile(r"https?://[^\s\"'<>]+")
@@ -179,6 +203,15 @@ def check_kotlin_file(path: Path, relative: str) -> list[str]:
                 problems.append(
                     f"{relative}:{line_no}: 禁止使用已退役组件 {comp}(...)，请改用 {hint}"
                 )
+
+            if relative not in RAW_DIALOG_ALLOWLIST:
+                for m in RAW_DIALOG_RE.finditer(code):
+                    before = code[: m.start()].rstrip()
+                    if before.endswith("fun"):
+                        continue
+                    problems.append(
+                        f"{relative}:{line_no}: 禁止绕过统一弹层原语直接调用 Dialog(...)，请改用 InfinityConfirmDialog / InfinityFullscreenDialog / InfinityBottomSheet"
+                    )
 
         if "/ui/common/" in f"/{relative}" and filename.startswith("Infinity"):
             if EMOJI_RE.search(code):

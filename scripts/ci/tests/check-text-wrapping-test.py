@@ -127,6 +127,100 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertIn("禁止直调 basicMarquee", failing.stdout)
         self.assertIn("可编辑输入框禁止叠加跑马灯", failing.stdout)
 
+    def test_split_xml_and_plurals_dot_format_strings_are_caught_and_ratcheted(self) -> None:
+        split_xml = "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml"
+        failing = self._run({
+            split_xml: """
+                <resources>
+                    <string name="feature_row_summary">%1$s · %2$d 项</string>
+                    <plurals name="feature_items_meta"><item quantity="other">%1$d 篇 · %2$s</item></plurals>
+                </resources>
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("feature_row_summary", failing.stdout)
+        self.assertIn("plurals:feature_items_meta", failing.stdout)
+
+        # Ratchet locks legacy entries, while a brand-new entry still fails.
+        ratcheted = self._run({
+            split_xml: """
+                <resources>
+                    <string name="feature_row_summary">%1$s · %2$d 项</string>
+                    <string name="feature_new_summary">%1$s · 新项</string>
+                </resources>
+            """,
+            "scripts/ci/baselines/text-wrapping-ratchet.json": """
+                {
+                  "dot_format_strings": [
+                    "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml:feature_row_summary"
+                  ],
+                  "multiline_row_args": {},
+                  "zh_list_slot_budget": []
+                }
+            """,
+        })
+        self.assertEqual(ratcheted.returncode, 1)
+        self.assertNotIn("feature_row_summary", ratcheted.stdout)
+        self.assertIn("feature_new_summary", ratcheted.stdout)
+
+    def test_multiline_row_args_require_t4_allow_or_single_line(self) -> None:
+        common = "native-ui/app/src/main/java/com/example/ui/common/OptionRow.kt"
+        failing = self._run({
+            self.UI: """
+                fun Screen() {
+                    InfinitySettingsItem(title = "标题", subtitle = "说明", subtitleMaxLines = 2, onClick = {})
+                    SettingsToggle(title = "开关", description = "说明", descriptionMaxLines = 3, checked = true, onCheckedChange = {})
+                }
+            """,
+            common: """
+                fun BadPrimitive(subtitleMaxLines: Int = 2) {}
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("Screen.kt", failing.stdout)
+        self.assertIn("OptionRow.kt", failing.stdout)
+
+        passing = self._run({
+            self.UI: """
+                fun Screen() {
+                    InfinitySettingsItem(title = "标题", subtitle = "说明", subtitleMaxLines = 1, onClick = {})
+                    InfinitySettingsItem(
+                        title = "错误摘要",
+                        subtitle = err,
+                        subtitleMaxLines = 2, // wrap-check: allow T4-错误说明
+                        onClick = {},
+                    )
+                }
+            """,
+        })
+        self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
+
+    def test_zh_list_slot_budget_blocks_verbose_subtitles_but_allows_t4_footers(self) -> None:
+        zh_xml = "native-ui/app/src/main/res/values-zh-rCN/feature_strings.xml"
+        failing = self._run({
+            zh_xml: """
+                <resources>
+                    <string name="feature_toggle_auto_desc">默认开启；开启后后台自动增量维护人物关系与线索图谱</string>
+                    <string name="feature_entry_subtitle">简短说明带句号。</string>
+                </resources>
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("feature_toggle_auto_desc", failing.stdout)
+        self.assertIn("feature_entry_subtitle", failing.stdout)
+
+        passing = self._run({
+            zh_xml: """
+                <resources>
+                    <string name="feature_toggle_auto_desc">后台增量维护关系图谱</string>
+                    <string name="feature_entry_subtitle">自动备份与语义检索</string>
+                    <string name="feature_section_footer">这是一段合法的分组底部脚注说明，可以超过十六个汉字并以句号结尾。</string>
+                    <string name="feature_dialog_subtitle">这是弹窗说明正文，同样属于合法多行区域不受列表槽上限约束。</string>
+                </resources>
+            """,
+        })
+        self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
