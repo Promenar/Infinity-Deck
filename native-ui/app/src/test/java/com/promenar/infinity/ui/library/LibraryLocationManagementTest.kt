@@ -33,7 +33,7 @@ class LibraryLocationManagementTest {
         val ext = FileLocation("external:m1", FileLocationKind.EXTERNAL_FOLDER, "文档", writable, storageKind = FileLocationStorageKind.EXTERNAL_MOUNT, mountId = "m1")
         val sftp = FileLocation(
             id = "external:sftp1",
-            kind = FileLocationKind.EXTERNAL_FOLDER,
+            kind = FileLocationKind.SFTP_REMOTE,
             title = "personal-archive-assets",
             capabilities = writable,
             storageKind = FileLocationStorageKind.SFTP_REMOTE,
@@ -42,7 +42,8 @@ class LibraryLocationManagementTest {
             remoteRootPath = "/vol1/1000/Codex-Assets",
         )
 
-        val withLinux = categorizeLibraryLocations(listOf(kb, sessions, retained, branch, shared, linux, ext, sftp))
+        val skills = FileLocation("skills:user", FileLocationKind.USER_SKILLS, "用户技能", writable.copy(writable = false))
+        val withLinux = categorizeLibraryLocations(listOf(kb, sessions, retained, branch, shared, linux, ext, sftp, skills))
         assertThat(withLinux.knowledgeDocs?.id).isEqualTo("kb")
         assertThat(withLinux.localWorkspacesAndFiles.map { it.id }).containsExactly(
             "workspace:branch:s1",
@@ -51,6 +52,7 @@ class LibraryLocationManagementTest {
             "workspace:w1",
             "linux:home",
             "external:m1",
+            "skills:user",
         ).inOrder()
         assertThat(withLinux.retainedSessionCount).isEqualTo(1)
         assertThat(withLinux.remoteSftpMounts.map { it.id }).containsExactly("external:sftp1")

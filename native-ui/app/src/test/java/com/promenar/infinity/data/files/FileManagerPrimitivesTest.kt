@@ -25,6 +25,8 @@ class FileManagerPrimitivesTest {
         assertEquals(LocationKey.Session("a:b"), parseLocationId("session:a:b"))
         assertEquals(LocationKey.Workspace("w"), parseLocationId("workspace:w"))
         assertEquals(LocationKey.LinuxHome, parseLocationId("linux:home"))
+        assertEquals(LocationKey.LinuxRoot, parseLocationId("linux:root"))
+        assertEquals(LocationKey.UserSkills, parseLocationId("skills:user"))
         assertEquals(LocationKey.External("m"), parseLocationId("external:m"))
         assertNull(parseLocationId("session:"))
         assertNull(parseLocationId("unknown:x"))

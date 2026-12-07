@@ -45,10 +45,53 @@ class DefaultFileLocationsSourceTest {
             workspaceGitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
             titles = LocationTitles("资料", "会话", "Linux"),
         )
-        assertEquals(setOf("kb", "sessions", "external:lib", "external:other"), locations.observeLibraryLocationIds().first())
-        assertEquals(setOf("kb", "sessions", "external:lib", "external:other"), locations.observeLibraryLocations().first().map { it.id }.toSet())
+        assertEquals(
+            setOf("kb", "sessions", "skills:user", "session:session", "external:lib", "external:ref", "external:other"),
+            locations.observePinnableLocationIds().first(),
+        )
+        assertEquals(setOf("kb", "sessions", "skills:user", "external:lib", "external:other"), locations.observeLibraryLocations().first().map { it.id }.toSet())
         assertEquals(setOf("session:session", "external:ref", "external:other"), locations.observeSessionLocations("session").first().map { it.id }.toSet())
     }
+    @Test fun `库位置发布技能 Linux 双根和独立 SFTP 类型`() = runBlocking {
+        val remote = ExternalMount(
+            "remote", "远程", "sftp_remote",
+            com.promenar.infinity.domain.storage.SftpRemoteMountSpec.encode(
+                com.promenar.infinity.domain.storage.SftpRemoteMountSpec("demo", "/srv/files"),
+            ), ExternalMountPaths.LIBRARY_SCOPE, 1, readOnly = true,
+        )
+        val source = DefaultFileLocationsSource(
+            sessions = flowOf(emptyList()), workspaces = flowOf(emptyList()), linuxReady = flowOf(true),
+            mounts = { flowOf(listOf(remote)) }, resolveSession = { SessionWorkspace.Private },
+            resolveWorkspace = { SessionWorkspace.Private }, mountAvailable = { true },
+            gitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
+            workspaceGitStatus = { GitInspectResult.Failure(GitInspectError.NotRepository) },
+            titles = LocationTitles("资料", "会话", "Linux"),
+            userSkillsPath = { "/fixture/agent_skills" },
+        )
+        val locations = source.observeLibraryLocations().first().associateBy { it.id }
+        val skills = locations.getValue("skills:user")
+        assertEquals(com.promenar.infinity.domain.files.FileLocationKind.USER_SKILLS, skills.kind)
+        assertEquals(com.promenar.infinity.domain.files.ResourceBackupDomain.CORE, skills.traits?.backupDomain)
+        assertEquals("/fixture/agent_skills", skills.builtinExecutionPath)
+        assertEquals("/mnt/skills", skills.linuxExecutionPath)
+        assertFalse(skills.capabilities.writable)
+        assertFalse(skills.capabilities.editable)
+        val home = locations.getValue("linux:home")
+        val root = locations.getValue("linux:root")
+        assertEquals(home.rootUri?.identity, root.rootUri?.identity)
+        assertEquals("/root", home.rootUri?.path?.displayPath)
+        assertEquals("/", root.rootUri?.path?.displayPath)
+        assertTrue(home.capabilities.supportsRootToggle)
+        assertTrue(root.capabilities.supportsRootToggle)
+        val sftp = locations.getValue("external:remote")
+        assertEquals(com.promenar.infinity.domain.files.FileLocationKind.SFTP_REMOTE, sftp.kind)
+        assertEquals(com.promenar.infinity.domain.files.FileLocationStorageKind.SFTP_REMOTE, sftp.storageKind)
+        assertEquals(com.promenar.infinity.domain.files.ResourceScheme.SFTP, sftp.rootUri?.identity?.scheme)
+        assertNull(sftp.builtinExecutionPath)
+        assertNull(sftp.linuxExecutionPath)
+        assertTrue(sftp.capabilities.supportsAttachToSession)
+    }
+
     @Test fun `重新打开时先发出共享缓存并触发刷新`() = runBlocking {
         val workspace = WorkspaceEntity("project", WorkspaceEntity.KIND_PROJECT, "项目", "project", 1)
         val directory = SessionWorkspace.Directory(workspace, File("/fictional/project"))
@@ -98,7 +141,7 @@ class DefaultFileLocationsSourceTest {
             titles = LocationTitles("资料", "会话", "Linux"),
         )
         val items = locations.observeLibraryLocations().first { it.last().gitBranch != null }
-        assertEquals(listOf("kb", "sessions", "workspace:project"), items.map { it.id })
+        assertEquals(listOf("kb", "sessions", "skills:user", "workspace:project"), items.map { it.id })
         assertTrue(items.last().capabilities.git)
         assertFalse(items.last().capabilities.terminal)
         assertEquals("main", items.last().gitBranch)
@@ -117,7 +160,7 @@ class DefaultFileLocationsSourceTest {
             titles = LocationTitles("资料", "会话", "Linux"),
         )
         val items = withTimeout(5_000) { locations.observeLibraryLocations().first() }
-        assertEquals(listOf("kb", "sessions", "workspace:project"), items.map { it.id })
+        assertEquals(listOf("kb", "sessions", "skills:user", "workspace:project"), items.map { it.id })
         assertTrue(items.last().capabilities.writable)
         assertEquals(null, items.last().gitBranch)
     }
@@ -138,8 +181,10 @@ class DefaultFileLocationsSourceTest {
             titles = LocationTitles("资料", "会话", "Linux"),
         )
         val bound = withTimeout(5_000) { locations.observeSessionLocations("bound").first() }
-        assertEquals(listOf("workspace:project"), bound.map { it.id })
-        assertTrue(bound.single().capabilities.writable)
+        assertEquals(listOf("workspace:project", "session:bound"), bound.map { it.id })
+        assertTrue(bound.first().capabilities.writable)
+        assertTrue(bound.last().isSecondarySessionPrivate)
+        assertEquals("/home/session", bound.last().linuxExecutionPath)
         val private = withTimeout(5_000) { locations.observeSessionLocations("private").first() }
         assertEquals(listOf("session:private"), private.map { it.id })
         assertFalse(private.single().capabilities.git)
@@ -185,7 +230,7 @@ class DefaultFileLocationsSourceTest {
         )
         val seen = java.util.concurrent.CopyOnWriteArrayList<String?>()
         val job = launch(Dispatchers.Default) {
-            locations.observeSessionLocations("bound").collect { seen += it.singleOrNull()?.gitBranch }
+            locations.observeSessionLocations("bound").collect { seen += it.firstOrNull()?.gitBranch }
         }
         withTimeout(5_000) { while ("main" !in seen) delay(10) }
         File(repoDir, ".git/HEAD").writeText("ref: refs/heads/feature\n")
@@ -212,7 +257,11 @@ class DefaultFileLocationsSourceTest {
             workspaceGitStatus = { fullGitCalls.incrementAndGet(); GitInspectResult.Failure(GitInspectError.NotRepository) },
             titles = LocationTitles("资料", "会话", "Linux"),
         )
-        val item = withTimeout(5_000) { locations.observeSessionLocations("bound").first { it.single().capabilities.git } }.single()
+        val item = withTimeout(5_000) {
+            locations.observeSessionLocations("bound").first { values ->
+                values.any { it.id == "workspace:project" && it.capabilities.git }
+            }
+        }.single { it.id == "workspace:project" }
         assertTrue(item.gitDetached)
         assertEquals("0123456", item.gitHeadShortSha)
         assertEquals(null, item.gitBranch)
@@ -290,9 +339,9 @@ class DefaultFileLocationsSourceTest {
             workspaceGitStatus = { gitCalls.incrementAndGet(); GitInspectResult.Success(status("main")) },
             titles = LocationTitles("资料", "会话", "Linux"),
         )
-        val ids = withTimeout(5_000) { locations.observeLibraryLocationIds().first() }
+        val ids = withTimeout(5_000) { locations.observePinnableLocationIds().first() }
         delay(200)
-        assertEquals(setOf("kb", "sessions", "workspace:project"), ids)
+        assertEquals(setOf("kb", "sessions", "skills:user", "workspace:project"), ids)
         assertEquals(0, gitCalls.get())
     }
 

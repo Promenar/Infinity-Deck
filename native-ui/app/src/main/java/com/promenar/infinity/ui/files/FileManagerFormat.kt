@@ -113,7 +113,8 @@ internal fun locationKindIcon(kind: FileLocationKind): ImageVector = when (kind)
     FileLocationKind.SESSION_WORKSPACE -> Icons.Rounded.Workspaces
     FileLocationKind.PROJECT -> Icons.Rounded.FolderSpecial
     FileLocationKind.LINUX_HOME -> Icons.Rounded.Terminal
-    FileLocationKind.EXTERNAL_FOLDER -> Icons.Rounded.FolderShared
+    FileLocationKind.EXTERNAL_FOLDER, FileLocationKind.SFTP_REMOTE -> Icons.Rounded.FolderShared
+    FileLocationKind.USER_SKILLS -> Icons.AutoMirrored.Rounded.LibraryBooks
     FileLocationKind.BRANCH_WORKTREE -> Icons.Rounded.Computer
 }
 

@@ -352,6 +352,28 @@ class FileManagerOperationsTest {
         assertEquals(null, backend.stat("/folder/sub/folder"))
     }
 
+    @Test fun `Linux 系统目录拒绝新建覆盖和跨位置移动`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val rootfs = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "fixture-rootfs").toFile()
+        try {
+            val backend = LinuxRootfsExternalFolderBackend(
+                rootfs.canonicalFile, fileSystem = com.promenar.infinity.data.storage.JvmBoundRealPathFileSystem(),
+            )
+            rootfs.resolve("etc").mkdir()
+            rootfs.resolve("etc/config").writeText("系统")
+            val target = MemoryFileBackend()
+            val ops = operations(mapOf("linux:root" to backend, "workspace:demo" to target))
+            val ref = FileRef("linux:root", "/etc/config")
+            val error = runCatching { ops.createTextFile(FileRef("linux:root", "/etc"), "config", "覆盖") }.exceptionOrNull()
+            assertEquals(FileOpCode.READ_ONLY, (error as FileOpException).code)
+            assertEquals(FileOpCode.READ_ONLY, ops.move(listOf(ref), FileRef("workspace:demo", "/")).failed.single().code)
+            assertEquals(null, target.stat("/config"))
+            assertEquals("系统", rootfs.resolve("etc/config").readText())
+        } finally {
+            rootfs.deleteRecursively()
+        }
+    }
+
     @Test fun `会话汇总只列私有根且根目录只读`() = runBlocking {
         val rows = listOf(
             session("one", "相同", "root-one"), session("two", "相同", "root-two"),
@@ -366,37 +388,46 @@ class FileManagerOperationsTest {
         assertFalse(folders.any { it.name == "系统" })
     }
 
-    @Test fun `绑定项目或分支的会话不列入私有会话汇总`() = runBlocking {
+    @Test fun `会话汇总包含已绑定且有私有文件的会话`() = runBlocking {
         val rows = listOf(
             session("private", "私有", "root-private"),
             session("project", "项目", "root-project").copy(workspaceId = "workspace-example"),
             session("branch", "分支", "root-branch").copy(worktreeDirectory = "/fixture/branch"),
+            session("empty-bound", "空项目", "root-empty").copy(workspaceId = "workspace-example"),
         )
 
-        val folders = operations(emptyMap(), rows).list("sessions", "/")
+        val folders = operations(emptyMap(), rows, hasPrivateFiles = { it.id in setOf("project", "branch") })
+            .list("sessions", "/")
 
-        assertEquals(listOf("session:private"), folders.map { it.ref.locationId })
+        assertEquals(setOf("session:private", "session:project", "session:branch"), folders.map { it.ref.locationId }.toSet())
     }
 
-    @Test
-    fun privateSessionFolderExcludesBoundWorktreeSystemAndRootlessSessions() {
-        assertTrue(isPrivateSessionFolder(session("a", "甲", "root-a")))
-        assertFalse(isPrivateSessionFolder(session("b", "乙", null)))
-        assertFalse(isPrivateSessionFolder(session("c", "丙", "root-c").copy(workspaceId = "project")))
-        assertFalse(isPrivateSessionFolder(session("d", "丁", "root-d").copy(worktreeDirectory = "branch")))
-        assertFalse(isPrivateSessionFolder(session("e", "戊", "root-e", agent = "__system__")))
+    @Test fun `私有会话根校验只排除系统与没有根的会话`() {
+        assertTrue(hasPrivateSessionRoot(session("a", "甲", "root-a")))
+        assertFalse(hasPrivateSessionRoot(session("b", "乙", null)))
+        assertTrue(hasPrivateSessionRoot(session("c", "丙", "root-c").copy(workspaceId = "project")))
+        assertTrue(hasPrivateSessionRoot(session("d", "丁", "root-d").copy(worktreeDirectory = "branch")))
+        assertFalse(hasPrivateSessionRoot(session("e", "戊", "root-e", agent = "__system__")))
     }
 
     private fun session(id: String, title: String, root: String?, agent: String = "fictional") = SessionEntity(
         id = id, agentId = agent, title = title, workspaceRootUuid = root, createdAt = 1, updatedAt = 1,
     )
 
-    private fun operations(backends: Map<String, MemoryFileBackend>, sessions: List<SessionEntity> = emptyList()): DefaultFileOperations {
+    private fun operations(
+        backends: Map<String, ExternalFolderBackend>,
+        sessions: List<SessionEntity> = emptyList(),
+        hasPrivateFiles: suspend (SessionEntity) -> Boolean = { false },
+    ): DefaultFileOperations {
         val context = ApplicationProvider.getApplicationContext<Context>()
         return DefaultFileOperations(context, { id ->
             if (id == "sessions") throw FileOpException(FileOpCode.READ_ONLY)
-            FileBackendHandle(id, backends[id] ?: throw FileOpException(FileOpCode.NOT_FOUND), emptyList(), true)
+            val backend = backends[id] ?: throw FileOpException(FileOpCode.NOT_FOUND)
+            FileBackendHandle(id, backend, emptyList(), true, requireMutablePath = { path ->
+                if (backend is LinuxRootfsExternalFolderBackend) backend.requireMutablePath(path)
+            })
         }, { sessions }, mockk<IWorkspaceRepository>(relaxed = true), mockk<VectorizationTaskDao>(relaxed = true),
-            FileIndexEventSink.None, FileMutationGuard(SessionExecutionGate()) { false })
+            FileIndexEventSink.None, FileMutationGuard(SessionExecutionGate()) { false },
+            hasPrivateFiles = hasPrivateFiles)
     }
 }

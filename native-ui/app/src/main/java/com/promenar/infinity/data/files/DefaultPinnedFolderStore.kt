@@ -37,7 +37,7 @@ internal class PreferencesPinPersistence(private val preferences: SharedPreferen
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val id = item.optString("location")
-                val path = item.optString("path")
+                val path = item.opt("path") as? String ?: continue
                 if (parseLocationId(id) != null) runCatching { FileRef(id, normalizeFilePath(path)) }.getOrNull()?.let(::add)
             }
         }.distinct().take(PinnedFolderStore.MAX_PINS)
@@ -64,7 +64,7 @@ internal class DefaultPinnedFolderStore(
 
     override suspend fun pin(ref: FileRef): Boolean = withContext(Dispatchers.IO) {
         val normalized = ref.copy(path = normalizeFilePath(ref.path))
-        require(parseLocationId(normalized.locationId) != null)
+        require(parseLocationId(normalized.locationId) != null) { "固定位置标识无效" }
         mutex.withLock {
             val valid = validLocations.first()
             val pins = persistence.read().filter { it.locationId in valid }

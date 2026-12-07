@@ -159,7 +159,8 @@ internal fun linuxWorkspacePath(workspace: SessionWorkspaceUi): String =
         ?: "/workspace"
 
 private const val LINUX_SESSION_PATH = "/home/session"
-private const val BUILTIN_SESSION_PATH = "files/workspaces"
+private const val BUILTIN_SESSION_PATH =
+    "files/" + com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths.DIRECTORY_NAME
 
 /** “运行代码”一节：[shown] 逐项展开，[inactive] 合成一行“未启用”。 */
 internal data class ReachRunners(

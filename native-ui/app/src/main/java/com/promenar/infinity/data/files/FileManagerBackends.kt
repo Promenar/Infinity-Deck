@@ -28,6 +28,7 @@ internal data class FileBackendHandle(
     val roomSession: String? = null,
     val roomBackend: PrivateWorkspaceTransferBackend? = null,
     val mount: ExternalMount? = null,
+    val requireMutablePath: (String) -> Unit = {},
 ) {
     suspend fun confirmCreated() { roomBackend?.confirmCreated() }
 }
@@ -68,15 +69,23 @@ internal class FileManagerBackends(private val app: InfinityApplication) {
             FileBackendHandle(locationId, MountedBackend(backend, mount), if (ExternalMountPaths.isLibraryScope(mount.sessionId)) emptyList() else listOf(mount.sessionId),
                 !mount.readOnly && mount.sourceType != "knowledge_base", mount = mount)
         }
-        LocationKey.LinuxHome -> {
+        LocationKey.UserSkills -> FileBackendHandle(
+            locationId, userSkillsBackend(app.userSkillsResourceRoot()), emptyList(), false,
+        )
+        LocationKey.LinuxHome, LocationKey.LinuxRoot -> {
             if (home.availability() != LinuxHomeAvailability.READY) throw FileOpException(FileOpCode.NOT_FOUND)
-            val backend = LinuxHomeExternalFolderBackend(home.files) { home.availability() == LinuxHomeAvailability.READY }
+            val isRoot = key == LocationKey.LinuxRoot
+            val rootfs = home.root().parentFile!!
+            val available = { home.availability() == LinuxHomeAvailability.READY }
+            val rootBackend = if (isRoot) LinuxRootfsExternalFolderBackend(rootfs, available) else null
+            val backend = rootBackend ?: LinuxHomeExternalFolderBackend(home.files, available = available)
             val owners = app.database.sessionDao().getAll().filter { session ->
                 session.workspaceId?.let { app.database.workspaceDao().getById(it)?.kind == "linux_home" } == true
             }.map { it.id }.sorted()
-            val guarded = StartupFileBackend(backend, owners) { home.root() }
-            val cacheAware = LinuxHomeVersionCleanupBackend(guarded, app::forgetLinuxRootfsVersions)
-            FileBackendHandle(locationId, cacheAware, owners, true)
+            val guarded = StartupFileBackend(backend, owners) { if (isRoot) home.root().parentFile!! else home.root() }
+            val cacheAware = LinuxHomeVersionCleanupBackend(guarded, if (isRoot) "" else "/root", app::forgetLinuxRootfsVersions)
+            FileBackendHandle(locationId, cacheAware, owners, true,
+                requireMutablePath = { path -> rootBackend?.requireMutablePath(path) })
         }
         LocationKey.Sessions -> throw FileOpException(FileOpCode.READ_ONLY)
         null -> throw FileOpException(FileOpCode.NOT_FOUND)
@@ -91,14 +100,15 @@ internal class FileManagerBackends(private val app: InfinityApplication) {
 /** Linux 主目录与文件工具共享 rootfs；删除尝试后使相关进程内基准失效。 */
 internal class LinuxHomeVersionCleanupBackend(
     private val delegate: ExternalFolderBackend,
+    private val guestRoot: String = "/root",
     private val forget: (String) -> Unit,
 ) : ExternalFolderBackend by delegate {
     override suspend fun delete(path: String, expectedSha256: String?) {
-        val guestPath = "/root" + normalizeFilePath(path)
+        val guestPath = guestRoot + normalizeFilePath(path)
         try { delegate.delete(path, expectedSha256) } finally { forget(guestPath) }
     }
     override suspend fun deleteForTransfer(path: String, expected: ExternalFolderEntry, expectedSha256: String?) {
-        val guestPath = "/root" + normalizeFilePath(path)
+        val guestPath = guestRoot + normalizeFilePath(path)
         try { delegate.deleteForTransfer(path, expected, expectedSha256) } finally { forget(guestPath) }
     }
 }

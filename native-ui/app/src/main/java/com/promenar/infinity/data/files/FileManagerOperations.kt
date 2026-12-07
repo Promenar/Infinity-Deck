@@ -78,6 +78,7 @@ internal class DefaultFileOperations(
     private val onFilesDeleted: (List<String>) -> Unit = {},
     private val remotePreviewCache: RemotePreviewCache? = null,
     private val remoteHostIdentity: suspend (ExternalMount) -> String? = { null },
+    private val hasPrivateFiles: suspend (SessionEntity) -> Boolean = { false },
 ) : FileOperations {
     private val importer = AndroidSafContentSource(context.contentResolver)
 
@@ -85,7 +86,10 @@ internal class DefaultFileOperations(
         val normalized = normalizeFilePath(path)
         if (locationId == "sessions") {
             if (normalized != "/") throw FileOpException(FileOpCode.NOT_FOUND)
-            val rows = sessions().filter(::isPrivateSessionFolder)
+            val rows = sessions().filter { session ->
+                hasPrivateSessionRoot(session) &&
+                    (session.workspaceId == null && session.worktreeDirectory == null || hasPrivateFiles(session))
+            }
             val names = sessionFolderNames(rows)
             return@io rows.sortedBy { names[it.id]?.lowercase() }.map { row ->
                 FileItem(FileRef("session:${row.id}", "/"), names.getValue(row.id), true, 0, row.updatedAt)
@@ -178,6 +182,7 @@ internal class DefaultFileOperations(
         val handle = resolve(parent.locationId)
         val path = joinFilePath(parent.path, name)
         guard.run(listOf(handle)) {
+            handle.requireMutablePath(path)
             requireDirectory(handle.backend, parent.path)
             requireAbsent(handle.backend, path)
             handle.backend.createDirectory(path)
@@ -190,6 +195,7 @@ internal class DefaultFileOperations(
         val handle = resolve(parent.locationId)
         val path = joinFilePath(parent.path, name)
         guard.run(listOf(handle)) {
+            handle.requireMutablePath(path)
             requireDirectory(handle.backend, parent.path)
             requireAbsent(handle.backend, path)
             val bytes = content.toByteArray(Charsets.UTF_8)
@@ -202,6 +208,7 @@ internal class DefaultFileOperations(
     override suspend fun rename(ref: FileRef, newName: String): FileItem = io {
         val handle = resolve(ref.locationId)
         val source = normalizeFilePath(ref.path)
+        handle.requireMutablePath(source)
         if (source == "/") throw FileOpException(FileOpCode.INVALID_NAME)
         val destination = joinFilePath(parentFilePath(source), newName)
         guard.run(listOf(handle)) {
@@ -234,12 +241,17 @@ internal class DefaultFileOperations(
                 guard.run(if (moving) listOf(source, target) else listOf(target)) {
                     val from = normalizeFilePath(sourceRef.path)
                     val parent = normalizeFilePath(targetDirectory.path)
+                    if (moving) source.requireMutablePath(from)
                     if (from == "/") throw FileOpException(FileOpCode.INVALID_NAME)
                     val entry = requireEntry(source.backend, from)
                     requireDirectory(target.backend, parent)
-                    if (sourceRef.locationId == targetDirectory.locationId && entry.isDirectory &&
-                        (parent == from || parent.startsWith("$from/"))) throw FileOpException(FileOpCode.CONFLICT)
+                    val sourceGuest = linuxGuestPath(sourceRef.locationId, from)
+                    val targetGuest = linuxGuestPath(targetDirectory.locationId, parent)
+                    if (entry.isDirectory && (sourceRef.locationId == targetDirectory.locationId &&
+                            isSameOrChildPath(parent, from) || sourceGuest != null && targetGuest != null &&
+                            isSameOrChildPath(targetGuest, sourceGuest))) throw FileOpException(FileOpCode.CONFLICT)
                     var to = joinFilePath(parent, entry.name)
+                    target.requireMutablePath(to)
                     if (moving) requireAbsent(target.backend, to)
                     else {
                         var suffix = 2
@@ -275,6 +287,7 @@ internal class DefaultFileOperations(
                 val handle = resolve(ref.locationId)
                 guard.run(listOf(handle)) {
                     val path = normalizeFilePath(ref.path)
+                    handle.requireMutablePath(path)
                     if (path == "/") throw FileOpException(FileOpCode.INVALID_NAME)
                     val entry = requireEntry(handle.backend, path)
                     if (handle.roomRoot != null) {
@@ -317,8 +330,9 @@ internal class DefaultFileOperations(
                     val size = metadata.sizeBytes ?: requireNotNull(staging).length()
                     val handle = resolve(targetDirectory.locationId)
                     guard.run(listOf(handle)) {
-                        requireDirectory(handle.backend, targetDirectory.path)
                         var destination = joinFilePath(targetDirectory.path, name)
+                        handle.requireMutablePath(destination)
+                        requireDirectory(handle.backend, targetDirectory.path)
                         var suffix = 2
                         while (handle.backend.stat(destination) != null) destination = joinFilePath(targetDirectory.path, collisionName(name, false, suffix++))
                         handle.backend.writeStream(destination, size, true) { output ->
@@ -431,8 +445,9 @@ internal class DefaultFileOperations(
         val target = resolve(targetDirectory.locationId)
         val inputs = sources.distinct().map { it to resolve(it.locationId) }
         guard.run(listOf(target)) {
-            requireDirectory(target.backend, targetDirectory.path)
             val path = joinFilePath(targetDirectory.path, archiveName)
+            target.requireMutablePath(path)
+            requireDirectory(target.backend, targetDirectory.path)
             requireAbsent(target.backend, path)
             FileManagerArchives.compress(context.cacheDir, inputs, target.backend, path)
             target.confirmCreated()
@@ -448,6 +463,7 @@ internal class DefaultFileOperations(
             val entry = requireEntry(source.backend, archive.path)
             val base = (if (entry.name.endsWith(".zip", true)) entry.name.dropLast(4) else entry.name).ifBlank { entry.name }
             var destination = joinFilePath(targetDirectory.path, base)
+            target.requireMutablePath(destination)
             var suffix = 2
             while (target.backend.stat(destination) != null) destination = joinFilePath(targetDirectory.path, collisionName(base, true, suffix++))
             try { FileManagerArchives.extract(context.cacheDir, source.backend, archive.path, target.backend, destination) }
@@ -503,6 +519,15 @@ internal class DefaultFileOperations(
 
 internal suspend fun requireEntry(backend: ExternalFolderBackend, path: String): ExternalFolderEntry =
     backend.stat(normalizeFilePath(path)) ?: throw FileOpException(FileOpCode.NOT_FOUND)
+private fun linuxGuestPath(locationId: String, path: String): String? = when (locationId) {
+    "linux:home" -> "/root" + path.takeUnless { it == "/" }.orEmpty()
+    "linux:root" -> path
+    else -> null
+}
+
+private fun isSameOrChildPath(path: String, root: String): Boolean =
+    path == root || path.startsWith(root.trimEnd('/') + "/")
+
 internal suspend fun requireDirectory(backend: ExternalFolderBackend, path: String) {
     if (!requireEntry(backend, path).isDirectory) throw FileOpException(FileOpCode.NOT_FOUND)
 }

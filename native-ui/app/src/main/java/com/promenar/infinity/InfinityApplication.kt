@@ -760,7 +760,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
     val chatStore: ChatStore by lazy { ChatStore() }
     val sessionExecutionGate by lazy { com.promenar.infinity.data.session.SessionExecutionGate() }
     private val sessionWorkspaceParent: java.nio.file.Path
-        get() = File(filesDir, "session_workspaces").toPath()
+        get() = File(filesDir, com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths.DIRECTORY_NAME).toPath()
     private val workspaceInternalStorage by lazy {
         com.promenar.infinity.data.repository.WorkspaceInternalStorage(File(noBackupFilesDir, "workspace-internal").canonicalFile.toPath())
     }
@@ -1660,6 +1660,36 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         }.computeFileSha256(if (relativePath.startsWith('/')) relativePath else "/$relativePath")
     }
 
+    /** 读取现有物理地址，未初始化时返回将由私有仓库使用的目录。 */
+    internal suspend fun sessionPrivateDirectoryForDisplay(sessionId: String): File? =
+        withContext(Dispatchers.IO) {
+            val session = database.sessionDao().getById(sessionId) ?: return@withContext null
+            val path = session.workspacePath?.takeIf(String::isNotBlank)
+                ?: session.workspaceRootUuid?.let { database.fileEntryDao().getActiveByUuid(it, it)?.physicalRootPath }
+            val directory = path?.let(::File)
+                ?: sessionWorkspaceParent.toFile().resolve(com.promenar.infinity.infra.util.Sha256Utils.hash(sessionId))
+            directory.absoluteFile.parentFile?.canonicalFile?.resolve(directory.name)
+        }
+
+    internal fun userSkillsResourceRoot(): File = filesDir.canonicalFile.resolve(skillCatalog.userRoot.name)
+
+    /** 供资源管理器和后续执行地址消费者读取会话挂载快照。 */
+    val sessionMountManifestProvider by lazy {
+        com.promenar.infinity.data.workspace.SessionMountManifestProvider(
+            session = database.sessionDao()::getById,
+            resolveWorkspace = sessionWorkspaceResolver::resolve,
+            privateDirectory = ::sessionPrivateDirectoryForDisplay,
+            skillsDirectory = ::userSkillsResourceRoot,
+            visibleMounts = externalFolderManager::visible,
+            readyLinuxRootfs = {
+                val home = com.promenar.infinity.data.workspace.LinuxHomeWorkspaceSource(linux.runtime)
+                runCatching { home.root().parentFile }.getOrNull()
+            },
+            branchBinding = ::commandLaunchBinding,
+            boundWorkspace = sessionWorkspaceResolver::resolveWorkspace,
+        )
+    }
+
     /** 统一资源管理器的位置、文件操作与固定文件夹。 */
     val fileManagerServices: com.promenar.infinity.domain.files.FileManagerServices by lazy {
         com.promenar.infinity.data.files.DefaultFileManagerServices.create(
@@ -1674,7 +1704,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         WorkspaceRepository(
             database.fileEntryDao(),
             database.workspaceSeqDao(),
-            File(filesDir, "session_workspaces"),
+            sessionWorkspaceParent.toFile(),
             fileOps = privateWorkspaceFileOps,
             identityBaselines = workspaceIdentityBaselines,
             afterMoveCommitted = { com.promenar.infinity.data.rag.KgCollectionRepository(database).reconcileDocuments() },
@@ -3051,7 +3081,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         java.nio.file.Files.createDirectories(sessionWorkspaceParent)
         StartupWorkspaceRecovery(
             database, startupIssueManager, workspaceFileMutationRecoveryCoordinator, workspaceMutationRecoveryCoordinator,
-            LegacyWorkspaceRootAdoptionCoordinator(filesDir, File(filesDir, "session_workspaces"),
+            LegacyWorkspaceRootAdoptionCoordinator(filesDir, sessionWorkspaceParent.toFile(),
                 database.sessionDao(), database.fileEntryDao(), workspaceRepository),
             WorkspaceRepository(database.fileEntryDao(), database.workspaceSeqDao(),
                 identityBaselines = workspaceIdentityBaselines,

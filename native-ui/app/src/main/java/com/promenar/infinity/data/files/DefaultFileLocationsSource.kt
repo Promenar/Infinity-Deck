@@ -8,15 +8,25 @@ import com.promenar.infinity.data.git.GitStatus
 import java.io.File
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
+import com.promenar.infinity.data.workspace.LinuxSessionPaths
+import com.promenar.infinity.data.workspace.LinuxWorkspaceLocation
 import com.promenar.infinity.data.workspace.SessionWorkspace
+import com.promenar.infinity.data.workspace.resourceUri
 import com.promenar.infinity.data.storage.ExternalMountPaths
+import com.promenar.infinity.data.storage.isKnowledgeBaseSource
 import com.promenar.infinity.data.storage.isSftpRemoteSource
 import com.promenar.infinity.domain.storage.SftpRemoteMountSpec
+import com.promenar.infinity.domain.files.AiIndexPolicy
 import com.promenar.infinity.domain.files.FileLocation
 import com.promenar.infinity.domain.files.FileLocationCapabilities
 import com.promenar.infinity.domain.files.FileLocationKind
 import com.promenar.infinity.domain.files.FileLocationStorageKind
 import com.promenar.infinity.domain.files.FileLocationsSource
+import com.promenar.infinity.domain.files.PosixMapping
+import com.promenar.infinity.domain.files.ResourceBackupDomain
+import com.promenar.infinity.domain.files.ResourceLifetime
+import com.promenar.infinity.domain.files.ResourceScheme
+import com.promenar.infinity.domain.files.ResourceTraits
 import com.promenar.infinity.domain.storage.ExternalMount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,7 +41,13 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
-internal data class LocationTitles(val library: String, val sessions: String, val linux: String)
+internal data class LocationTitles(
+    val library: String,
+    val sessions: String,
+    val linux: String,
+    val skills: String = "用户技能",
+    val linuxRoot: String = "Linux 根目录",
+)
 
 /** 接收可替换的数据源，位置观察不拥有应用级协程。 */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,6 +72,7 @@ internal class DefaultFileLocationsSource(
     private val linuxHomePath: () -> String? = { "/root" },
     private val fastGitHead: suspend (File) -> FastGitHead? = FastGitHeadReader::read,
     private val resolveSessionDirectory: suspend (String) -> File? = { null },
+    private val userSkillsPath: () -> String? = { null },
 ) : FileLocationsSource {
     private data class LocationGitSummary(
         val branch: String?,
@@ -101,10 +118,25 @@ internal class DefaultFileLocationsSource(
             emit(libraryLocations(snapshot, git = true))
         }.distinctUntilChanged()
 
-    /** 置顶校验只需要位置 ID：沿用资料位置的组成规则，但不读取 Git 状态，避免每个资源管理器都为全部项目跑一遍 Git。 */
-    fun observeLibraryLocationIds(): Flow<Set<String>> =
-        combine(sessions, workspaces, linuxReady, mountSnapshot, agentWorkspaceIds) { rows, registered, linux, attached, agentWs ->
-            libraryLocations(LibrarySnapshot(rows, registered, linux, attached, agentWs), git = false, useCached = false).mapTo(mutableSetOf()) { it.id }
+    /** 固定校验涵盖会话专属位置和资料页去重后的原始挂载 ID，且不访问 Git 或磁盘。 */
+    fun observePinnableLocationIds(): Flow<Set<String>> =
+        combine(sessions, workspaces, linuxReady, mountSnapshot) { rows, registered, linux, attached ->
+            val visible = rows.filterNot(::isSystemSession)
+            val sessionIds = visible.mapTo(hashSetOf()) { it.id }
+            buildSet {
+                addAll(listOf("kb", "sessions", "skills:user"))
+                if (linux) addAll(listOf("linux:home", "linux:root"))
+                visible.forEach { session ->
+                    add("session:${session.id}")
+                    if (session.worktreeDirectory != null) add("workspace:${BranchWorktreeWorkspaceResolver.ID_PREFIX}${session.id}")
+                }
+                registered.filter { it.kind in PINNABLE_WORKSPACES }.forEach { add("workspace:${it.id}") }
+                attached.filter { mount ->
+                    if (ExternalMountPaths.isLibraryScope(mount.sessionId)) ExternalMountPaths.isAttachableLibrarySource(mount.sourceType)
+                    else mount.sessionId in sessionIds && mount.sourceType in SESSION_MOUNT_SOURCES &&
+                        mount.alias != ExternalMountPaths.SKILLS_ALIAS
+                }.forEach { add("external:${it.id}") }
+            }
         }.distinctUntilChanged()
 
     private data class LibrarySnapshot(
@@ -115,11 +147,11 @@ internal class DefaultFileLocationsSource(
         val agentWorkspaceIds: List<String> = emptyList(),
     )
 
-    private suspend fun libraryLocations(snapshot: LibrarySnapshot, git: Boolean, useCached: Boolean = true): List<FileLocation> {
+    private suspend fun libraryLocations(snapshot: LibrarySnapshot, git: Boolean): List<FileLocation> {
         val (rows, registered, linux, attached, agentWsIds) = snapshot
         return withContext(Dispatchers.IO) {
             val visibleSessions = rows.filterNot(::isSystemSession)
-            val result = mutableListOf(libraryLocation(), sessionsLocation())
+            val result = mutableListOf(libraryLocation(), sessionsLocation(), skillsLocation())
             val worktreeIds = mutableSetOf<String>()
             val sessionByWorkspace = visibleSessions.filter { it.workspaceId != null && it.worktreeDirectory == null }.groupBy { it.workspaceId }
             val sessionRefsByWorkspace = rows.mapNotNull { it.workspaceId }.groupingBy { it }.eachCount()
@@ -132,7 +164,6 @@ internal class DefaultFileLocationsSource(
                     linux = linux,
                     directory = directory,
                     git = git,
-                    useCached = useCached,
                     referenceSessions = sessionRefsByWorkspace[workspace.id] ?: 0,
                     referenceAgents = agentRefsByWorkspace[workspace.id] ?: 0,
                 )
@@ -141,10 +172,10 @@ internal class DefaultFileLocationsSource(
                 val resolved = resolveSession(session.id)
                 val directory = resolved as? SessionWorkspace.Directory
                 if (directory?.kind == BranchWorktreeWorkspaceResolver.KIND && worktreeIds.add(directory.workspace.id)) {
-                    result += workspaceLocation(directory.workspace, session.id, linux, directory, git, useCached)
+                    result += workspaceLocation(directory.workspace, session.id, linux, directory, git)
                 }
             }
-            if (linux) result += linuxLocation()
+            if (linux) result += listOf(linuxLocation(), linuxLocation(root = true))
             val folders = attached.filter { ExternalMountPaths.isAttachableLibrarySource(it.sourceType) }
             val librarySources = folders.filter { ExternalMountPaths.isLibraryScope(it.sessionId) }.map { it.sourceType to it.sourceId }.toSet()
             result += folders.filter {
@@ -166,8 +197,8 @@ internal class DefaultFileLocationsSource(
             linuxReady, mounts(sessionId), gitRefresh) { inputs, linux, attached, _ ->
             Triple(inputs, linux, attached)
         }.onStart { invalidateGitStatus() }.transformLatest { (inputs, linux, attached) ->
-            emit(sessionLocations(sessionId, inputs, linux, attached, git = false))
-            emit(sessionLocations(sessionId, inputs, linux, attached, git = true))
+            emit(sessionLocations(inputs, linux, attached, git = false))
+            emit(sessionLocations(inputs, linux, attached, git = true))
         }.distinctUntilChanged()
 
     /** 会话行中影响其文件位置的字段；时间戳、消息计数等变化不重算位置。 */
@@ -188,55 +219,87 @@ internal class DefaultFileLocationsSource(
     }
 
     private suspend fun sessionLocations(
-        sessionId: String, inputs: SessionLocationInputs?, linux: Boolean, attached: List<ExternalMount>, git: Boolean,
+        inputs: SessionLocationInputs?, linux: Boolean, attached: List<ExternalMount>, git: Boolean,
     ): List<FileLocation> = withContext(Dispatchers.IO) {
         val session = inputs?.session?.takeUnless(::isSystemSession) ?: return@withContext emptyList()
         val current = when (val workspace = resolveSession(session.id)) {
-            SessionWorkspace.Private -> sessionLocation(session, linux, git)
-            is SessionWorkspace.Directory -> workspaceLocation(workspace.workspace, session.id, linux, workspace, git)
-            is SessionWorkspace.Unavailable -> null
-        }
-        listOfNotNull(current) + attached.filter {
-            it.sourceType in setOf(
-                "saf_tree",
-                "real_path",
-                ExternalMountPaths.SFTP_REMOTE_SOURCE,
-                com.promenar.infinity.data.storage.ExternalMountPaths.KNOWLEDGE_BASE_SOURCE,
-                com.promenar.infinity.data.storage.ExternalMountPaths.KNOWLEDGE_BASE_RW_SOURCE,
+            SessionWorkspace.Private -> listOf(sessionLocation(session, linux, git))
+            is SessionWorkspace.Directory -> listOf(
+                workspaceLocation(workspace.workspace, session.id, linux, workspace, git),
+                sessionLocation(session, linux, git, secondary = true),
             )
-        }.distinctBy { it.id }.map(::externalLocation)
+            is SessionWorkspace.Unavailable -> listOf(sessionLocation(session, linux, git, secondary = true))
+        }
+        current + attached.filter { it.sourceType in SESSION_MOUNT_SOURCES }.distinctBy { it.id }.map(::externalLocation)
     }
 
     override fun observeLinuxHome(): Flow<FileLocation?> = linuxReady.map { if (it) linuxLocation() else null }
 
-    internal fun libraryLocation() = FileLocation("kb", FileLocationKind.KNOWLEDGE_BASE, titles.library, WRITABLE)
-    internal fun sessionsLocation() = FileLocation("sessions", FileLocationKind.SESSION_WORKSPACE, titles.sessions, READ_ONLY)
-    internal suspend fun sessionLocation(session: SessionEntity, linux: Boolean, git: Boolean = true): FileLocation {
+    internal fun libraryLocation() = FileLocation(
+        "kb", FileLocationKind.KNOWLEDGE_BASE, titles.library, WRITABLE.copy(supportsArchiveToKnowledge = false),
+        rootUri = resourceUri(ResourceScheme.KNOWLEDGE, "global"), traits = KNOWLEDGE_TRAITS,
+    )
+
+    internal fun sessionsLocation() = FileLocation(
+        "sessions", FileLocationKind.SESSION_WORKSPACE, titles.sessions, READ_ONLY,
+        rootUri = resourceUri(ResourceScheme.SESSION, "catalog"),
+        traits = ResourceTraits(ResourceBackupDomain.SESSIONS, AiIndexPolicy.NONE, ResourceLifetime.INDEPENDENT, PosixMapping.LOGICAL_ONLY),
+    )
+
+    private fun skillsLocation(): FileLocation {
+        val path = userSkillsPath()
+        return FileLocation(
+            "skills:user", FileLocationKind.USER_SKILLS, titles.skills,
+            READ_ONLY.copy(supportsArchiveToKnowledge = true),
+            storageKind = FileLocationStorageKind.USER_SKILLS, displayPath = path,
+            rootUri = resourceUri(ResourceScheme.SKILLS, "user"),
+            traits = ResourceTraits(ResourceBackupDomain.CORE, AiIndexPolicy.NONE, ResourceLifetime.INDEPENDENT, PosixMapping.HOST_AND_LINUX_BIND),
+            builtinExecutionPath = path, linuxExecutionPath = LinuxSessionPaths.SKILLS_ROOT,
+        )
+    }
+
+    internal suspend fun sessionLocation(
+        session: SessionEntity,
+        linux: Boolean,
+        git: Boolean = true,
+        secondary: Boolean = session.workspaceId != null || session.worktreeDirectory != null,
+    ): FileLocation {
         val key = "session:${session.id}"
-        val summary = if (!git) {
+        val directory = resolveSessionDirectory(session.id)
+        val summary = if (secondary) {
+            // 现有会话 Git 入口固定解析主工作区。
+            null
+        } else if (!git) {
             knownGitSummary[key] ?: (cachedGitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value
                 ?.let(LocationGitSummary::fromStatus)
         } else {
             val cached = (cachedGitStatus(session.id) as? GitInspectResult.Success<GitStatus>)?.value
-            val directory = resolveSessionDirectory(session.id)
             resolveLocationGitSummary(directory, cached)
                 .also { if (it == null) knownGitSummary.remove(key) else knownGitSummary[key] = it }
         }
         return FileLocation(
             "session:${session.id}", FileLocationKind.SESSION_WORKSPACE, session.title,
-            WRITABLE.copy(git = summary != null, terminal = linux && session.workspaceId == null && session.worktreeDirectory == null),
+            WRITABLE.copy(git = summary != null, terminal = linux && !secondary),
             sessionId = session.id, gitBranch = summary?.branch,
             gitChangeCount = summary?.changeCount,
             gitDetached = summary?.detached == true, gitHeadShortSha = summary?.headShortSha,
+            rootUri = resourceUri(ResourceScheme.SESSION, session.id), traits = SESSION_TRAITS,
+            builtinExecutionPath = directory?.absolutePath,
+            linuxExecutionPath = if (secondary) LinuxSessionPaths.PRIVATE_ROOT else LinuxSessionPaths.WORKSPACE_ROOT,
+            isSecondarySessionPrivate = secondary,
         )
     }
-    internal fun linuxLocation() = FileLocation(
-        id = "linux:home",
+
+    internal fun linuxLocation(root: Boolean = false) = FileLocation(
+        id = if (root) "linux:root" else "linux:home",
         kind = FileLocationKind.LINUX_HOME,
-        title = titles.linux,
-        capabilities = FileLocationCapabilities(writable = true, deletable = true, archive = true, terminal = true),
+        title = if (root) titles.linuxRoot else titles.linux,
+        capabilities = if (root) READ_ONLY.copy(supportsRootToggle = true, supportsArchiveToKnowledge = true)
+            else WRITABLE.copy(terminal = true, supportsRootToggle = true, supportsStartSession = true),
         storageKind = FileLocationStorageKind.LINUX_HOME,
-        displayPath = linuxHomePath(),
+        displayPath = if (root) "/" else linuxHomePath(),
+        rootUri = linuxResourceUri(if (root) "/" else "/root"), traits = LINUX_TRAITS,
+        linuxExecutionPath = if (root) "/" else "/root",
     )
 
     private suspend fun workspaceLocation(
@@ -245,7 +308,6 @@ internal class DefaultFileLocationsSource(
         linux: Boolean,
         directory: SessionWorkspace.Directory?,
         git: Boolean = true,
-        useCached: Boolean = true,
         referenceSessions: Int = 0,
         referenceAgents: Int = 0,
     ): FileLocation {
@@ -254,7 +316,7 @@ internal class DefaultFileLocationsSource(
         val summary = when {
             directory == null -> null
             // 快速通道沿用上次读到的 Git 摘要，会话列表刷新时分支名不会闪烁消失。
-            !git -> knownGitSummary[key] ?: if (!useCached) null else
+            !git -> knownGitSummary[key] ?:
                 ((if (sessionId != null) cachedGitStatus(sessionId) else cachedWorkspaceGitStatus(directory))
                     as? GitInspectResult.Success<GitStatus>)?.value?.let(LocationGitSummary::fromStatus)
             else -> {
@@ -282,12 +344,27 @@ internal class DefaultFileLocationsSource(
             WorkspaceEntity.KIND_SHARED -> workspace.location
             else -> null
         }
+        val linuxWorkspace = workspace.kind == WorkspaceEntity.KIND_LINUX_HOME
+        val linuxDirectory = when {
+            isBranch -> workspace.location
+            linuxWorkspace -> LinuxWorkspaceLocation.parse(workspace.location)?.directory
+            else -> LinuxSessionPaths.WORKSPACE_ROOT
+        }
+        val resource = if (linuxWorkspace && linuxDirectory == null) linuxResourceUri() else workspace.resourceUri()
+        val traits = if (linuxWorkspace) LINUX_TRAITS else ResourceTraits(
+            ResourceBackupDomain.WORKSPACE_FILES.takeIf { workspace.kind == WorkspaceEntity.KIND_PROJECT },
+            AiIndexPolicy.NONE,
+            if (isBranch) ResourceLifetime.SESSION_OWNED else ResourceLifetime.INDEPENDENT,
+            PosixMapping.HOST_AND_LINUX_BIND,
+        )
         return FileLocation(
             id = "workspace:${workspace.id}",
             kind = if (isBranch) FileLocationKind.BRANCH_WORKTREE else FileLocationKind.PROJECT,
             title = workspace.displayName,
             capabilities = FileLocationCapabilities(writable = available, deletable = available, archive = available,
-                git = summary != null, terminal = available && linux && sessionId != null),
+                git = summary != null, terminal = available && linux && sessionId != null,
+                editable = available, supportsStartSession = available && !isBranch,
+                supportsArchiveToKnowledge = available),
             gitBranch = summary?.branch,
             gitChangeCount = summary?.changeCount,
             gitDetached = summary?.detached == true,
@@ -298,6 +375,10 @@ internal class DefaultFileLocationsSource(
             displayPath = displayPath,
             referenceSessions = referenceSessions,
             referenceAgents = referenceAgents,
+            rootUri = resource,
+            traits = traits,
+            builtinExecutionPath = displayPath.takeIf { available && !isBranch && !linuxWorkspace },
+            linuxExecutionPath = linuxDirectory.takeIf { available },
         )
     }
 
@@ -334,11 +415,20 @@ internal class DefaultFileLocationsSource(
             mount.sourceType == "real_path" -> compactSharedDisplayPath(mount.sourceId)
             else -> null
         }
+        val realPath = if (lost) null else mount.realExecutionPath()
+        val knowledge = mount.isKnowledgeBaseSource
+        val library = ExternalMountPaths.isLibraryScope(mount.sessionId)
+        val mapping = if (mount.sourceType == "real_path" && mount.commandAccessible) PosixMapping.HOST_AND_LINUX_BIND
+            else PosixMapping.LEGACY_LOGICAL_ROUTE
         return FileLocation(
             id = "external:${mount.id}",
-            kind = FileLocationKind.EXTERNAL_FOLDER,
+            kind = if (remote) FileLocationKind.SFTP_REMOTE else FileLocationKind.EXTERNAL_FOLDER,
             title = mount.alias,
-            capabilities = FileLocationCapabilities(writable = writable, deletable = writable, archive = writable, terminal = false),
+            capabilities = FileLocationCapabilities(
+                writable = writable, deletable = writable, archive = writable, editable = writable,
+                supportsAttachToSession = !lost && !knowledge && library,
+                supportsArchiveToKnowledge = !lost && !knowledge,
+            ),
             accessLost = lost,
             storageKind = if (remote) FileLocationStorageKind.SFTP_REMOTE else FileLocationStorageKind.EXTERNAL_MOUNT,
             mountId = mount.id,
@@ -348,24 +438,42 @@ internal class DefaultFileLocationsSource(
             remoteRootPath = spec?.rootPath,
             remoteReadOnly = remote && mount.readOnly,
             remoteOnline = if (remote && (lost || mount.unavailableReason != null)) false else null,
+            rootUri = mount.resourceUri(),
+            traits = if (knowledge) KNOWLEDGE_TRAITS.copy(posixMapping = mapping) else
+                ResourceTraits(null, AiIndexPolicy.NONE, ResourceLifetime.INDEPENDENT, mapping),
+            builtinExecutionPath = realPath,
+            linuxExecutionPath = realPath?.takeUnless { library }?.let { ExternalMountPaths.virtualPath(mount, "/") },
         )
     }
 
     companion object {
-        private val WRITABLE = FileLocationCapabilities(writable = true, deletable = true, archive = true)
+        private val PINNABLE_WORKSPACES = setOf(
+            WorkspaceEntity.KIND_PROJECT, WorkspaceEntity.KIND_SHARED, WorkspaceEntity.KIND_LINUX_HOME, "branch_shared",
+        )
+        private val SESSION_MOUNT_SOURCES = setOf(
+            "saf_tree", "real_path", ExternalMountPaths.SFTP_REMOTE_SOURCE,
+            ExternalMountPaths.KNOWLEDGE_BASE_SOURCE, ExternalMountPaths.KNOWLEDGE_BASE_RW_SOURCE,
+        )
+        private val WRITABLE = FileLocationCapabilities(
+            writable = true, deletable = true, archive = true, editable = true, supportsArchiveToKnowledge = true,
+        )
         private val READ_ONLY = FileLocationCapabilities(writable = false, deletable = false, archive = false)
+        private val KNOWLEDGE_TRAITS = ResourceTraits(
+            ResourceBackupDomain.KNOWLEDGE, AiIndexPolicy.KNOWLEDGE_MANAGED, ResourceLifetime.INDEPENDENT, PosixMapping.LOGICAL_ONLY,
+        )
+        private val SESSION_TRAITS = ResourceTraits(
+            ResourceBackupDomain.WORKSPACE_FILES, AiIndexPolicy.SESSION_SCOPED, ResourceLifetime.SESSION_OWNED, PosixMapping.HOST_AND_LINUX_BIND,
+        )
+        private val LINUX_TRAITS = ResourceTraits(
+            null, AiIndexPolicy.NONE, ResourceLifetime.ENVIRONMENT_OWNED, PosixMapping.LINUX_ENVIRONMENT,
+        )
     }
 }
 
 internal fun isSystemSession(session: SessionEntity) = session.agentId == "__system__"
 
-/**
- * “会话工作区”汇总根列出的会话：普通会话、有私有工作区、未绑定项目或分支工作区。
- * 绑定项目或分支的会话，其文件在对应的项目位置里；固定文件夹的有效性校验用同一规则，改绑后旧置顶随之失效。
- */
-internal fun isPrivateSessionFolder(session: SessionEntity) =
-    !isSystemSession(session) && !session.workspaceRootUuid.isNullOrBlank() &&
-        session.workspaceId == null && session.worktreeDirectory == null
+internal fun hasPrivateSessionRoot(session: SessionEntity) =
+    !isSystemSession(session) && !session.workspaceRootUuid.isNullOrBlank()
 
 /** 汇总名称按稳定会话 id 排序去重，路径片段始终可通过后端校验。 */
 internal fun sessionFolderNames(rows: List<SessionEntity>): Map<String, String> {

@@ -95,7 +95,7 @@ internal fun categorizeLibraryLocations(locations: List<FileLocation>): Categori
             -> workspaces += location
             FileLocationStorageKind.RETAINED_SESSION -> retained += location
             FileLocationStorageKind.LINUX_HOME -> linux += location
-            FileLocationStorageKind.EXTERNAL_MOUNT -> localMounts += location
+            FileLocationStorageKind.EXTERNAL_MOUNT, FileLocationStorageKind.USER_SKILLS -> localMounts += location
             FileLocationStorageKind.SFTP_REMOTE -> remoteSftp += location
         }
     }

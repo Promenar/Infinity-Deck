@@ -10,6 +10,8 @@ import java.util.Locale
 internal sealed interface LocationKey {
     data object Library : LocationKey
     data object Sessions : LocationKey
+    data object LinuxRoot : LocationKey
+    data object UserSkills : LocationKey
     data object LinuxHome : LocationKey
     data class Session(val id: String) : LocationKey
     data class Workspace(val id: String) : LocationKey
@@ -20,6 +22,8 @@ internal fun parseLocationId(id: String): LocationKey? = when {
     id == "kb" -> LocationKey.Library
     id == "sessions" -> LocationKey.Sessions
     id == "linux:home" -> LocationKey.LinuxHome
+    id == "linux:root" -> LocationKey.LinuxRoot
+    id == "skills:user" -> LocationKey.UserSkills
     id.startsWith("session:") && id.length > 8 -> LocationKey.Session(id.substring(8))
     id.startsWith("workspace:") && id.length > 10 -> LocationKey.Workspace(id.substring(10))
     id.startsWith("external:") && id.length > 9 -> LocationKey.External(id.substring(9))

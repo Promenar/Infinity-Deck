@@ -160,7 +160,7 @@ class AgentReachModelsTest {
         ).inOrder()
         assertThat(reachPaths(SessionRunMode.BUILTIN, repo, mounts).map { it.kind to it.path }).containsExactly(
             ReachPathKind.WORKSPACE to "/storage/emulated/0/repo",
-            ReachPathKind.SESSION to "files/workspaces",
+            ReachPathKind.SESSION to "files/session_workspaces",
             ReachPathKind.MOUNT to "/mnt/photos",
             ReachPathKind.SKILLS to "\$INFINITY_SKILLS",
         ).inOrder()

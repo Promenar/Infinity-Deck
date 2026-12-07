@@ -39,6 +39,8 @@ class RealPathExternalFolderBackend internal constructor(
     private val forbiddenRoots: Set<Path>,
     private val permissionCheck: () -> Boolean,
     private val fileSystem: RealPathFileSystem,
+    private val migrateTemporariesOnAccess: Boolean = true,
+    private val forbiddenName: (String) -> Boolean = { false },
 ) : ExternalFolderBackend {
     constructor(root: File) : this(root, emptySet(), { true }, AndroidRealPathFileSystem)
 
@@ -860,7 +862,7 @@ class RealPathExternalFolderBackend internal constructor(
                 directory = openDirectorySegment(directory, component.toString()).also { opened.add(it) }
             }
             rootResolved = true
-            migrateLegacyTemporaries(directory, directory, "/")
+            if (migrateTemporariesOnAccess) migrateLegacyTemporaries(directory, directory, "/")
             return action(directory)
         } catch (exception: ExternalFolderException) {
             if (!rootResolved && exception.code in setOf("NOT_FOUND", "NOT_DIRECTORY")) {
@@ -901,7 +903,7 @@ class RealPathExternalFolderBackend internal constructor(
                 directory = openDirectorySegment(directory, name).also { opened.add(it) }
                 checkTarget()
             }
-            if (path != "/") migrateLegacyTemporaries(root, directory, path)
+            if (migrateTemporariesOnAccess && path != "/") migrateLegacyTemporaries(root, directory, path)
             return action(directory)
         } finally { opened.asReversed().forEach { it.close() } }
     }
@@ -1003,11 +1005,20 @@ class RealPathExternalFolderBackend internal constructor(
         if (!state.isDirectory && !state.isRegularFile) fail("UNSUPPORTED", "仅支持普通文件和目录")
     }
     private fun logical(path: String): Path = if (path == "/") rootPath else rootPath.resolve(path.removePrefix("/"))
-    private fun ensureAllowed(path: String) { if (isForbidden(logical(path))) fail("INVALID_PATH", "路径位于允许目录之外") }
+    private fun ensureAllowed(path: String) {
+        if (isForbidden(logical(path)) || path.split('/').any(forbiddenName)) {
+            fail("INVALID_PATH", "路径位于允许目录之外或包含受保护条目")
+        }
+    }
     private fun isForbidden(path: Path): Boolean = forbiddenRoots.any { withinIgnoringCase(path, it) }
     private fun withinIgnoringCase(path: Path, parent: Path): Boolean = path.nameCount >= parent.nameCount && path.root == parent.root &&
         (0 until parent.nameCount).all { path.getName(it).toString().equals(parent.getName(it).toString(), ignoreCase = true) }
-    private fun visibleName(name: String): Boolean = try { ExternalFolderPaths.validateName(name); true } catch (_: ExternalFolderException) { false }
+    private fun visibleName(name: String): Boolean = try {
+        ExternalFolderPaths.validateName(name)
+        !forbiddenName(name)
+    } catch (_: ExternalFolderException) {
+        false
+    }
     private fun mutationPath(path: String): String = ExternalFolderPaths.normalize(path).also { if (it == "/") fail("INVALID_PATH", "不能修改挂载根目录") }
     private fun join(parent: String, name: String): String = if (parent == "/") "/$name" else "$parent/$name"
 

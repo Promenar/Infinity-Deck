@@ -15,7 +15,6 @@ import com.promenar.infinity.domain.files.PinnedFolderStore
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.recording.hasRecordingSessions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -61,8 +60,11 @@ class DefaultFileManagerServices(
                 cachedGitStatus = { app.gitStatusCache.cachedStatus(it) },
                 cachedWorkspaceGitStatus = { workspaceGit.cachedStatus(it) },
                 titles = LocationTitles(app.getString(R.string.file_manager_location_library),
-                    app.getString(R.string.file_manager_location_sessions), app.getString(R.string.file_manager_location_linux)),
+                    app.getString(R.string.file_manager_location_sessions), app.getString(R.string.file_manager_location_linux),
+                    app.getString(R.string.sheet_tool_user_skills)),
                 agentWorkspaceIds = app.database.agentDao().observeAll().map { agents -> agents.mapNotNull { it.defaultWorkspaceId } },
+                resolveSessionDirectory = app::sessionPrivateDirectoryForDisplay,
+                userSkillsPath = { app.userSkillsResourceRoot().path },
                 projectsRootPath = { runCatching { app.sessionWorkspaceResolver.projectsRoot.canonicalPath }.getOrDefault(app.sessionWorkspaceResolver.projectsRoot.path) },
             )
             val backends = FileManagerBackends(app)
@@ -74,12 +76,27 @@ class DefaultFileManagerServices(
                 onFilesDeleted = { ids ->
                     // 录音生成的资料文档与录音同 id；本机没有对应录音时不创建录音控制器。
                     if (hasRecordingSessions(app, ids)) app.recordings.deleteForDocuments(ids)
-                }, remotePreviewCache = remotePreviewCache, remoteHostIdentity = remoteHostIdentity)
-            val validLocations = combine(locations.observeLibraryLocationIds(), sessions) { ids, rows ->
-                ids + rows.filter(::isPrivateSessionFolder).map { "session:${it.id}" }
-            }
+                }, remotePreviewCache = remotePreviewCache, remoteHostIdentity = remoteHostIdentity,
+                hasPrivateFiles = { session ->
+                    val rootId = requireNotNull(session.workspaceRootUuid) { "会话私有根未登记" }
+                    try {
+                        (app.workspaceRepository as com.promenar.infinity.data.repository.WorkspaceRepository)
+                            .privateDiskChildren(rootId, "/").isNotEmpty()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: java.io.IOException) {
+                        false
+                    } catch (_: com.promenar.infinity.domain.storage.ExternalFolderException) {
+                        false
+                    } catch (_: com.promenar.infinity.data.repository.WorkspaceLifecycleException) {
+                        false
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                })
             val pins = DefaultPinnedFolderStore(
-                PreferencesPinPersistence(app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)), validLocations,
+                PreferencesPinPersistence(app.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)),
+                locations.observePinnableLocationIds(),
             )
             return DefaultFileManagerServices(locations, operations, pins)
         }

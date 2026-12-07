@@ -27,6 +27,8 @@ enum class FileLocationKind {
 
     /** 分支 worktree 工作区。 */
     BRANCH_WORKTREE,
+    USER_SKILLS,
+    SFTP_REMOTE,
 }
 
 /** 位置的存储来源细分；用于资料页四分组归类、详情来源说明与删除语义区分。 */
@@ -54,6 +56,7 @@ enum class FileLocationStorageKind {
 
     /** 本机 Alpine Linux 主目录。 */
     LINUX_HOME,
+    USER_SKILLS,
 }
 
 internal fun defaultStorageKind(kind: FileLocationKind): FileLocationStorageKind = when (kind) {
@@ -62,6 +65,8 @@ internal fun defaultStorageKind(kind: FileLocationKind): FileLocationStorageKind
     FileLocationKind.LINUX_HOME -> FileLocationStorageKind.LINUX_HOME
     FileLocationKind.EXTERNAL_FOLDER -> FileLocationStorageKind.EXTERNAL_MOUNT
     FileLocationKind.BRANCH_WORKTREE -> FileLocationStorageKind.BRANCH_WORKTREE
+    FileLocationKind.USER_SKILLS -> FileLocationStorageKind.USER_SKILLS
+    FileLocationKind.SFTP_REMOTE -> FileLocationStorageKind.SFTP_REMOTE
 }
 
 /** 位置支持的操作；界面据此隐藏不可用的菜单项。 */
@@ -71,6 +76,11 @@ data class FileLocationCapabilities(
     val archive: Boolean,
     val git: Boolean = false,
     val terminal: Boolean = false,
+    val editable: Boolean = false,
+    val supportsRootToggle: Boolean = false,
+    val supportsStartSession: Boolean = false,
+    val supportsAttachToSession: Boolean = false,
+    val supportsArchiveToKnowledge: Boolean = false,
 )
 
 data class FileLocation(
@@ -109,6 +119,12 @@ data class FileLocation(
     val remoteRootPath: String? = null,
     val remoteReadOnly: Boolean = false,
     val remoteOnline: Boolean? = null,
+    val rootUri: ResourceUri? = null,
+    val traits: ResourceTraits? = null,
+    val builtinExecutionPath: String? = null,
+    val linuxExecutionPath: String? = null,
+    /** 当前会话选择了其它主工作区时，标记单独暴露的私有空间。 */
+    val isSecondarySessionPrivate: Boolean = false,
 )
 
 /** 拼接当前位置的完整物理路径；SAF content URI 保持原串或补相对段说明。 */

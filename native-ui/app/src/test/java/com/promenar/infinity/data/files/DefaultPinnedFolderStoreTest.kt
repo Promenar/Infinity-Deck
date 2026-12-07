@@ -24,6 +24,23 @@ class DefaultPinnedFolderStoreTest {
         assertEquals(6, persistence.read().size)
     }
 
+    @Test fun `技能和双 Linux 根可以同时固定并清除失效位置`() = runBlocking {
+        val locations = MutableStateFlow(setOf("skills:user", "linux:home", "linux:root"))
+        val persistence = FakePins()
+        val store = DefaultPinnedFolderStore(persistence, locations)
+        val home = FileRef("linux:home", "/")
+        val root = FileRef("linux:root", "/")
+        val skills = FileRef("skills:user", "/")
+        listOf(skills, home, root).forEach { assertTrue(store.pin(it)) }
+        assertFalse(store.pin(FileRef("linux:home", "//")))
+        assertEquals(listOf(skills, home, root), store.observePins().first())
+
+        locations.value = setOf("skills:user", "linux:root")
+        assertEquals(listOf(skills, root), store.observePins().first())
+        store.unpinLocation("linux:home")
+        assertEquals(listOf(skills, root), persistence.read())
+    }
+
     private class FakePins : PinPersistence {
         private val value = MutableStateFlow<List<FileRef>>(emptyList())
         override fun observe() = value

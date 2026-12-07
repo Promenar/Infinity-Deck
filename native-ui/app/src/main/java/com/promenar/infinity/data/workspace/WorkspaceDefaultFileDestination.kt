@@ -65,6 +65,7 @@ object BuiltinWorkspaceFilePathPresenter : WorkspaceFilePathPresenter {
 
 /** `/session` 独立于主工作区和用户挂载，UUID 前缀防止私有条目被当作主工作区旧 UUID。 */
 object SessionPrivateWorkspacePaths {
+    const val DIRECTORY_NAME = "session_workspaces"
     const val ROOT = "/session"
     private const val UUID_PREFIX = "session:"
     fun relative(path: String): String? {

@@ -147,6 +147,7 @@ internal fun FileLocation.navIcon(): ImageVector = when (storageKind) {
     FileLocationStorageKind.SFTP_REMOTE -> if (accessLost || remoteOnline == false) Icons.Rounded.CloudOff else Icons.Rounded.Cloud
     FileLocationStorageKind.BRANCH_WORKTREE -> Icons.Rounded.AccountTree
     FileLocationStorageKind.LINUX_HOME -> Icons.Rounded.Terminal
+    FileLocationStorageKind.USER_SKILLS -> Icons.Rounded.LocalLibrary
     FileLocationStorageKind.APP_PROJECT, FileLocationStorageKind.RETAINED_SESSION -> Icons.Rounded.Work
     FileLocationStorageKind.BUILTIN -> when (kind) {
         FileLocationKind.KNOWLEDGE_BASE -> Icons.Rounded.LocalLibrary
@@ -199,7 +200,7 @@ private fun FileLocation.navSubtitle(accessLostText: String, retainedSessionCoun
             }
             else -> null
         }
-        FileLocationStorageKind.LINUX_HOME -> null
+        FileLocationStorageKind.LINUX_HOME, FileLocationStorageKind.USER_SKILLS -> null
         FileLocationStorageKind.RETAINED_SESSION -> listOfNotNull(
             git ?: stringResource(R.string.library_location_retained_session),
             storageName,

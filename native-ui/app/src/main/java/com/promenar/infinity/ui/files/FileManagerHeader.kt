@@ -357,6 +357,7 @@ internal fun plainFolderSubtitleRes(location: FileLocation): Int = when (locatio
     FileLocationStorageKind.RETAINED_SESSION -> R.string.fm_source_retained_workspace
     FileLocationStorageKind.BRANCH_WORKTREE -> R.string.fm_source_worktree
     FileLocationStorageKind.LINUX_HOME -> R.string.fm_source_linux_home
+    FileLocationStorageKind.USER_SKILLS -> R.string.sheet_tool_user_skills
     FileLocationStorageKind.BUILTIN -> when (location.kind) {
         FileLocationKind.KNOWLEDGE_BASE -> R.string.fm_source_storage
         else -> R.string.fm_source_local_workspace

@@ -318,6 +318,7 @@ internal fun locationOriginText(location: FileLocation): String = when (location
     FileLocationStorageKind.EXTERNAL_MOUNT -> stringResource(R.string.fm_info_origin_external_mount)
     FileLocationStorageKind.SFTP_REMOTE -> stringResource(R.string.fm_info_origin_sftp_remote)
     FileLocationStorageKind.LINUX_HOME -> stringResource(R.string.fm_info_origin_linux_home)
+    FileLocationStorageKind.USER_SKILLS -> stringResource(R.string.sheet_tool_user_skills)
 }
 
 @Composable
