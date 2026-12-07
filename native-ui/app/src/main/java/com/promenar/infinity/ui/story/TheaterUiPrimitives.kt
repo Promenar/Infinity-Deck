@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +63,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.ModelSelectionFollowDefaultRow
@@ -524,9 +527,21 @@ internal fun TheaterPickerOptionRow(
         selected -> scheme.primary
         else -> scheme.onSurface
     }
+    val typography = MaterialTheme.typography
+    // 有无副标统一对齐到 56dp（大字号按双行行高同步），尾部预留 20dp 固定勾位。
+    val minRowHeight = with(LocalDensity.current) {
+        maxOf(
+            56.dp,
+            16.dp +
+                typography.bodyMedium.lineHeight.toDp() +
+                2.dp +
+                typography.labelSmall.lineHeight.toDp(),
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = minRowHeight)
             .then(
                 when {
                     destructive -> Modifier.background(scheme.error.copy(alpha = 0.06f))
@@ -535,7 +550,7 @@ internal fun TheaterPickerOptionRow(
                 },
             )
             .clickable(role = if (selected) Role.RadioButton else Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -551,31 +566,37 @@ internal fun TheaterPickerOptionRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected || destructive) FontWeight.SemiBold else FontWeight.Medium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank()) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected || destructive) FontWeight.SemiBold else FontWeight.Medium,
+                    color = contentColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                 )
             }
+            if (!subtitle.isNullOrBlank()) {
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
         }
-        if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
+        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

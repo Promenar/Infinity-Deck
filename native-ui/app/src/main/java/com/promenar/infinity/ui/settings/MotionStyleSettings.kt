@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,6 +66,7 @@ import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPopoverSpec
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityValueRow
@@ -293,23 +295,34 @@ private fun <T : Enum<T>> OptionalMotionStylePicker(
                         .testTag("${tag}_follow_agent"),
                 ) {
                     Row(
-                        Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.motion_theater_follow_agent),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.motion_theater_follow_agent_desc,
-                                    stringResource(label(inherited).name),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(R.string.motion_theater_follow_agent),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.motion_theater_follow_agent_desc,
+                                        stringResource(label(inherited).name),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                         RadioButton(selected = followSelected, onClick = null)
                     }
@@ -335,11 +348,33 @@ private fun <T : Enum<T>> OptionalMotionStylePicker(
                     ) {
                         Column {
                             preview(option)
-                            Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(stringResource(text.name), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            stringResource(text.name),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                     text.description?.let {
-                                        Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                stringResource(it),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
                                     }
                                 }
                                 RadioButton(selected = isSelected, onClick = null)
@@ -408,11 +443,33 @@ private fun <T : Enum<T>> MotionStylePicker(
                 ) {
                     Column {
                         preview(option)
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(text.name), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        stringResource(text.name),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                                 text.description?.let {
-                                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            stringResource(it),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                             RadioButton(selected = isSelected, onClick = null)
@@ -469,7 +526,6 @@ private fun GlassInfiltrationOption(
         checked = frosted && motion.glassLightInfiltration,
         enabled = frosted,
         onCheckedChange = onChange,
-        descriptionMaxLines = 2,
         modifier = Modifier.testTag("theme_motion_glass_infiltration"),
     )
 }

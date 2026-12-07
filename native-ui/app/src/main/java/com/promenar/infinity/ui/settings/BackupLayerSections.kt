@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupDegradedReference
@@ -37,6 +40,8 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySheetHeight
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.SettingsToggle
 import androidx.compose.animation.animateContentSize
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -76,9 +81,9 @@ internal fun backupLayerSummary(state: BackupUiState): String {
     return selectedEstimateBytes(state)?.let { stringResource(R.string.backup_layer_summary, names, formatBackupBytes(it)) } ?: names
 }
 
-/** 层的副标题：内容说明一行，下一行合并预计大小与“始终包含”元信息，避免单行膨胀。 */
+/** 层的单行分段副标题：先展示预计大小与“始终包含”元信息，再展示内容说明，确保首屏可见体量并保持严格单行等高。 */
 @Composable
-private fun layerDescription(state: BackupUiState, layer: BackupLayer, description: String): String {
+private fun layerDescriptionSegments(state: BackupUiState, layer: BackupLayer, description: String): List<String> {
     val size = when {
         layer == BackupLayer.SECRETS -> null
         state.estimating -> stringResource(R.string.backup_layer_estimating)
@@ -86,8 +91,7 @@ private fun layerDescription(state: BackupUiState, layer: BackupLayer, descripti
         else -> state.layerEstimates[layer]?.let { stringResource(R.string.backup_layer_size, formatBackupBytes(it.sizeBytes)) }
     }
     val always = if (layer == BackupLayer.CORE) stringResource(R.string.backup_layer_always) else null
-    val meta = listOfNotNull(size, always).takeIf { it.isNotEmpty() }?.joinToString(" · ") // wrap-check: allow 备份层大小与始终包含短元信息
-    return listOfNotNull(description, meta).joinToString("\n")
+    return listOfNotNull(size, always, description)
 }
 
 /** “备份内容”卡片展开后的分层开关。核心层常开不可关；密钥开启时加密锁定为开。 */
@@ -104,47 +108,59 @@ internal fun ColumnScope.BackupLayerToggles(
         BackupLayer.SESSIONS to R.string.backup_layer_sessions_desc,
         BackupLayer.WORKSPACE_FILES to R.string.backup_layer_files_desc,
     )
-    Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
-    rows.forEach { (layer, description) ->
-        val tag = Modifier.testTag("backup_layer_${layer.name.lowercase()}")
-        if (layer == BackupLayer.CORE) {
-            // 核心层不可取消：用锁形图标代替灰显开关，灰显开关在深色下像是关闭状态。
-            InfinitySettingsRowLayout(
-                title = backupLayerName(layer),
-                subtitle = layerDescription(state, layer, stringResource(description)),
-                subtitleMaxLines = 6,
-                modifier = tag,
-            ) {
-                Icon(Icons.Rounded.Lock, contentDescription = stringResource(R.string.backup_layer_always),
-                    tint = MaterialTheme.colorScheme.primary)
+    val haptics = LocalInfinityHaptics.current
+    // 统一锁定 64dp 等高单行，避免“加密备份包”在未勾选密钥时无副标题导致行高塌陷。
+    ProvideUniformRowHeight(twoLine = true) {
+        Column(Modifier.animateContentSize(InfinityMotion.contentSizeSpec())) {
+            rows.forEach { (layer, description) ->
+                val tag = Modifier.testTag("backup_layer_${layer.name.lowercase()}")
+                val segments = layerDescriptionSegments(state, layer, stringResource(description))
+                if (layer == BackupLayer.CORE) {
+                    // 核心层不可取消：用锁形图标代替灰显开关，灰显开关在深色下像是关闭状态。
+                    InfinitySettingsRowLayout(
+                        title = backupLayerName(layer),
+                        subtitleSegments = segments,
+                        subtitleMaxLines = 1,
+                        modifier = tag,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = stringResource(R.string.backup_layer_always),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    val checked = layer in state.selectedLayers
+                    InfinitySettingsRowLayout(
+                        title = backupLayerName(layer),
+                        subtitleSegments = segments,
+                        subtitleMaxLines = 1,
+                        modifier = tag.toggleable(value = checked, role = Role.Switch) {
+                            haptics.toggle(it)
+                            onLayerChange(layer, it)
+                        },
+                    ) {
+                        Switch(checked = checked, onCheckedChange = null)
+                    }
+                }
             }
-        } else {
-            SettingsToggle(
-                title = backupLayerName(layer),
-                description = layerDescription(state, layer, stringResource(description)),
-                checked = layer in state.selectedLayers,
-                onCheckedChange = { onLayerChange(layer, it) },
-                descriptionMaxLines = 6,
-                modifier = tag,
-            )
         }
+        SettingsToggle(
+            title = stringResource(R.string.backup_content_keys),
+            description = stringResource(R.string.backup_layer_keys_desc),
+            checked = state.keysChecked,
+            onCheckedChange = onIncludeKeysChange,
+            descriptionMaxLines = 1,
+        )
+        SettingsToggle(
+            title = stringResource(R.string.backup_encrypt_package),
+            description = if (state.keysChecked) stringResource(R.string.backup_encrypt_required) else null,
+            checked = state.encryptBackup || state.keysChecked,
+            onCheckedChange = onEncryptBackupChange,
+            enabled = !state.keysChecked,
+            descriptionMaxLines = 1,
+        )
     }
-    }
-    SettingsToggle(
-        title = stringResource(R.string.backup_content_keys),
-        description = stringResource(R.string.backup_layer_keys_desc),
-        checked = state.keysChecked,
-        onCheckedChange = onIncludeKeysChange,
-        descriptionMaxLines = 4,
-    )
-    SettingsToggle(
-        title = stringResource(R.string.backup_encrypt_package),
-        description = if (state.keysChecked) stringResource(R.string.backup_encrypt_required) else null,
-        checked = state.encryptBackup || state.keysChecked,
-        onCheckedChange = onEncryptBackupChange,
-        enabled = !state.keysChecked,
-        descriptionMaxLines = 2,
-    )
 }
 
 /** 分区页脚：简短说明恢复范围（总大小已在收起行副标题展示）。 */

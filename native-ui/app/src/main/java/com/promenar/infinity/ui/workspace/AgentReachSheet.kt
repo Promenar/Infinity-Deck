@@ -273,7 +273,7 @@ private fun ReachPathChip(path: String) {
         shape = MaterialTheme.shapes.extraSmall,
     ) {
         InfinityScrollingLine(
-            alignEnd = path.contains('/'),
+            alignEnd = true,
             fadeWidth = 14.dp,
             modifier = Modifier
                 .semantics { contentDescription = path }
@@ -326,15 +326,30 @@ private fun ReachRow(
             }
             if (subtitleSegments != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
-                InfinityMetaLine(subtitleSegments, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        subtitleSegments,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             } else if (subtitle != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         if (path != null) {
             Spacer(Modifier.width(InfinitySpacing.Medium))
-            Box(Modifier.widthIn(max = 168.dp)) { ReachPathChip(path) }
+            Box(Modifier.widthIn(max = 136.dp)) { ReachPathChip(path) }
         }
         if (trailing != null) {
             Spacer(Modifier.width(InfinitySpacing.Small))
@@ -436,13 +451,16 @@ private fun RunnerSection(state: AgentReachState, mode: SessionRunMode, actions:
                 )
                 ReachBackendKind.SSH -> stringResource(R.string.agent_reach_backend_ssh_scope)
             }
-            // 可用时说明作用范围；缺 Python 时范围之后补一句状态；其它不可用状态只说状态。
-            val subtitleSegments = if (ready && backend.count != null) listOf(scope, backendStatusText(backend)) else null
+            // 可用时说明作用范围；缺 Python 或带计数时与状态合成单行分段元数据；其它不可用状态只说状态。
+            val subtitleSegments = when {
+                ready && backend.count != null -> listOf(scope, backendStatusText(backend))
+                backend.status == ReachBackendStatus.SHELL_ONLY || backend.status == ReachBackendStatus.JS_ONLY ->
+                    listOf(scope, backendStatusText(backend))
+                else -> null
+            }
             val subtitle = when {
                 subtitleSegments != null -> null
                 ready -> scope
-                backend.status == ReachBackendStatus.SHELL_ONLY || backend.status == ReachBackendStatus.JS_ONLY ->
-                    scope + "\n" + backendStatusText(backend)
                 else -> backendStatusText(backend)
             }
             // Linux 的安装、修复与开关都在环境页完成，行本身就是去处理的入口。

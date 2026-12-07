@@ -1065,7 +1065,7 @@ private fun probeFailureText(reason: ProviderConnectionProbeFailure): Int = when
 }
 
 /** 可搜索的提供商预设底部面板：按一键授权 / 中国提供商 / 海外提供商 / 自定义接口分组，紧跟免费/试用小徽章。 */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceSheet(
     groups: List<Pair<Int, List<ProviderPreset>>>,
@@ -1147,44 +1147,56 @@ private fun ServiceSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
                                     .selectable(selected = isSelected, role = Role.RadioButton) {
                                         onSelect(item)
                                         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
                                     }
-                                    .heightIn(min = 56.dp)
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag(OnboardingTags.SERVICE_PREFIX + "sheet_" + item.name),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ProviderPresetIcon(item, selected = isSelected, tileSize = 36.dp)
+                                Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    FlowRow(
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        itemVerticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        InfinityScrollingLine(modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
                                         item.badges.forEach { badge ->
                                             ProviderPresetBadgeChip(badge)
                                         }
                                     }
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
-                                if (isSelected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = scheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

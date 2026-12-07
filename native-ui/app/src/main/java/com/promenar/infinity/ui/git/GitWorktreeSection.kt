@@ -25,16 +25,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.branch.WorktreeEntry
-import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.theme.breakableIdentifier
 
 /**
  * Git 页的 worktree 区块：仓库只有主目录时不显示。每行是分支名（分离头指针时显示短提交）、目录与在用的会话；
@@ -98,29 +96,33 @@ internal fun WorktreeRow(entry: WorktreeEntry, current: Boolean, onClick: (() ->
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-            InfinityIdentifierText(
-                text = entry.branch ?: entry.head.take(7),
-                style = InfinityTypography.bodyMedium.copy(
-                    fontFamily = InfinityMonospace,
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            InfinityMetaLine(
-                segments = worktreeSubtitleSegments(entry),
-                style = InfinityTypography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = entry.branch ?: entry.head.take(7),
+                    style = InfinityTypography.bodyMedium.copy(
+                        fontFamily = InfinityMonospace,
+                        fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                InfinityMetaLine(
+                    segments = worktreeSubtitleSegments(entry),
+                    style = InfinityTypography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun worktreeSubtitleSegments(entry: WorktreeEntry): List<String> {
-    val place = if (entry.isMain) stringResource(R.string.git_worktree_main) else entry.path.breakableIdentifier()
+    val place = if (entry.isMain) stringResource(R.string.git_worktree_main) else entry.path
     val user = entry.sessionTitle?.let { stringResource(R.string.git_worktree_used_by, it) }
         ?: stringResource(R.string.git_worktree_unused)
     return listOf(place, user)

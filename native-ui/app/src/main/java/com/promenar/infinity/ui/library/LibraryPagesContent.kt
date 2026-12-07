@@ -13,6 +13,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -1640,15 +1641,17 @@ private fun LibraryViewModel.resolveAttention(attention: DocumentAttention, info
 @Composable
 private fun LibraryFragmentsContent(host: LibraryPageHost, padding: PaddingValues) {
     val groups by host.viewModel.fragmentGroups.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (groups.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_fragments_empty)) }
-        itemsIndexed(groups, key = { _, it -> it.sessionId }) { index, group ->
-            ProvideGroupedPress {
-                FragmentGroupRow(
-                    group,
-                    onOpen = { host.navigator.push(LibraryPageKeys.fragmentSession(group.sessionId)) },
-                    modifier = Modifier.animateItem().bettboxListGroupItem(index, groups.size),
-                )
+    ProvideUniformRowHeight(twoLine = groups.isNotEmpty()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            if (groups.isEmpty()) item(key = "empty") { LibraryEmptyText(stringResource(R.string.library_fragments_empty)) }
+            itemsIndexed(groups, key = { _, it -> it.sessionId }) { index, group ->
+                ProvideGroupedPress {
+                    FragmentGroupRow(
+                        group,
+                        onOpen = { host.navigator.push(LibraryPageKeys.fragmentSession(group.sessionId)) },
+                        modifier = Modifier.animateItem().bettboxListGroupItem(index, groups.size),
+                    )
+                }
             }
         }
     }
@@ -1667,8 +1670,8 @@ internal fun FragmentGroupRow(group: FragmentGroup, onOpen: () -> Unit, modifier
             pluralStringResource(R.plurals.library_fragment_count, group.fragmentCount, group.fragmentCount),
             DateUtils.getRelativeTimeSpanString(group.lastAt, now, DateUtils.MINUTE_IN_MILLIS).toString(),
         ),
-        // 大字号下元数据折到第二行，不截掉时间。
-        subtitleMaxLines = 2,
+        singleLineTitle = true,
+        subtitleMaxLines = 1,
         onClick = onOpen,
         showChevron = true,
         modifier = modifier,

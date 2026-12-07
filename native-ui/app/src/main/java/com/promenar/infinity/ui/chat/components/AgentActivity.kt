@@ -156,6 +156,8 @@ internal fun BackgroundJobsContent(
             item(key = "empty") { EmptyHint(Icons.Rounded.Terminal, stringResource(R.string.agent_jobs_empty)) }
         }
         if (groups.running.isNotEmpty()) {
+            val runningHasTitle = groups.running.any { !it.title.isNullOrBlank() }
+            val runningHasTransfer = groups.running.any { it.transfer != null }
             item(key = "running_label") {
                 JobGroupLabel(
                     text = stringResource(R.string.agent_jobs_group_running, groups.running.size),
@@ -171,6 +173,8 @@ internal fun BackgroundJobsContent(
                     onStop = { onStop(job.id) },
                     onOpenLog = job.logWorkspacePath?.let { path -> { onOpenLog(path) } },
                     liveOutput = { liveOutput(job) },
+                    listHasTitle = runningHasTitle,
+                    listHasTransfer = runningHasTransfer,
                     modifier = Modifier.padding(bottom = InfinitySpacing.Small),
                 )
             }
@@ -303,7 +307,13 @@ private fun RunningJobCard(
     onOpenLog: (() -> Unit)?,
     liveOutput: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    listHasTitle: Boolean = false,
+    listHasTransfer: Boolean = false,
 ) {
+    val headerMinHeight = runningJobHeaderMinHeight(
+        hasTitle = !job.title.isNullOrBlank() || listHasTitle,
+        hasTransfer = job.transfer != null || listHasTransfer,
+    )
     Surface(
         shape = JobGroupShape,
         color = chatCardContainerColor(),
@@ -314,14 +324,17 @@ private fun RunningJobCard(
         Column(
             Modifier
                 .clickable(role = Role.Button, onClick = onToggle)
-                .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = InfinitySpacing.Small, bottom = InfinitySpacing.Medium)
+                .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Small, top = InfinitySpacing.Small, bottom = InfinitySpacing.Small)
                 .testTag(UiTags.backgroundJob(job.id)),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.heightIn(min = headerMinHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 InfinityCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(InfinitySpacing.Medium))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    JobLabel(job, showCommand = true)
+                    JobLabel(job, showCommand = true, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         SmallTag(jobRunnerLabel(job), MaterialTheme.colorScheme.surfaceContainerHighest)
                         Text(
@@ -332,7 +345,7 @@ private fun RunningJobCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    job.transfer?.let { SftpTransferProgress(it, Modifier.padding(top = 2.dp)) }
+                    job.transfer?.let { SftpTransferProgress(it, Modifier.padding(top = 2.dp), metaMaxLines = 1) }
                 }
                 InfinityIconButton(
                     onClick = onStop,
@@ -365,7 +378,7 @@ private fun RunningJobCard(
     }
 }
 
-/** 已结束的任务：状态图标、命令与用时；非零退出码换成红色“退出 N”标签，展开后给出完整说明与查看日志。 */
+/** 已结束的任务：状态图标、单行命令与用时；非零退出码换成红色“退出 N”标签，同组收起态严格等高。 */
 @Composable
 private fun FinishedJobRow(
     job: BackgroundJob,
@@ -375,6 +388,7 @@ private fun FinishedJobRow(
     onOpenLog: (() -> Unit)?,
 ) {
     val failedExit = job.state == BackgroundJobState.EXITED && job.exitCode != null && job.exitCode != 0
+    val headerMinHeight = finishedJobHeaderMinHeight()
     Column(
         Modifier
             .fillMaxWidth()
@@ -382,10 +396,13 @@ private fun FinishedJobRow(
             .padding(start = InfinitySpacing.Medium, end = InfinitySpacing.Medium, top = 10.dp, bottom = 10.dp)
             .testTag(UiTags.backgroundJob(job.id)),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.heightIn(min = headerMinHeight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             JobStateIcon(job, Modifier.size(18.dp))
             Spacer(Modifier.width(InfinitySpacing.Medium))
-            JobLabel(job, Modifier.weight(1f))
+            JobLabel(job, Modifier.weight(1f), maxLines = 1)
             Spacer(Modifier.width(InfinitySpacing.Small))
             val transferFailure = job.transfer?.failure
             if (transferFailure != null) {
@@ -435,6 +452,29 @@ private fun FinishedJobRow(
             }
         }
     }
+}
+
+/** 运行中任务卡标题区最小高度：同组任一任务带短标题或传输进度条时，兄弟卡同步拉齐。 */
+@Composable
+private fun runningJobHeaderMinHeight(hasTitle: Boolean, hasTransfer: Boolean): Dp = with(LocalDensity.current) {
+    val labelHeight = InfinityTypography.bodyMedium.lineHeight.toDp() +
+        if (hasTitle) InfinityTypography.labelSmall.lineHeight.toDp() else 0.dp
+    val metaRowHeight = InfinityTypography.labelSmall.lineHeight.toDp() + 4.dp
+    var height = labelHeight + 4.dp + metaRowHeight
+    if (hasTransfer) {
+        height += 6.dp + 4.dp + InfinitySpacing.XSmall + InfinityTypography.labelSmall.lineHeight.toDp()
+    }
+    maxOf(height, InfinitySpacing.MinimumTouchTarget)
+}
+
+/** 已结束任务标题区最小高度（不含上下各 10dp 内边距）：收起态统一为 48dp 标准单行高。 */
+@Composable
+private fun finishedJobHeaderMinHeight(): Dp = with(LocalDensity.current) {
+    maxOf(
+        InfinitySpacing.RowSingleLineHeight - 20.dp,
+        InfinityTypography.bodyMedium.lineHeight.toDp(),
+        InfinityTypography.labelSmall.lineHeight.toDp() + 4.dp,
+    )
 }
 
 private val JobGroupShape = InfinityShapeTokens.Field
@@ -583,7 +623,7 @@ private fun transferMetaSegments(job: BackgroundJob): List<String> {
 
 /** 运行中的传输：确定进度条（总大小未知时为不定进度）加一行已传 / 总量、速度与剩余时间。 */
 @Composable
-private fun SftpTransferProgress(transfer: SftpTransfer, modifier: Modifier = Modifier, metaMaxLines: Int = Int.MAX_VALUE) {
+private fun SftpTransferProgress(transfer: SftpTransfer, modifier: Modifier = Modifier, metaMaxLines: Int = 1) {
     val context = LocalContext.current
     val fraction = transfer.progressFraction()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
@@ -934,16 +974,22 @@ private fun SmallTag(
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Surface(shape = CircleShape, color = color, contentColor = contentColor) {
-        Text(text, style = InfinityTypography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+        Text(
+            text = text,
+            style = InfinityTypography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 
 /**
  * 任务名：有短标题时显示标题，[showCommand] 为 true 时在下方用小号等宽字补一行命令原文；
- * 没有标题时从左往右显示命令原文，最多两行，不按规则猜“主命令”。
+ * 没有标题时从左往右单行省略显示命令原文，保证同组任务行高一致。
  */
 @Composable
-private fun JobLabel(job: BackgroundJob, modifier: Modifier = Modifier, showCommand: Boolean = false, maxLines: Int = 2) {
+private fun JobLabel(job: BackgroundJob, modifier: Modifier = Modifier, showCommand: Boolean = false, maxLines: Int = 1) {
     val title = job.title?.takeIf(String::isNotBlank)
     Column(modifier) {
         Text(

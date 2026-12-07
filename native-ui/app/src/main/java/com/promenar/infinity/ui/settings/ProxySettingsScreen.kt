@@ -482,7 +482,7 @@ internal fun ProxySettingsContent(
                     icon = Icons.Rounded.Add,
                     title = stringResource(R.string.proxy_import_entry),
                     subtitle = stringResource(R.string.proxy_import_entry_desc),
-                    subtitleMaxLines = 2,
+                    subtitleMaxLines = 1,
                     onClick = actions.onOpenImport,
                     showChevron = true,
                     modifier = Modifier.testTag(ProxyTags.IMPORT_ENTRY),

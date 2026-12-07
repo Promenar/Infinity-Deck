@@ -39,6 +39,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinitySpacing
 
 /**
@@ -56,14 +57,17 @@ internal fun BuiltinToolsSections(
     Column {
         categories.forEach { category ->
             InfinitySettingsSection(title = stringResource(category.titleRes)) {
-                grouped[category].orEmpty().forEach { tool ->
-                    BuiltinToolRow(
-                        tool = tool,
-                        onToggle = { onToggle(tool.id) },
-                        onConfig = if (tool.id == "web_search") onConfigureSearch else null,
-                    )
+                // 统一 64dp 等高，确保无说明工具行与带说明工具行、知识检索信息行严格齐平。
+                ProvideUniformRowHeight(twoLine = true) {
+                    grouped[category].orEmpty().forEach { tool ->
+                        BuiltinToolRow(
+                            tool = tool,
+                            onToggle = { onToggle(tool.id) },
+                            onConfig = if (tool.id == "web_search") onConfigureSearch else null,
+                        )
+                    }
+                    if (category == BuiltinToolCategory.FILES) KnowledgeSearchInfoRow()
                 }
-                if (category == BuiltinToolCategory.FILES) KnowledgeSearchInfoRow()
             }
         }
     }
@@ -75,7 +79,7 @@ private fun KnowledgeSearchInfoRow() {
         icon = Icons.AutoMirrored.Rounded.LibraryBooks,
         title = stringResource(R.string.settings_ia_knowledge_search_title),
         subtitle = stringResource(R.string.settings_ia_knowledge_search_desc),
-        subtitleMaxLines = 2,
+        subtitleMaxLines = 1,
         modifier = Modifier.testTag("builtin_tool:knowledge_search"),
     )
 }
@@ -92,7 +96,7 @@ private fun BuiltinToolRow(
         icon = builtinToolIcon(tool.id),
         title = tool.name,
         subtitle = tool.description.ifBlank { null },
-        subtitleMaxLines = 2,
+        subtitleMaxLines = 1,
         onClick = { enabled = !enabled; onToggle() },
         modifier = Modifier.testTag("builtin_tool:${tool.id}"),
         trailingContent = {

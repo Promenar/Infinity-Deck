@@ -6,7 +6,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -239,6 +242,13 @@ private fun PanelHubMenuItem(entry: PanelHubEntry, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val summary = if (entry.available) entry.summary?.takeIf { it.isNotBlank() } else stringResource(R.string.panel_hub_unused)
     val description = entry.description()
+    // 有无摘要行统一对齐到相同最小高度（1.0x 严格 52dp，大字号按双行行高随动）。
+    val itemMinHeight = with(LocalDensity.current) {
+        maxOf(
+            52.dp,
+            12.dp + InfinityTypography.labelLarge.lineHeight.toDp() + InfinityTypography.bodySmall.lineHeight.toDp(),
+        )
+    }
     InfinityMenuItem(
         text = {
             Column {
@@ -258,11 +268,13 @@ private fun PanelHubMenuItem(entry: PanelHubEntry, onClick: () -> Unit) {
         enabled = entry.available,
         // 打开面板本身有页面过渡，菜单项不再给触感。
         haptic = null,
+        contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         leadingIcon = { PanelHubIcon(entry, LocalContentColor.current, showPending = false) },
         trailingIcon = if (entry.available && (entry.pending > 0 || entry.secondaryPending > 0)) {
             { PanelHubTrailingBadges(entry.pending, entry.secondaryPending) }
         } else null,
         modifier = Modifier
+            .heightIn(min = itemMinHeight)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .testTag(PanelHubTags.item(entry.page)),
     )

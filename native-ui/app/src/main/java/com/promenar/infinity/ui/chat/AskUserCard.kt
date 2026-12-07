@@ -39,6 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,10 +61,12 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
-import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ── 选择逻辑（纯函数，界面与测试共用）──
 
@@ -269,7 +273,25 @@ internal fun AskUserCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
                     )
-                    Column(Modifier.padding(top = 8.dp).selectableGroup()) {
+                    val scheme = MaterialTheme.colorScheme
+                    val hasAnyDescription = current.options.any { it.description.isNotBlank() }
+                    val optionTitleStyle = MaterialTheme.typography.titleSmall
+                    val optionDescStyle = MaterialTheme.typography.bodySmall
+                    // 同题任一选项带说明时，全部选项统一按双行卡最小高度垂直居中，避免有无说明高低参差。
+                    val optionMinHeight = with(LocalDensity.current) {
+                        if (hasAnyDescription) {
+                            maxOf(
+                                InfinitySpacing.RowTwoLineHeight,
+                                optionTitleStyle.lineHeight.toDp() + 3.dp + optionDescStyle.lineHeight.toDp() + 20.dp,
+                            )
+                        } else {
+                            InfinitySpacing.RowSingleLineHeight
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp).selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         current.options.forEachIndexed { index, option ->
                             val checked = index in selections.getOrNull(shown).orEmpty()
                             val pick = {
@@ -284,29 +306,55 @@ internal fun AskUserCard(
                             } else {
                                 Modifier.selectable(selected = checked, enabled = enabled, role = Role.RadioButton, onClick = pick)
                             }
-                            Row(
+                            Surface(
+                                shape = InfinityShapeTokens.Medium,
+                                color = if (checked) scheme.primaryContainer.copy(alpha = 0.28f) else chatCardWellColor(),
+                                border = BorderStroke(
+                                    width = if (checked) 1.dp else 0.5.dp,
+                                    color = if (checked) scheme.primary else chatCardBorderColor(),
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
+                                    .clip(InfinityShapeTokens.Medium)
                                     .then(rowModifier)
-                                    .padding(vertical = 6.dp)
                                     .testTag("${UiTags.CHAT_ASK_OPTION_PREFIX}${shown}_$index"),
-                                verticalAlignment = Alignment.Top,
                             ) {
-                                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                                    if (current.multiSelect) Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-                                    else RadioButton(selected = checked, onClick = null, enabled = enabled)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f).padding(top = 5.dp)) {
-                                    Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                                    if (option.description.isNotBlank()) {
-                                        Text(
-                                            option.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 2.dp),
-                                        )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = optionMinHeight)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = option.label,
+                                                style = optionTitleStyle,
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        if (option.description.isNotBlank()) {
+                                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    text = option.description,
+                                                    style = optionDescStyle,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                        if (current.multiSelect) Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+                                        else RadioButton(selected = checked, onClick = null, enabled = enabled)
                                     }
                                 }
                             }

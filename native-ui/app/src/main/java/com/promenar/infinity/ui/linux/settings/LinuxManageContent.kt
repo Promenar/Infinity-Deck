@@ -92,7 +92,7 @@ internal fun LinuxManageContent(
                 title = stringResource(R.string.linux_paths_title),
                 subtitle = stringResource(R.string.linux_paths_subtitle),
                 subtitleIsIdentifier = true,
-                subtitleMaxLines = 3,
+                subtitleMaxLines = 1,
             )
             val mirror = linuxMirrorLabel(state.mirror)
             InfinitySettingsItem(

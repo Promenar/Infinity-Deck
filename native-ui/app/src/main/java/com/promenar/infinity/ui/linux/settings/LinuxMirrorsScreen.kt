@@ -192,7 +192,7 @@ internal fun LinuxMirrorsContent(
                             )
                         }
                     },
-                    subtitleMaxLines = if (customHost != null) 1 else 2,
+                    subtitleMaxLines = 1,
                     selected = customSelected,
                     role = Role.RadioButton,
                     onClick = { customOpen = true },

@@ -74,6 +74,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -308,40 +309,45 @@ private fun LinuxInstallGuideContent(
             title = stringResource(R.string.linux_install_contents),
             bottomSpacing = InfinitySpacing.Medium,
         ) {
-            InfinitySettingsRowLayout(
-                icon = Icons.Rounded.Inventory2,
-                title = stringResource(R.string.linux_install_base_title, LINUX_BUNDLED_ALPINE_VERSION),
-                subtitle = stringResource(R.string.linux_install_base_subtitle),
-                subtitleMaxLines = 2,
-            )
-            InfinitySettingsRowLayout(
-                icon = Icons.Rounded.Terminal,
-                title = stringResource(R.string.linux_run_mode_install_base),
-            )
-            LinuxOptionalPackage.entries.forEach { item ->
-                LinuxCheckboxRow(
-                    title = stringResource(linuxOptionalPackageTitle(item)),
-                    subtitle = linuxOptionalPackageSubtitle(item),
-                    checked = item in state.installPackages,
-                    onCheckedChange = { actions.onSetInstallPackage(item, it) },
+            // 强制组内 64dp 等高，使无副标题的基础命令行行与前后双行软件包严格齐平。
+            ProvideUniformRowHeight(twoLine = true) {
+                InfinitySettingsRowLayout(
+                    icon = Icons.Rounded.Inventory2,
+                    title = stringResource(R.string.linux_install_base_title, LINUX_BUNDLED_ALPINE_VERSION),
+                    subtitle = stringResource(R.string.linux_install_base_subtitle),
+                    subtitleMaxLines = 1,
                 )
+                InfinitySettingsRowLayout(
+                    icon = Icons.Rounded.Terminal,
+                    title = stringResource(R.string.linux_run_mode_install_base),
+                )
+                LinuxOptionalPackage.entries.forEach { item ->
+                    LinuxCheckboxRow(
+                        title = stringResource(linuxOptionalPackageTitle(item)),
+                        subtitle = linuxOptionalPackageSubtitle(item),
+                        checked = item in state.installPackages,
+                        onCheckedChange = { actions.onSetInstallPackage(item, it) },
+                    )
+                }
             }
         }
         InfinitySettingsGroup(bottomSpacing = InfinitySpacing.Medium) {
-            InfinitySettingsRowLayout(
-                icon = Icons.Rounded.SdStorage,
-                title = stringResource(R.string.linux_install_space_title),
-                subtitle = if (enoughSpace) stringResource(R.string.linux_install_space_ok, linuxBytes(freeBytes))
-                else stringResource(R.string.linux_install_space_low, linuxBytes(freeBytes), linuxBytes(required)),
-                subtitleMaxLines = 2,
-                trailingContent = {
-                    Icon(
-                        if (enoughSpace) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = if (enoughSpace) MaterialTheme.infinityDomainColors.success else MaterialTheme.colorScheme.error,
-                    )
-                },
-            )
+            ProvideUniformRowHeight(twoLine = true) {
+                InfinitySettingsRowLayout(
+                    icon = Icons.Rounded.SdStorage,
+                    title = stringResource(R.string.linux_install_space_title),
+                    subtitle = if (enoughSpace) stringResource(R.string.linux_install_space_ok, linuxBytes(freeBytes))
+                    else stringResource(R.string.linux_install_space_low, linuxBytes(freeBytes), linuxBytes(required)),
+                    subtitleMaxLines = 1,
+                    trailingContent = {
+                        Icon(
+                            if (enoughSpace) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = if (enoughSpace) MaterialTheme.infinityDomainColors.success else MaterialTheme.colorScheme.error,
+                        )
+                    },
+                )
+            }
         }
         LinuxCallout(stringResource(R.string.linux_install_warning))
         // 低频备选方案置于可滚动内容底部，固定底栏仅保留主安装按钮。
@@ -638,24 +644,26 @@ private fun LinuxBrokenContent(
 /** 重置与卸载两行；只发出确认请求，由 [LinuxDangerConfirm] 执行。 */
 @Composable
 internal fun LinuxDangerRows(uninstallSubtitle: String, busy: LinuxBusyAction?, onRequest: (LinuxBusyAction) -> Unit) {
-    InfinitySettingsItem(
-        title = stringResource(R.string.linux_reset_title),
-        subtitle = stringResource(R.string.linux_reset_subtitle),
-        subtitleMaxLines = 2,
-        titleColor = MaterialTheme.colorScheme.error,
-        enabled = busy == null,
-        onClick = { onRequest(LinuxBusyAction.RESET) },
-        modifier = Modifier.testTag(UiTags.LINUX_RESET),
-    )
-    InfinitySettingsItem(
-        title = stringResource(R.string.linux_uninstall_title),
-        subtitle = uninstallSubtitle,
-        subtitleMaxLines = 2,
-        titleColor = MaterialTheme.colorScheme.error,
-        enabled = busy == null,
-        onClick = { onRequest(LinuxBusyAction.UNINSTALL) },
-        modifier = Modifier.testTag(UiTags.LINUX_UNINSTALL),
-    )
+    ProvideUniformRowHeight(twoLine = true) {
+        InfinitySettingsItem(
+            title = stringResource(R.string.linux_reset_title),
+            subtitle = stringResource(R.string.linux_reset_subtitle),
+            subtitleMaxLines = 1,
+            titleColor = MaterialTheme.colorScheme.error,
+            enabled = busy == null,
+            onClick = { onRequest(LinuxBusyAction.RESET) },
+            modifier = Modifier.testTag(UiTags.LINUX_RESET),
+        )
+        InfinitySettingsItem(
+            title = stringResource(R.string.linux_uninstall_title),
+            subtitle = uninstallSubtitle,
+            subtitleMaxLines = 1,
+            titleColor = MaterialTheme.colorScheme.error,
+            enabled = busy == null,
+            onClick = { onRequest(LinuxBusyAction.UNINSTALL) },
+            modifier = Modifier.testTag(UiTags.LINUX_UNINSTALL),
+        )
+    }
 }
 
 @Composable

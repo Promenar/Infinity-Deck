@@ -241,7 +241,7 @@ internal fun LocalModelsScreenContent(
                         icon = Icons.Rounded.RestartAlt,
                         checked = autoLoadOnStartup,
                         enabled = engineEnabled,
-                        descriptionMaxLines = 2,
+                        descriptionMaxLines = 1,
                         onCheckedChange = onAutoLoadOnStartupChange,
                     )
                 }
@@ -407,7 +407,7 @@ internal fun LocalModelsScreenContent(
                             subtitle = subtitle,
                             icon = role.icon,
                             singleLineTitle = true,
-                            subtitleMaxLines = if (assignedModelName != null) 1 else 2,
+                            subtitleMaxLines = 1,
                             modifier = Modifier.infinityPopoverAnchor(slotAnchor),
                             onClick = { if (!slotAnchor.consumeRecentDismiss()) openRole = role },
                             trailingContent = {

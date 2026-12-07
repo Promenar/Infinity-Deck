@@ -46,6 +46,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.forReading
 
 /** 技能行与详情面板的操作回调；会话面板与设置页共用。 */
@@ -82,16 +83,19 @@ fun SkillScopeSection(
     var pendingTrust by remember { mutableStateOf<DiscoveredSkill?>(null) }
     val sectionFooter = if (skills.isEmpty()) emptyMessage else footer
     val rows: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-        skills.forEach { skill ->
-            SkillRow(
-                skill = skill,
-                onOpen = { opened = skill },
-                onToggle = { actions.onToggle(skill, it) },
-                onTrust = { pendingTrust = skill },
-                builtinTrailingLabel = builtinTrailingLabel,
-            )
+        // 含技能条目时整组锁定双行高（64dp），确保无描述技能与行尾操作行同组等高。
+        ProvideUniformRowHeight(twoLine = if (skills.isNotEmpty()) true else null) {
+            skills.forEach { skill ->
+                SkillRow(
+                    skill = skill,
+                    onOpen = { opened = skill },
+                    onToggle = { actions.onToggle(skill, it) },
+                    onTrust = { pendingTrust = skill },
+                    builtinTrailingLabel = builtinTrailingLabel,
+                )
+            }
+            trailingRows()
         }
-        trailingRows()
     }
     if (header == null) {
         InfinitySettingsSection(title = title, footer = sectionFooter, modifier = modifier, content = rows)
@@ -148,16 +152,15 @@ private fun SkillRow(
     val title = skill.displayName ?: skill.name
     val description = (skill.shortDescription ?: skill.description).replace('\n', ' ').trim()
     val note = skillStatusNote(skill)
-    val subtitle = listOfNotNull(note, description.takeIf(String::isNotEmpty)).joinToString(" · ").ifEmpty { null }  // wrap-check: allow 含可能很长的技能说明，按两行省略
+    val subtitleSegments = listOfNotNull(note, description.takeIf(String::isNotEmpty)).takeIf { it.isNotEmpty() }
     // 开关先在本地翻转，避免目录重扫完成前的回弹。
     var checked by remember(skill.id, skill.status) { mutableStateOf(skill.status == SkillStatus.ENABLED) }
     InfinitySettingsItem(
         icon = if (skill.scope != SkillScope.PROJECT) Icons.Rounded.AutoAwesome else Icons.Rounded.FolderSpecial,
         title = title,
-        subtitle = subtitle,
-        subtitleMaxLines = 2,
-        // 技能名常带括注（如“Data / Business Analysis（经营分析）”）：最多两行，再长末尾省略，行尾开关不挤占。
-        titleMaxLines = 2,
+        subtitleSegments = subtitleSegments,
+        subtitleMaxLines = 1,
+        singleLineTitle = true,
         onClick = onOpen,
         modifier = Modifier.testTag("skill_row:${skill.id}"),
         trailingContent = {

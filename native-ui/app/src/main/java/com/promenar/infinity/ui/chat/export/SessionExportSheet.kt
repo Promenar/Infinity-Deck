@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,6 +57,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -175,41 +177,43 @@ fun SessionExportSheetContent(
         )
         Spacer(Modifier.height(InfinitySpacing.Large))
         SettingsSectionHeader(title = stringResource(R.string.session_export_section_include))
-        IncludeToggle(
-            title = stringResource(R.string.session_export_thinking),
-            description = null,
-            icon = Icons.Rounded.Psychology,
-            checked = state.options.includeThinking,
-            enabled = !busy,
-            tag = SessionExportTags.THINKING,
-            onChange = { actions.onOptions(state.options.copy(includeThinking = it)) },
-        )
-        IncludeToggle(
-            title = stringResource(R.string.session_export_tools),
-            description = stringResource(R.string.session_export_tools_desc),
-            icon = Icons.Rounded.Build,
-            checked = state.options.includeToolCalls,
-            enabled = !busy,
-            tag = SessionExportTags.TOOLS,
-            onChange = { actions.onOptions(state.options.copy(includeToolCalls = it)) },
-        )
-        // PDF 与图片固定把图片画进页面，开关只读但保留这一行，切换格式时面板高度不跳。
-        val attachmentsConfigurable = state.format.supportsAttachments
-        IncludeToggle(
-            title = stringResource(R.string.session_export_attachments),
-            description = stringResource(
-                when (state.format) {
-                    SessionExportFormat.HTML -> R.string.session_export_attachments_desc_html
-                    SessionExportFormat.PDF, SessionExportFormat.PNG -> R.string.session_export_attachments_desc_snapshot
-                    else -> R.string.session_export_attachments_desc_text
-                },
-            ),
-            icon = Icons.Rounded.AttachFile,
-            checked = if (attachmentsConfigurable) state.options.includeAttachments else true,
-            enabled = !busy && attachmentsConfigurable,
-            tag = SessionExportTags.ATTACHMENTS,
-            onChange = { actions.onOptions(state.options.copy(includeAttachments = it)) },
-        )
+        ProvideUniformRowHeight(twoLine = true) {
+            IncludeToggle(
+                title = stringResource(R.string.session_export_thinking),
+                description = null,
+                icon = Icons.Rounded.Psychology,
+                checked = state.options.includeThinking,
+                enabled = !busy,
+                tag = SessionExportTags.THINKING,
+                onChange = { actions.onOptions(state.options.copy(includeThinking = it)) },
+            )
+            IncludeToggle(
+                title = stringResource(R.string.session_export_tools),
+                description = stringResource(R.string.session_export_tools_desc),
+                icon = Icons.Rounded.Build,
+                checked = state.options.includeToolCalls,
+                enabled = !busy,
+                tag = SessionExportTags.TOOLS,
+                onChange = { actions.onOptions(state.options.copy(includeToolCalls = it)) },
+            )
+            // PDF 与图片固定把图片画进页面，开关只读但保留这一行，切换格式时面板高度不跳。
+            val attachmentsConfigurable = state.format.supportsAttachments
+            IncludeToggle(
+                title = stringResource(R.string.session_export_attachments),
+                description = stringResource(
+                    when (state.format) {
+                        SessionExportFormat.HTML -> R.string.session_export_attachments_desc_html
+                        SessionExportFormat.PDF, SessionExportFormat.PNG -> R.string.session_export_attachments_desc_snapshot
+                        else -> R.string.session_export_attachments_desc_text
+                    },
+                ),
+                icon = Icons.Rounded.AttachFile,
+                checked = if (attachmentsConfigurable) state.options.includeAttachments else true,
+                enabled = !busy && attachmentsConfigurable,
+                tag = SessionExportTags.ATTACHMENTS,
+                onChange = { actions.onOptions(state.options.copy(includeAttachments = it)) },
+            )
+        }
         Spacer(Modifier.height(InfinitySpacing.Small))
         EstimateBox(state, onCancel = actions.onCancel)
         Spacer(Modifier.height(InfinitySpacing.Large))
@@ -253,14 +257,26 @@ private fun IncludeToggle(
     onChange: (Boolean) -> Unit,
 ) {
     val haptics = LocalInfinityHaptics.current
+    val typography = MaterialTheme.typography
+    // 无副标行与单行副标行统一对齐到双行标准高（≥64dp，大字号下随行高同步）。
+    val rowMinHeight = with(LocalDensity.current) {
+        maxOf(
+            InfinitySpacing.RowTwoLineHeight,
+            InfinitySpacing.RowTwoLineVertical * 2 +
+                typography.bodyLarge.lineHeight.toDp() +
+                InfinitySpacing.RowTwoLineGap +
+                typography.bodySmall.lineHeight.toDp(),
+        )
+    }
     InfinitySettingsRowLayout(
         title = title,
         subtitle = description,
         icon = icon,
         enabled = enabled,
         horizontalPadding = 0.dp,
-        subtitleMaxLines = 5,
+        subtitleMaxLines = 1,
         modifier = Modifier
+            .heightIn(min = rowMinHeight)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch) {
                 haptics.toggle(it)
                 onChange(it)

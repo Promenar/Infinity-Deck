@@ -109,6 +109,7 @@ import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.diff.FileDiffModel
@@ -1033,25 +1034,28 @@ private fun BranchRow(branch: GitBranch) {
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-            InfinityIdentifierText(
-                text = branch.name,
-                style = InfinityTypography.bodyMedium.copy(
-                    fontFamily = InfinityMonospace,
-                    fontWeight = if (branch.current) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = listOfNotNull(branch.shortSha, branch.title?.takeIf(String::isNotBlank)).joinToString(" · ")  // wrap-check: allow 单行省略
-            if (meta.isNotEmpty()) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
-                    text = meta,
-                    style = InfinityTypography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = branch.name,
+                    style = InfinityTypography.bodyMedium.copy(
+                        fontFamily = InfinityMonospace,
+                        fontWeight = if (branch.current) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                 )
+            }
+            val metaSegments = listOfNotNull(branch.shortSha, branch.title?.takeIf(String::isNotBlank))
+            if (metaSegments.isNotEmpty()) {
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = metaSegments,
+                        style = InfinityTypography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (ahead != null || behind != null) {
@@ -1108,13 +1112,15 @@ private fun CommitRow(commit: GitCommitSummary, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
-            Text(
-                text = commit.title,
-                style = InfinityTypography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = commit.title,
+                    style = InfinityTypography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             CommitMeta(commit)
         }
         Icon(
@@ -1128,7 +1134,7 @@ private fun CommitRow(commit: GitCommitSummary, onClick: () -> Unit) {
 
 @Composable
 private fun CommitMeta(commit: GitCommitSummary) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
+    InfinityScrollingLine(Modifier.fillMaxWidth()) {
         Text(
             text = commit.shortSha,
             style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace),
@@ -1136,13 +1142,12 @@ private fun CommitMeta(commit: GitCommitSummary) {
             maxLines = 1,
             softWrap = false,
         )
-        Text(
-            text = commit.authorName.ifBlank { commit.authorEmail } + " · " + formatCommitTime(commit),  // wrap-check: allow 单行省略
+        Spacer(Modifier.width(InfinitySpacing.Small))
+        InfinityMetaLine(
+            segments = listOf(commit.authorName.ifBlank { commit.authorEmail }, formatCommitTime(commit)),
             style = InfinityTypography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

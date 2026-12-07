@@ -63,11 +63,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
@@ -95,13 +97,16 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -464,6 +469,17 @@ internal fun CreateTheaterRoomScreen(
                             color = scheme.onSurfaceVariant,
                         )
                     } else {
+                        // 演员列表行无论是否填写简介均按 64dp 双行高对齐（大字号同步随动）。
+                        val typography = MaterialTheme.typography
+                        val castRowMinHeight = with(LocalDensity.current) {
+                            maxOf(
+                                InfinitySpacing.RowTwoLineHeight,
+                                16.dp +
+                                    typography.titleSmall.lineHeight.toDp() +
+                                    2.dp +
+                                    typography.bodySmall.lineHeight.toDp(),
+                            )
+                        }
                         BettboxListGroup {
                             selectedCast.forEachIndexed { idx, entry ->
                                 if (idx > 0) InfinityGroupDivider()
@@ -473,8 +489,9 @@ internal fun CreateTheaterRoomScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = castRowMinHeight)
                                         .clickable(role = Role.Button) { openEditCastEntry(idx) }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -488,17 +505,20 @@ internal fun CreateTheaterRoomScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Text(
-                                                text = entry.draft.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = scheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            InfinityScrollingLine(modifier = Modifier.weight(1f, fill = false)) {
+                                                Text(
+                                                    text = entry.draft.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
                                             if (isGm) {
                                                 TheaterTagBadge(text = stringResource(R.string.theater_badge_gm), accent = scheme.primary)
                                             } else if (entry.inlineCreated) {
@@ -509,28 +529,35 @@ internal fun CreateTheaterRoomScreen(
                                             }
                                         }
                                         if (summary.isNotBlank()) {
-                                            Text(
-                                                text = summary,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            InfinityScrollingLine(modifier = Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    text = summary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
                                         }
                                     }
-                                    InfinityIconButton(
-                                        onClick = { openEditCastEntry(idx) },
-                                        size = InfinityIconButtonSize.Compact,
-                                        contentDescription = stringResource(R.string.theater_create_cast_edit_cd),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                    InfinityIconButton(
-                                        onClick = { selectedCast.removeAt(idx) },
-                                        size = InfinityIconButtonSize.Compact,
-                                        contentDescription = stringResource(R.string.theater_create_cast_remove_cd),
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        InfinityIconButton(
+                                            onClick = { openEditCastEntry(idx) },
+                                            size = InfinityIconButtonSize.Compact,
+                                            contentDescription = stringResource(R.string.theater_create_cast_edit_cd),
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
+                                        InfinityIconButton(
+                                            onClick = { selectedCast.removeAt(idx) },
+                                            size = InfinityIconButtonSize.Compact,
+                                            contentDescription = stringResource(R.string.theater_create_cast_remove_cd),
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                             }
@@ -671,18 +698,24 @@ internal fun CreateTheaterRoomScreen(
                         )
                     }
                     InfinityGroupDivider()
+                    val pacingRowMinHeight = createTheaterTwoLineRowMinHeight()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .heightIn(min = pacingRowMinHeight)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.theater_max_auto_replies_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        InfinityScrollingLine(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.theater_max_auto_replies_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         InfinityInlineStepper(
                             title = stringResource(R.string.theater_max_auto_replies_label),
                             value = maxAutoReplies.toString(),
@@ -693,47 +726,21 @@ internal fun CreateTheaterRoomScreen(
                         )
                     }
                     InfinityGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.theater_allow_backstage_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = stringResource(R.string.theater_allow_backstage_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = allowBackstage, onCheckedChange = { allowBackstage = it })
-                    }
+                    CreateTheaterConfigSwitchRow(
+                        title = stringResource(R.string.theater_allow_backstage_title),
+                        subtitle = stringResource(R.string.theater_allow_backstage_desc),
+                        checked = allowBackstage,
+                        onCheckedChange = { allowBackstage = it },
+                        minHeight = pacingRowMinHeight,
+                    )
                     InfinityGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.theater_allow_self_state_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = stringResource(R.string.theater_allow_self_state_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = allowSelfState, onCheckedChange = { allowSelfState = it })
-                    }
+                    CreateTheaterConfigSwitchRow(
+                        title = stringResource(R.string.theater_allow_self_state_title),
+                        subtitle = stringResource(R.string.theater_allow_self_state_desc),
+                        checked = allowSelfState,
+                        onCheckedChange = { allowSelfState = it },
+                        minHeight = pacingRowMinHeight,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -1151,6 +1158,62 @@ internal fun CreateTheaterRoomScreen(
         onSelect = { selectedRoomModelId = it },
         onDismiss = { showRoomModelPicker = false },
     )
+}
+
+/** 建房页双行配置组最小行高：以 64dp 为下限并随字号同步，保证步进器行与开关行严格等高。 */
+@Composable
+private fun createTheaterTwoLineRowMinHeight(): Dp {
+    val typography = MaterialTheme.typography
+    return with(LocalDensity.current) {
+        maxOf(
+            InfinitySpacing.RowTwoLineHeight,
+            InfinitySpacing.RowTwoLineVertical * 2 +
+                typography.bodyLarge.lineHeight.toDp() +
+                InfinitySpacing.RowTwoLineGap +
+                typography.bodySmall.lineHeight.toDp(),
+        )
+    }
+}
+
+@Composable
+private fun CreateTheaterConfigSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    minHeight: Dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        InfinitySwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }
 
 @Composable

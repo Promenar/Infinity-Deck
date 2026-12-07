@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -594,7 +595,7 @@ internal fun FileUpRow(parentTitle: String, onClick: () -> Unit, modifier: Modif
     }
 }
 
-/** 网格格子：徽标在上，名称最多两行。 */
+/** 网格格子：徽标在上，固定双行名称与 20dp 底槽，与上级入口保持三列严格等高。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FileTile(
@@ -649,16 +650,35 @@ internal fun FileTile(
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurface,
             textAlign = TextAlign.Center,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
-        item.knowledge?.collectionTag?.let { FileCollectionTagChip(it) }
-        FileStatusBadge(item.knowledge)
+        val tag = item.knowledge?.collectionTag
+        val hasStatus = item.knowledge?.rowStatus() != null
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                tag != null && hasStatus -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FileCollectionTagChip(tag, modifier = Modifier.weight(1f, fill = false))
+                    FileStatusBadge(item.knowledge)
+                }
+                tag != null -> FileCollectionTagChip(tag)
+                hasStatus -> FileStatusBadge(item.knowledge)
+            }
+        }
     }
 }
 
-/** 网格第一格“..”。 */
+/** 网格第一格“..”：固定双行名与 20dp 空底槽，与同排文件格子保持完全等高。 */
 @Composable
 internal fun FileUpTile(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val alpha by animateFloatAsState(if (enabled) 1f else DisabledUpEntryAlpha, label = "fm_up_alpha")
@@ -679,10 +699,12 @@ internal fun FileUpTile(onClick: () -> Unit, modifier: Modifier = Modifier, enab
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(20.dp))
     }
 }
 

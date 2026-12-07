@@ -687,7 +687,7 @@ private fun ModelBreakdownRow(model: ModelCostInfo) {
             cacheHit,
             cost,
         ),
-        subtitleMaxLines = 2,
+        subtitleMaxLines = 1,
         trailingContent = {
             Text(
                 text = formatTokenCount(model.inputTokens + model.outputTokens),

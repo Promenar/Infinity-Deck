@@ -1085,12 +1085,17 @@ internal fun ProviderModelsModelRow(
         else -> scheme.secondaryContainer.copy(alpha = 0.80f) to scheme.onSecondaryContainer
     }
 
+    val density = LocalDensity.current
+    // 按当前字体缩放实算 3 行模型管理行高度，确保无别名 2 行项垂直居中并保持零差值等高、无重复文本。
+    val threeLineMinHeight = 22.dp + with(density) { 20.sp.toDp() + 18.sp.toDp() } + 26.dp
+
     // 全部模型拼成一个连续分组；行间细线从正文起点开始。
     ProvideGroupedPress {
         Column(modifier = modifier.fillMaxWidth().bettboxListGroupItem(groupIndex, groupSize)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = threeLineMinHeight)
                     .clickable(onClick = onRowClick)
                     .testTag(UiTags.providerModelsModelCard(model.id))
                     .padding(start = 14.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),

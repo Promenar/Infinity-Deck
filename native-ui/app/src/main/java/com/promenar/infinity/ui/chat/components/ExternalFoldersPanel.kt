@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -69,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -120,6 +123,7 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNavigationHeader
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -684,7 +688,6 @@ internal fun ExternalMountManagerContent(
                         InfinitySettingsItem(
                             title = library.alias,
                             subtitle = attachSubtitle,
-                            subtitleMaxLines = 2,
                             onClick = { onAttachLibrary(library) },
                             enabled = !busy && library.unavailableReason == null,
                             leadingContent = {
@@ -709,7 +712,6 @@ internal fun ExternalMountManagerContent(
                 InfinitySettingsItem(
                     title = stringResource(if (saf) R.string.mount_add_saf else R.string.mount_add_real_path),
                     subtitle = stringResource(if (saf) R.string.mount_add_saf_desc else R.string.mount_add_real_path_desc),
-                    subtitleMaxLines = 2,
                     onClick = { onAdd(source) },
                     enabled = !busy,
                     showChevron = true,
@@ -731,7 +733,6 @@ internal fun ExternalMountManagerContent(
                         KnowledgeMountOption.Mounted -> stringResource(R.string.knowledge_mount_add_mounted)
                         KnowledgeMountOption.Unavailable -> stringResource(R.string.knowledge_mount_add_unavailable)
                     },
-                    subtitleMaxLines = 2,
                     onClick = onMountKnowledge,
                     enabled = !busy && option is KnowledgeMountOption.Available,
                     leadingContent = {
@@ -789,7 +790,6 @@ private fun ExternalMountRow(
         if (sftpRemote) SftpRemoteMountSpec.decode(mount.sourceId) else null
     }
     val readOnlyKnowledge = knowledgeBase && (mount.readOnly || mount.sourceType == ExternalMountPaths.KNOWLEDGE_BASE_SOURCE)
-    val stackKnowledgeTag = knowledgeBase && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.05f
     val sourceLabel = stringResource(
         when {
             sftpRemote -> R.string.mount_source_sftp
@@ -817,44 +817,61 @@ private fun ExternalMountRow(
     val sftpChipText = if (sftpRemote) {
         stringResource(if (mount.readOnly) R.string.mount_sftp_chip_ro else R.string.mount_sftp_chip_rw)
     } else null
+    val typography = MaterialTheme.typography
+    // 同组所有挂载行（普通/知识库/SFTP/不可用）统一为单行副标与一致行高，消除芯片竖向堆叠导致的参差。
+    val mountRowMinHeight = with(LocalDensity.current) {
+        val subtitleLineHeight = maxOf(
+            typography.bodySmall.lineHeight.toDp(),
+            typography.labelSmall.lineHeight.toDp() + 4.dp,
+        )
+        maxOf(
+            InfinitySpacing.RowTwoLineHeight,
+            InfinitySpacing.RowTwoLineVertical * 2 +
+                typography.bodyLarge.lineHeight.toDp() +
+                InfinitySpacing.RowTwoLineGap +
+                subtitleLineHeight,
+        )
+    }
     InfinitySettingsItem(
         title = mount.alias,
         subtitle = unavailableLabel.takeIf { unavailable },
-        subtitleSegments = meta.takeUnless { unavailable || stackKnowledgeTag || sftpRemote },
+        subtitleSegments = meta.takeUnless { unavailable || knowledgeBase || sftpRemote },
         subtitleContent = when {
-            !unavailable && stackKnowledgeTag -> ({
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            !unavailable && knowledgeBase -> ({
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    if (readOnlyKnowledge) KnowledgeReadOnlyTag() else KnowledgeReadWriteTag()
+                    Spacer(Modifier.width(6.dp))
                     InfinityMetaLine(
                         segments = meta,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
+                        maxLines = 1,
                     )
-                    if (readOnlyKnowledge) KnowledgeReadOnlyTag() else KnowledgeReadWriteTag()
                 }
             })
             !unavailable && sftpRemote && sftpChipText != null -> ({
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
                     ProductionStatusChip(
                         text = sftpChipText,
                         tone = if (mount.readOnly) ProductionTone.NEUTRAL else ProductionTone.INFO,
                     )
+                    Spacer(Modifier.width(6.dp))
                     InfinityMetaLine(
                         segments = meta,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
+                        maxLines = 1,
                     )
                 }
             })
             else -> null
         },
-        // 分段排版放不下时整段省略，放宽到三行让访问方式始终可见。
-        subtitleMaxLines = if (unavailable) 2 else 3,
         // 不可用的挂载点按后直接给出重新授权或移除等操作。
         onClick = { if (unavailable) menuOpen = true else onBrowse(mount) },
         enabled = !busy,
-        modifier = Modifier.semantics { if (unavailable) stateDescription = unavailableLabel },
+        modifier = Modifier
+            .heightIn(min = mountRowMinHeight)
+            .semantics { if (unavailable) stateDescription = unavailableLabel },
         leadingContent = {
             Icon(
                 when {
@@ -868,7 +885,7 @@ private fun ExternalMountRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (knowledgeBase && !stackKnowledgeTag) {
+                if (unavailable && knowledgeBase) {
                     if (readOnlyKnowledge) KnowledgeReadOnlyTag() else KnowledgeReadWriteTag()
                 }
                 Box {

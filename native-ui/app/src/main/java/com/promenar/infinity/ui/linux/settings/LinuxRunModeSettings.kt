@@ -30,6 +30,7 @@ import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 
@@ -63,27 +64,34 @@ internal fun LinuxOptionalPackagesSection(
 ) {
     val installed = state.optionalInstalled
     InfinitySettingsSection(title = stringResource(R.string.linux_run_mode_optional_title)) {
-        LinuxOptionalPackage.entries.forEach { item ->
-            when {
-                installed == null -> InfinitySettingsRowLayout(
-                    title = stringResource(linuxOptionalPackageTitle(item)),
-                    subtitle = stringResource(R.string.linux_run_mode_optional_checking),
-                    leadingSpacer = true,
-                )
-                item in installed -> InfinitySettingsRowLayout(
-                    title = stringResource(linuxOptionalPackageTitle(item)),
-                    subtitle = stringResource(R.string.linux_run_mode_optional_installed),
-                    leadingContent = {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.infinityDomainColors.success)
-                    },
-                )
-                else -> LinuxCheckboxRow(
-                    title = stringResource(linuxOptionalPackageTitle(item)),
-                    subtitle = linuxOptionalPackageSubtitle(item),
-                    checked = item in state.optionalSelection,
-                    onCheckedChange = { onToggle(item, it) },
-                    enabled = state.packageOperation == null && !state.installingOptional,
-                )
+        // 统一锁定 64dp 双行高，确保已安装与待安装软件包行首帧即严格等高。
+        ProvideUniformRowHeight(twoLine = true) {
+            LinuxOptionalPackage.entries.forEach { item ->
+                when {
+                    installed == null -> InfinitySettingsRowLayout(
+                        title = stringResource(linuxOptionalPackageTitle(item)),
+                        subtitle = stringResource(R.string.linux_run_mode_optional_checking),
+                        singleLineTitle = true,
+                        subtitleMaxLines = 1,
+                        leadingSpacer = true,
+                    )
+                    item in installed -> InfinitySettingsRowLayout(
+                        title = stringResource(linuxOptionalPackageTitle(item)),
+                        subtitle = stringResource(R.string.linux_run_mode_optional_installed),
+                        singleLineTitle = true,
+                        subtitleMaxLines = 1,
+                        leadingContent = {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.infinityDomainColors.success)
+                        },
+                    )
+                    else -> LinuxCheckboxRow(
+                        title = stringResource(linuxOptionalPackageTitle(item)),
+                        subtitle = linuxOptionalPackageSubtitle(item),
+                        checked = item in state.optionalSelection,
+                        onCheckedChange = { onToggle(item, it) },
+                        enabled = state.packageOperation == null && !state.installingOptional,
+                    )
+                }
             }
         }
         val missing = installed != null && installed.size < LinuxOptionalPackage.entries.size
@@ -118,7 +126,8 @@ internal fun LinuxCheckboxRow(
         title = title,
         subtitle = subtitle,
         enabled = enabled,
-        subtitleMaxLines = 2,
+        singleLineTitle = true,
+        subtitleMaxLines = 1,
         leadingContent = { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Checkbox) {
             haptics.toggle(it)
@@ -134,7 +143,8 @@ private fun LinuxRadioRow(title: String, subtitle: String, selected: Boolean, on
     InfinitySettingsRowLayout(
         title = title,
         subtitle = subtitle,
-        subtitleMaxLines = 2,
+        singleLineTitle = true,
+        subtitleMaxLines = 1,
         leadingContent = { RadioButton(selected = selected, onClick = null) },
         modifier = Modifier.selectable(selected = selected, role = Role.RadioButton) {
             haptics.select(selected)

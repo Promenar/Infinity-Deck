@@ -5,8 +5,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -267,6 +270,14 @@ internal fun ReasoningMenuContent(control: ChatReasoningControl, onSelect: (Reas
 @Composable
 private fun ReasoningMenuItem(title: String, detail: String?, checked: Boolean, tag: String, onClick: () -> Unit) {
     val selectedState = stringResource(R.string.common_state_selected)
+    val detailStyle = MaterialTheme.typography.bodySmall
+    // 推理档位有无说明、选中与否统一对齐到相同行高，尾部预留 20dp 固定勾位。
+    val itemMinHeight = with(LocalDensity.current) {
+        maxOf(
+            52.dp,
+            12.dp + InfinityTypography.labelLarge.lineHeight.toDp() + detailStyle.lineHeight.toDp(),
+        )
+    }
     InfinityMenuItem(
         text = {
             Column {
@@ -274,17 +285,36 @@ private fun ReasoningMenuItem(title: String, detail: String?, checked: Boolean, 
                     text = title,
                     style = InfinityTypography.labelLarge,
                     color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 detail?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         },
-        trailingIcon = if (checked) {
-            { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) }
-        } else null,
+        trailingIcon = {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                if (checked) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        },
+        contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         onClick = onClick,
         modifier = Modifier
+            .heightIn(min = itemMinHeight)
             .semantics { if (checked) stateDescription = selectedState }
             .testTag(tag),
     )

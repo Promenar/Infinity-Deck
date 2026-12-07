@@ -72,6 +72,7 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.linux.settings.LINUX_BUNDLED_ALPINE_VERSION
 import com.promenar.infinity.ui.linux.settings.LinuxFailureCard
@@ -301,14 +302,30 @@ private fun LinuxPackageRow(
         Modifier
             .fillMaxWidth()
             .then(toggle)
-            .heightIn(min = OnboardingDimens.RowMinHeight)
-            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = OnboardingType.rowTitle(), color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = OnboardingType.rowSubtitle(), color = onboardingFaintText)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    title,
+                    style = OnboardingType.rowTitle(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    subtitle,
+                    style = OnboardingType.rowSubtitle(),
+                    color = onboardingFaintText,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         Checkbox(checked = checked, onCheckedChange = null, enabled = onCheckedChange != null)
     }
