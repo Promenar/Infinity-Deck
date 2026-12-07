@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +36,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,16 +80,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -100,6 +108,7 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
@@ -122,19 +131,33 @@ import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
+import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
 import com.promenar.infinity.ui.chat.ComposerIslandLights
 import com.promenar.infinity.ui.chat.ComposerIslandSurface
+import com.promenar.infinity.ui.chat.HISTORY_WINDOW_HEADER_KEY
+import com.promenar.infinity.ui.chat.HistoryWindowHeader
 import com.promenar.infinity.ui.chat.LocalComposerBackdrop
 import com.promenar.infinity.ui.chat.LocalComposerGlow
 import com.promenar.infinity.ui.chat.LocalComposerIslandStyle
 import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.SpeechOverride
+import com.promenar.infinity.ui.chat.TimelineAutoLoadOlderEffect
+import com.promenar.infinity.ui.chat.TimelinePrependAnchorEffect
 import com.promenar.infinity.ui.chat.composerIslandGlow
 import com.promenar.infinity.ui.chat.composerIslandMaterial
+import com.promenar.infinity.ui.chat.computeScrollIntoViewDelta
 import com.promenar.infinity.ui.chat.rememberChatReadAloudController
 import com.promenar.infinity.ui.chat.rememberComposerBackdrop
 import com.promenar.infinity.ui.chat.rememberComposerGlowState
+import com.promenar.infinity.ui.chat.rememberTimelineAutoFollowConnection
 import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
+import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.TokenMotionInput
+import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -149,6 +172,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
@@ -327,9 +351,26 @@ internal fun TheaterRoomRoute(
             onLoadExternalSources = vm::loadAvailableExternalSources,
             onLoadCollectionChapters = vm::loadCollectionChapters,
             onRetryBackgroundTasks = vm::retryBackgroundTasks,
+            onLoadOlderHistory = vm::loadOlderHistory,
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
     }
+}
+
+internal fun storyGenerationMotionPhase(phase: StoryOrchestratorPhase): GenerationMotionPhase? = when (phase) {
+    StoryOrchestratorPhase.IDLE -> null
+    StoryOrchestratorPhase.ACQUIRING,
+    StoryOrchestratorPhase.PLANNING,
+    StoryOrchestratorPhase.BUILDING_CONTEXT,
+    StoryOrchestratorPhase.COMMITTING,
+    StoryOrchestratorPhase.CANCELLING -> GenerationMotionPhase.WAIT
+    StoryOrchestratorPhase.STREAMING -> GenerationMotionPhase.STREAM
+    StoryOrchestratorPhase.EXECUTING_TOOLS -> GenerationMotionPhase.TOOL
+}
+
+private fun formatStoryElapsed(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0)
+    return "%d:%02d".format(safe / 60, safe % 60)
 }
 
 @Composable
@@ -373,6 +414,7 @@ private fun TheaterRoomContent(
     onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
     onRetryBackgroundTasks: () -> Unit,
+    onLoadOlderHistory: () -> Unit,
     onDeleteRoom: () -> Unit,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -434,19 +476,166 @@ private fun TheaterRoomContent(
         presentPortraitActors.indexOfFirst { it.id == ambientActor?.id }.coerceAtLeast(0)
     }
 
-    val listState = rememberLazyListState()
-    val timelineSize = snapshot?.timeline?.size ?: 0
+    val roomScrollKey = "${snapshot?.room?.sessionId.orEmpty()}:${state.viewer.key}"
+    val listState = remember(roomScrollKey) { LazyListState() }
+    val density = LocalDensity.current
+    val inInspection = LocalInspectionMode.current
+    val timelineItems = snapshot?.timeline.orEmpty()
+    val timelineKeys = remember(timelineItems) {
+        timelineItems.map { item ->
+            when (item) {
+                is StoryTimelineItem.Visible -> item.messageId
+                is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+            }
+        }
+    }
+    val timelineSize = timelineItems.size
     val isActive = state.liveState.phase != StoryOrchestratorPhase.IDLE
+    val showHistoryHeader = state.historyWindow.hasOlder || state.historyWindow.loadingOlder
+    val leadingItemCount = if (showHistoryHeader) 1 else 0
+    val tailItemIndex = when {
+        isActive -> leadingItemCount + timelineSize
+        timelineSize > 0 -> leadingItemCount + timelineSize - 1
+        else -> -1
+    }
 
-    LaunchedEffect(timelineSize, state.liveState.streamingText.length) {
-        val total = timelineSize + if (isActive) 1 else 0
-        if (total > 0) {
-            runCatching { listState.animateScrollToItem(total - 1) }
+    var initialSettled by remember(roomScrollKey) { mutableStateOf(inInspection) }
+    var autoFollowEnabled by remember(roomScrollKey) { mutableStateOf(true) }
+    val userScrollConnection = rememberTimelineAutoFollowConnection(
+        isAutoFollowEnabled = { autoFollowEnabled },
+        onAutoFollowChange = { autoFollowEnabled = it },
+    )
+
+    suspend fun snapTailToBottom(targetIndex: Int) {
+        if (targetIndex < 0) return
+        val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        if (visible == null) {
+            listState.scrollToItem(targetIndex, 100_000)
+            withFrameNanos { }
+        }
+        val layout = listState.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == targetIndex } ?: return
+        val delta = computeScrollIntoViewDelta(
+            itemOffset = item.offset,
+            itemSize = item.size,
+            viewportStart = layout.viewportStartOffset,
+            targetBottom = layout.viewportEndOffset,
+            preserveTop = false,
+        )
+        if (delta > 0) {
+            listState.scrollBy(delta.toFloat())
         }
     }
 
+    // 首次进入/切换房间/切换视角：复用对话页同款无动画瞬时落底，彻底消除从顶部飞速刷到底。
+    LaunchedEffect(roomScrollKey, state.loading, snapshot != null, tailItemIndex) {
+        if (initialSettled) return@LaunchedEffect
+        if (state.loading || snapshot == null) return@LaunchedEffect
+        if (tailItemIndex >= 0) {
+            snapTailToBottom(tailItemIndex)
+        }
+        initialSettled = true
+    }
+
+    // 向上扩窗加载更早历史时，锁定原首可见消息像素位置不跳动；滑近顶部自动预加载上一窗。
+    TimelinePrependAnchorEffect(
+        sessionKey = roomScrollKey,
+        listState = listState,
+        contentKeys = timelineKeys,
+        leadingItemCount = leadingItemCount,
+    )
+    TimelineAutoLoadOlderEffect(
+        sessionKey = roomScrollKey,
+        listState = listState,
+        historyWindow = state.historyWindow,
+        initialSettled = initialSettled,
+        onLoadOlder = onLoadOlderHistory,
+    )
+
+    // 仅在处于底部跟随态时贴底跟随新消息与流式文本；上滑看旧剧情绝不拉回。
+    val tailItemKey = timelineKeys.lastOrNull()
+    LaunchedEffect(
+        roomScrollKey,
+        initialSettled,
+        autoFollowEnabled,
+        tailItemIndex,
+        tailItemKey,
+        isActive,
+        state.liveState.streamingText.length,
+    ) {
+        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+        withFrameNanos { }
+        snapTailToBottom(tailItemIndex)
+    }
+
+    // 布局变化（如流式增高、输入栏变化）期间维持尾部可见；与 ChatScreen 同构。
+    LaunchedEffect(roomScrollKey, initialSettled, autoFollowEnabled, tailItemIndex) {
+        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val target = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
+            listOf(
+                layout.viewportEndOffset,
+                layout.totalItemsCount,
+                target?.offset ?: Int.MIN_VALUE,
+                target?.size ?: 0,
+            )
+        }.collectLatest { geometry ->
+            if (geometry[0] <= 0 || geometry[1] == 0) return@collectLatest
+            withFrameNanos { }
+            if (autoFollowEnabled) snapTailToBottom(tailItemIndex)
+        }
+    }
+
+    // 惯性滑回尾部容差内时自动恢复跟随（复用 ChatAutoFollowPolicy）。
+    LaunchedEffect(roomScrollKey, tailItemIndex) {
+        if (tailItemIndex < 0) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling || autoFollowEnabled) return@collect
+            val layout = listState.layoutInfo
+            val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
+                ?.let { it.offset + it.size - layout.viewportEndOffset }
+            if (ChatAutoFollowPolicy.resumesWhenSettled(
+                    tailOverflowPx = tailOverflow,
+                    canScrollForward = listState.canScrollForward,
+                    tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
+                )
+            ) {
+                autoFollowEnabled = true
+            }
+        }
+    }
+
+    // 接入外观页「剧场会话」独立动效覆盖与对话级 LocalGenerationMotion 实时阶段/速率驱动。
+    val baseMotionStyles = LocalInfinityMotionStyles.current
+    val theaterMotionStyles = remember(baseMotionStyles) { baseMotionStyles.forTheater() }
+    val activeRunStartedAt = remember(state.liveState.activeRunId, isActive) {
+        if (isActive) System.currentTimeMillis() else null
+    }
+    val theaterGenerationMotion = rememberGenerationMotion(
+        phase = storyGenerationMotionPhase(state.liveState.phase),
+        retry = null,
+        sessionKey = snapshot?.room?.sessionId,
+        tokenInput = TokenMotionInput(
+            content = state.liveState.streamingText,
+            reasoning = "",
+            messageId = state.liveState.activeRunId,
+            modelId = snapshot?.session?.modelId,
+            runStartedAt = activeRunStartedAt,
+            requestStartedAt = activeRunStartedAt,
+            firstOutputAt = null,
+            endedAt = null,
+            actualTokens = null,
+            eligibleUsage = false,
+        ),
+    )
+
     var openSettingsTarget by remember { mutableStateOf(false) }
 
+    CompositionLocalProvider(
+        LocalInfinityMotionStyles provides theaterMotionStyles,
+        LocalGenerationMotion provides theaterGenerationMotion,
+    ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -720,7 +909,11 @@ private fun TheaterRoomContent(
                             state = listState,
                             modifier = Modifier
                                 .then(if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier)
-                                .fillMaxSize(),
+                                .fillMaxSize()
+                                .nestedScroll(userScrollConnection)
+                                .graphicsLayer {
+                                    alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
+                                },
                             contentPadding = PaddingValues(
                                 horizontal = if (useCenteredInlineWidth) 22.dp else 12.dp,
                                 vertical = 12.dp,
@@ -731,8 +924,24 @@ private fun TheaterRoomContent(
                                 ) 15.dp else 12.dp,
                             ),
                         ) {
+                        if (showHistoryHeader) {
+                            item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
+                                HistoryWindowHeader(
+                                    segments = if (state.historyWindow.loadingOlder) {
+                                        listOf(stringResource(R.string.history_window_loading_older))
+                                    } else {
+                                        listOf(
+                                            stringResource(R.string.history_window_load_older_theater),
+                                            stringResource(R.string.history_window_remaining_count, state.historyWindow.remainingCount),
+                                        )
+                                    },
+                                    loading = state.historyWindow.loadingOlder,
+                                    onLoadOlder = onLoadOlderHistory,
+                                )
+                            }
+                        }
                         if (itemsList.isEmpty() && !isActive) {
-                            item(key = "empty-stage") {
+                            item(key = "empty-stage", contentType = "empty_stage") {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -751,12 +960,21 @@ private fun TheaterRoomContent(
                             }
                         }
 
-                        itemsIndexed(itemsList, key = { _, item ->
-                            when (item) {
-                                is StoryTimelineItem.Visible -> item.messageId
-                                is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
-                            }
-                        }) { idx, item ->
+                        itemsIndexed(
+                            items = itemsList,
+                            key = { _, item ->
+                                when (item) {
+                                    is StoryTimelineItem.Visible -> item.messageId
+                                    is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+                                }
+                            },
+                            contentType = { _, item ->
+                                when (item) {
+                                    is StoryTimelineItem.HiddenPrivateEvent -> "hidden_private"
+                                    is StoryTimelineItem.Visible -> item.authorKind
+                                }
+                            },
+                        ) { idx, item ->
                             when (item) {
                                 is StoryTimelineItem.HiddenPrivateEvent -> HiddenPrivateEventRow(item = item, palette = palette)
                                 is StoryTimelineItem.Visible -> {
@@ -787,11 +1005,12 @@ private fun TheaterRoomContent(
                         }
 
                         if (isActive) {
-                            item(key = "live-streaming") {
+                            item(key = "live-streaming", contentType = "live_streaming") {
                                 LiveStreamingRow(
                                     liveState = state.liveState,
                                     participants = snapshot?.participants.orEmpty(),
                                     palette = palette,
+                                    runStartedAtMs = activeRunStartedAt,
                                 )
                             }
                         }
@@ -818,7 +1037,10 @@ private fun TheaterRoomContent(
                                 choices = quickChoices,
                                 palette = palette,
                                 enabled = !isActive,
-                                onSelectChoice = onSelectQuickChoice,
+                                onSelectChoice = {
+                                autoFollowEnabled = true
+                                onSelectQuickChoice(it)
+                            },
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )
                         }
@@ -841,7 +1063,10 @@ private fun TheaterRoomContent(
                             onCueActor = onCueActor,
                             onTogglePerspective = handleTogglePerspective,
                             onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
-                            onSend = onSend,
+                            onSend = {
+                                autoFollowEnabled = true
+                                onSend()
+                            },
                             onCancelRun = onCancelRun,
                         )
                     }
@@ -1118,6 +1343,7 @@ private fun TheaterRoomContent(
             onCancel = { deleteConfirmOpen = false },
             isDestructive = true,
         )
+    }
     }
 }
 
@@ -1554,17 +1780,38 @@ private fun LiveStreamingRow(
     liveState: com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState,
     participants: List<SessionParticipantEntity>,
     palette: TheaterObsidianPalette,
+    runStartedAtMs: Long? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val inInspection = LocalInspectionMode.current
     val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
     val name = liveState.activeSpeakerName ?: seat?.displayName
-    val statusText = when (liveState.phase) {
-        StoryOrchestratorPhase.EXECUTING_TOOLS ->
-            stringResource(R.string.theater_status_tools, name ?: "GM")
-        StoryOrchestratorPhase.STREAMING ->
-            if (name != null) stringResource(R.string.theater_status_streaming, name)
-            else stringResource(R.string.theater_status_planning)
-        else -> stringResource(R.string.theater_status_planning)
+    val elapsedSec by produceState(initialValue = 0L, runStartedAtMs, inInspection) {
+        if (runStartedAtMs == null || inInspection) {
+            value = 0L
+        } else {
+            while (true) {
+                value = ((System.currentTimeMillis() - runStartedAtMs).coerceAtLeast(0L)) / 1_000L
+                delay(1_000L)
+            }
+        }
+    }
+    val elapsedText = formatStoryElapsed(elapsedSec)
+    val hasStreamingBody = liveState.streamingText.isNotBlank()
+    val isGm = seat?.kind == "GM"
+    val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
+    val speakerAccent = if (seat != null) {
+        theaterActorAccent(seat.id, seatAvatarColor, isGm)
+    } else {
+        scheme.primary
+    }
+    val statusLabel = when {
+        liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
+            stringResource(R.string.theater_status_tools_label)
+        hasStreamingBody || liveState.phase == StoryOrchestratorPhase.STREAMING ->
+            stringResource(R.string.theater_status_streaming_label)
+        else ->
+            stringResource(R.string.theater_status_planning_label)
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
@@ -1572,8 +1819,9 @@ private fun LiveStreamingRow(
             TheaterActorAvatar(
                 name = seat.displayName,
                 avatarPath = seat.avatarPath,
+                avatarColor = seatAvatarColor,
                 seed = seat.id,
-                isGm = seat.kind == "GM",
+                isGm = isGm,
                 size = 30.dp,
                 highlighted = true,
             )
@@ -1583,13 +1831,26 @@ private fun LiveStreamingRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                GenerationDots()
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary,
+                // 对齐对话页 LiveStep 单活动点原则：首字前动画挂在状态行，正文到达后迁移至文末
+                if (!hasStreamingBody) {
+                    GenerationDots()
+                }
+                if (!name.isNullOrBlank()) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = speakerAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                InfinityMetaLine(
+                    segments = listOf(statusLabel, elapsedText),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (hasStreamingBody) scheme.onSurfaceVariant else scheme.primary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             val retrievalHint = liveState.retrievalStatusText?.takeIf {
@@ -1617,7 +1878,7 @@ private fun LiveStreamingRow(
                     }
                 }
             }
-            if (liveState.streamingText.isNotBlank()) {
+            if (hasStreamingBody) {
                 MarkdownText(
                     markdown = liveState.streamingText,
                     isStreaming = true,
@@ -1625,6 +1886,9 @@ private fun LiveStreamingRow(
                     compactSpacing = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GenerationDots()
+                }
             }
         }
     }

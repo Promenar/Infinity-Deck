@@ -1,6 +1,10 @@
 package com.promenar.infinity.ui.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -66,11 +70,13 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityValueRow
 import com.promenar.infinity.ui.common.SettingsToggle
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import com.promenar.infinity.ui.theme.ComposerGlowStyle
 import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.EmptyChatStyle
 import com.promenar.infinity.ui.theme.GenerationIndicatorStyle
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.InfinityMotionStyles
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -112,9 +118,12 @@ private val DefaultMotion = InfinityMotionStyles()
 /** 设置页列表把默认样式排在第一个，其余保持枚举里的相对顺序；偏好按名称存储，不受排列影响。 */
 internal fun <T> List<T>.defaultFirst(default: T): List<T> = listOf(default) + filter { it != default }
 
+private enum class MotionStyleScope { AGENT, THEATER }
+
 /**
- * 外观页“界面特效”分组：三行分别打开带实时预览的样式选择面板；浮岛光效下方是浮岛材质（毛玻璃 / 环境光）、
- * 它的预览与全局光效浸润开关，再下面是运行坞点阵屏开关，打开时另有“显示数字”。
+ * 外观页“界面特效”分组：顶部提供「智能体会话 / 剧场会话」双标签切换；
+ * - 智能体会话保留全部既有浮岛流光、材质、浸润、运行坞点阵屏、状态指示器与空会话动画；
+ * - 剧场会话提供独立的浮岛流光与状态指示器覆盖（首项均为“跟随智能体会话”），材质与浸润由两类会话共享。
  */
 @Composable
 internal fun MotionStyleRows(
@@ -126,36 +135,221 @@ internal fun MotionStyleRows(
     onScopeDigitsChange: (Boolean) -> Unit = {},
     onSurfaceSelect: (ComposerSurfaceStyle) -> Unit = {},
     onGlassInfiltrationChange: (Boolean) -> Unit = {},
+    onTheaterComposerSelect: (ComposerGlowStyle?) -> Unit = {},
+    onTheaterIndicatorSelect: (GenerationIndicatorStyle?) -> Unit = {},
 ) {
-    MotionStylePicker(
-        title = stringResource(R.string.motion_composer_title),
-        options = ComposerGlowStyle.entries.defaultFirst(DefaultMotion.composer),
-        selected = motion.composer,
-        label = { it.label() },
-        tag = "theme_motion_composer",
-        onSelect = onComposerSelect,
-        phaseDemo = true,
-    ) { ComposerPreview(it) }
-    ComposerSurfaceOptions(motion, onSurfaceSelect)
-    GlassInfiltrationOption(motion, onGlassInfiltrationChange)
-    RunDockScopeOptions(motion, onRunDockScopeChange, onScopeDigitsChange)
-    MotionStylePicker(
-        title = stringResource(R.string.motion_indicator_title),
-        options = GenerationIndicatorStyle.entries.defaultFirst(DefaultMotion.indicator),
-        selected = motion.indicator,
-        label = { it.label() },
-        tag = "theme_motion_indicator",
-        onSelect = onIndicatorSelect,
-        phaseDemo = true,
-    ) { IndicatorPreview(it) }
-    MotionStylePicker(
-        title = stringResource(R.string.motion_empty_chat_title),
-        options = EmptyChatStyle.entries.defaultFirst(DefaultMotion.emptyChat),
-        selected = motion.emptyChat,
-        label = { it.label() },
-        tag = "theme_motion_empty_chat",
-        onSelect = onEmptyChatSelect,
-    ) { EmptyChatPreview(it) }
+    var scope by remember { mutableStateOf(MotionStyleScope.AGENT) }
+    val animationsEnabled = rememberAnimationsEnabled()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        InfinitySegmentedControl(
+            segments = listOf(
+                InfinitySegment(MotionStyleScope.AGENT, stringResource(R.string.motion_scope_agent)),
+                InfinitySegment(MotionStyleScope.THEATER, stringResource(R.string.motion_scope_theater)),
+            ),
+            selected = scope,
+            onSelect = { scope = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("theme_motion_scope_tabs"),
+            fillWidth = true,
+        )
+    }
+    AnimatedContent(
+        targetState = scope,
+        transitionSpec = {
+            if (animationsEnabled) InfinityMotion.fadeThrough()
+            else ContentTransform(EnterTransition.None, ExitTransition.None)
+        },
+        label = "motion_style_scope",
+    ) { activeScope ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            when (activeScope) {
+                MotionStyleScope.AGENT -> {
+                    MotionStylePicker(
+                        title = stringResource(R.string.motion_composer_title),
+                        options = ComposerGlowStyle.entries.defaultFirst(DefaultMotion.composer),
+                        selected = motion.composer,
+                        label = { it.label() },
+                        tag = "theme_motion_composer",
+                        onSelect = onComposerSelect,
+                        phaseDemo = true,
+                    ) { ComposerPreview(it) }
+                    ComposerSurfaceOptions(motion, onSurfaceSelect)
+                    GlassInfiltrationOption(motion, onGlassInfiltrationChange)
+                    RunDockScopeOptions(motion, onRunDockScopeChange, onScopeDigitsChange)
+                    MotionStylePicker(
+                        title = stringResource(R.string.motion_indicator_title),
+                        options = GenerationIndicatorStyle.entries.defaultFirst(DefaultMotion.indicator),
+                        selected = motion.indicator,
+                        label = { it.label() },
+                        tag = "theme_motion_indicator",
+                        onSelect = onIndicatorSelect,
+                        phaseDemo = true,
+                    ) { IndicatorPreview(it) }
+                    MotionStylePicker(
+                        title = stringResource(R.string.motion_empty_chat_title),
+                        options = EmptyChatStyle.entries.defaultFirst(DefaultMotion.emptyChat),
+                        selected = motion.emptyChat,
+                        label = { it.label() },
+                        tag = "theme_motion_empty_chat",
+                        onSelect = onEmptyChatSelect,
+                    ) { EmptyChatPreview(it) }
+                }
+
+                MotionStyleScope.THEATER -> {
+                    OptionalMotionStylePicker(
+                        rowTitle = stringResource(R.string.motion_composer_title),
+                        sheetTitle = stringResource(R.string.motion_theater_composer_title),
+                        options = ComposerGlowStyle.entries.defaultFirst(DefaultMotion.composer),
+                        selected = motion.theaterComposer,
+                        inherited = motion.composer,
+                        label = { it.label() },
+                        tag = "theme_motion_theater_composer",
+                        onSelect = onTheaterComposerSelect,
+                        phaseDemo = true,
+                    ) { ComposerPreview(it, showRunDockScope = false) }
+                    OptionalMotionStylePicker(
+                        rowTitle = stringResource(R.string.motion_indicator_title),
+                        sheetTitle = stringResource(R.string.motion_theater_indicator_title),
+                        options = GenerationIndicatorStyle.entries.defaultFirst(DefaultMotion.indicator),
+                        selected = motion.theaterIndicator,
+                        inherited = motion.indicator,
+                        label = { it.label() },
+                        tag = "theme_motion_theater_indicator",
+                        onSelect = onTheaterIndicatorSelect,
+                        phaseDemo = true,
+                    ) { IndicatorPreview(it) }
+                    Text(
+                        text = stringResource(R.string.motion_theater_footer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T : Enum<T>> OptionalMotionStylePicker(
+    rowTitle: String,
+    sheetTitle: String,
+    options: List<T>,
+    selected: T?,
+    inherited: T,
+    label: (T) -> MotionStyleLabel,
+    tag: String,
+    onSelect: (T?) -> Unit,
+    phaseDemo: Boolean = false,
+    preview: @Composable (T) -> Unit,
+) {
+    var show by remember { mutableStateOf(false) }
+    val anchor = rememberInfinityPopoverAnchor()
+    val haptics = LocalInfinityHaptics.current
+    val valueText = if (selected != null) {
+        stringResource(label(selected).name)
+    } else {
+        stringResource(R.string.motion_theater_follow_agent)
+    }
+    InfinityValueRow(
+        title = rowTitle,
+        value = valueText,
+        modifier = Modifier.infinityPopoverAnchor(anchor).testTag(tag),
+        onClick = { if (!anchor.consumeRecentDismiss()) show = true },
+    )
+    InfinityBottomSheet(show = show, title = sheetTitle, onDismiss = { show = false }, scrollContent = true, popover = InfinityPopoverSpec(anchor)) {
+        val demo = if (phaseDemo) rememberDemoGenerationMotion() else LocalGenerationMotion.current
+        CompositionLocalProvider(LocalGenerationMotion provides demo) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (phaseDemo) {
+                    val phaseName = if (demo.demoThinking) R.string.motion_phase_thinking else (demo.displayed ?: GenerationMotionPhase.STREAM).labelRes()
+                    Text(
+                        stringResource(R.string.motion_preview_phase, stringResource(phaseName)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp).testTag("${tag}_phase"),
+                    )
+                }
+                val followSelected = selected == null
+                Surface(
+                    shape = InfinityShapeTokens.Large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        if (followSelected) 2.dp else 1.dp,
+                        if (followSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(InfinityShapeTokens.Large)
+                        .selectable(selected = followSelected, role = Role.RadioButton) {
+                            haptics.select(followSelected)
+                            onSelect(null)
+                            show = false
+                        }
+                        .testTag("${tag}_follow_agent"),
+                ) {
+                    Row(
+                        Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.motion_theater_follow_agent),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.motion_theater_follow_agent_desc,
+                                    stringResource(label(inherited).name),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(selected = followSelected, onClick = null)
+                    }
+                }
+                options.forEach { option ->
+                    val isSelected = option == selected
+                    val text = label(option)
+                    Surface(
+                        shape = InfinityShapeTokens.Large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            if (isSelected) 2.dp else 1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(InfinityShapeTokens.Large)
+                            .selectable(selected = isSelected, role = Role.RadioButton) {
+                                haptics.select(isSelected)
+                                onSelect(option)
+                                show = false
+                            }
+                            .testTag("${tag}_${option.name.lowercase()}"),
+                    ) {
+                        Column {
+                            preview(option)
+                            Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(text.name), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    text.description?.let {
+                                        Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                RadioButton(selected = isSelected, onClick = null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -319,8 +513,8 @@ internal fun GenerationMotionPhase.labelRes(): Int = when (this) {
  * 浮岛压在一段示例正文的下半部上，按当前材质画：毛玻璃时正文从浮岛后面模糊透出，环境光时被实色挡住。
  */
 @Composable
-private fun ComposerPreview(style: ComposerGlowStyle, generating: Boolean = true) {
-    val styles = LocalInfinityMotionStyles.current.copy(composer = style)
+private fun ComposerPreview(style: ComposerGlowStyle, generating: Boolean = true, showRunDockScope: Boolean = true) {
+    val styles = LocalInfinityMotionStyles.current.copy(composer = style, runDockScope = showRunDockScope && LocalInfinityMotionStyles.current.runDockScope)
     CompositionLocalProvider(LocalInfinityMotionStyles provides styles) {
         val glow = rememberComposerGlowState(generating = generating, error = false)
         val material = composerIslandMaterial()

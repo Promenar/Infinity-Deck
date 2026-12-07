@@ -1867,6 +1867,20 @@
 
     <!-- 外观：界面特效与自定义取色 -->
     <string name="motion_section_title">Interface effects</string>
+    <string name="motion_scope_agent">Agent chat</string>
+    <string name="motion_scope_theater">Theater</string>
+    <string name="motion_theater_follow_agent">Follow agent</string>
+    <string name="motion_theater_follow_agent_desc">Current agent style: %1$s</string>
+    <string name="motion_theater_footer">Theater inherits your agent chat effects unless overridden. Composer surface and glass infiltration are shared and backed up.</string>
+    <string name="motion_theater_composer_title">Theater composer glow</string>
+    <string name="motion_theater_indicator_title">Theater generating indicator</string>
+    <string name="history_window_load_older_chat">Load earlier</string>
+    <string name="history_window_load_older_theater">Load earlier</string>
+    <string name="history_window_remaining_count">%1$d more</string>
+    <string name="history_window_loading_older">Loading earlier history…</string>
+    <string name="theater_status_streaming_label">Speaking</string>
+    <string name="theater_status_planning_label">Thinking</string>
+    <string name="theater_status_tools_label">Acting</string>
     <string name="motion_composer_title">Composer glow</string>
     <string name="motion_indicator_title">Generating indicator</string>
     <string name="motion_empty_chat_title">Empty chat animation</string>

@@ -1859,6 +1859,20 @@
 
     <!-- 外观：界面特效与自定义取色 -->
     <string name="motion_section_title">界面特效</string>
+    <string name="motion_scope_agent">智能体会话</string>
+    <string name="motion_scope_theater">剧场会话</string>
+    <string name="motion_theater_follow_agent">跟随智能体会话</string>
+    <string name="motion_theater_follow_agent_desc">当前智能体会话：%1$s</string>
+    <string name="motion_theater_footer">剧场会话未单独指定时自动跟随智能体会话；浮岛材质与全局光效浸润由两类会话共享，配置统一纳入加密备份。</string>
+    <string name="motion_theater_composer_title">剧场输入框流光</string>
+    <string name="motion_theater_indicator_title">剧场生成状态指示</string>
+    <string name="history_window_load_older_chat">加载更早消息</string>
+    <string name="history_window_load_older_theater">加载更早剧情</string>
+    <string name="history_window_remaining_count">还有 %1$d 条</string>
+    <string name="history_window_loading_older">正在加载更早历史…</string>
+    <string name="theater_status_streaming_label">正在讲述</string>
+    <string name="theater_status_planning_label">思考中</string>
+    <string name="theater_status_tools_label">执行中</string>
     <string name="motion_composer_title">输入框流光</string>
     <string name="motion_indicator_title">生成状态指示</string>
     <string name="motion_empty_chat_title">空会话动画</string>

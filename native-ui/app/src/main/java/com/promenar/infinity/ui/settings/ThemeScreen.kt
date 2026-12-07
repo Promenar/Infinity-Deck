@@ -114,6 +114,8 @@ fun ThemeScreen(
         onSchemeStyleSelect = viewModel::setSchemeStyle,
         onComposerGlowSelect = viewModel::setComposerGlowStyle,
         onIndicatorSelect = viewModel::setGenerationIndicatorStyle,
+        onTheaterComposerGlowSelect = viewModel::setTheaterComposerGlowStyle,
+        onTheaterIndicatorSelect = viewModel::setTheaterGenerationIndicatorStyle,
         onEmptyChatSelect = viewModel::setEmptyChatStyle,
         onRunDockScopeChange = viewModel::setRunDockScope,
         onScopeDigitsChange = viewModel::setScopeDigits,
@@ -140,6 +142,8 @@ fun ThemeScreenContent(
     onSchemeStyleSelect: (InfinitySchemeStyle) -> Unit = {},
     onComposerGlowSelect: (ComposerGlowStyle) -> Unit = {},
     onIndicatorSelect: (GenerationIndicatorStyle) -> Unit = {},
+    onTheaterComposerGlowSelect: (ComposerGlowStyle?) -> Unit = {},
+    onTheaterIndicatorSelect: (GenerationIndicatorStyle?) -> Unit = {},
     onEmptyChatSelect: (EmptyChatStyle) -> Unit = {},
     onRunDockScopeChange: (Boolean) -> Unit = {},
     onScopeDigitsChange: (Boolean) -> Unit = {},
@@ -215,6 +219,8 @@ fun ThemeScreenContent(
                         onScopeDigitsChange = onScopeDigitsChange,
                         onSurfaceSelect = onComposerSurfaceSelect,
                         onGlassInfiltrationChange = onGlassLightInfiltrationChange,
+                        onTheaterComposerSelect = onTheaterComposerGlowSelect,
+                        onTheaterIndicatorSelect = onTheaterIndicatorSelect,
                     )
                 }
             }

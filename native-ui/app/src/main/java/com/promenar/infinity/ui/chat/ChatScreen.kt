@@ -468,6 +468,10 @@ data class ChatScreenActions(
     val onSnackbarAction: () -> Unit = {},
     val onContinueTask: () -> Unit = {},
     val onCompleteTask: () -> Unit = {},
+    /** 向上扩窗加载更早历史消息。 */
+    val onLoadOlderHistory: () -> Unit = {},
+    /** 定位更早引用消息时自动扩窗至包含该消息。 */
+    val onEnsureMessageVisible: (String) -> Unit = {},
     val onClearCompletedTask: () -> Unit = {},
     val onEditState: suspend (Long, com.promenar.infinity.data.state.StateOperation) -> String? = { _, _ -> null },
     val onRemoveState: suspend (Long) -> String? = { null },
@@ -605,8 +609,13 @@ private fun ChatScreenContentBody(
     val agentName = uiState.agentName
 
     val pipelineGroups = remember(uiState.messages) { buildPipelineGroups(uiState.messages) }
-    // 计划工具结果不带清单，按会话顺序回放出每次调用前后的计划，供工具行展开时显示计划清单。
-    val planSnapshots = remember(uiState.messages) { planCallSnapshots(uiState.messages) }
+    val pipelineGroupKeys = remember(pipelineGroups) { pipelineGroups.map { it.messages.first().id } }
+    val showHistoryHeader = uiState.historyWindow.hasOlder || uiState.historyWindow.loadingOlder
+    val leadingItemCount = if (showHistoryHeader) 1 else 0
+    val lastGroupListIndex = if (pipelineGroups.isEmpty()) -1 else leadingItemCount + pipelineGroups.lastIndex
+    // 计划工具结果不带清单，按完整会话顺序回放出每次调用前后的计划，跨窗口翻阅时同样准确。
+    val fullSessionMessages = uiState.session?.messages?.takeIf { it.isNotEmpty() } ?: uiState.messages
+    val planSnapshots = remember(fullSessionMessages) { planCallSnapshots(fullSessionMessages) }
     // 本轮唯一的进行中元素：只在最后一个助手分组上判定，动画与计时挂在它身上（工具行、思考行、正文末尾、等待行或审批与提问卡）。
     val liveToolKeys = LocalToolLiveOutput.current?.activeKeys?.collectAsState()?.value.orEmpty()
     val lastAssistantGroup = pipelineGroups.lastOrNull()?.takeIf { !it.isUser && !it.isNotice }
@@ -766,8 +775,8 @@ private fun ChatScreenContentBody(
             val threshold = with(density) { 60.dp.toPx() }
             val viewportBottom = layoutInfo.viewportEndOffset
 
-            val targetIndex = if (uiState.isGenerating && pipelineGroups.isNotEmpty()) {
-                pipelineGroups.lastIndex
+            val targetIndex = if (uiState.isGenerating && lastGroupListIndex >= 0) {
+                lastGroupListIndex
             } else {
                 totalItemsCount - 1
             }
@@ -818,6 +827,7 @@ private fun ChatScreenContentBody(
         hasQuestion = state.pendingQuestion != null,
         hasSecretInput = state.pendingSecretInput != null,
         hasBranchPlan = pendingBranchPlan != null,
+        leadingItemCount = leadingItemCount,
     )
     val compressionItemIndex = trailingIndices.compression
     val questionItemIndex = trailingIndices.question
@@ -865,7 +875,7 @@ private fun ChatScreenContentBody(
         correctActiveOverlap()
     }
 
-    suspend fun scrollToStreamingTail() = scrollItemAboveComposer(pipelineGroups.lastIndex)
+    suspend fun scrollToStreamingTail() = scrollItemAboveComposer(lastGroupListIndex)
 
     // 新用户消息 → 恢复追踪 + 滚到底部
     val latestUserMsgId = uiState.messages.lastOrNull { it.role == MessageRole.USER }?.id ?: ""
@@ -931,10 +941,15 @@ private fun ChatScreenContentBody(
     // 输入区首次测量、多行输入与 IME 动画都会改变尾部可见范围。
     // 同时观察目标条目的位置与高度，覆盖流结束后的操作行、积压放出与异步解析。
     val imeInsets = WindowInsets.ime
+    val inInspectionMode = androidx.compose.ui.platform.LocalInspectionMode.current
+    var initialWindowSettled by remember(activeSessionId) { mutableStateOf(inInspectionMode) }
     val followTargetIndex = when {
         approvalIdentity != null -> approvalItemIndex
         showCompressionFeedback -> compressionItemIndex
-        else -> pipelineGroups.lastIndex
+        else -> lastGroupListIndex
+    }
+    LaunchedEffect(activeSessionId, followTargetIndex) {
+        if (followTargetIndex < 0) initialWindowSettled = true
     }
     LaunchedEffect(autoFollowEnabled, followTargetIndex, approvalIdentity) {
         if (!autoFollowEnabled || followTargetIndex < 0) return@LaunchedEffect
@@ -954,8 +969,23 @@ private fun ChatScreenContentBody(
             // 与 Compose 自带滚动动画调用 scrollBy 的时机一致，校正最多晚一帧。
             withFrameNanos { }
             scrollItemAboveComposer(followTargetIndex)
+            initialWindowSettled = true
         }
     }
+
+    TimelinePrependAnchorEffect(
+        sessionKey = activeSessionId.orEmpty(),
+        listState = listState,
+        contentKeys = pipelineGroupKeys,
+        leadingItemCount = leadingItemCount,
+    )
+    TimelineAutoLoadOlderEffect(
+        sessionKey = activeSessionId.orEmpty(),
+        listState = listState,
+        historyWindow = uiState.historyWindow,
+        initialSettled = initialWindowSettled,
+        onLoadOlder = actions.onLoadOlderHistory,
+    )
 
     // 用户滑回尾部（含惯性）停下时恢复追踪；程序滚动只在追踪开启时发生，不会误触发。
     LaunchedEffect(followTargetIndex) {
@@ -1388,10 +1418,23 @@ private fun ChatScreenContentBody(
             LaunchedEffect(hasPendingApproval, inspectorOverlayOpen) {
                 if (hasPendingApproval && inspectorOverlayOpen) dismissOverlayInspector()
             }
-            // 引文定位：会话分组排在列表最前，组下标即列表项下标；来源已删除时提示。
+            // 引文定位：若来源在当前窗口外则自动扩窗后定位；来源已删除时提示。
             val quoteSourceMissing = stringResource(R.string.ux2_quote_source_missing)
             val quoteContext = LocalContext.current
             val latestPipelineGroups by rememberUpdatedState(pipelineGroups)
+            val latestFullSessionMessages by rememberUpdatedState(fullSessionMessages)
+            val latestLeadingItemCount by rememberUpdatedState(leadingItemCount)
+            val latestEnsureVisible by rememberUpdatedState(actions.onEnsureMessageVisible)
+            var pendingQuoteLocateId by remember(activeSessionId) { mutableStateOf<String?>(null) }
+            LaunchedEffect(pendingQuoteLocateId, pipelineGroups, leadingItemCount) {
+                val targetId = pendingQuoteLocateId ?: return@LaunchedEffect
+                val index = pipelineGroups.indexOfFirst { group -> group.messages.any { it.id == targetId } }
+                if (index >= 0) {
+                    pendingQuoteLocateId = null
+                    autoFollowEnabled = false
+                    listState.animateScrollToItem(leadingItemCount + index)
+                }
+            }
             val quoteActions = remember(actions.onQuote) {
                 MessageQuoteActions(
                     onQuote = actions.onQuote,
@@ -1400,9 +1443,14 @@ private fun ChatScreenContentBody(
                         // 先停掉自动跟随，否则尾部几何监听会立刻把列表拉回输入区上方，看起来像没跳。
                         if (index >= 0) {
                             autoFollowEnabled = false
-                            scope.launch { listState.animateScrollToItem(index) }
+                            scope.launch { listState.animateScrollToItem(latestLeadingItemCount + index) }
+                        } else if (latestFullSessionMessages.any { it.id == sourceId }) {
+                            autoFollowEnabled = false
+                            pendingQuoteLocateId = sourceId
+                            latestEnsureVisible(sourceId)
+                        } else {
+                            android.widget.Toast.makeText(quoteContext, quoteSourceMissing, android.widget.Toast.LENGTH_SHORT).show()
                         }
-                        else android.widget.Toast.makeText(quoteContext, quoteSourceMissing, android.widget.Toast.LENGTH_SHORT).show()
                     },
                 )
             }
@@ -1485,8 +1533,28 @@ private fun ChatScreenContentBody(
                     bottom = composerInsets.contentBottom + generatingExtraBottom,
                 ),
             ) {
+                if (showHistoryHeader) {
+                    item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
+                        HistoryWindowHeader(
+                            segments = if (uiState.historyWindow.loadingOlder) {
+                                listOf(stringResource(R.string.history_window_loading_older))
+                            } else {
+                                listOf(
+                                    stringResource(R.string.history_window_load_older_chat),
+                                    stringResource(R.string.history_window_remaining_count, uiState.historyWindow.remainingCount),
+                                )
+                            },
+                            loading = uiState.historyWindow.loadingOlder,
+                            onLoadOlder = actions.onLoadOlderHistory,
+                        )
+                    }
+                }
                 // pipelineGroups 已在外部通过 remember 计算，此处直接引用
-                items(pipelineGroups.size, key = { pipelineGroups[it].messages.first().id }) { idx ->
+                items(
+                    count = pipelineGroups.size,
+                    key = { pipelineGroups[it].messages.first().id },
+                    contentType = { if (pipelineGroups[it].isUser) "user" else "assistant" },
+                ) { idx ->
                     val group = pipelineGroups[idx]
                     val isGeneratingGroup = idx == pipelineGroups.lastIndex && uiState.isGenerating
                     val hasPendingApproval = groupHasPendingApproval(
@@ -4566,8 +4634,9 @@ internal fun resolveChatTrailingItemIndices(
     hasQuestion: Boolean,
     hasSecretInput: Boolean,
     hasBranchPlan: Boolean,
+    leadingItemCount: Int = 0,
 ): ChatTrailingItemIndices {
-    val compression = pipelineGroupCount
+    val compression = leadingItemCount + pipelineGroupCount
     val question = compression + if (hasCompression) 1 else 0
     val secretInput = question + if (hasQuestion) 1 else 0
     val branchPlan = secretInput + if (hasSecretInput) 1 else 0

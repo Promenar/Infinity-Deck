@@ -1338,6 +1338,8 @@ private fun ChatRouteBody(
                     }
                 },
                 onCompleteTask = chatViewModel::completeActivePlan,
+                onLoadOlderHistory = chatViewModel::loadOlderHistory,
+                onEnsureMessageVisible = chatViewModel::ensureMessageVisible,
                 onClearCompletedTask = chatViewModel::clearCompletedPlan,
                 onEditState = chatViewModel::editStateField,
                 onRemoveState = chatViewModel::removeStateBoard,
@@ -1463,9 +1465,10 @@ private fun ChatRouteBody(
             loadWorktreeBranch = com.promenar.infinity.ui.workspace.worktreeBranchLoader(application),
         )
     }
-    // 导出面板始终在场：面板关闭时也负责 /export <格式> 的保存与分享流程。
-    val exportableMessageCount = remember(uiState.messages) {
-        uiState.messages.count {
+    // 导出面板始终在场：面板关闭时也负责 /export <格式> 的保存与分享流程；条数取完整会话而非当前展示窗口。
+    val exportSourceMessages = uiState.session?.messages?.takeIf { it.isNotEmpty() } ?: uiState.messages
+    val exportableMessageCount = remember(exportSourceMessages) {
+        exportSourceMessages.count {
             it.role == com.promenar.infinity.data.model.MessageRole.USER || it.role == com.promenar.infinity.data.model.MessageRole.ASSISTANT
         }
     }
