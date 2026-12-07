@@ -17,6 +17,8 @@ class BackupSourceBasesContractTest {
             // 会话专用空间的根目录挂在这个父目录下；不在受信 base 中时，导出会跳过其中文件，恢复会在提交时失败。
             val parent = Regex("""sessionWorkspaceParent: java\.nio\.file\.Path\s+get\(\) = File\(filesDir, "([^"]+)"\)""")
                 .find(application)?.groupValues?.get(1)
+                ?: com.promenar.infinity.data.workspace.SessionPrivateWorkspacePaths.DIRECTORY_NAME
+                    .takeIf { application.contains("SessionPrivateWorkspacePaths.DIRECTORY_NAME") }
 
             val bases = appBackupSourceBases(filesDir).map { filesDir.toPath().relativize(it).toString() }
 

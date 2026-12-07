@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.INFINITY_DATABASE_MIGRATIONS
 import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V40_IDENTITY_HASH
+import com.promenar.infinity.data.local.db.INFINITY_SCHEMA_V41_IDENTITY_HASH
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.MIGRATION_39_40
 import com.promenar.infinity.data.local.db.hasCompleteCurrentRoomSchema
@@ -84,7 +85,7 @@ class StoryTheaterMigrationTest {
                     OR story_participant_id IS NOT NULL OR visible_to_json IS NOT NULL""").use { it.moveToFirst(); it.getInt(0) }).isEqualTo(0)
                 assertThat(db.query("PRAGMA foreign_key_check").use { it.count }).isEqualTo(0)
             }
-            assertTrustedPhysicalSchema()
+            assertTrustedPhysicalSchema(expectedHash = INFINITY_SCHEMA_V40_IDENTITY_HASH, checkCurrent = false)
         } finally {
             context.deleteDatabase(databaseName)
         }
@@ -107,9 +108,9 @@ class StoryTheaterMigrationTest {
             }
             assertTrustedPhysicalSchema()
             SQLiteDatabase.openDatabase(context.getDatabasePath(freshName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                assertThat(db.hasCompleteCurrentRoomSchema(40, INFINITY_SCHEMA_V40_IDENTITY_HASH)).isTrue()
+                assertThat(db.hasCompleteCurrentRoomSchema(41, INFINITY_SCHEMA_V41_IDENTITY_HASH)).isTrue()
                 db.execSQL("DROP INDEX index_messages_story_participant_id")
-                assertThat(db.hasCompleteCurrentRoomSchema(40, INFINITY_SCHEMA_V40_IDENTITY_HASH)).isFalse()
+                assertThat(db.hasCompleteCurrentRoomSchema(41, INFINITY_SCHEMA_V41_IDENTITY_HASH)).isFalse()
             }
         } finally {
             context.deleteDatabase(databaseName)
@@ -117,14 +118,17 @@ class StoryTheaterMigrationTest {
         }
     }
 
-    private fun assertTrustedPhysicalSchema() {
+    private fun assertTrustedPhysicalSchema(
+        expectedHash: String = INFINITY_SCHEMA_V41_IDENTITY_HASH,
+        checkCurrent: Boolean = true,
+    ) {
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             val identity = db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id=42", null).use { cursor ->
                 check(cursor.moveToFirst())
                 cursor.getString(0)
             }
-            assertThat(identity).isEqualTo(INFINITY_SCHEMA_V40_IDENTITY_HASH)
-            assertThat(db.hasCompleteCurrentRoomSchema(40, identity)).isTrue()
+            assertThat(identity).isEqualTo(expectedHash)
+            if (checkCurrent) assertThat(db.hasCompleteCurrentRoomSchema(41, identity)).isTrue()
         }
     }
 
