@@ -59,7 +59,7 @@ fun InfinityInlineStepper(
     ) {
         InfinityStepperButton(Icons.Rounded.Remove, decreaseLabel, enabled && canDecrease, onDecrease)
         Text(value, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.widthIn(min = 32.dp))
+            textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 32.dp))
         InfinityStepperButton(Icons.Rounded.Add, increaseLabel, enabled && canIncrease, onIncrease)
     }
 }

@@ -329,6 +329,7 @@ private fun RunningJobCard(
                             style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     job.transfer?.let { SftpTransferProgress(it, Modifier.padding(top = 2.dp)) }
@@ -404,6 +405,8 @@ private fun FinishedJobRow(
                     durationText(compactDuration((job.endedAtMillis ?: nowMillis) - job.startedAtMillis)),
                     style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -495,6 +498,7 @@ internal fun BackgroundJobRow(
                     style = InfinityTypography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val heldTransfer = rememberLastNonNull(job.transfer?.takeIf { running }, key = "job-transfer-${job.id}")
                 AnimatedVisibility(

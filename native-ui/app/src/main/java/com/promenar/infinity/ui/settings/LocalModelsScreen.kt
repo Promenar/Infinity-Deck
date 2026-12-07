@@ -319,7 +319,7 @@ internal fun LocalModelsScreenContent(
                     InfinitySettingsRowLayout(
                         title = label,
                         icon = Icons.Rounded.Layers,
-                        titleMaxLines = 2,
+                        singleLineTitle = true,
                         subtitleSegments = model.specs(formatFileSize) + listOfNotNull(pinStatus),
                         subtitleMaxLines = 1,
                         trailingContent = {
@@ -390,12 +390,12 @@ internal fun LocalModelsScreenContent(
                         if (index > 0) HorizontalDivider()
                         val savedPath = savedSlotPaths[role]
                         val slotAnchor = slotAnchors.getValue(role)
-                        val subtitle = modelByPath[state.modelPath]?.displayName()
+                        val assignedModelName = modelByPath[state.modelPath]?.displayName()
                             ?: state.modelName.takeIf(String::isNotBlank)?.substringBeforeLast('.')
                             ?: savedPath?.let { path ->
                                 modelByPath[path]?.displayName() ?: File(path).nameWithoutExtension
                             }
-                            ?: stringResource(role.description)
+                        val subtitle = assignedModelName ?: stringResource(role.description)
                         val status = when {
                             engineEnabled && state.isLoading -> R.string.shared_loading
                             engineEnabled && state.isLoaded -> R.string.local_models_loaded
@@ -406,8 +406,8 @@ internal fun LocalModelsScreenContent(
                             title = stringResource(role.title),
                             subtitle = subtitle,
                             icon = role.icon,
-                            titleMaxLines = 2,
-                            subtitleMaxLines = 2,
+                            singleLineTitle = true,
+                            subtitleMaxLines = if (assignedModelName != null) 1 else 2,
                             modifier = Modifier.infinityPopoverAnchor(slotAnchor),
                             onClick = { if (!slotAnchor.consumeRecentDismiss()) openRole = role },
                             trailingContent = {
@@ -417,6 +417,8 @@ internal fun LocalModelsScreenContent(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (engineEnabled && state.isLoaded && !state.isLoading)
                                             MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     Icon(
                                         Icons.Rounded.ChevronRight, null,
@@ -545,13 +547,13 @@ private fun RecordingModelDownloadRow(
         InfinitySettingsRowLayout(
             title = stringResource(R.string.recording_library_ui_local_model),
             icon = Icons.Rounded.Layers,
-            titleMaxLines = 2,
+            singleLineTitle = true,
             subtitle = if (progress == null) stringResource(
                 R.string.recording_model_download_details,
                 RecordingModelPackage.displayName, formatFileSize(RecordingModelPackage.bytes), RecordingModelPackage.quantization,
             )
             else stringResource(R.string.local_models_downloading, RecordingModelPackage.displayName),
-            subtitleMaxLines = 2,
+            subtitleMaxLines = 1,
             trailingContent = {
                 AnimatedContent(
                     targetState = progress != null,
@@ -587,8 +589,10 @@ private fun RecordingModelDownloadRow(
                     )
                     Text(
                         stringResource(R.string.local_models_progress, shownProgress),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

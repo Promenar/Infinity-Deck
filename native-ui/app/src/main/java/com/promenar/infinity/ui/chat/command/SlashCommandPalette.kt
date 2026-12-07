@@ -203,6 +203,7 @@ private fun SourceTag(label: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSecondaryContainer,
         maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .background(MaterialTheme.colorScheme.secondaryContainer, InfinityShapeTokens.XSmall)
             .padding(horizontal = 6.dp, vertical = 1.dp),

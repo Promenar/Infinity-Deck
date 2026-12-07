@@ -90,7 +90,7 @@ internal fun KeychainSheetField(
         InfinityTextField(
             value = value,
             onValueChange = onValueChange,
-            label = { Text(label, maxLines = 1) },
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             enabled = enabled,
             isError = error != null,
@@ -326,6 +326,7 @@ internal fun SshKeyImportContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 KeychainSheetField(form.name, { onChange(form.copy(name = it)) }, stringResource(R.string.keychain_field_name), "ssh_import_name", enabled = !busy)

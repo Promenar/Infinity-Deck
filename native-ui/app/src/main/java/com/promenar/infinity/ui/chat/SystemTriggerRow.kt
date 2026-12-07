@@ -124,7 +124,7 @@ internal fun SystemTriggerRow(trigger: SystemTriggerMessage.Parsed, modifier: Mo
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Text(text = meta, style = InfinityTypography.labelSmall, maxLines = 1)
+                Text(text = meta, style = InfinityTypography.labelSmall, maxLines = 1, softWrap = false)
                 if (hasBody) {
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,

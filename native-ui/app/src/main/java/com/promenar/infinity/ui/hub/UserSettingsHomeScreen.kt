@@ -92,6 +92,7 @@ import com.promenar.infinity.BuildConfig
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.developer.DeveloperModeStore
 import com.promenar.infinity.ui.developer.DeveloperUnlockCounter
@@ -840,20 +841,33 @@ internal fun AboutInfinitySheet(
         title = stringResource(R.string.settings_about_infinity),
         popover = popover,
     ) {
-        Text(
-            text = appVersionLine(versionInfo),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        InfinityScrollingLine(
             modifier = Modifier
+                .fillMaxWidth()
                 .clickable(interactionSource = null, indication = null, onClick = onVersionTap)
                 .testTag("settings_about_version"),
-        )
-        Text(
-            text = stringResource(R.string.settings_about_commit, versionInfo.commitOrUnknown),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = InfinitySpacing.XSmall, bottom = InfinitySpacing.Small),
-        )
+        ) {
+            Text(
+                text = appVersionLine(versionInfo),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        InfinityScrollingLine(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = InfinitySpacing.XSmall, bottom = InfinitySpacing.Small),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_about_commit, versionInfo.commitOrUnknown),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         InfinitySettingsItem(
             horizontalPadding = 0.dp,
             icon = Icons.Rounded.ContentCopy,

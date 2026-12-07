@@ -136,6 +136,7 @@ import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.SnackbarType
 import com.promenar.infinity.ui.common.bettboxListGroupItem
 import com.promenar.infinity.ui.common.brandAccentColor
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityHorizontalWheelScroll
 import com.promenar.infinity.ui.common.status.NoticeSeverity
 import com.promenar.infinity.ui.common.status.UiStatusNotice
@@ -646,6 +647,7 @@ private fun ProviderModelsFilterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalFadingEdges(scrollState)
             .infinityHorizontalWheelScroll(scrollState)
             .horizontalScroll(scrollState)
             .padding(bottom = 4.dp),

@@ -1,7 +1,11 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +13,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -19,13 +24,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityFadeMaskOpaque
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * 单行横滑：内容永不换行、不省略，超出宽度时可横向拖动查看，被裁掉的一侧渐隐。
@@ -52,6 +62,84 @@ fun InfinityScrollingLine(
         verticalAlignment = verticalAlignment,
         content = content,
     )
+}
+
+/**
+ * T1 单行自动跑马灯：用于同屏 ≤ 2 处的强焦点动态长标识状态槽（如当前代理出口、Tailnet 节点、
+ * 自定义镜像域名、终端运行中命令）。
+ *
+ * - 内容未超出宽度时不启动协程、不开离屏遮罩层；
+ * - 超出宽度时两侧按已滚出距离 `BlendMode.DstIn` 渐隐，起停留顿后以恒定低速平滑滚动至尾端并回返；
+ * - 手指拖动时立即让权给手动横滑，松手停顿后再温和恢复；
+ * - 系统开启“移除动画”或处于 Compose 预览/截图环境时静默降级为静态 T2 渐隐横滑（零后台帧循环）。
+ */
+@Composable
+fun InfinityMarqueeLine(
+    modifier: Modifier = Modifier,
+    fadeWidth: Dp = 24.dp,
+    velocity: Dp = 30.dp,
+    initialDelayMillis: Long = 1_500L,
+    endDelayMillis: Long = 1_500L,
+    repeatDelayMillis: Long = 2_500L,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val isDragged by scroll.interactionSource.collectIsDraggedAsState()
+    val animate = !LocalInspectionMode.current && rememberAnimationsEnabled()
+    LaunchedEffect(scroll.maxValue, animate, isDragged) {
+        if (!scroll.overflows) {
+            if (scroll.value != 0) scroll.scrollTo(0)
+            return@LaunchedEffect
+        }
+        if (!animate || isDragged) return@LaunchedEffect
+        val velocityPxPerSec = with(density) { velocity.toPx() }.coerceAtLeast(1f)
+        var firstCycle = true
+        while (true) {
+            delay(if (firstCycle) initialDelayMillis else repeatDelayMillis)
+            firstCycle = false
+            val max = scroll.maxValue
+            if (max <= 0 || max == Int.MAX_VALUE) break
+            val forwardDistance = (max - scroll.value).coerceAtLeast(0)
+            if (forwardDistance > 0) {
+                val forwardMs = ((forwardDistance / velocityPxPerSec) * 1_000f).roundToInt().coerceAtLeast(600)
+                scroll.animateScrollTo(max, tween(durationMillis = forwardMs, easing = LinearEasing))
+            }
+            delay(endDelayMillis)
+            val rewindMs = ((max / (velocityPxPerSec * 2.5f)) * 1_000f).roundToInt().coerceIn(360, 1_200)
+            scroll.animateScrollTo(0, tween(durationMillis = rewindMs, easing = FastOutSlowInEasing))
+        }
+    }
+    Row(
+        modifier = modifier
+            .edgeFade(scroll, reversed = false, fadeWidth = fadeWidth)
+            .horizontalScroll(scroll),
+        verticalAlignment = verticalAlignment,
+        content = content,
+    )
+}
+
+/** T1 文本快捷封装：单行不折行，溢出时自动平滑跑马灯并在溢出一侧渐隐。 */
+@Composable
+fun InfinityMarqueeText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    fadeWidth: Dp = 24.dp,
+) {
+    InfinityMarqueeLine(modifier = modifier, fadeWidth = fadeWidth) {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
 
 /** 页头标题：单行横滑，停在开头，超出部分在右侧渐隐。 */

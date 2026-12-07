@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -393,9 +394,11 @@ private fun PrototypeToolbar(
             }
             Text(
                 text = "$zoomPercent%",
-                style = InfinityTypography.labelLarge,
+                style = InfinityTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(48.dp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.widthIn(min = 48.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             InfinityIconButton(

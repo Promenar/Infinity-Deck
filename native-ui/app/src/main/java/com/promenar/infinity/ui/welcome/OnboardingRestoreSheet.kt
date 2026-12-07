@@ -64,6 +64,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillRow
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.SecretField
 import com.promenar.infinity.ui.settings.BackupErrorCode
 import com.promenar.infinity.ui.settings.BackupOperation
@@ -313,6 +314,7 @@ private fun WebDavPage(
                 icon = { Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
                 title = remote.fileName,
                 subtitle = "",
+                singleLineTitle = true,
                 meta = listOfNotNull(
                     remote.lastModifiedEpochMillis.takeIf { it > 0 }?.let { timeText(it) },
                     remote.sizeBytes.takeIf { it >= 0 }?.let { formatBackupBytes(it) },
@@ -346,7 +348,9 @@ private fun ConfirmPage(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(selected.name, style = OnboardingType.rowTitle(), color = MaterialTheme.colorScheme.onSurface)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(selected.name, style = OnboardingType.rowTitle(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+            }
             val meta = listOfNotNull(
                 (peek.createdAt ?: selected.modifiedAt)?.let { timeText(it) },
                 selected.sizeBytes?.takeIf { it >= 0 }?.let { formatBackupBytes(it) },
@@ -469,7 +473,7 @@ private fun LayerChip(text: String, included: Boolean) {
         contentColor = if (included) MaterialTheme.colorScheme.onPrimaryContainer else onboardingFaintText,
         border = if (included) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Text(text, style = OnboardingType.caption(), maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+        Text(text, style = OnboardingType.caption(), maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
     }
 }
 
@@ -482,6 +486,7 @@ private fun OnboardingSheetOption(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     meta: List<String> = emptyList(),
+    singleLineTitle: Boolean = false,
     enabled: Boolean = true,
     chevron: Boolean = false,
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer,
@@ -503,11 +508,25 @@ private fun OnboardingSheetOption(
         ) {
             OnboardingIconTile { icon() }
             Column(Modifier.weight(1f)) {
-                Text(title, style = OnboardingType.rowTitle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (singleLineTitle) {
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(title, style = OnboardingType.rowTitle(), maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    Text(title, style = OnboardingType.rowTitle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 if (subtitle.isNotEmpty()) {
                     Text(subtitle, style = OnboardingType.rowSubtitle(), color = onboardingFaintText)
                 }
-                InfinityMetaLine(meta, style = OnboardingType.rowSubtitle(), color = onboardingFaintText)
+                if (meta.isNotEmpty()) {
+                    if (singleLineTitle) {
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            InfinityMetaLine(meta, style = OnboardingType.rowSubtitle(), color = onboardingFaintText, maxLines = 1)
+                        }
+                    } else {
+                        InfinityMetaLine(meta, style = OnboardingType.rowSubtitle(), color = onboardingFaintText)
+                    }
+                }
             }
             if (chevron) {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {

@@ -14,6 +14,7 @@ import com.promenar.infinity.data.production.*
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityChip
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -47,8 +48,12 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
             if (characters.isNotEmpty() || locations.isNotEmpty() || props.isNotEmpty()) {
                 ProductionSectionTitle(stringResource(R.string.p2_cast_assets))
                 if (characters.isNotEmpty()) {
+                    val charactersScroll = rememberScrollState()
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(charactersScroll)
+                            .horizontalScroll(charactersScroll),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         characters.forEach { character ->
@@ -84,8 +89,12 @@ internal fun ProductionShotContentEditor(location: ShotLocation, production: Pro
                     )
                 }
                 if (props.isNotEmpty()) {
+                    val propsScroll = rememberScrollState()
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(propsScroll)
+                            .horizontalScroll(propsScroll),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         props.forEach { prop ->

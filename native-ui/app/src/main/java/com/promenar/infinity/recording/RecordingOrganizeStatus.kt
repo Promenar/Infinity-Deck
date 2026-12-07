@@ -58,6 +58,7 @@ import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.ModelBrandIcon
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityTheme
@@ -482,18 +483,33 @@ internal fun RecordingOrganizeStatusCard(
             ) {
                 RecordingOrganizeStatusBadge(model, accent)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    InfinityMetaLine(
-                        segments = model.titleSegments,
-                        style = InfinityTypography.titleSmall,
-                        color = titleColor,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        InfinityMetaLine(
+                            segments = model.titleSegments,
+                            style = InfinityTypography.titleSmall,
+                            color = titleColor,
+                            maxLines = 1,
+                        )
+                    }
                     val meta = model.engine?.segments().orEmpty() + model.metaSegments
                     if (meta.isNotEmpty()) {
-                        InfinityMetaLine(
-                            segments = meta,
-                            style = InfinityTypography.bodySmall,
-                            color = bodyColor,
-                        )
+                        val keepMultiLine = model.tone == RecordingOrganizeTone.Error || model.tone == RecordingOrganizeTone.Warning
+                        if (keepMultiLine) {
+                            InfinityMetaLine(
+                                segments = meta,
+                                style = InfinityTypography.bodySmall,
+                                color = bodyColor,
+                            )
+                        } else {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                InfinityMetaLine(
+                                    segments = meta,
+                                    style = InfinityTypography.bodySmall,
+                                    color = bodyColor,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
                 if (inlinePrimaryAction) {
@@ -542,11 +558,15 @@ internal fun RecordingOrganizeStatusCard(
                                     tint = bodyColor.copy(alpha = 0.85f),
                                 )
                             }
-                            Text(
-                                text = model.footerStatus.keepCjkTailTogether(),
-                                style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                color = bodyColor,
-                            )
+                            InfinityScrollingLine(Modifier.weight(1f)) {
+                                Text(
+                                    text = model.footerStatus.keepCjkTailTogether(),
+                                    style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = bodyColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -633,12 +653,14 @@ internal fun RecordingProvenanceRow(
             ModelBrandIcon(source.model.ifBlank { null }, Modifier.size(16.dp))
         }
         if (metaSegments.isNotEmpty()) {
-            InfinityMetaLine(
-                segments = metaSegments,
-                modifier = Modifier.weight(1f),
-                style = InfinityTypography.labelMedium,
-                color = scheme.onSurfaceVariant,
-            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                InfinityMetaLine(
+                    segments = metaSegments,
+                    style = InfinityTypography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         } else {
             Spacer(Modifier.weight(1f))
         }
@@ -655,6 +677,8 @@ internal fun RecordingProvenanceRow(
                         style = InfinityTypography.labelSmall,
                         color = domain.onSuccessContainer,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -684,11 +708,14 @@ internal fun RecordingVersionLabel(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(Icons.Rounded.History, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        InfinityMetaLine(
-            segments = segments,
-            style = InfinityTypography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+            InfinityMetaLine(
+                segments = segments,
+                style = InfinityTypography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 

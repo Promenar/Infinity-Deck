@@ -1,6 +1,5 @@
 package com.promenar.infinity.ui.rag
 
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.Check
 import android.app.Application
 import androidx.compose.animation.AnimatedContent
@@ -59,6 +58,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityPageSearch
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.rag.canvas.GraphPhysicsSimulator
@@ -583,8 +583,12 @@ internal fun KnowledgeGraphDocumentOptionsContent(
                             )
                             .testTag(UiTags.kgDocumentOption(option.docId)),
                         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                        // 与“选择图谱”面板同一写法：标题最多两行，选中项右侧打勾。
-                        headlineContent = { Text(option.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        // 单行渐隐横滑，保持与合集/会话选择行一致的紧凑高度；选中项右侧打勾。
+                        headlineContent = {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(option.title, maxLines = 1, softWrap = false)
+                            }
+                        },
                         trailingContent = if (option.docId == selectedDocumentId) {
                             { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
                         } else {

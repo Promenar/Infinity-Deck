@@ -250,8 +250,15 @@ internal fun GraphRebindSheet(
                         onClick = { pendingId = choice.id },
                         modifier = Modifier.testTag("graph_choice_${choice.id}"),
                         trailingContent = if (choice.id == current.id) {
-                            { Text(stringResource(R.string.ks_graph_current), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary, maxLines = 1) }
+                            {
+                                Text(
+                                    stringResource(R.string.ks_graph_current),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         } else null,
                     )
                 }

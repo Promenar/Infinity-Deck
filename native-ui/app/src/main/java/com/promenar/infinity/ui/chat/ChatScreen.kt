@@ -2,6 +2,7 @@ package com.promenar.infinity.ui.chat
 
 import com.promenar.infinity.ui.common.InfinityButtonGroup
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.promenar.infinity.data.chat.queue.ComposerQuotes
 import com.promenar.infinity.ui.chat.quote.ComposerQuoteArea
@@ -2482,9 +2483,11 @@ private fun ComposerStatusRow(
     onTaskClick: () -> Unit,
 ) {
     val panel = content.panel
+    val statusScroll = rememberScrollState()
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            .horizontalScroll(rememberScrollState()).height(28.dp)
+            .horizontalFadingEdges(statusScroll)
+            .horizontalScroll(statusScroll).height(28.dp)
             .testTag("chat_composer_status_bar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2511,6 +2514,7 @@ private fun ComposerStatusRow(
                         else stringResource(R.string.chat_task_pending, it.pendingCount),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -2616,6 +2620,7 @@ private fun TokenIndicator(
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -2782,12 +2787,20 @@ private fun ContextSectionHeader(section: ContextSection, expanded: Boolean, onT
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(section.segment.color))
-        Text(section.segment.label, style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
+        Text(
+            section.segment.label,
+            style = InfinityTypography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             ChatViewModel.formatTokenCount(section.segment.tokens),
             style = InfinityTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
         Icon(
             Icons.Rounded.ExpandMore,
@@ -2814,6 +2827,7 @@ private fun ContextLeafRow(leaf: ContextSegment, total: Int) {
             style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
         Canvas(Modifier.width(48.dp).height(6.dp).clip(CircleShape)) {
             drawRect(track)
@@ -3227,7 +3241,7 @@ internal fun ChatTopBar(
                             )
                         }
                         if (runMode != null && (workspace != null || git != null)) {
-                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
                         }
                         if (workspace != null && workspaceName != null) {
                             ChatTopBarWorkspace(
@@ -3239,7 +3253,7 @@ internal fun ChatTopBar(
                             )
                         }
                         if (workspace != null && git != null) {
-                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
                         }
                         // 分支 · 改动数 · ↑领先，点开 Git 面板；收缩时依次去掉分支名、只留图标，读屏始终读完整摘要。
                         if (git != null && gitLine != null) {
@@ -3607,6 +3621,7 @@ internal fun ChatComposerAttachments(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp)
                             .background(MaterialTheme.colorScheme.secondaryContainer, InfinityShapeTokens.XSmall)
                             .padding(horizontal = 4.dp)

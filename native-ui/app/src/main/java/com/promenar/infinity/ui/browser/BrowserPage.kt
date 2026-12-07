@@ -340,7 +340,13 @@ private fun BrowserAddressField(initial: String, onGo: (String) -> Unit, onDismi
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
         if (value.text.isEmpty()) {
-            Text(stringResource(R.string.browser_address_hint), style = InfinityTypography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                stringResource(R.string.browser_address_hint),
+                style = InfinityTypography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         BasicTextField(
             value = value,
@@ -389,7 +395,13 @@ private fun BrowserStatusBar(state: BrowserUiState, onTakeOver: () -> Unit, onHa
             } else {
                 Box(Modifier.size(8.dp).background(if (state.mode == BrowserMode.AGENT) scheme.primary else scheme.outline, CircleShape))
             }
-            StatusText(title, detail, content, Modifier.weight(1f))
+            StatusText(
+                title = title,
+                detail = detail,
+                color = content,
+                modifier = Modifier.weight(1f),
+                singleLineDetail = state.mode == BrowserMode.AGENT,
+            )
             when {
                 handoff -> InfinityButton(
                     text = stringResource(R.string.browser_handoff_done),
@@ -419,17 +431,29 @@ private fun BrowserStatusBar(state: BrowserUiState, onTakeOver: () -> Unit, onHa
 }
 
 @Composable
-private fun StatusText(title: String, detail: String?, color: Color, modifier: Modifier) {
+private fun StatusText(
+    title: String,
+    detail: String?,
+    color: Color,
+    modifier: Modifier,
+    singleLineDetail: Boolean = false,
+) {
     Column(modifier) {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = color,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (!detail.isNullOrBlank()) {
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = color.copy(alpha = 0.78f),
+                maxLines = if (singleLineDetail) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

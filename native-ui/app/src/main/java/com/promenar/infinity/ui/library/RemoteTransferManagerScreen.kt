@@ -74,6 +74,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
@@ -88,7 +89,6 @@ import com.promenar.infinity.ui.production.ProductionStatusChip
 import com.promenar.infinity.ui.production.ProductionTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -474,23 +474,26 @@ private fun RemoteTransferTaskCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = task.fileName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        InfinityScrollingLine(Modifier.weight(1f)) {
+                            Text(
+                                text = task.fileName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         ProductionStatusChip(statusLabel, statusTone)
                     }
-                    Text(
-                        text = route.breakableIdentifier(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                        Text(
+                            text = route,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
 
@@ -541,28 +544,53 @@ private fun RemoteTransferTaskCard(
                 else -> null
             }
 
+            val isFailed = task.state == RemoteTransferState.FAILED
+            val detailSegments = transferDetailSegments(task)
+            val detailColor = if (isFailed) scheme.error else scheme.onSurfaceVariant
             if (inlineAction != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
                 ) {
-                    InfinityMetaLine(
-                        segments = transferDetailSegments(task),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (task.state == RemoteTransferState.FAILED) scheme.error else scheme.onSurfaceVariant,
-                        maxLines = 3,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (isFailed) {
+                        InfinityMetaLine(
+                            segments = detailSegments,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = detailColor,
+                            maxLines = 3,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        InfinityScrollingLine(Modifier.weight(1f)) {
+                            InfinityMetaLine(
+                                segments = detailSegments,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = detailColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     inlineAction()
                 }
             } else {
-                InfinityMetaLine(
-                    segments = transferDetailSegments(task),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (task.state == RemoteTransferState.FAILED) scheme.error else scheme.onSurfaceVariant,
-                    maxLines = 3,
-                )
+                if (isFailed) {
+                    InfinityMetaLine(
+                        segments = detailSegments,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = detailColor,
+                        maxLines = 3,
+                    )
+                } else {
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        InfinityMetaLine(
+                            segments = detailSegments,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = detailColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 TransferTaskActions(
                     task = task,
                     onPause = onPause,

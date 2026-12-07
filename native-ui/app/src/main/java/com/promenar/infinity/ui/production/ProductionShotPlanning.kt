@@ -776,10 +776,14 @@ private fun ShotFieldGrid(shot: Shot, production: Production) {
         val cast = shot.appearances.map { production.findAsset(it.characterAssetId)?.name ?: it.characterAssetId } +
             listOfNotNull(shot.locationAssetId?.let { production.findAsset(it)?.name }) + shot.propAssetIds.map { production.findAsset(it)?.name ?: it }
         if (cast.isNotEmpty()) field(stringResource(R.string.p2_cast)) {
-            Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val castScroll = androidx.compose.foundation.rememberScrollState()
+            Row(
+                Modifier.horizontalFadingEdges(castScroll).horizontalScroll(castScroll),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 cast.forEach { name ->
                     Surface(shape = InfinityShapeTokens.Small, color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        Text(name, style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Text(name, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
             }
@@ -860,7 +864,11 @@ private fun CharacterReferenceCard(
                             ProductionStatusChip(stringResource(R.string.p2_using_sheet_image_full), ProductionTone.INFO)
                         }
                     } else {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val slotsScroll = androidx.compose.foundation.rememberScrollState()
+                        Row(
+                            Modifier.fillMaxWidth().horizontalFadingEdges(slotsScroll).horizontalScroll(slotsScroll),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             look.slots.forEach { slot -> InfinityChip(slot.displayName(), selected = slot.id in appearance.referenceSlotIds, enabled = enabled, onClick = { onToggle(look, slot.id) }) }
                         }
                     }
@@ -948,8 +956,9 @@ private fun ChannelMismatchGuideCard(
                     Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp).padding(top = 1.dp), tint = domain.onInfoContainer)
                     Text(message, style = MaterialTheme.typography.bodySmall, color = domain.onInfoContainer)
                 }
+                val actionsScroll = androidx.compose.foundation.rememberScrollState()
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    Modifier.fillMaxWidth().horizontalFadingEdges(actionsScroll).horizontalScroll(actionsScroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     openModels?.let {
@@ -1250,8 +1259,9 @@ internal fun ShotSpecsInlineEditor(
                         }
                     }
                 } else {
+                    val resolutionScroll = androidx.compose.foundation.rememberScrollState()
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth().horizontalFadingEdges(resolutionScroll).horizontalScroll(resolutionScroll),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         options.forEach { (value, label) ->

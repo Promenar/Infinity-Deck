@@ -15,8 +15,8 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
-import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
@@ -866,8 +866,7 @@ private fun DocumentTitleField(
             onTitleChange(value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' '))
         },
         readOnly = !editable,
-        singleLine = false,
-        maxLines = 2,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
         textStyle = MaterialTheme.typography.titleLarge.copy(
@@ -876,8 +875,7 @@ private fun DocumentTitleField(
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier
             .defaultMinSize(minHeight = InfinitySpacing.MinimumTouchTarget)
-            // 紧凑横屏中标题与元数据各占一半宽度；长标题最多换成两行，仍不能
-            // 越过自身测量边界压住相邻元数据。
+            // 单值标题输入严格单行横滑，不越过自身边界压住相邻元数据。
             .clipToBounds()
             .testTagCompat(UiTags.DOC_EDITOR_TITLE_INPUT)
             .semantics { contentDescription = titleDescription },
@@ -888,6 +886,8 @@ private fun DocumentTitleField(
                         text = stringResource(R.string.doc_editor_title_placeholder),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 innerTextField()
@@ -899,16 +899,28 @@ private fun DocumentTitleField(
 @Composable
 private fun DocumentMetadata(
     editor: DocEditorUiState,
-    maxLines: Int = 2,
+    maxLines: Int = 1,
     modifier: Modifier = Modifier,
 ) {
-    InfinityMetaLine(
-        segments = listOf(formatFileSize(editor.sizeBytes), stringResource(R.string.doc_editor_document_type)),
-        modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_METADATA),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = maxLines,
-    )
+    val segments = listOf(formatFileSize(editor.sizeBytes), stringResource(R.string.doc_editor_document_type))
+    if (maxLines == 1) {
+        InfinityScrollingLine(modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_METADATA)) {
+            InfinityMetaLine(
+                segments = segments,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    } else {
+        InfinityMetaLine(
+            segments = segments,
+            modifier = modifier.testTagCompat(UiTags.DOC_EDITOR_METADATA),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+        )
+    }
 }
 
 @Composable
@@ -1237,19 +1249,23 @@ private fun DocumentIdentityReadOnly(editor: DocEditorUiState) {
             .fillMaxWidth()
             .testTagCompat(UiTags.DOC_EDITOR_IDENTITY),
     ) {
-        InfinityIdentifierText(
-            text = editor.title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        InfinityMetaLine(
-            segments = listOf(formatFileSize(editor.sizeBytes), stringResource(R.string.doc_editor_document_type)),
-            modifier = Modifier.testTagCompat(UiTags.DOC_EDITOR_METADATA),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            Text(
+                text = editor.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        InfinityScrollingLine(Modifier.fillMaxWidth().testTagCompat(UiTags.DOC_EDITOR_METADATA)) {
+            InfinityMetaLine(
+                segments = listOf(formatFileSize(editor.sizeBytes), stringResource(R.string.doc_editor_document_type)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 

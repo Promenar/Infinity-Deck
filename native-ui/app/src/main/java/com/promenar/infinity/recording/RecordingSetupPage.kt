@@ -221,8 +221,10 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                     Text(
                                         text = if (model.installed) stringResource(R.string.recording_setup_ready)
                                         else stringResource(R.string.recording_setup_mb, (model.bytes + 500_000) / 1_000_000),
-                                        style = InfinityTypography.labelMedium,
+                                        style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                         color = if (model.installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

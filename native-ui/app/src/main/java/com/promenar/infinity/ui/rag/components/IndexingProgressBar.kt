@@ -11,6 +11,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMarqueeLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,29 +88,58 @@ fun IndexingProgressBar(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = statusText,
-                        modifier = Modifier.clearAndSetSemantics { },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    if (!subStatusText.isNullOrBlank()) {
+                    if (isError) {
                         Text(
-                            text = subStatusText,
+                            text = statusText,
                             modifier = Modifier.clearAndSetSemantics { },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isError) contentColor else colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge,
                         )
+                        if (!subStatusText.isNullOrBlank()) {
+                            Text(
+                                text = subStatusText,
+                                modifier = Modifier.clearAndSetSemantics { },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor,
+                            )
+                        }
+                    } else {
+                        InfinityMarqueeLine(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = statusText,
+                                modifier = Modifier.clearAndSetSemantics { },
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (!subStatusText.isNullOrBlank()) {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = subStatusText,
+                                    modifier = Modifier.clearAndSetSemantics { },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
                 if (accessibility.showProgress) {
                     Text(
                         text = "${(accessibility.progress * 100).toInt()}%",
-                        modifier = Modifier.clearAndSetSemantics { },
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .clearAndSetSemantics { },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = InfinityMonospace,
                             fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
                         ),
                         color = accentColor,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

@@ -263,7 +263,13 @@ private fun KeychainFilterRow(
             InfinityFilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },
-                label = { Text(stringResource(R.string.keychain_filter_chip, stringResource(R.string.keychain_filter_all), total), maxLines = 1) },
+                label = {
+                    Text(
+                        stringResource(R.string.keychain_filter_chip, stringResource(R.string.keychain_filter_all), total),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 modifier = Modifier.testTag("keychain_filter_all"),
             )
         }
@@ -271,7 +277,13 @@ private fun KeychainFilterRow(
             InfinityFilterChip(
                 selected = selected == category,
                 onClick = { onSelect(category) },
-                label = { Text(stringResource(R.string.keychain_filter_chip, keychainCategoryShortName(category), counts[category] ?: 0), maxLines = 1) },
+                label = {
+                    Text(
+                        stringResource(R.string.keychain_filter_chip, keychainCategoryShortName(category), counts[category] ?: 0),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 modifier = Modifier.testTag("keychain_filter_${category.name.lowercase()}"),
             )
         }

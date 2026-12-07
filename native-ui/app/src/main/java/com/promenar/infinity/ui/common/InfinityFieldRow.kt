@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityMonospace
@@ -178,6 +179,7 @@ fun InfinityFieldRowTextField(
                                         style = inputStyle,
                                         color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 inner()

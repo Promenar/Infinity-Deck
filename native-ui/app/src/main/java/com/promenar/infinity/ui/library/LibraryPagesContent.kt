@@ -126,6 +126,7 @@ import com.promenar.infinity.ui.common.IndexingIndicator
 import com.promenar.infinity.domain.library.DocumentGraphState
 import com.promenar.infinity.domain.library.GraphStopReason
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.recording.LOCAL_RECORDING_MIME
 import com.promenar.infinity.recording.LibraryRecordingPlayback
 import com.promenar.infinity.ui.common.InfinityTabHeader
@@ -334,6 +335,7 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
                                     onClick = { host.navigator.push(entry.key) },
                                     onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
                                     showChevron = true,
+                                    singleLineTitle = true,
                                     modifier = Modifier.testTag(LibraryTags.navItem(entry.key)),
                                 )
                                 if (hasContextMenu) {
@@ -356,6 +358,7 @@ internal fun LibraryHome(host: LibraryPageHost, addMenu: @Composable () -> Unit)
                                 titleColor = MaterialTheme.colorScheme.primary,
                                 onClick = group.onAction,
                                 showChevron = true,
+                                singleLineTitle = true,
                                 modifier = Modifier.testTag(LibraryTags.navItem(action.key)),
                             )
                         }
@@ -492,17 +495,24 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = activeTask.fileName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            InfinityScrollingLine(Modifier.weight(1f)) {
+                                Text(
+                                    text = activeTask.fileName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                             progress?.let { p ->
                                 Spacer(Modifier.width(8.dp))
-                                Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                                Text(
+                                    "${(p * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                         if (progress != null) {
@@ -524,17 +534,19 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
                             activeTask.hostAlias,
                         )
                         val otherActive = ((summary?.activeCount ?: 0) - 1).coerceAtLeast(0)
-                        InfinityMetaLine(
-                            segments = listOfNotNull(
-                                dirHost,
-                                if (activeTask.bytesTotal > 0L) "${formatFileSize(activeTask.bytesTransferred)} / ${formatFileSize(activeTask.bytesTotal)}" else null,
-                                formatTransferSpeed(activeTask.bytesPerSecond),
-                                if (otherActive > 0) stringResource(R.string.library_transfers_more_queued, otherActive) else null,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 2,
-                        )
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            InfinityMetaLine(
+                                segments = listOfNotNull(
+                                    dirHost,
+                                    if (activeTask.bytesTotal > 0L) "${formatFileSize(activeTask.bytesTransferred)} / ${formatFileSize(activeTask.bytesTotal)}" else null,
+                                    formatTransferSpeed(activeTask.bytesPerSecond),
+                                    if (otherActive > 0) stringResource(R.string.library_transfers_more_queued, otherActive) else null,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
@@ -556,19 +568,21 @@ private fun LibraryRemoteStatusCard(host: LibraryPageHost) {
             if (sftpMounts.isNotEmpty() || activeTask != null) {
                 val usedBytes = cacheStats?.usedBytes ?: 0L
                 val maxBytes = cacheStats?.maxBytes ?: REMOTE_PREVIEW_CACHE_MAX_BYTES
-                InfinityMetaLine(
-                    segments = listOf(
-                        stringResource(R.string.library_overview_remote_mounts_count, sftpMounts.size),
-                        stringResource(
-                            R.string.library_overview_preview_cache,
-                            formatFileSize(usedBytes),
-                            formatFileSize(maxBytes),
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = listOf(
+                            stringResource(R.string.library_overview_remote_mounts_count, sftpMounts.size),
+                            stringResource(
+                                R.string.library_overview_preview_cache,
+                                formatFileSize(usedBytes),
+                                formatFileSize(maxBytes),
+                            ),
                         ),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -733,7 +747,7 @@ private fun KpiTile(
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             detail?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -834,10 +848,14 @@ private fun PendingRow(doc: PendingDocument, busy: Boolean, onOpen: () -> Unit, 
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(InfinitySpacing.RowIconSize))
         Column(Modifier.weight(1f)) {
-            Text(doc.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(doc.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+            }
             // 状态单行：索引指示在前、文字在后，列表各项等高；完整错误进文档页查看。
             PendingStatusLine(doc, tint)
-            Text(doc.folderPath, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                Text(doc.folderPath, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+            }
         }
         val action = when (doc.kind) {
             PendingKind.FAILED -> R.string.library_action_retry
@@ -888,18 +906,22 @@ private fun DocumentRow(doc: LibraryDocumentSummary, onOpen: () -> Unit) {
     ) {
         Icon(Icons.Rounded.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(InfinitySpacing.RowIconSize))
         Column(Modifier.weight(1f)) {
-            Text(doc.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            InfinityMetaLine(
-                listOf(
-                    doc.folderPath,
-                    Formatter.formatShortFileSize(context, doc.sizeBytes),
-                    DateUtils.getRelativeTimeSpanString(doc.lastModified, now, DateUtils.MINUTE_IN_MILLIS).toString(),
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                // 元数据单行：长路径不把个别行撑高，列表各项等高。
-                maxLines = 1,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(doc.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    listOf(
+                        doc.folderPath,
+                        Formatter.formatShortFileSize(context, doc.sizeBytes),
+                        DateUtils.getRelativeTimeSpanString(doc.lastModified, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    // 元数据单行：长路径不把个别行撑高，列表各项等高。
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1656,7 +1678,7 @@ private fun LibraryMemoryPage(
                     value = query,
                     onValueChange = memory::setQuery,
                     singleLine = true,
-                    placeholder = { Text(stringResource(R.string.library_memory_search), maxLines = 1) },
+                    placeholder = { Text(stringResource(R.string.library_memory_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     textStyle = MaterialTheme.typography.bodyLarge.forInput(),
                     shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.Small).keepsFocusOnTap(),

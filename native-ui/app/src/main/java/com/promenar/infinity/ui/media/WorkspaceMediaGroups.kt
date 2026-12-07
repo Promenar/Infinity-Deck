@@ -151,9 +151,10 @@ private fun GalleryCell(
             ) {
                 Text(
                     text = stringResource(R.string.media_gallery_more, overflow),
-                    style = InfinityTypography.titleLarge,
+                    style = InfinityTypography.titleLarge.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.infinityDomainColors.overlayContent,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -257,9 +258,10 @@ internal fun BoxScope.MediaPagerControls(
     }
     Text(
         text = stringResource(R.string.media_carousel_page, index + 1, count),
-        style = InfinityTypography.labelSmall,
+        style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
         color = MaterialTheme.infinityDomainColors.overlayContent,
         maxLines = 1,
+        softWrap = false,
         modifier = modifier
             .align(counterAlignment)
             .padding(8.dp)

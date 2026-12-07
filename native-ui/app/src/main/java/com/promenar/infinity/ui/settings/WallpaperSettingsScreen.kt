@@ -103,6 +103,7 @@ import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityColorSource
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
@@ -698,6 +699,7 @@ private fun WallpaperAspectSwitcher(
                             ),
                             color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -893,10 +895,12 @@ private fun WallpaperControlsColumn(
                 }
             }
 
+            val galleryScroll = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalFadingEdges(galleryScroll)
+                    .horizontalScroll(galleryScroll),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WallpaperGalleryTile(

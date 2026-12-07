@@ -71,7 +71,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
-import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -284,11 +284,19 @@ private enum class AskBodyStage {
 @Composable
 private fun AnswerBody(state: AskUiState, actions: LibraryAskActions) {
     val scheme = MaterialTheme.colorScheme
-    // 标题与所用模型分两行：大字号下模型名不被截断。
+    // 标题与所用模型分两行：模型名采用单行渐隐横滑，大字号下不折两行也不截断。
     Column {
-        Text(stringResource(R.string.library_ask_answer_title), style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer)
+        Text(
+            stringResource(R.string.library_ask_answer_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSecondaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         val model = state.modelLabel?.let { stringResource(R.string.library_ask_answer_model, it) } ?: stringResource(R.string.library_ask_answer_model_plain)
-        Text(model, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            Text(model, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+        }
     }
     val stage = when (state.phase) {
         AskPhase.RETRIEVING -> AskBodyStage.RETRIEVING
@@ -527,15 +535,15 @@ internal fun AskHitCard(number: Int, hit: AskHit, selected: Boolean, onOpen: () 
                     }
                 }
                 Icon(kindIcon(hit.kind), contentDescription = kindLabel, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                if (hit.kind == AskHitKind.DOCUMENT) {
-                    InfinityIdentifierText(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                } else {
-                    Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
                 MatchTag(hit)
-                Text(hit.location, style = MaterialTheme.typography.labelSmall, color = scheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                InfinityScrollingLine(Modifier.weight(1f), alignEnd = true) {
+                    Text(hit.location, style = MaterialTheme.typography.labelSmall, color = scheme.outline, maxLines = 1, softWrap = false)
+                }
             }
             val highlight = SpanStyle(background = scheme.tertiaryContainer, color = scheme.onTertiaryContainer)
             val snippet = remember(hit.snippet, hit.highlightTerms, highlight) { highlightTerms(hit.snippet, hit.highlightTerms, highlight) }
@@ -563,7 +571,7 @@ private fun MatchTag(hit: AskHit) {
         AskMatch.KEYWORD -> Triple(stringResource(R.string.library_ask_match_keyword), scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
     }
     Surface(shape = MaterialTheme.shapes.small, color = container) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
 

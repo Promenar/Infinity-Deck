@@ -98,6 +98,8 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySwitch
@@ -378,11 +380,14 @@ internal fun TheaterExternalMountsSection(
                                             },
                                         )
                                     }
-                                    InfinityMetaLine(
-                                        segments = metaSegments,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (!available || cutoffInvalid) domain.warning else scheme.onSurfaceVariant,
-                                    )
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        InfinityMetaLine(
+                                            segments = metaSegments,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (!available || cutoffInvalid) domain.warning else scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                                 InfinityIconButton(
                                     onClick = {
@@ -927,11 +932,14 @@ private fun TheaterMountCandidateRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 TheaterStatusDot(dotTone)
-                InfinityMetaLine(
-                    segments = metaSegments,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                )
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    InfinityMetaLine(
+                        segments = metaSegments,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         Box(
@@ -1391,11 +1399,14 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                             add(stringResource(R.string.theater_ext_meta_entities, activeCollection.nodeCount))
                                         }
                                     }
-                                    InfinityMetaLine(
-                                        segments = segments,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        InfinityMetaLine(
+                                            segments = segments,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                                 if (collections.size > 1) {
                                     InfinityButton(
@@ -1547,10 +1558,12 @@ internal fun TheaterNovelWhatIfWizardScreen(
                         }
 
                         if (identityMode == "CANON" && characters.isNotEmpty()) {
+                            val charsScroll = rememberScrollState()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                    .horizontalFadingEdges(charsScroll)
+                                    .horizontalScroll(charsScroll),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 characters.forEach { entity ->

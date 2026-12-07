@@ -113,11 +113,13 @@ import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityMarqueeLine
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -661,9 +663,9 @@ private fun ProxyStatusCard(
     )
     val detailSegments: List<String>? = when {
         proxyState.error != null -> null
-        proxyState.running && activeNode != null && activeLatency != null -> listOf(
+        proxyState.running && activeNode != null -> listOfNotNull(
             stringResource(R.string.proxy_active_outbound, activeNode.name),
-            stringResource(R.string.proxy_node_latency_ms, activeLatency.toInt()),
+            activeLatency?.let { stringResource(R.string.proxy_node_latency_ms, it.toInt()) },
         )
         else -> null
     }
@@ -707,12 +709,14 @@ private fun ProxyStatusCard(
                         }
                     }
                     if (detailSegments != null) {
-                        InfinityMetaLine(
-                            segments = detailSegments,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 2,
-                        )
+                        InfinityMarqueeLine(Modifier.fillMaxWidth()) {
+                            InfinityMetaLine(
+                                segments = detailSegments,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     } else {
                         Text(
                             text = detailText,
@@ -1110,30 +1114,37 @@ private fun ProxyNodeRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = node.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if ((selected && node.enabled) || isDragging) FontWeight.SemiBold else FontWeight.Normal,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            text = node.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if ((selected && node.enabled) || isDragging) FontWeight.SemiBold else FontWeight.Normal,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     latencyText?.let { text ->
                         Text(
                             text = text,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = InfinityMonospace,
+                                fontFeatureSettings = "tnum",
+                            ),
                             color = latencyColor,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-                InfinityMetaLine(
-                    segments = listOf(formatProtocolLabel(node.type), sourceLabel),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = listOf(formatProtocolLabel(node.type), sourceLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
 
             if (!fallbackMode) {
@@ -1363,7 +1374,7 @@ private fun ProxyImportSheet(
                     textStyle = MaterialTheme.typography.bodyLarge.forInput(),
                     label = { Text(stringResource(R.string.proxy_import_sub_url_label)) },
                     supportingText = { Text(stringResource(R.string.proxy_import_sub_url_help)) },
-                    maxLines = 3,
+                    singleLine = true,
                     enabled = !importing,
                     modifier = Modifier.fillMaxWidth().testTag(ProxyTags.IMPORT_SUB_URL),
                 )

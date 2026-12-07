@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +67,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -213,15 +213,19 @@ private fun ModelCard(model: ModelInfo, selected: Boolean, tag: ModelTag, enable
         ) {
             RadioButton(selected = selected, onClick = null)
             Column(Modifier.weight(1f)) {
-                Text(model.name, style = OnboardingType.rowTitle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(model.name, style = OnboardingType.rowTitle(), maxLines = 1, softWrap = false)
+                }
                 if (model.remoteModelId != model.name) {
-                    Text(
-                        model.remoteModelId,
-                        style = OnboardingType.rowSubtitle().copy(fontFamily = InfinityMonospace, fontSize = 11.sp),
-                        color = onboardingFaintText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(
+                            model.remoteModelId,
+                            style = OnboardingType.rowSubtitle().copy(fontFamily = InfinityMonospace, fontSize = 11.sp),
+                            color = onboardingFaintText,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
             ModelTagChip(tag)
@@ -243,6 +247,8 @@ private fun ModelTagChip(tag: ModelTag) {
             stringResource(text),
             style = OnboardingType.caption().copy(fontSize = 11.sp, lineHeight = 14.sp),
             color = content,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
         )
     }
@@ -321,15 +327,23 @@ private fun agentEnvironmentText(linux: OnboardingLinuxStatus?): String = when (
 
 @Composable
 private fun SummaryRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium)) {
-        Text(label, style = OnboardingType.body(), color = onboardingFaintText)
-        Text(
-            value,
-            style = OnboardingType.body(),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = OnboardingType.body(), color = onboardingFaintText, maxLines = 1, softWrap = false)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            InfinityScrollingLine {
+                Text(
+                    value,
+                    style = OnboardingType.body(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 }
 
@@ -446,7 +460,9 @@ private fun CheckRow(
                 CheckState.OFF -> Icon(Icons.Rounded.Remove, null, tint = onboardingFaintText, modifier = Modifier.size(18.dp))
             }
         }
-        Text(text, style = OnboardingType.rowTitle().copy(fontSize = 14.sp), modifier = Modifier.weight(1f))
+        InfinityScrollingLine(Modifier.weight(1f)) {
+            Text(text, style = OnboardingType.rowTitle().copy(fontSize = 14.sp), maxLines = 1, softWrap = false)
+        }
         trailing?.invoke()
     }
 }

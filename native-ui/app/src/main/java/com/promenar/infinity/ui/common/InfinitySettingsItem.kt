@@ -47,6 +47,8 @@ fun InfinitySettingsItem(
     selected: Boolean? = null,
     horizontalPadding: Dp = InfinitySpacing.RowHorizontal,
     subtitleMaxLines: Int = 1,
+    /** 标题始终单行（含窄屏与大字号），放不下时横滑渐隐而不折成两行。 */
+    singleLineTitle: Boolean = false,
     /** 标题最多行数，超出时末尾省略；为 null 时按默认规则（见 [InfinitySettingsRowLayout]）。 */
     titleMaxLines: Int? = null,
     /** 多段元数据副标题：非空时以 [InfinityMetaLine] 排版并取代 [subtitle]。 */
@@ -97,6 +99,7 @@ fun InfinitySettingsItem(
         subtitleModifier = subtitleModifier,
         horizontalPadding = horizontalPadding,
         subtitleMaxLines = subtitleMaxLines,
+        singleLineTitle = singleLineTitle,
         subtitleSegments = subtitleSegments,
         subtitleContent = subtitleContent,
         titleMaxLines = titleMaxLines,
@@ -197,13 +200,24 @@ internal fun InfinitySettingsRowLayout(
                     subtitleContent()
                 } else if (segments != null) {
                     Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
-                    InfinityMetaLine(
-                        segments = segments,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = subtitleModifier,
-                        maxLines = subtitleMaxLines,
-                    )
+                    if (subtitleMaxLines == 1) {
+                        InfinityScrollingLine(subtitleModifier.fillMaxWidth()) {
+                            InfinityMetaLine(
+                                segments = segments,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
+                        InfinityMetaLine(
+                            segments = segments,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = subtitleModifier,
+                            maxLines = subtitleMaxLines,
+                        )
+                    }
                 } else if (subtitle != null) {
                     Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
                     if (subtitleMaxLines == 1) {

@@ -70,8 +70,10 @@ import com.promenar.infinity.ui.common.InfinityPanelTab
 import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InspectorPanelTopGap
 import com.promenar.infinity.ui.common.LocalInfinityPanePresentation
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -398,7 +400,9 @@ private fun ArtifactRow(artifact: ArtifactSummary, onClick: () -> Unit) {
     ) {
         ArtifactKindIcon(artifact.kind)
         Column(Modifier.weight(1f)) {
-            Text(text = artifact.title, style = InfinityTypography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(text = artifact.title, style = InfinityTypography.titleSmall, maxLines = 1, softWrap = false)
+            }
             Text(
                 text = artifactMeta(artifact),
                 style = InfinityTypography.bodySmall,
@@ -445,10 +449,12 @@ private fun CandidatesSection(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)),
                 ) {
+                    val batchScroll = rememberScrollState()
                     Row(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalFadingEdges(batchScroll)
+                            .horizontalScroll(batchScroll)
                             .padding(
                                 start = InfinitySpacing.Medium,
                                 end = InfinitySpacing.Small,

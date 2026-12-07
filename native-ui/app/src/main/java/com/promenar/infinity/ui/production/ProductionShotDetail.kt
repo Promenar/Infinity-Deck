@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.production.Asset
@@ -110,8 +111,14 @@ internal fun TakeThumb(take: Take, index: Int, viewing: Boolean, selected: Boole
             fontWeight = if (viewing) FontWeight.SemiBold else FontWeight.Normal,
             color = if (viewing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Text(serviceLabel, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+        Text(
+            serviceLabel,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

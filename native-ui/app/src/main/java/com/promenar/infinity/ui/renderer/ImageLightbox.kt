@@ -596,10 +596,11 @@ private fun LightboxTopBar(
                 Surface(shape = CircleShape, color = pillSurface) {
                     Text(
                         text = stringResource(R.string.media_carousel_page, currentIndex + 1, pageCount),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = overlayTint,
                         maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
@@ -632,10 +633,12 @@ private fun LightboxTopBar(
                 ) {
                     Text(
                         text = summary,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onPrimaryContainer,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }

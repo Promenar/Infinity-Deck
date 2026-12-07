@@ -111,6 +111,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -493,6 +494,7 @@ private fun OnboardingPresetDropdownTrigger(
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         selected.badges.forEach { badge ->
                             ProviderPresetBadgeChip(badge)
@@ -856,12 +858,18 @@ private fun OnboardingApiKeyBeginnerCard(
                                 text = stringResource(R.string.onboarding_v2_clipboard_title),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = ApiKeyClipboardDetector.maskSecret(clipboardCandidate),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                                color = scheme.onSurfaceVariant,
-                            )
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = ApiKeyClipboardDetector.maskSecret(clipboardCandidate),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                         InfinityButton(
                             text = stringResource(R.string.onboarding_v2_clipboard_fill),
@@ -1161,6 +1169,7 @@ private fun ServiceSheet(
                                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                             color = scheme.onSurface,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         item.badges.forEach { badge ->
                                             ProviderPresetBadgeChip(badge)

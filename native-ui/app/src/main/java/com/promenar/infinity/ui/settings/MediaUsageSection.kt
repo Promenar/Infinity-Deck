@@ -19,8 +19,13 @@ internal fun MediaUsageSection(rows: List<MediaUsageSummary>) {
                 titleSegments = listOf(row.providerId, row.modelId),
                 subtitle = stringResource(R.string.media_usage_tasks, row.tasks),
                 trailingContent = {
-                    Text(row.knownCost?.let { "${it.amount.stripTrailingZeros().toPlainString()} ${it.currency}" }
-                        ?: stringResource(R.string.media_usage_unknown), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        row.knownCost?.let { "${it.amount.stripTrailingZeros().toPlainString()} ${it.currency}" }
+                            ?: stringResource(R.string.media_usage_unknown),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 },
             )
         }

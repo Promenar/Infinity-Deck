@@ -613,6 +613,7 @@ private fun SamplingParamItem(
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = if (draft == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
             )
             Spacer(Modifier.width(4.dp))
             Icon(
@@ -711,9 +712,9 @@ private fun SamplingParamEditor(
                 Box {
                     resetLabels.forEach { label ->
                         if (label == shownLabel) {
-                            Text(label, maxLines = 1)
+                            Text(label, maxLines = 1, softWrap = false)
                         } else {
-                            Text(label, maxLines = 1, modifier = Modifier.alpha(0f).clearAndSetSemantics { })
+                            Text(label, maxLines = 1, softWrap = false, modifier = Modifier.alpha(0f).clearAndSetSemantics { })
                         }
                     }
                 }
@@ -771,6 +772,7 @@ private fun PresetOption(label: String, selected: Boolean, onClick: () -> Unit, 
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             color = spec.content,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -841,6 +843,7 @@ private fun ParamTag(text: String, tone: TagTone, modifier: Modifier = Modifier)
         style = MaterialTheme.typography.labelSmall,
         color = content,
         maxLines = 1,
+        softWrap = false,
         modifier = modifier.background(container, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }

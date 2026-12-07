@@ -26,7 +26,7 @@ fun InfinityIdentifierText(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
-    overflow: TextOverflow = TextOverflow.Clip,
+    overflow: TextOverflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
 ) {
     val display = remember(text) { text.breakableIdentifier() }
     Text(

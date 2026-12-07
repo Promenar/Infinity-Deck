@@ -61,15 +61,19 @@ fun Modifier.horizontalFadingEdges(
         drawHorizontalFadeMasks(start = start, end = end, length = length)
     }
 
-/** 在绘制阶段读取 [ScrollState] 可滚动余量，确保首帧即可渲染渐隐边且横滑不触发额外重组。 */
+/** 在绘制阶段读取 [ScrollState] 可滚动余量，确保首帧不会因 `maxValue == Int.MAX_VALUE` 误绘渐隐，且未溢出时不开离屏层。 */
 fun Modifier.horizontalFadingEdges(
     state: ScrollState,
     length: Dp = 12.dp,
-): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        drawHorizontalFadeMasks(start = state.canScrollBackward, end = state.canScrollForward, length = length)
-    }
+): Modifier = graphicsLayer {
+    val overflows = state.maxValue in 1 until Int.MAX_VALUE
+    compositingStrategy = if (overflows) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithContent {
+    drawContent()
+    val overflows = state.maxValue in 1 until Int.MAX_VALUE
+    if (!overflows) return@drawWithContent
+    drawHorizontalFadeMasks(start = state.canScrollBackward, end = state.canScrollForward, length = length)
+}
 
 private fun DrawScope.drawHorizontalFadeMasks(
     start: Boolean,

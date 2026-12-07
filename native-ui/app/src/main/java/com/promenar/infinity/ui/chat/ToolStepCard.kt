@@ -126,6 +126,7 @@ internal fun ToolStepCard(
                     Text(
                         status, style = meta, color = if (tone == ToolStepTone.FAILED || running) toneColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(start = 5.dp).then(if (statusTag != null) Modifier.testTag(statusTag) else Modifier),
                     )
                 }
@@ -136,6 +137,7 @@ internal fun ToolStepCard(
                 summary.forEach { chip ->
                     Text(
                         chip, style = meta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.background(chatCardChipColor(), ToolChipShape)
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )

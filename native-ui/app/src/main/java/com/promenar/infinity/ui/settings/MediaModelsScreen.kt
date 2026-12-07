@@ -34,8 +34,8 @@ internal fun MediaModelsScreenContent(
                     InfinitySettingsItem(
                         title = row.name,
                         subtitleSegments = channelDescriptionSegments(row),
-                        subtitleMaxLines = 2,
-                        titleMaxLines = 2,
+                        singleLineTitle = true,
+                        subtitleMaxLines = 1,
                         showChevron = canOpen,
                         enabled = canOpen,
                         onClick = { onOpen(row) },

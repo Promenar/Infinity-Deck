@@ -167,6 +167,7 @@ private fun FolderEntryRows(
                     InfinitySettingsItem(
                         title = entry.name,
                         subtitle = subtitle,
+                        singleLineTitle = true,
                         onClick = { onEntryClick(entry) },
                         showChevron = entry.isDirectory,
                         leadingContent = leading,
@@ -175,6 +176,7 @@ private fun FolderEntryRows(
                     InfinitySettingsRowLayout(
                         title = entry.name,
                         subtitle = subtitle,
+                        singleLineTitle = true,
                         leadingContent = leading,
                         trailingContent = if (entry.isDirectory && !selecting) ({
                             Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

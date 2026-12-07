@@ -42,6 +42,7 @@ import com.promenar.infinity.ui.theme.rememberLastNonNull
 import com.promenar.infinity.ui.ssh.SshTailnetCandidate
 import com.promenar.infinity.ui.ssh.sshTailnetCandidates
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -495,6 +496,7 @@ private fun TailscalePeerRow(
     val openLabel = stringResource(R.string.tailscale_peer_open_cd, peer.name)
     InfinitySettingsRowLayout(
         title = peer.name,
+        singleLineTitle = true,
         subtitleContent = { TailscalePeerSubtitle(subtitle, path) },
         titleColor = if (peer.online) null else MaterialTheme.colorScheme.onSurfaceVariant,
         leadingContent = { TailscalePeerIcon(peer) },
@@ -515,7 +517,13 @@ private fun TailscalePeerSshAction(peer: TailnetPeer, existingAlias: String?, on
     if (existingAlias != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall)) {
             Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-            InfinityIdentifierText(existingAlias, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            InfinityIdentifierText(
+                existingAlias,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         return
     }

@@ -118,6 +118,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.contentDescription
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 /** 当前会话的子代理记录与查看入口；预览与测试中为空，此时不显示分组卡。 */
@@ -212,6 +213,8 @@ internal fun SubagentGroupCardContent(
                 else pluralStringResource(R.plurals.subagent_group_parallel, batch.runs.size, batch.runs.size),
                 style = InfinityTypography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
             // 状态文案固定同一行位，转入后台时不再从第二行弹回首行；按钮单独水平展开收缩。
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -326,13 +329,18 @@ private fun SubagentRunRow(run: SubagentRun, now: Long, modelName: String, onCli
                 modifier = Modifier.padding(start = 24.dp, end = 8.dp),
             )
         } else {
-            InfinityMetaLine(
-                segments = statusSegments,
-                style = InfinityTypography.labelSmall,
-                color = statusColor,
-                maxLines = 2,
-                modifier = Modifier.padding(start = 24.dp, end = 8.dp),
-            )
+            InfinityScrollingLine(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 8.dp),
+            ) {
+                InfinityMetaLine(
+                    segments = statusSegments,
+                    style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = statusColor,
+                    maxLines = 1,
+                )
+            }
         }
         SubagentModelTag(subagentModelLabel(run, modelName), Modifier.padding(start = 24.dp, end = 8.dp, top = 2.dp))
         val completedSummary = run.result?.takeIf { run.status == SubagentStatus.COMPLETED }?.let(::subagentResultSummary)
@@ -601,7 +609,13 @@ internal fun SubagentApprovalGroup(
                 Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (head.subagentDescription.isNotBlank()) {
                     Text(
                         head.subagentDescription,
@@ -668,6 +682,8 @@ private fun SubagentApprovalSourceRow(label: String, value: String) {
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.widthIn(min = 32.dp).padding(top = 1.dp),
         )
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
@@ -807,8 +823,16 @@ private fun SubagentFact(title: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget).padding(horizontal = InfinitySpacing.Large),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -831,6 +855,8 @@ private fun SubagentToolStep(step: SubagentTimelineItem.Tool, running: Boolean) 
                 toolFriendlyName(step.toolName),
                 style = InfinityTypography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             step.call.subject?.takeIf { it.fitsInline() }?.let { subject ->
                 Text(

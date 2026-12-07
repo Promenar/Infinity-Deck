@@ -76,6 +76,7 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -276,6 +277,7 @@ fun CanvasInlineCard(
                     style = InfinityTypography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -358,6 +360,7 @@ private fun CanvasNewerTag(currentVersion: Int) {
             text = stringResource(R.string.canvas_card_newer, currentVersion),
             style = InfinityTypography.labelSmall,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = InfinitySpacing.Small, vertical = 3.dp),
         )
     }
@@ -414,12 +417,10 @@ fun CanvasFullscreenContent(
                     .padding(horizontal = InfinitySpacing.Small, vertical = InfinitySpacing.XSmall),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    InfinityHeaderTitle(
                         text = currentMetadata?.title ?: stringResource(R.string.canvas_title),
                         modifier = Modifier.weight(1f).padding(horizontal = InfinitySpacing.Small),
                         style = InfinityTypography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     InfinityIconButton(
                         onClick = onCopy,

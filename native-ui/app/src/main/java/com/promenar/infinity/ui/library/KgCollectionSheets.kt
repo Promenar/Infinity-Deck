@@ -436,6 +436,8 @@ private fun ArticleOrderSection(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = InfinitySpacing.Small, vertical = 2.dp),
                     )
                 }
@@ -505,6 +507,8 @@ private fun EntityMergeSection(
                 Text(
                     stringResource(if (checking) R.string.kgc_merge_checking else R.string.kgc_merge_check),
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = if (checking) InfinitySpacing.Small else 0.dp),
                 )
             }
@@ -639,7 +643,13 @@ private fun SheetActions(
             modifier = Modifier.testTag(confirmTag),
         ) {
             if (busy) InfinityCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(confirmText, maxLines = 1, modifier = Modifier.padding(start = if (busy) InfinitySpacing.Small else 0.dp))
+            Text(
+                confirmText,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = if (busy) InfinitySpacing.Small else 0.dp),
+            )
         }
     }
 }

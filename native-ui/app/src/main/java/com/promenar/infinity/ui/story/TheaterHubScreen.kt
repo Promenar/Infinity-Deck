@@ -109,6 +109,7 @@ import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTabHeader
 import com.promenar.infinity.ui.common.InfinityTabHeaderCircleAction
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -669,10 +670,12 @@ private fun TheaterRoomsListPane(
     ) {
         if (lorebookFilters.size >= 2) {
             item(key = "rooms-lorebook-filters") {
+                val filterScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdges(filterScroll)
+                        .horizontalScroll(filterScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     InfinityFilterChip(
@@ -819,12 +822,16 @@ private fun TheaterRoomRow(
                     text = theaterRelativeTime(room.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
+            val badgesScroll = rememberScrollState()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalFadingEdges(badgesScroll)
+                    .horizontalScroll(badgesScroll),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -882,10 +889,12 @@ private fun TheaterCharactersListPane(
     ) {
         if (allTags.isNotEmpty()) {
             item(key = "char-tags") {
+                val tagsScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdges(tagsScroll)
+                        .horizontalScroll(tagsScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     InfinityFilterChip(
@@ -973,6 +982,7 @@ private fun TheaterCharactersListPane(
                                         color = if (isSelected) scheme.primary else scheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (card.secretNotes.isNotBlank()) {
                                         Icon(
@@ -1126,6 +1136,9 @@ private fun TheaterSetupListPane(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (persona.defaultSlot == 1) {
                                         TheaterTagBadge(text = stringResource(R.string.theater_badge_default), accent = scheme.primary)

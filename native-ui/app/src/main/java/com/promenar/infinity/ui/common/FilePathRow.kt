@@ -75,7 +75,10 @@ fun FilePathRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(scrollState),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalFadingEdges(scrollState)
+                .horizontalScroll(scrollState),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -108,6 +111,7 @@ fun FilePathRow(
                         color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         fontWeight = if (current) FontWeight.SemiBold else null,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

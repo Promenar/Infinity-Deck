@@ -188,9 +188,10 @@ private fun CutPlaceholderMonitor(
                     Surface(shape = InfinityShapeTokens.Small, color = scheme.surfaceContainerHighest.copy(alpha = 0.88f)) {
                         Text(
                             text = stringResource(R.string.production_cut_shot_position, clipIndex + 1, totalClips),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -228,6 +229,7 @@ private fun CutPlaceholderMonitor(
                             style = MaterialTheme.typography.labelSmall,
                             color = statusTint,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

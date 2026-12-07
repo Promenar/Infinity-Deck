@@ -29,7 +29,7 @@ fun InfinityTagScrollRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalFadingEdges(start = scroll.canScrollBackward, end = scroll.canScrollForward)
+            .horizontalFadingEdges(scroll)
             .horizontalScroll(scroll)
             .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(spacing),

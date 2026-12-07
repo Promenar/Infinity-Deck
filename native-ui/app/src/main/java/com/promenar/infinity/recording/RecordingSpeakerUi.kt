@@ -9,8 +9,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -191,10 +189,7 @@ internal fun RecordingSpeakerStrip(
     }
     val total = durations.values.sum().coerceAtLeast(1)
     if (session.speakers.none { it.id in durations }) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-    ) {
+    InfinityTagScrollRow(spacing = InfinitySpacing.Small) {
         session.speakers.filter { it.id in durations }.forEach { speaker ->
             val percent = (durations.getValue(speaker.id) * 100 / total).toInt()
             val name = speaker.name.ifBlank { stringResource(R.string.recording_speaker_default, speaker.id + 1) }
@@ -280,10 +275,10 @@ internal fun RecordingSpeakerSheet(
         else -> stringResource(R.string.recording_speaker_unmatched)
     }
     RecordingDialog(title, onClose, icon = Icons.Rounded.Person,
-        subtitle = if (page == "main") {
+        subtitleSegments = if (page == "main") {
             val stats = stringResource(R.string.recording_speaker_stats, segments.size,
                 recordingTimestamp(segments.sumOf { it.endMs - it.startMs }))
-            "$stats · $match"
+            listOf(stats, match)
         } else null,
         width = if (page == "main") 560.dp else 412.dp, dismissEnabled = !pending,
         back = back, footer = footer,

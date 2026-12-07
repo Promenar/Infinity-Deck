@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,10 +71,10 @@ private fun ExecutionModeCopyPreview() {
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.common_mode_workspace), style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                Text(stringResource(R.string.chat_execution_mode_workspace_hint), style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                Text(stringResource(R.string.common_mode_full_access), style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                Text(stringResource(R.string.chat_execution_mode_full_access_hint), style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(stringResource(R.string.common_mode_workspace), style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.chat_execution_mode_workspace_hint), style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.common_mode_full_access), style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.chat_execution_mode_full_access_hint), style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

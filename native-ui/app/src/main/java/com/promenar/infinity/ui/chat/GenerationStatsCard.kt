@@ -60,6 +60,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.CacheSegmentBar
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.formatCacheHitRate
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityElevation
@@ -267,17 +268,27 @@ private fun StatsHeader(model: GenerationStatsCardModel, estimated: Boolean) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.Top) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = model.modelName.ifBlank { stringResource(R.string.generation_stats_title) },
-                style = InfinityTypography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = model.modelName.ifBlank { stringResource(R.string.generation_stats_title) },
+                    style = InfinityTypography.titleSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             val subtitle = listOfNotNull(model.providerName?.takeIf(String::isNotBlank), model.generatedAt.takeIf(String::isNotBlank))
                 .joinToString(" $InfinityMetaSeparator ")
             if (subtitle.isNotEmpty()) {
-                Text(subtitle, style = InfinityTypography.bodySmall, color = colors.onSurfaceVariant)
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = subtitle,
+                        style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         if (estimated) {
@@ -294,6 +305,8 @@ private fun StatsHeader(model: GenerationStatsCardModel, estimated: Boolean) {
                     text = stringResource(R.string.generation_stats_estimated),
                     style = InfinityTypography.labelSmall,
                     color = colors.onTertiaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

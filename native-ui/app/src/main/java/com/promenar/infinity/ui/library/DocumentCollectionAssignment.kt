@@ -196,6 +196,7 @@ internal fun DocumentCollectionAssignmentSheet(
                     selected = mode == KgDocumentSetting.COLLECTION && target == collection.id,
                     enabled = !busy,
                     tag = "join_${collection.id}",
+                    subtitleMaxLines = 1,
                     onClick = { choose(KgDocumentSetting.COLLECTION, collection.id) },
                 )
             }
@@ -204,12 +205,21 @@ internal fun DocumentCollectionAssignmentSheet(
 }
 
 @Composable
-private fun AssignmentOption(title: String, subtitle: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
+private fun AssignmentOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    tag: String,
+    subtitleMaxLines: Int = 2,
+    onClick: () -> Unit,
+) {
     InfinitySettingsItem(
         horizontalPadding = 0.dp,
         title = title,
         subtitle = subtitle,
-        subtitleMaxLines = 2,
+        singleLineTitle = true,
+        subtitleMaxLines = subtitleMaxLines,
         role = Role.RadioButton,
         selected = selected,
         enabled = enabled,

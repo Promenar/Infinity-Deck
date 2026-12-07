@@ -64,6 +64,7 @@ import com.promenar.infinity.domain.model.ExecutionModeCodec
 import com.promenar.infinity.domain.model.SessionRunMode
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -74,7 +75,6 @@ import com.promenar.infinity.ui.settings.tailnetSummarySegments
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
-import com.promenar.infinity.ui.theme.breakableIdentifier
 import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.common.InfinityMetaLine
 
@@ -192,18 +192,20 @@ private fun SummaryCard(state: AgentReachState, mode: SessionRunMode) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when (workspace) {
-                            SessionWorkspaceUi.Loading -> "…"
-                            SessionWorkspaceUi.Private -> privateWorkspaceLabel()
-                            is SessionWorkspaceUi.Directory -> workspace.name
-                            is SessionWorkspaceUi.Unavailable -> workspace.name ?: stringResource(R.string.workspace_missing_name)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = when (workspace) {
+                                SessionWorkspaceUi.Loading -> "…"
+                                SessionWorkspaceUi.Private -> privateWorkspaceLabel()
+                                is SessionWorkspaceUi.Directory -> workspace.name
+                                is SessionWorkspaceUi.Unavailable -> workspace.name ?: stringResource(R.string.workspace_missing_name)
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     val traits = workspace.traits
                     val subtitle = when (workspace) {
                         is SessionWorkspaceUi.Unavailable -> workspace.reason.ifBlank { stringResource(R.string.agent_reach_workspace_unavailable) }
@@ -217,14 +219,25 @@ private fun SummaryCard(state: AgentReachState, mode: SessionRunMode) {
                     }
                     if (subtitle != null) {
                         Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (workspace is SessionWorkspaceUi.Unavailable) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (workspace is SessionWorkspaceUi.Unavailable) {
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -244,12 +257,14 @@ internal fun ReachPill(label: String, modifier: Modifier = Modifier) {
             label,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = InfinitySpacing.Small + 2.dp, vertical = 2.dp),
         )
     }
 }
 
-/** 等宽路径标签，放在行的右侧；长路径只在分隔符后折行。 */
+/** 等宽路径标签，放在行的右侧；单行停靠尾段并支持渐隐横滑。 */
 @Composable
 private fun ReachPathChip(path: String) {
     Surface(
@@ -257,15 +272,20 @@ private fun ReachPathChip(path: String) {
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shape = MaterialTheme.shapes.extraSmall,
     ) {
-        Text(
-            path.breakableIdentifier(),
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = InfinityMonospace),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        InfinityScrollingLine(
+            alignEnd = path.contains('/'),
+            fadeWidth = 14.dp,
             modifier = Modifier
                 .semantics { contentDescription = path }
                 .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+        ) {
+            Text(
+                path,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = InfinityMonospace),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -301,7 +321,9 @@ private fun ReachRow(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+            }
             if (subtitleSegments != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
                 InfinityMetaLine(subtitleSegments, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

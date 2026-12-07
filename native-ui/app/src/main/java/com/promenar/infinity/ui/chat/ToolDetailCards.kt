@@ -219,6 +219,7 @@ private fun StateTag(text: String, container: Color, content: Color) {
         style = InfinityTypography.labelSmall,
         color = content,
         maxLines = 1,
+        softWrap = false,
         modifier = Modifier.padding(start = InfinitySpacing.Small).background(container, TagShape).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }

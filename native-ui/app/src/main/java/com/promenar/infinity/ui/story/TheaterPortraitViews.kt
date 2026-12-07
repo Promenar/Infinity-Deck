@@ -107,6 +107,7 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
@@ -812,6 +813,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                                 color = pillInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (moodLabel != null) {
                                 Text(
@@ -819,6 +821,7 @@ internal fun TheaterAmbientPortraitBackdrop(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.primary,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                             if (asset.isDynamicMotion()) {
@@ -832,9 +835,10 @@ internal fun TheaterAmbientPortraitBackdrop(
                             if (presentPortraitCount > 1) {
                                 Text(
                                     text = stringResource(R.string.theater_portrait_present_short, presentPortraitCount),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = pillMuted,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -1121,10 +1125,12 @@ internal fun TheaterPortraitLightbox(
 
             // Bottom mood thumbnail switcher
             if (availableMoods.size > 1) {
+                val moodsScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalFadingEdges(moodsScroll)
+                        .horizontalScroll(moodsScroll)
                         .padding(horizontal = 18.dp, vertical = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

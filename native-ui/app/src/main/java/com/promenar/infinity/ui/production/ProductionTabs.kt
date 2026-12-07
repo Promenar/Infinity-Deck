@@ -170,9 +170,10 @@ internal fun EpisodeProgressRow(episode: Episode, onClick: () -> Unit) {
                 episode.scriptPath != null -> stringResource(R.string.production_panel_stage_script)
                 else -> stringResource(R.string.p2_outline)
             },
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -996,7 +997,13 @@ private fun PlanLine(shot: Shot, production: Production, services: ProductionPan
             }
             if (allPaths.isNotEmpty()) {
                 Spacer(Modifier.width(2.dp))
-                Text(stringResource(R.string.p2_ref_count_compact, allPaths.size), style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)
+                Text(
+                    stringResource(R.string.p2_ref_count_compact, allPaths.size),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = muted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
         Spacer(Modifier.weight(1f))

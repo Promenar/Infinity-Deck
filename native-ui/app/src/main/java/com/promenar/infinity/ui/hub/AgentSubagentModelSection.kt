@@ -36,6 +36,7 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.ModelPicker
@@ -80,7 +81,7 @@ internal fun AgentSubagentModelSection(
         InfinitySettingsItem(
             title = stringResource(R.string.subagent_model_fixed),
             subtitle = fixed?.let { modelLabel(it, it in availableIds, displayName) } ?: stringResource(R.string.subagent_model_fixed_desc),
-            subtitleMaxLines = 2,
+            subtitleMaxLines = if (fixed != null) 1 else 2,
             role = Role.RadioButton,
             selected = fixed != null,
             leadingContent = { RadioButton(selected = fixed != null, onClick = null) },
@@ -161,14 +162,15 @@ private fun SelectableModels(
                 Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget).testTag("agent_subagent_model_chip_$id"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    modelLabel(id, available, displayName),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    Text(
+                        modelLabel(id, available, displayName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = removeLabel,

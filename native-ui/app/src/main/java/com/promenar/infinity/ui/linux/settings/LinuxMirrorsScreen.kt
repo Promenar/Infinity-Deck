@@ -46,6 +46,7 @@ import com.promenar.infinity.domain.linux.LinuxMirrorSettings
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityMarqueeText
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
@@ -177,11 +178,21 @@ internal fun LinuxMirrorsContent(
                     )
                 }
                 val customSelected = state.selected.id == LinuxMirrorId.CUSTOM
+                val customHost = customMirrorHost(state.selected.customUrl).takeIf { customSelected }
                 InfinitySettingsItem(
                     title = stringResource(R.string.linux_mirror_custom),
-                    subtitle = customMirrorHost(state.selected.customUrl).takeIf { customSelected }
-                        ?: stringResource(R.string.linux_mirror_custom_hint),
-                    subtitleMaxLines = 2,
+                    subtitle = if (customHost == null) stringResource(R.string.linux_mirror_custom_hint) else null,
+                    subtitleContent = customHost?.let { host ->
+                        {
+                            InfinityMarqueeText(
+                                text = host,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    subtitleMaxLines = if (customHost != null) 1 else 2,
                     selected = customSelected,
                     role = Role.RadioButton,
                     onClick = { customOpen = true },
@@ -245,13 +256,20 @@ private fun LinuxMirrorLatency(state: LinuxMirrorsUiState, id: LinuxMirrorId) {
                 stringResource(R.string.linux_mirror_latency_unknown),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
             else -> {
                 val latency = state.latencies[id]
                 Text(
                     latency?.let { linuxDuration(it) } ?: stringResource(R.string.linux_mirror_latency_failed),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = InfinityMonospace,
+                        fontFeatureSettings = "tnum",
+                    ),
                     color = if (latency == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

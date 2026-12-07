@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.99.0-beta] - 2026-12-07
+
+- **视觉宪法 v1.4 四档文本行高与单行溢出契约 · 全站单行治理（Wave 1–4）· 静态防退化门禁加固**：
+  - **视觉宪法升级与静态门禁加固（[DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md)、[check-text-wrapping.py](scripts/ci/check-text-wrapping.py)、[check-text-wrapping-test.py](scripts/ci/tests/check-text-wrapping-test.py)）**：升级视觉宪法至 `v1.4`，新增 §4.4 明确划定四档文本溢出边界——T1 强焦点单行自动跑马灯（同屏 `<= 2` 处，起止停顿 `1.5s / 2.5s`、`30dp/s`，支持手滑接管并在系统减弱动效与截图环境静默降级为 T2）、T2 高密度列表与顶栏静态渐隐横滑（不自动滚）、T3 单行静态禁跑马灯（单值可编辑输入框原生光标横移、等宽表格数字 `tnum` 与 `MiddleEllipsis`）、T4 六类多行白名单（含 `>= 10dp` 上下呼吸留白）；在 `check-text-wrapping.py` 新增规则 5–6，永久拦截 `ui/` 与 `recording/` 中 `Text(maxLines = 1)` 缺 `overflow`/`softWrap = false` 的隐性硬裁、直调 `basicMarquee(` 及输入框混用跑马灯，并补齐 7 项 Python 契约单测。
+  - **底层原语、截图本体与单值输入框修复（[InfinitySingleLine.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySingleLine.kt)、[InfinityFadingEdge.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityFadingEdge.kt)、[InfinitySettingsItem.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySettingsItem.kt)、[InfinityMetaLine.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityMetaLine.kt)、[ProviderApiSourceSection.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/ProviderApiSourceSection.kt)、[SingleLineAndMarqueeContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/SingleLineAndMarqueeContractTest.kt)）**：经 3 帧高保真 Compose Preview 原型（`SingleLineAndMarqueePrototype.kt` / `line-wrap-constitution-v1`）获用户确认后落盘；新增 `InfinityMarqueeLine` / `InfinityMarqueeText`；修复 `ProviderApiSourceSection` 内置代理与 Tailscale 状态行外层上下留白（`4dp → 10dp`）、右缘与开关齐平（`8dp → 16dp`），将运行中出口名与已连接节点切至 T1 慢速跑马灯并保留未启用警示为 T4 多行；修复 `InfinitySettingsRowLayout` `subtitleSegments` 单行缺横滑与 `InfinityMetaLine(maxLines = 1)` 单段自折行；修复 `horizontalFadingEdges(ScrollState)` 首帧 `maxValue == Int.MAX_VALUE` 误绘渐隐并仅在溢出时开启离屏层；补齐 `InfinityIdentifierText`、`InfinitySearchBar`、`InfinityFieldRow`、`FolderEntriesList` 及 6 处单值输入框 `singleLine = true`。
+  - **Wave 2–4 全站业务域单行收口与渐隐补齐**：覆盖设置/网络/代理/Tailscale/MCP/ComfyUI/本地模型/Linux/SSH/引导（28 文件）、对话/大厅/剧场/制片/画布/浏览器（48 文件）及资料库/文件/工作区/知识图谱/录音/Git/媒体（34 文件），统一收口状态卡、节点行、模型名、路径槽（真实路径 `alignEnd = true` 保尾段）、标签横滑条与全部 `151` 处单行缺省裁切点，同时完整保留错误信息、安全指纹与正文等 T4 多行白名单；全量刷新 91 类 `993/993` 截图基线并同步 100 条 Linux 覆盖清单。
+
 ## [0.98.0-beta] - 2026-12-07
 
 - **内置 Alpine Linux 新增「常用命令行工具」推荐附加包 · 命令缺包映射扩充 · 工具错误卡片分离展示**：

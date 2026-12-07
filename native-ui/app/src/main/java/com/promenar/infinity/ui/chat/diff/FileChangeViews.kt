@@ -53,6 +53,7 @@ import com.promenar.infinity.data.model.FileChangeHunkOmission
 import com.promenar.infinity.data.model.FileChangeSummary
 import com.promenar.infinity.data.model.FileChangeType
 import com.promenar.infinity.ui.common.InfinityIdentifierText
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.uniformRowMinHeight
 import com.promenar.infinity.ui.common.diff.FileDiffView
@@ -183,6 +184,7 @@ private fun FileChangeBadges(change: FileChangeSummary) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
+        softWrap = false,
     )
 }
 
@@ -371,14 +373,15 @@ internal fun WorkspaceChangesList(changes: WorkspaceChangeList, modifier: Modifi
                     tint = fileChangeTint(entry.change),
                     modifier = Modifier.size(16.dp),
                 )
-                InfinityIdentifierText(
-                    text = path,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                InfinityScrollingLine(modifier = Modifier.weight(1f), alignEnd = true) {
+                    Text(
+                        text = path,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         if (changes.truncated) {

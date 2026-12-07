@@ -40,13 +40,13 @@ import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.files.FileDetailsDialog
 import com.promenar.infinity.ui.files.FileNameDialog
 import com.promenar.infinity.ui.files.formatFileSize
 import com.promenar.infinity.ui.files.locationQuickDetailsRows
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogChip
-import com.promenar.infinity.ui.theme.breakableIdentifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -415,11 +415,17 @@ internal fun LocationPathChip(path: String) {
         shape = InfinityShapeTokens.Medium,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = path.breakableIdentifier(),
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(12.dp),
-        )
+        InfinityScrollingLine(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            alignEnd = true,
+        ) {
+            Text(
+                text = path,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

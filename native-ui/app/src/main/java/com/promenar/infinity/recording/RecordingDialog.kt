@@ -43,7 +43,9 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityOptionIconBadge
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityWindowBackScope
 import com.promenar.infinity.ui.common.SettingsSectionHeader
@@ -60,6 +62,7 @@ internal fun RecordingDialog(
     dismiss: () -> Unit,
     icon: ImageVector = Icons.Rounded.Info,
     subtitle: String? = null,
+    subtitleSegments: List<String>? = null,
     width: Dp = 464.dp,
     destructive: Boolean = false,
     dismissEnabled: Boolean = true,
@@ -169,7 +172,16 @@ internal fun RecordingDialog(
                                             style = InfinityTypography.titleLarge,
                                             color = scheme.onSurface,
                                         )
-                                        if (subtitle != null) {
+                                        if (subtitleSegments != null) {
+                                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                                InfinityMetaLine(
+                                                    segments = subtitleSegments,
+                                                    style = InfinityTypography.bodySmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        } else if (subtitle != null) {
                                             Text(
                                                 text = subtitle,
                                                 style = InfinityTypography.bodySmall,
@@ -211,7 +223,16 @@ internal fun RecordingDialog(
                                             style = InfinityTypography.titleLarge,
                                             color = scheme.onSurface,
                                         )
-                                        if (subtitle != null) {
+                                        if (subtitleSegments != null) {
+                                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                                InfinityMetaLine(
+                                                    segments = subtitleSegments,
+                                                    style = InfinityTypography.bodySmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        } else if (subtitle != null) {
                                             Text(
                                                 text = subtitle,
                                                 style = InfinityTypography.bodySmall,

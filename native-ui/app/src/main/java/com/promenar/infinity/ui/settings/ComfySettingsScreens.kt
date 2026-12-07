@@ -166,6 +166,7 @@ internal fun ComfyHubScreenContent(
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -214,8 +215,8 @@ internal fun ComfyHostsSection(
                     host.endpoint,
                     stringResource(R.string.media_settings_templates_count, state.snapshot.workflows.count { it.workflow.hostId == host.id }),
                 ),
-                subtitleMaxLines = 2,
-                titleMaxLines = 2,
+                singleLineTitle = true,
+                subtitleMaxLines = 1,
                 onClick = { onOpen(host.id) },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

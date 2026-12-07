@@ -1,6 +1,6 @@
 # Infinity Deck 视觉与交互宪法（Design System）
 
-> Version: v1.3 (2026-12-07)
+> Version: v1.4 (2026-12-07)
 > Status: Active — 全站 UI 设计、原型评审、组件开发与视觉验收唯一权威规范
 > Code Truth: `native-ui/app/src/main/java/com/promenar/infinity/ui/theme/` · `native-ui/app/src/main/java/com/promenar/infinity/ui/common/` · `website/src/styles/global.css`
 
@@ -127,6 +127,19 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 - **末字防孤与单位绑定（`.keepCjkTailTogether()`）**：短提示、横幅、对话框正文与页脚说明使用该方法绑定“数字 + 单位”不换行空格（`U+00A0`）及句尾双汉字词连接符（`U+2060`），防止窄屏大字号下留下单字孤行。
 - **技术标识符断行（`.breakableIdentifier()`）**：文件路径、URL、模型 ID 与哈希值仅在分隔符后插入零宽断点（`U+200B`），严禁在单词或版本号（如 `3.1`）中间硬断。
 
+### 4.4 单行约束、跑马灯与文本溢出四档契约（T1–T4）
+
+源码真相源：[InfinitySingleLine.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySingleLine.kt)、[InfinityMetaLine.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityMetaLine.kt)、[InfinityTagScrollRow.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityTagScrollRow.kt)。
+
+紧凑状态行、动态节点/模型/路径标识与单值配置行出现意外双行折行会破坏高度节奏与视觉秩序。全站所有文本与容器溢出严格按四档归类，严禁无约束折行、严禁漏写 `overflow` 导致 `TextOverflow.Clip` 硬腰斩，也严禁在全屏密集列表同时开启自动跑马灯制造视觉噪点：
+
+| 档位 | 标准原语与交互行为 | 适用边界 | 禁令与降级红线 |
+| :--- | :--- | :--- | :--- |
+| **T1 · 单行自动跑马灯** | `InfinityMarqueeLine` / `InfinityMarqueeText`；严格 1 行、溢出侧 `24dp` `BlendMode.DstIn` 渐隐；起止停顿 `1.5s / 2.5s`、速度 `30dp/s`；手指触碰可随时接管横滑 | **同屏 ≤ 2 处的强焦点动态长标识状态槽**：当前代理出口、当前 Tailnet 连接节点、自定义镜像源域名、终端/后台运行中单行命令摘要 | 严禁用于高密度并列列表行；必须尊重 `rememberAnimationsEnabled()` 与 `LocalInspectionMode`，减弱动画或静态渲染下自动静默降级为 T2（零后台帧循环） |
+| **T2 · 单行静态渐隐横滑** | `InfinityScrollingLine` / `InfinityHeaderTitle` / `InfinityTagScrollRow`；严格 1 行不自动滚，溢出侧 `BlendMode.DstIn` 渐隐，按需手指横滑（路径类设 `alignEnd = true` 优先露出末尾文件名） | **高密度列表行与并列动态标识**：会话/房间/角色/世界书/目录/工作区/分支/合集/录音历史行标题与 `subtitleSegments`；顶栏动态标题与副行；MCP / ComfyUI / 模型 / 路由 / 下载路径；`InfinityValueRow` 右侧值与所有横向标签/胶囊条 | 严禁使用无渐隐的裸 `.horizontalScroll`；`InfinitySettingsRowLayout` 的 `subtitleSegments` 与 `InfinityMetaLine(maxLines = 1)` 必须保持真单行；禁止 `maxLines = 1` 漏写 `overflow` 或 `softWrap = false` |
+| **T3 · 单行静态（严禁自动跑马灯）** | 原生光标平移、`fontFeatureSettings = "tnum"`、`TextOverflow.MiddleEllipsis` / `TextOverflow.Ellipsis` | ① **所有单值可编辑输入框**（`singleLine = true`：URL、名称、搜索栏、地址栏、密钥框，聚焦后由原生光标横向滚动，严禁叠加跑马灯）；② **可核对/框选的代码片段与短 ID**；③ **实时数字、耗时、速率与百分比**（`maxLines = 1, softWrap = false, tnum`）；④ **静态紧凑路径槽**（`MiddleEllipsis` 保头尾与后缀）及短状态徽章 | 单值输入框禁止省略 `singleLine = true`；输入框与搜索栏占位提示必须 `maxLines = 1, overflow = TextOverflow.Ellipsis` |
+| **T4 · 允许双行 / 多行折行（明确白名单）** | 自然折行或有界 `maxLines = 2~6`；**多行状态行外层容器上下内边距必须 `>= 10dp`**，杜绝与分割线贴边挤压 | 仅以下 **6 类内容**允许保留多行：① 聊天/剧场正文、流式 Markdown、展开思考链与桌宠气泡；② 分组去框化脚注（`InfinityTypographicFootnote`）、安全警示、权限边界、连接异常、报错详情与引导横幅（含内置代理未启用警示）；③ 卡片内容摘要、简介、提示词预览与引用摘录；④ 不可省略的安全核验值与完整凭据（SSH SHA-256 指纹对比、公钥、解锁后密钥）；⑤ 详情查看器双列属性表（`InfinityPropertyRow`）与双列网格卡片名；⑥ 多行编辑器与批量输入框（YAML / JSON / Prompt / 代码 / 每行一条规则或节点 URI） | 严禁将「动态单标识」与「静态多行警示」混用同一 `maxLines = 2` 文本框；多行说明项须走独立高度档位，不得传染撑高相邻单行列表项 |
+
 ---
 
 ## 5. 间距、圆角与高密度布局规范
@@ -199,6 +212,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 单选分段切换 | `InfinitySegmentedControl` | 裸 MD3 `TabRow` |
 | 滑块与步进 | `InfinitySlider` / `InfinitySliderInt` / `InfinityInlineStepper` | 裸 MD3 `Slider` |
 | 一次性反馈 vs 持久状态 | 一次性结果走 `LocalInfinityNoticeController`（顶部悬浮胶囊）；持久阻塞/校验错误留原位 `InfinityStatusStrip` | 页面私有 `SnackbarHost`、会引发列表跳动的一次性内联结果条 |
+| 单行溢出与多段元数据 | 焦点状态槽 `InfinityMarqueeLine` / `InfinityMarqueeText`（T1）；列表与顶栏 `InfinityScrollingLine` / `InfinityHeaderTitle` / `InfinityTagScrollRow`（T2）；分段元数据 `InfinityMetaLine` | 裸 `.horizontalScroll` 无渐隐、单值框漏写 `singleLine = true`、`maxLines = 1` 漏写 `overflow`、多段 `" · "` 裸拼串 |
 
 > **自动化防退化门禁**：[scripts/ci/check-design-system.py](../../scripts/ci/check-design-system.py) 已并入 `scripts/ci/android-static-checks.sh`，每次静态门禁自动拦截 `ui/theme/` 外的裸色 `Color(0x...)`、未受控的原生 MD3 按钮/输入框/筛选芯片/进度条/弹窗直调、已退役组件以及设计系统资产中的 Emoji 与外链。
 
@@ -216,7 +230,7 @@ Infinity Deck 的视觉定位是 **「黑曜石光学工作台（Obsidian Optica
 | 额外控件局部显隐 | `expandVertically + fadeIn` / `shrinkVertically + fadeOut`（必须成对进出） | `150–300ms` |
 | 按钮按压反馈 | `graphicsLayer { scaleX/Y = 0.975f }` | 按下 `60ms` / 回弹 `150ms` |
 
-- **系统减少动效铁律**：所有自定义动画（按压缩放、光晕、环境光浸润、LED 点阵）必须尊重 `rememberAnimationsEnabled()` 与系统移除动画设置；关闭时保持静默零帧循环。
+- **系统减少动效铁律**：所有自定义动画（按压缩放、光晕、环境光浸润、LED 点阵、`InfinityMarqueeLine` 跑马灯）必须尊重 `rememberAnimationsEnabled()` 与系统移除动画设置；关闭时保持静默零帧循环（跑马灯自动降级为静态渐隐横滑）。
 - **布局稳定性铁律**：交互中谨慎改变已渲染区域高度；测连中/同步中等状态优先复用按钮内加载态与顶部悬浮胶囊，杜绝整页抖动。
 
 ### 7.2 线性马达自适应触感与极简开关契约（[InfinityHaptics.kt](../../native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityHaptics.kt)）

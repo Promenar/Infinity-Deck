@@ -641,6 +641,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                             onValueChange = { optionsText = it },
                             label = { Text(stringResource(R.string.media_settings_field_options)) },
                             textStyle = LocalTextStyle.current.forInput(),
+                            singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -649,6 +650,7 @@ private fun ComfyWorkflowFieldEditorDialog(
                         onValueChange = { defaultText = it },
                         label = { Text(stringResource(R.string.media_settings_field_default)) },
                         textStyle = LocalTextStyle.current.forInput(),
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

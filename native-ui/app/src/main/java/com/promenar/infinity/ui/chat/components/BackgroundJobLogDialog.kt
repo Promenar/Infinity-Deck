@@ -223,6 +223,7 @@ private fun JobLogStatusPill(status: JobLogStatus) {
         style = InfinityTypography.labelSmall,
         color = content,
         maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .background(container, RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),

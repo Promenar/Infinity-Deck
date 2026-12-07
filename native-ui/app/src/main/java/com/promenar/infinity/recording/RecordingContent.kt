@@ -652,8 +652,12 @@ private fun WorkspaceRecorder(view: RecordingView, onPlay: () -> Unit, onSeek: (
                 modifier = if (view.active) Modifier.widthIn(min = 73.dp) else Modifier,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(recordingTimestamp(elapsed), style = InfinityTypography.headlineSmall.copy(fontFamily = InfinityMonospace),
-                    maxLines = 1)
+                Text(
+                    recordingTimestamp(elapsed),
+                    style = InfinityTypography.headlineSmall.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (view.active && !view.paused && !view.state.opening) RecordingDot()
                     val status = when {
@@ -664,8 +668,14 @@ private fun WorkspaceRecorder(view: RecordingView, onPlay: () -> Unit, onSeek: (
                         current.phase == RecordingPhase.Interrupted -> R.string.recording_ui_interrupted
                         else -> R.string.recording_original_audio
                     }
-                    Text(stringResource(status), style = InfinityTypography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(
+                        stringResource(status),
+                        style = InfinityTypography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             if (view.active) {
@@ -801,7 +811,8 @@ private fun RecordingModeRow(route: RecordingRoute, onMode: () -> Unit) {
             title = stringResource(R.string.recording_settings),
             subtitle = stringResource(routeLabel(route)),
             onClick = onMode,
-            subtitleMaxLines = 2,
+            singleLineTitle = true,
+            subtitleMaxLines = 1,
             showChevron = true,
         )
     }
@@ -1257,9 +1268,21 @@ private fun RecordingWorkspaceHistory(
                             verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)) {
                             Text(stringResource(if (active == null) R.string.recording_new else R.string.recording_active_card),
                                 style = InfinityTypography.headlineSmall)
-                            Text(active?.title ?: stringResource(R.string.recording_start_description),
-                                style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth(if (wide) .55f else .72f))
+                            if (active != null) {
+                                InfinityScrollingLine(Modifier.fillMaxWidth(if (wide) .55f else .72f)) {
+                                    Text(
+                                        active.title,
+                                        style = InfinityTypography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            } else {
+                                Text(stringResource(R.string.recording_start_description),
+                                    style = InfinityTypography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(if (wide) .55f else .72f))
+                            }
                             Spacer(Modifier.height(3.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1445,6 +1468,7 @@ private fun RecordingHistoryRow(
     InfinitySettingsRowLayout(
         title = item.title,
         subtitleSegments = subtitle,
+        singleLineTitle = true,
         modifier = modifier.drawBehind { drawRect(background.value) }
             .infinityContextClickable(enabled = enabled, role = if (selecting) Role.Checkbox else Role.Button,
                 onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) selectItem else null)
@@ -1466,7 +1490,12 @@ private fun RecordingHistoryRow(
                     val dotColor = if (organizeBadge == RecordingOrganizeHistoryBadge.Organizing) scheme.primary else scheme.error
                     Box(Modifier.size(7.dp).background(dotColor, CircleShape).clearAndSetSemantics {})
                 }
-                Text(recordingTimestamp(item.durationMs), style = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace))
+                Text(
+                    recordingTimestamp(item.durationMs),
+                    style = InfinityTypography.labelMedium.copy(fontFamily = InfinityMonospace, fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
                 Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp).graphicsLayer { alpha = 1f - progress.value },
                     tint = scheme.onSurfaceVariant)
             }

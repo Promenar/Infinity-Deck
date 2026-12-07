@@ -934,6 +934,8 @@ fun ToolReferenceThumbnails(paths: List<String>, modifier: Modifier = Modifier) 
             style = InfinityTypography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
         paths.take(MAX_REFERENCE_THUMBNAILS).forEachIndexed { idx, path ->
             Box(Modifier.size(40.dp)) {
@@ -943,9 +945,10 @@ fun ToolReferenceThumbnails(paths: List<String>, modifier: Modifier = Modifier) 
         if (paths.size > MAX_REFERENCE_THUMBNAILS) {
             Text(
                 "+${paths.size - MAX_REFERENCE_THUMBNAILS}",
-                style = InfinityTypography.labelSmall,
+                style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }

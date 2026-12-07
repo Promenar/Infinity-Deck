@@ -117,6 +117,8 @@ internal fun FileTypeBadge(item: FileItem, modifier: Modifier = Modifier, size: 
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace, fontWeight = FontWeight.SemiBold),
                 color = content,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -175,6 +177,8 @@ internal fun KnowledgeBadge(knowledge: FileKnowledge?, modifier: Modifier = Modi
             style = MaterialTheme.typography.labelSmall,
             color = color,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -205,6 +209,8 @@ private fun GraphStatusBadge(state: FileGraphState, modifier: Modifier = Modifie
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.infinityDomainColors.warning,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = modifier.padding(horizontal = InfinitySpacing.XSmall),
         )
     }
@@ -333,7 +339,14 @@ internal fun FileSortButton(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
-            Text(keyLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                keyLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
             Icon(
                 if (sort.ascending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                 contentDescription = directionLabel,
@@ -482,20 +495,24 @@ internal fun FileRow(
                 if (tag != null) FileCollectionTagChip(tag)
             }
             if (location != null) {
-                Text(
-                    text = location,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                    Text(
+                        text = location,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             } else {
-                InfinityMetaLine(
-                    segments = fileMetaSegments(item),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = fileMetaSegments(item),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         Spacer(Modifier.width(InfinitySpacing.Small))
@@ -563,13 +580,16 @@ internal fun FileUpRow(parentTitle: String, onClick: () -> Unit, modifier: Modif
                 style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InfinityMonospace),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
             )
-            InfinityMetaLine(
-                segments = listOf(stringResource(R.string.fm_up_level), parentTitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = listOf(stringResource(R.string.fm_up_level), parentTitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -660,6 +680,7 @@ internal fun FileUpTile(onClick: () -> Unit, modifier: Modifier = Modifier, enab
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.fillMaxWidth(),
         )
     }

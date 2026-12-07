@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.ui.common.BettboxListGroup
@@ -1371,6 +1372,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1382,6 +1384,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = scheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 state.selectedPreset.badges.forEach { badge ->
                     ProviderPresetBadgeChip(badge)
@@ -1483,6 +1486,7 @@ private fun ProviderPresetSelector(state: ProviderFormUiState, actions: Provider
                                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                         color = scheme.onSurface,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     preset.badges.forEach { badge ->
                                         ProviderPresetBadgeChip(badge)

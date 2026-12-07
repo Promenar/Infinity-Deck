@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +48,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -99,22 +98,27 @@ internal fun TailscalePathChip(view: TailscalePathView, modifier: Modifier = Mod
         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
         color = content,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.background(container, PathChipShape).padding(horizontal = 7.dp, vertical = 1.dp),
     )
 }
 
-/** 设备行副标题：地址与系统在前，在线设备后跟路径标签；窄屏时标签换到下一行。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 设备行副标题：地址与系统在前，在线设备后跟路径标签；单行渐隐横滑防路径标签折到第二行。 */
 @Composable
 internal fun TailscalePeerSubtitle(meta: String?, path: TailscalePathView?) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
+    InfinityScrollingLine(Modifier.fillMaxWidth()) {
         meta?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (meta != null && path != null) {
+            Spacer(Modifier.width(6.dp))
         }
         path?.let { TailscalePathChip(it, Modifier.testTag("tailscale_peer_path")) }
     }
@@ -205,13 +209,20 @@ internal fun TailscalePathCard(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(tailscalePathKindText(view.kind), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                Text(
+                    tailscalePathKindText(view.kind),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 view.latencyMs?.let {
                     Text(
                         stringResource(R.string.tailscale_latency_ms, tailscaleLatencyText(it)),
                         style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         color = tailscalePathColor(view.kind),
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -317,10 +328,10 @@ private fun TailscalePingStats(run: TailscalePingRun?, modifier: Modifier) {
     val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.fillMaxWidth().testTag("tailscale_ping_stats"), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.tailscale_ping_min, min), style = style, color = color, maxLines = 1)
-        Text(stringResource(R.string.tailscale_ping_avg, avg), style = style, color = color, maxLines = 1)
-        Text(stringResource(R.string.tailscale_ping_loss, loss), style = style, color = color, maxLines = 1)
-        Text(stringResource(R.string.tailscale_ping_sent, run?.sent ?: 0), style = style, color = color, maxLines = 1)
+        Text(stringResource(R.string.tailscale_ping_min, min), style = style, color = color, maxLines = 1, softWrap = false)
+        Text(stringResource(R.string.tailscale_ping_avg, avg), style = style, color = color, maxLines = 1, softWrap = false)
+        Text(stringResource(R.string.tailscale_ping_loss, loss), style = style, color = color, maxLines = 1, softWrap = false)
+        Text(stringResource(R.string.tailscale_ping_sent, run?.sent ?: 0), style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 
@@ -338,7 +349,7 @@ private fun TailscalePingLegend(modifier: Modifier) {
 private fun TailscalePingLegendItem(color: Color, label: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.size(8.dp).background(color, RoundedCornerShape(2.dp)))
-        Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
 

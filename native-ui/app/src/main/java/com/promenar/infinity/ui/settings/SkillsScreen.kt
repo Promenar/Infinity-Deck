@@ -296,6 +296,7 @@ fun SkillsScreen(
                     onValueChange = { mcpName = it },
                     enabled = !mcpSaving,
                     label = { Text(stringResource(R.string.skills_mcp_name_placeholder)) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -306,6 +307,7 @@ fun SkillsScreen(
                     enabled = !mcpSaving,
                     label = { Text(stringResource(R.string.skills_mcp_url_placeholder)) },
                     supportingText = com.promenar.infinity.ui.common.cleartextUrlHelp(mcpUrl)?.let { hint -> { Text(hint) } },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -671,6 +673,7 @@ internal fun SearchConfigContent(
                     label = { Text(stringResource(R.string.search_instance_url)) },
                     value = searchState.searXngUrl,
                     onValueChange = { onSearXngUrlChange(it) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(fontFamily = InfinityMonospace).forInput()
                 )

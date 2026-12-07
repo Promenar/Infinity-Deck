@@ -94,7 +94,7 @@ internal fun NetworkAccessSettingsContent(
                 subtitleSegments = tailnetSummarySegments(snapshot),
                 onClick = onOpenTailscale,
                 showChevron = true,
-                subtitleMaxLines = 2,
+                subtitleMaxLines = 1,
                 modifier = Modifier.testTag("network_tailnet_entry"),
             )
             if (onOpenBuiltInProxy != null) {
@@ -104,7 +104,7 @@ internal fun NetworkAccessSettingsContent(
                     subtitleSegments = proxySummarySegments(snapshot),
                     onClick = onOpenBuiltInProxy,
                     showChevron = true,
-                    subtitleMaxLines = 2,
+                    subtitleMaxLines = 1,
                     modifier = Modifier.testTag("network_proxy_entry"),
                 )
             } else {
@@ -112,7 +112,7 @@ internal fun NetworkAccessSettingsContent(
                     icon = Icons.Rounded.Public,
                     title = stringResource(R.string.network_proxy_title),
                     subtitleSegments = proxySummarySegments(snapshot),
-                    subtitleMaxLines = 2,
+                    subtitleMaxLines = 1,
                     modifier = Modifier.testTag("network_proxy_entry"),
                 )
             }

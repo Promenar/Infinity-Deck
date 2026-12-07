@@ -302,7 +302,7 @@ private fun StateFieldCard(
 @Composable
 private fun StateFieldTag(text: String, container: Color, content: Color) {
     Surface(shape = InfinityShapeTokens.Small, color = container, contentColor = content) {
-        Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp))
     }
 }
 
@@ -318,7 +318,7 @@ private fun StateFieldValue(field: StateField) {
             } else (field.value as? JsonPrimitive)?.content.orEmpty() to field.unit.orEmpty()
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(main.ifEmpty { "—" }, style = big, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (suffix.isNotBlank()) Text(suffix, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
+                if (suffix.isNotBlank()) Text(suffix, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 3.dp))
             }
             if (field.type == "meter") {
                 InfinityLinearProgressIndicator(

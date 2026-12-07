@@ -163,7 +163,7 @@ internal fun RecordingVoiceAvatar(name: String, size: androidx.compose.ui.unit.D
     val tint = MaterialTheme.colorScheme.secondary
     Box(Modifier.size(size).background(tint.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) {
         Text(name.codePoints().limit(1).toArray().let { String(it, 0, it.size) },
-            color = tint, style = InfinityTypography.labelSmall, maxLines = 1)
+            color = tint, style = InfinityTypography.labelSmall, maxLines = 1, softWrap = false)
     }
 }
 

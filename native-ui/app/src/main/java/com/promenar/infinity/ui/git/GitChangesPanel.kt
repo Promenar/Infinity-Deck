@@ -583,7 +583,7 @@ private fun BranchRefLine(status: GitStatus, modifier: Modifier) {
         val scroll = rememberScrollState()
         Row(
             modifier = Modifier.weight(1f, fill = false)
-                .horizontalFadingEdges(start = scroll.canScrollBackward, end = scroll.canScrollForward, length = 20.dp)
+                .horizontalFadingEdges(scroll, length = 20.dp)
                 .horizontalScroll(scroll),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -654,7 +654,7 @@ private fun SyncLine(status: GitStatus, now: Long) {
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier.heightIn(min = 20.dp)
-            .horizontalFadingEdges(start = scroll.canScrollBackward, end = scroll.canScrollForward, length = 20.dp)
+            .horizontalFadingEdges(scroll, length = 20.dp)
             .horizontalScroll(scroll)
             .testTag(GitPanelTags.TRACKING),
         verticalAlignment = Alignment.CenterVertically,
@@ -922,14 +922,21 @@ private fun changeRowMinHeight(twoLine: Boolean): Dp = with(LocalDensity.current
 private fun LineCounts(change: GitFileChange) {
     val style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
     if (change.linesSkipped == "binary") {
-        Text(stringResource(R.string.git_panel_lines_binary), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(
+            stringResource(R.string.git_panel_lines_binary),
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
         return
     }
     val added = change.addedLines ?: 0
     val removed = change.removedLines ?: 0
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (added > 0) Text("+$added", style = style, color = MaterialTheme.infinityDomainColors.success, maxLines = 1)
-        if (removed > 0) Text("\u2212$removed", style = style, color = MaterialTheme.colorScheme.error, maxLines = 1)
+        if (added > 0) Text("+$added", style = style, color = MaterialTheme.infinityDomainColors.success, maxLines = 1, softWrap = false)
+        if (removed > 0) Text("\u2212$removed", style = style, color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1050,8 +1057,8 @@ private fun BranchRow(branch: GitBranch) {
         if (ahead != null || behind != null) {
             Column(horizontalAlignment = Alignment.End) {
                 val style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
-                ahead?.let { Text("\u2191$it", style = style, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
-                behind?.let { Text("\u2193$it", style = style, color = MaterialTheme.infinityDomainColors.warning, maxLines = 1) }
+                ahead?.let { Text("\u2191$it", style = style, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false) }
+                behind?.let { Text("\u2193$it", style = style, color = MaterialTheme.infinityDomainColors.warning, maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -1127,6 +1134,7 @@ private fun CommitMeta(commit: GitCommitSummary) {
             style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace),
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
+            softWrap = false,
         )
         Text(
             text = commit.authorName.ifBlank { commit.authorEmail } + " · " + formatCommitTime(commit),  // wrap-check: allow 单行省略

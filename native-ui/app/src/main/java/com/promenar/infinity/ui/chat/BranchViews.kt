@@ -78,6 +78,7 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityDisclosureRow
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -315,11 +316,15 @@ internal fun BranchPlanCard(
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            worktree.branch,
-                            style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace, fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(
+                                worktree.branch,
+                                style = InfinityTypography.bodySmall.copy(fontFamily = InfinityMonospace, fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         Text(
                             stringResource(R.string.branch_worktree_line, worktree.base, worktree.directory),
                             style = InfinityTypography.bodySmall,
@@ -411,6 +416,7 @@ private fun BranchOptionRow(label: String, value: String, enabled: Boolean, tag:
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(end = 12.dp),
         )
         // 取值占满名称之外的宽度并右对齐，窄屏大字号时换行而不是被挤成几个字。
@@ -548,6 +554,8 @@ internal fun BranchCardContent(
                 stringResource(R.string.branch_label),
                 style = InfinityTypography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
             )
             Spacer(Modifier.width(6.dp))
             Text(

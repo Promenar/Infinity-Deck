@@ -192,6 +192,7 @@ private fun RunDockJobsRing(count: Int, spinning: Boolean) {
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
+        softWrap = false,
     )
 }
 

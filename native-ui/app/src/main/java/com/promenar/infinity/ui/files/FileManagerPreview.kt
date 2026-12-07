@@ -86,6 +86,7 @@ import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -141,11 +142,14 @@ internal fun FilePreviewPane(state: FileManagerUiState, actions: FileManagerUiAc
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    InfinityMetaLine(
-                        segments = fileMetaSegments(item),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        InfinityMetaLine(
+                            segments = fileMetaSegments(item),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 PreviewHeaderActions(item, state, actions)
             }
@@ -293,11 +297,14 @@ private fun FilePreviewContent(
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
         if (showMeta) {
-            InfinityMetaLine(
-                segments = fileMetaSegments(item),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = fileMetaSegments(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
         item.knowledge?.let { PreviewKnowledgeStatusStrip(it) }
         PreviewActions(item, actions)
@@ -340,12 +347,14 @@ private fun PreviewKnowledgeStatusStrip(knowledge: FileKnowledge, modifier: Modi
                 horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
             ) {
                 Box(Modifier.size(8.dp).background(stateColor, CircleShape))
-                InfinityMetaLine(
-                    segments = listOfNotNull(stateLabel, chunksLabel, graphLabel.takeUnless { graphExtracted }),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    InfinityMetaLine(
+                        segments = listOfNotNull(stateLabel, chunksLabel, graphLabel.takeUnless { graphExtracted }),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
                 if (graphExtracted) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -608,13 +617,15 @@ private fun RemoteLargeFileDetailSection(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     com.promenar.infinity.ui.common.InfinityTagScrollRow(spacing = 6.dp) {
                         ProductionStatusChip(formatFileSize(details.sizeBytes), ProductionTone.NEUTRAL)
                         ProductionStatusChip(
@@ -893,12 +904,22 @@ private fun RemoteDownloadDestinationSheet(
         } else {
             InfinitySettingsGroup {
                 targets.forEach { (loc, dir) ->
+                    val destinationPath = "${loc.displayPath}/$fileName"
                     InfinitySettingsItem(
                         icon = Icons.Rounded.Folder,
                         title = loc.title,
-                        subtitle = "${loc.displayPath}/$fileName",
-                        subtitleIsIdentifier = true,
-                        subtitleMaxLines = 2,
+                        singleLineTitle = true,
+                        subtitleContent = {
+                            InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+                                Text(
+                                    text = destinationPath,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        },
                         onClick = { onSelectDestination(loc, dir) },
                         showChevron = true,
                     )
@@ -973,21 +994,23 @@ private fun FolderSummary(state: FileManagerUiState, actions: FileManagerUiActio
         verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
         Column(Modifier.heightIn(min = 56.dp).padding(top = InfinitySpacing.Small), verticalArrangement = Arrangement.Center) {
-            Text(
+            InfinityHeaderTitle(
                 text = state.currentFolderTitle(),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
             )
-            InfinityMetaLine(
-                segments = listOf(
-                    pluralStringResource(R.plurals.fm_folder_count, folders, folders),
-                    pluralStringResource(R.plurals.fm_file_count, files, files),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = listOf(
+                        pluralStringResource(R.plurals.fm_folder_count, folders, folders),
+                        pluralStringResource(R.plurals.fm_file_count, files, files),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
         val rows = mutableListOf(stringResource(R.string.fm_info_location) to locationPathText(state))
         state.location?.freeBytes?.let { rows += stringResource(R.string.fm_info_free) to formatFileSize(it) }
@@ -1024,6 +1047,7 @@ private fun FolderSummary(state: FileManagerUiState, actions: FileManagerUiActio
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

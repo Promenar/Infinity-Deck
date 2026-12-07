@@ -338,9 +338,10 @@ private fun OverviewTopProgressCard(
                 )
                 Text(
                     text = summary,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
                 )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
@@ -1142,7 +1143,7 @@ private fun OutputShotRow(production: Production, location: ShotLocation, servic
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row {
-                Text(shot.code, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(shot.code, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                 Text(" ${shot.title}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val detail = if (take != null) {
@@ -1197,6 +1198,7 @@ internal fun ProductionSceneHeader(
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onPrimaryContainer,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -1239,7 +1241,8 @@ internal fun CutTimeline(
     val width = clipWidths.fold(0.dp) { sum, it -> sum + it }.coerceAtLeast(120.dp)
     val domain = MaterialTheme.infinityDomainColors
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    val timelineScroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth().horizontalFadingEdges(timelineScroll).horizontalScroll(timelineScroll)) {
         Column(Modifier.width(width + 3.dp * version.clips.size), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 version.clips.forEachIndexed { index, clip ->
@@ -1281,9 +1284,10 @@ internal fun CutTimeline(
                                 )
                                 Text(
                                     secondsLabel(clip.seconds),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = if (active) scheme.primary else scheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                             else -> Text(
@@ -1292,6 +1296,7 @@ internal fun CutTimeline(
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) scheme.primary else scheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.Center),
                             )
                         }
@@ -1333,6 +1338,6 @@ private fun TrackSpan(segments: List<String>, container: Color, content: Color, 
 @Composable
 internal fun ClipBadge(text: String, modifier: Modifier = Modifier) {
     Box(modifier.padding(3.dp).clip(InfinityShapeTokens.XSmall).background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f)).padding(horizontal = 4.dp)) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.infinityDomainColors.overlayContent, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.infinityDomainColors.overlayContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

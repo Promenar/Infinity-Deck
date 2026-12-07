@@ -68,6 +68,7 @@ import com.promenar.infinity.data.production.ProductionRules
 import com.promenar.infinity.data.production.ProductionUserAction
 import com.promenar.infinity.data.production.ReferenceInputMode
 import com.promenar.infinity.data.production.ReferenceSlot
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.data.production.ReviewTarget
 import com.promenar.infinity.data.production.ShotMode
 import com.promenar.infinity.data.production.effectiveReferenceInputMode
@@ -763,8 +764,12 @@ private fun VersionReviewCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.production_panel_section_versions), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                val versionsScroll = rememberScrollState()
                 Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    Modifier
+                        .weight(1f)
+                        .horizontalFadingEdges(versionsScroll)
+                        .horizontalScroll(versionsScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -899,6 +904,7 @@ private fun ModeSectionHeader(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
@@ -1090,8 +1096,12 @@ private fun VersionChipsRow(
     onSelectVersion: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val versionsScroll = rememberScrollState()
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier
+            .fillMaxWidth()
+            .horizontalFadingEdges(versionsScroll)
+            .horizontalScroll(versionsScroll),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1278,6 +1288,7 @@ private fun ViewSlotCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

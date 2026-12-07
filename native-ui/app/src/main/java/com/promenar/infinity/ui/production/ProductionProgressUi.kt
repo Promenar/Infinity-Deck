@@ -254,6 +254,7 @@ internal fun PlaceholderThumb(item: ShotPlaceholder, viewing: Boolean, now: Long
             style = MaterialTheme.typography.labelSmall,
             color = if (chip.tone == ProductionTone.WARNING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -342,15 +343,16 @@ private fun SegmentCard(number: Int, path: String?, range: Pair<Double, Double>?
         val label = stringResource(R.string.production_segment_number, number)
         ProductionThumbnail(path, Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentDescription = label)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             chip?.let { ProductionStatusChip(it.text, it.tone) }
         }
         range?.let { (start, end) ->
             Text(
                 stringResource(R.string.production_segment_range, formatShotSeconds(start), formatShotSeconds(end)),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         failure?.takeIf(String::isNotBlank)?.let {

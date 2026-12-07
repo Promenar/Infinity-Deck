@@ -113,7 +113,11 @@ fun <T> InfinitySegmentedControl(
         }
     }
     val outer = if (fillWidth) modifier.fillMaxWidth().padding(contentPadding)
-        else modifier.padding(contentPadding).infinityHorizontalWheelScroll(scrollState).horizontalScroll(scrollState)
+        else modifier
+            .padding(contentPadding)
+            .horizontalFadingEdges(scrollState)
+            .infinityHorizontalWheelScroll(scrollState)
+            .horizontalScroll(scrollState)
     Box(outer.height(height).alpha(if (enabled) 1f else 0.38f)) {
         Box(
             Modifier
@@ -214,7 +218,7 @@ private fun SegmentLabel(
             overflow = TextOverflow.Ellipsis,
         )
         count?.let {
-            Text(text = it.toString(), style = InfinityTypography.labelMedium, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+            Text(text = it.toString(), style = InfinityTypography.labelMedium, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
         }
     }
 }

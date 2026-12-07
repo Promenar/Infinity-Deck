@@ -49,6 +49,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.exec.ToolLiveOutputStore
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityMarqueeText
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -357,14 +358,24 @@ private fun ReadOnlyStatusLine(tab: SshReadOnlyTab, onStop: () -> Unit) {
         modifier = Modifier.fillMaxWidth().heightIn(min = InfinitySpacing.MinimumTouchTarget),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = tab.summary?.let { stringResource(R.string.ssh_term_running, it) } ?: stringResource(R.string.ssh_term_readonly),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        val runningSummary = tab.summary?.let { stringResource(R.string.ssh_term_running, it) }
+        if (runningSummary != null) {
+            InfinityMarqueeText(
+                text = runningSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.ssh_term_readonly),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
         if (tab.kind == SshReadOnlyTab.Kind.EXEC) {
             InfinityIconButton(
                 icon = Icons.Rounded.Stop,

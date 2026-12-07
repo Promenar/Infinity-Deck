@@ -105,6 +105,7 @@ import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySearchTopBar
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.testing.UiTags
@@ -788,13 +789,15 @@ private fun LinuxPickerBar(state: LinuxFilesUiState, picker: LinuxDirectoryPicke
             .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small)
             .testTag(UiTags.LINUX_FILES_PICKER_BAR),
     ) {
-        Text(
-            state.path,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        InfinityScrollingLine(Modifier.fillMaxWidth(), alignEnd = true) {
+            Text(
+                state.path,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         InfinityPillRow(Modifier.fillMaxWidth().padding(top = InfinitySpacing.XSmall)) {
             InfinityPillButton(text = stringResource(android.R.string.cancel), onClick = actions.onBack)
             InfinityPillButton(

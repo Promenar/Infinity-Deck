@@ -202,6 +202,7 @@ internal fun TheaterActorAvatar(
                 ),
                 color = InfinityAvatarInitialInk,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }

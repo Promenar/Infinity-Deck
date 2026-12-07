@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -134,9 +135,11 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -383,10 +386,12 @@ private fun TheaterStateBoardTab(
             )
         }
 
+        val filterScroll = rememberScrollState()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalFadingEdges(filterScroll)
+                .horizontalScroll(filterScroll)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -610,13 +615,26 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
             val ratio = (cur / max).toFloat().coerceIn(0f, 1f)
             val unit = field.unit.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(field.label, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = field.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     Text(
                         text = "${formatCompactNumber(cur)} / ${formatCompactNumber(max)}$unit",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 InfinityLinearProgressIndicator(
@@ -632,8 +650,12 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
             val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(field.label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                val listScroll = rememberScrollState()
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalFadingEdges(listScroll)
+                        .horizontalScroll(listScroll),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items.forEach { item ->
@@ -656,13 +678,16 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
                     text = field.label,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 120.dp).padding(end = 8.dp),
                 )
                 Text(
                     text = valueStr,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
@@ -714,8 +739,12 @@ private fun AddManualStateFieldDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
+                    val ownerScroll = rememberScrollState()
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(ownerScroll)
+                            .horizontalScroll(ownerScroll),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         InfinityFilterChip(
@@ -727,7 +756,7 @@ private fun AddManualStateFieldDialog(
                             InfinityFilterChip(
                                 selected = ownerId == seat.id,
                                 onClick = { ownerId = seat.id },
-                                label = { Text(seat.displayName, maxLines = 1) },
+                                label = { Text(seat.displayName, maxLines = 1, softWrap = false) },
                             )
                         }
                     }
@@ -738,8 +767,12 @@ private fun AddManualStateFieldDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
+                    val typeScroll = rememberScrollState()
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(typeScroll)
+                            .horizontalScroll(typeScroll),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         typeOptions.forEach { (keyType, labelRes) ->
@@ -2491,7 +2524,13 @@ private fun TheaterRoomConfigSwitchRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
         InfinitySwitch(checked = checked, onCheckedChange = onCheckedChange)
@@ -2713,6 +2752,8 @@ private fun TheaterGraphTab(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             TheaterTagBadge(
@@ -2763,8 +2804,12 @@ private fun TheaterGraphTab(
                         )
                     }
                     item(key = "graph-entities") {
+                        val entitiesScroll = rememberScrollState()
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalFadingEdges(entitiesScroll)
+                                .horizontalScroll(entitiesScroll),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             graph.nodes.forEach { node ->
@@ -2786,14 +2831,19 @@ private fun TheaterGraphTab(
                         BettboxListGroup {
                             graph.edges.forEachIndexed { idx, edge ->
                                 if (idx > 0) InfinityGroupDivider()
-                                Text(
-                                    text = "${edge.source} → ${edge.relation} → ${edge.target}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface,
+                                InfinityScrollingLine(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                                )
+                                ) {
+                                    Text(
+                                        text = "${edge.source} → ${edge.relation} → ${edge.target}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }

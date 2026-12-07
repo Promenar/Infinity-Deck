@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.files.FileItem
@@ -88,6 +89,7 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.LoadingSize
 import com.promenar.infinity.ui.files.state.FileManagerController
 import com.promenar.infinity.ui.files.state.FileManagerUiState
@@ -411,16 +413,25 @@ private fun GitStrip(state: FileManagerUiState, actions: FileManagerUiActions) {
         ) {
             Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(InfinitySpacing.Small))
-            InfinityMetaLine(
-                segments = listOfNotNull(
-                    branch,
-                    changes?.let { pluralStringResource(R.plurals.fm_git_changes, it, it) },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                InfinityMetaLine(
+                    segments = listOfNotNull(
+                        branch,
+                        changes?.let { pluralStringResource(R.plurals.fm_git_changes, it, it) },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
+            }
             if (onOpen != null) {
-                Text(stringResource(R.string.fm_git_view), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Spacer(Modifier.width(InfinitySpacing.Small))
+                Text(
+                    stringResource(R.string.fm_git_view),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

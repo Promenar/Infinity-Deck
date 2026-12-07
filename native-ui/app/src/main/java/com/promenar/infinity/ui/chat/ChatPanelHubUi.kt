@@ -290,7 +290,13 @@ private fun PanelHubCount(count: Int) {
             .padding(horizontal = 8.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(count.toString(), style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"), color = scheme.onTertiary, maxLines = 1)
+        Text(
+            count.toString(),
+            style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onTertiary,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

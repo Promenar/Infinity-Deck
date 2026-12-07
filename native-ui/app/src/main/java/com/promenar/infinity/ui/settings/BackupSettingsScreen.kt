@@ -243,6 +243,7 @@ internal fun BackupSettingsScreen(
                     label = { Text(stringResource(R.string.backup_webdav_url_label)) },
                     placeholder = { Text(stringResource(R.string.backup_webdav_url_hint)) },
                     supportingText = com.promenar.infinity.ui.common.cleartextUrlHelp(tempWebdavUrl)?.let { hint -> { Text(hint) } },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -252,6 +253,7 @@ internal fun BackupSettingsScreen(
                     onValueChange = { tempWebdavUser = it },
                     label = { Text(stringResource(R.string.backup_webdav_user_label)) },
                     placeholder = { Text(stringResource(R.string.backup_webdav_user_hint)) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 

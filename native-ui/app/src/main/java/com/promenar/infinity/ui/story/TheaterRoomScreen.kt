@@ -142,6 +142,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -155,6 +156,7 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.backdropSource
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -537,18 +539,21 @@ private fun TheaterRoomContent(
                         .clickable(role = Role.Button, onClick = handleTogglePerspective),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
+                    InfinityHeaderTitle(
                         text = snapshot?.session?.title ?: stringResource(R.string.theater_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    val headerMetaScroll = rememberScrollState()
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(headerMetaScroll)
+                            .horizontalScroll(headerMetaScroll),
                     ) {
                         val externalConfig = snapshot?.roomConfig?.externalKnowledge
                         val externalMountCount = if (externalConfig?.enabled == true) {
@@ -589,7 +594,7 @@ private fun TheaterRoomContent(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
                             )
                         }
                         if (state.isSpoilerLocked && !state.isDirectorView) {
@@ -1288,6 +1293,9 @@ private fun VisibleTimelineRow(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (moodBadge != null) {
                                 TheaterTagBadge(text = moodBadge, accent = scheme.primary)
@@ -1402,6 +1410,8 @@ private fun VisibleTimelineRow(
                                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.Medium,
                                             color = scheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 4.dp),
                                         )
                                         Box(
@@ -1578,6 +1588,8 @@ private fun LiveStreamingRow(
                     text = statusText,
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             val retrievalHint = liveState.retrievalStatusText?.takeIf {
@@ -1691,10 +1703,12 @@ private fun TheaterComposerDock(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val cueScroll = rememberScrollState()
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
+                                        .horizontalFadingEdges(cueScroll)
+                                        .horizontalScroll(cueScroll),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
@@ -1702,6 +1716,8 @@ private fun TheaterComposerDock(
                                         text = stringResource(R.string.theater_cue_prefix),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     presentActors.forEach { seat ->
                                         val isGm = seat.kind == "GM"
@@ -1743,6 +1759,7 @@ private fun TheaterComposerDock(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (selected) accent else scheme.onSurface,
                                                 maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -1752,6 +1769,7 @@ private fun TheaterComposerDock(
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                             HorizontalDivider(color = palette.hairline)
@@ -1762,10 +1780,12 @@ private fun TheaterComposerDock(
                             enter = InfinityMotion.expandIn,
                             exit = InfinityMotion.shrinkOut,
                         ) {
+                            val privateScroll = rememberScrollState()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
+                                    .horizontalFadingEdges(privateScroll)
+                                    .horizontalScroll(privateScroll)
                                     .padding(start = 12.dp, end = 12.dp, top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1778,7 +1798,7 @@ private fun TheaterComposerDock(
                                         leadingIcon = if (checked) {
                                             { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp)) }
                                         } else null,
-                                        label = { Text(seat.displayName, maxLines = 1) },
+                                        label = { Text(seat.displayName, maxLines = 1, softWrap = false) },
                                     )
                                 }
                             }

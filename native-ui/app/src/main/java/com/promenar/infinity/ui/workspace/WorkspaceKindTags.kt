@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
@@ -69,6 +70,8 @@ fun WorkspaceTagChip(label: String, tone: WorkspaceTagTone, modifier: Modifier =
             label,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = InfinitySpacing.Small, vertical = 2.dp),
         )
     }

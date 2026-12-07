@@ -1180,6 +1180,8 @@ internal fun SshHostEditorForm(
                     style = MaterialTheme.typography.labelLarge,
                     color = contentTint,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

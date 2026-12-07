@@ -5,8 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,12 +29,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -173,7 +173,6 @@ private enum class RecordingModelCardSlot {
     INSTALLED,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordingModelPackageCard(
     icon: ImageVector,
@@ -236,15 +235,19 @@ private fun RecordingModelPackageCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                FlowRow(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = title,
-                        style = InfinityTypography.titleSmall,
-                    )
+                    InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            text = title,
+                            style = InfinityTypography.titleSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     if (!badge.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -256,15 +259,21 @@ private fun RecordingModelPackageCard(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
-                Text(
-                    text = subtitleText,
-                    style = InfinityTypography.bodySmall,
-                    color = if (isWorking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = subtitleText,
+                        style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (isWorking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             AnimatedContent(
                 targetState = actionSlot,
@@ -308,6 +317,8 @@ private fun RecordingModelPackageCard(
                             style = InfinityTypography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -366,11 +377,14 @@ internal fun RecordingWorkProgress(label: Int, progress: Float?, onCancel: () ->
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         ) {
-            Text(
-                text = if (progress == null) stringResource(label) else stringResource(R.string.recording_progress_label, stringResource(label), (progress * 100).toInt()),
-                style = InfinityTypography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    text = if (progress == null) stringResource(label) else stringResource(R.string.recording_progress_label, stringResource(label), (progress * 100).toInt()),
+                    style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             InfinityPillButton(
                 text = stringResource(R.string.recording_cancel),
                 onClick = onCancel,

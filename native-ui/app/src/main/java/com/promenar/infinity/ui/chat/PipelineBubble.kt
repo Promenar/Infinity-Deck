@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.infinityPopoverAnchor
 import com.promenar.infinity.ui.common.rememberInfinityPopoverAnchor
 import androidx.compose.ui.Alignment
@@ -1846,7 +1847,13 @@ internal fun AssistantActionRow(
                                         )
                                         Text(InfinityMetaSeparator, style = metaStyle, modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {})
                                     }
-                                    Text(timestamp, style = metaStyle, modifier = Modifier.testTag(UiTags.CHAT_ASSISTANT_TIME_METADATA), maxLines = 1)
+                                    Text(
+                                        timestamp,
+                                        style = metaStyle.copy(fontFeatureSettings = "tnum"),
+                                        modifier = Modifier.testTag(UiTags.CHAT_ASSISTANT_TIME_METADATA),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                                 if (showStats && stats != null) {
                                     val model = remember { stats() }
@@ -2478,6 +2485,7 @@ private fun LinuxRuntimeChip() {
         style = InfinityTypography.labelSmall,
         color = MaterialTheme.colorScheme.onPrimaryContainer,
         maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .background(MaterialTheme.colorScheme.primaryContainer, InfinityShapeTokens.Small)
             .padding(horizontal = 6.dp, vertical = 1.dp),
@@ -2783,8 +2791,13 @@ fun UserMessageBubble(
                         if (!message.userImages.isNullOrEmpty()) {
                             val userImages = message.userImages.orEmpty()
                             var viewerStart by remember(userImages) { mutableStateOf<Int?>(null) }
+                            val imagesScroll = rememberScrollState()
                             Row(
-                                modifier = Modifier.widthIn(max = bubbleMaxWidth).horizontalScroll(rememberScrollState()).testTag("CHAT_USER_IMAGES"),
+                                modifier = Modifier
+                                    .widthIn(max = bubbleMaxWidth)
+                                    .horizontalFadingEdges(imagesScroll)
+                                    .horizontalScroll(imagesScroll)
+                                    .testTag("CHAT_USER_IMAGES"),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 userImages.forEachIndexed { idx, dataUrl ->
@@ -2935,10 +2948,12 @@ private fun UserMessageInlineEditorCard(
 
             if (retainedImages.isNotEmpty() || retainedDocuments.isNotEmpty()) {
                 var editViewerStart by remember(retainedImages) { mutableStateOf<Int?>(null) }
+                val attachmentsScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdges(attachmentsScroll)
+                        .horizontalScroll(attachmentsScroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

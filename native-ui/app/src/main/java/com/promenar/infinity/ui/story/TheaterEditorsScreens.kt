@@ -104,6 +104,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
@@ -114,6 +115,7 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -1440,7 +1442,7 @@ internal fun TheaterPersonaEditorScreen(
             InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
             }
-            Text(
+            InfinityHeaderTitle(
                 text = stringResource(
                     if (personaId == null) R.string.theater_editor_persona_new else R.string.theater_editor_persona_edit,
                 ),
@@ -2080,10 +2082,12 @@ private fun LoreEntryEditDialog(
                             compact = true,
                         )
                         if (visibilityMode == "SELECTED") {
+                            val rolesScroll = rememberScrollState()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                    .horizontalFadingEdges(rolesScroll)
+                                    .horizontalScroll(rolesScroll),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 fun toggle(roleKey: String) {

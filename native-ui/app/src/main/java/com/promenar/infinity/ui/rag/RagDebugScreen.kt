@@ -216,9 +216,11 @@ fun RagDebugScreen(
                                 }
                                 Text(
                                     stringResource(R.string.rag_debug_vectors_count, "%,d".format(session.count)),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

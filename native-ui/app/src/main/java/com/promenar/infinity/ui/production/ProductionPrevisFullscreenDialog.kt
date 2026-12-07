@@ -51,7 +51,9 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityDarkColorScheme
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityShapes
@@ -140,11 +142,14 @@ internal fun ProductionPrevisFullscreenDialog(
                                 currentShot?.code,
                                 currentShot?.label,
                             )
-                            InfinityMetaLine(
-                                segments = titleSegments,
-                                style = InfinityTypography.titleSmall,
-                                color = scheme.onSurface,
-                            )
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                InfinityMetaLine(
+                                    segments = titleSegments,
+                                    style = InfinityTypography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
                             val lensLabel = currentShot?.camera?.focalLengthMm?.let { "${it.toInt()}mm" }
                                 ?: currentShot?.camera?.fov?.let { "${it.toInt()}° FOV" }
                             val meta = listOfNotNull(
@@ -155,15 +160,21 @@ internal fun ProductionPrevisFullscreenDialog(
                                 } else null,
                             )
                             if (meta.isNotEmpty()) {
-                                InfinityMetaLine(
-                                    segments = meta,
-                                    style = InfinityTypography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    InfinityMetaLine(
+                                        segments = meta,
+                                        style = InfinityTypography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
+                        val controlsScroll = rememberScrollState()
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            modifier = Modifier
+                                .horizontalFadingEdges(controlsScroll)
+                                .horizontalScroll(controlsScroll),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -238,10 +249,12 @@ internal fun ProductionPrevisFullscreenDialog(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val shotsScroll = rememberScrollState()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalFadingEdges(shotsScroll)
+                                .horizontalScroll(shotsScroll),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             shots.forEachIndexed { idx, shot ->

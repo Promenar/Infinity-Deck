@@ -1102,6 +1102,7 @@ private fun HubSessionRow(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 maxLines = 1,
+                                softWrap = false,
                             )
                             // 待回答与提问卡同用琥珀色；排队用中性色，表示尚未开始。
                             HubSessionActivity.AWAITING_ANSWER -> Text(
@@ -1110,6 +1111,7 @@ private fun HubSessionRow(
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                 color = MaterialTheme.infinityDomainColors.warning,
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.testTag(UiTags.hubSessionAwaitingAnswer(tag)),
                             )
                             HubSessionActivity.QUEUED -> Text(
@@ -1117,12 +1119,14 @@ private fun HubSessionRow(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                softWrap = false,
                             )
                             null -> Text(
                                 text = time,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -1208,6 +1212,7 @@ private fun HubAgentRow(
                 }
             },
             title = entry.item.title,
+            singleLineTitle = true,
             // 会话数放在副标题开头，右侧只留展开箭头，长名称与大字号下标题不被挤压。
             subtitle = listOf(
                 pluralStringResource(R.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount),
@@ -1352,10 +1357,12 @@ private fun HubRowLayout(
     subtitle: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     pinned: Boolean = false,
+    singleLineTitle: Boolean = false,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    // 放大字号时标题与副标题各放宽到两行，与设置行的大字号处理一致。
+    // 放大字号时副标题放宽到两行，与设置行一致；开启 singleLineTitle 时标题严格单行横滑渐隐。
     val maxLines = if (LocalDensity.current.fontScale > 1f) 2 else 1
+    val titleMaxLines = if (singleLineTitle) 1 else maxLines
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1376,7 +1383,7 @@ private fun HubRowLayout(
                     )
                     Spacer(Modifier.width(InfinitySpacing.XSmall))
                 }
-                HubRowText(title, MaterialTheme.typography.bodyLarge, titleColor, maxLines)
+                HubRowText(title, MaterialTheme.typography.bodyLarge, titleColor, titleMaxLines)
             }
             if (subtitle != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))

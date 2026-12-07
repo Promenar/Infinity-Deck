@@ -5,7 +5,6 @@ import com.promenar.infinity.ui.common.InfinityPanelTabs
 import com.promenar.infinity.ui.common.rememberPanelTabPagerState
 import com.promenar.infinity.navigation.InfinityPageStack
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.rememberScrollState
 import java.net.URLDecoder
 import java.net.URLEncoder
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +56,7 @@ import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.LocalInfinitySettingsEmbedded
 import com.promenar.infinity.ui.common.InfinitySegmentTrackInset
 import com.promenar.infinity.ui.common.inspectorTopGap
@@ -317,18 +316,16 @@ private fun RemoteHint(text: String) {
 /** 底部一行：Linux 环境、Termux、后台与定时仍在设置中管理。 */
 @Composable
 private fun RemoteSettingsLinks(onOpen: (RemoteSettingsLink) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
-        horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
-        verticalAlignment = Alignment.CenterVertically,
+    InfinityTagScrollRow(
+        spacing = InfinitySpacing.Small,
+        contentPadding = PaddingValues(horizontal = InfinitySpacing.Large, vertical = InfinitySpacing.Small),
     ) {
         Text(
             stringResource(R.string.remote_more_settings),
             style = InfinityTypography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
         )
         listOf(
             RemoteSettingsLink.LINUX to R.string.remote_link_linux,

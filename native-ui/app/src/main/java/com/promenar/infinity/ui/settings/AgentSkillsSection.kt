@@ -233,6 +233,7 @@ fun AgentSkillEditorSheet(
                 value = description,
                 onValueChange = { description = it.take(SkillMarkdownParser.MAX_DESCRIPTION_LENGTH) },
                 label = { Text(stringResource(R.string.agent_skills_description_hint)) },
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
             InfinityTextField(

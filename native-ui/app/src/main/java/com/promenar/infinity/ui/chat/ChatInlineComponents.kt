@@ -214,17 +214,23 @@ fun RagOmniIndicator(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = progress?.stage ?: stringResource(R.string.chat_rag_scanning),
                             style = InfinityTypography.labelSmall.copy(fontSize = 11.sp, fontFamily = InfinityMonospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "$percentage%",
-                            style = InfinityTypography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            style = InfinityTypography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     Box(
@@ -280,7 +286,10 @@ fun RagOmniIndicator(
                                 Text(
                                     text = ref.source.substringAfterLast("/"),
                                     style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp),
                                 )
                             }
                         }
@@ -505,7 +514,9 @@ private fun TimelineStep(
             Text(
                 text = step.toolName ?: step.type,
                 style = InfinityTypography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             
             if (!step.toolArgs.isNullOrBlank()) {
@@ -532,7 +543,9 @@ private fun TimelineStep(
                 Text(
                     text = if (isActive) stringResource(R.string.chat_tool_running) else stringResource(R.string.chat_tool_completed),
                     style = InfinityTypography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                    color = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                    color = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 
             }
@@ -626,7 +639,9 @@ fun PostProcessChip(
             Text(
                 text = label,
                 style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -827,6 +842,7 @@ internal fun ApprovalKindBand(
                 fontWeight = FontWeight.SemiBold,
                 color = if (backend != null) accent else scheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
             )
             if (!where.isNullOrBlank()) {
                 Text(
@@ -852,6 +868,7 @@ internal fun ApprovalTag(text: String, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.Medium,
         color = MaterialTheme.infinityDomainColors.onWarningContainer,
         maxLines = 1,
+        softWrap = false,
         modifier = modifier
             .background(MaterialTheme.infinityDomainColors.warningContainer, InfinityShapeTokens.Chip)
             .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -878,6 +895,8 @@ internal fun ApprovalCallTitle(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = if (trailingBadge != null) Modifier.weight(1f) else Modifier,
             )
             if (trailingBadge != null) {
@@ -1645,7 +1664,12 @@ internal fun ColumnScope.ApprovalMoreMenuItems(
     onApproveOnce?.let { handler ->
         InfinityMenuItem(
             text = {
-                Text(stringResource(R.string.agent_config_approve_once), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(
+                    stringResource(R.string.agent_config_approve_once),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             },
             leadingIcon = { Icon(Icons.Rounded.Done, contentDescription = null) },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),

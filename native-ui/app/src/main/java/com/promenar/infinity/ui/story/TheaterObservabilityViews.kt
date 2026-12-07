@@ -74,6 +74,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -457,6 +458,7 @@ internal fun TheaterHeaderBackgroundPill(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 color = if (failed) scheme.error else scheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -475,10 +477,12 @@ internal fun TheaterQuickChoicesStrip(
 ) {
     if (choices.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
+    val choicesScroll = rememberScrollState()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            .horizontalFadingEdges(choicesScroll)
+            .horizontalScroll(choicesScroll),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

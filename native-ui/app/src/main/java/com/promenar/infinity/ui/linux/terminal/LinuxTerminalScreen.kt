@@ -76,6 +76,8 @@ import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityMarqueeLine
+import com.promenar.infinity.ui.common.InfinityMarqueeText
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPageLayout
@@ -555,6 +557,7 @@ private fun RowScope.KeyButton(
                     style = MaterialTheme.typography.labelLarge,
                     fontFamily = if (monospace) InfinityMonospace else null,
                     maxLines = 1,
+                    softWrap = false,
                     color = spec.content,
                 )
             }
@@ -565,14 +568,33 @@ private fun RowScope.KeyButton(
 @Composable
 private fun JobStatusLine(tab: TerminalTab.AgentJob, truncated: Boolean) {
     val job = tab.job
+    val running = job.state == BackgroundJobState.RUNNING
     val status = when {
-        job.state == BackgroundJobState.RUNNING -> stringResource(R.string.linux_terminal_job_running, job.summary)
+        running -> stringResource(R.string.linux_terminal_job_running, job.summary)
         job.exitCode != null -> stringResource(R.string.linux_terminal_job_ended, job.exitCode)
         else -> stringResource(R.string.linux_terminal_job_ended_unknown)
     }
     val modifier = Modifier.fillMaxWidth().padding(bottom = InfinitySpacing.XSmall)
-    // 运行中的状态带命令摘要，可能很长，单独显示时仍按两行省略；有截断提示时分段排版。
-    if (truncated) {
+    // 运行中的命令摘要走 T1 慢速跑马灯；已结束状态保留静态展示。
+    if (running) {
+        if (truncated) {
+            InfinityMarqueeLine(modifier = modifier) {
+                InfinityMetaLine(
+                    segments = listOf(status, stringResource(R.string.linux_terminal_job_truncated)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            InfinityMarqueeText(
+                text = status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier,
+            )
+        }
+    } else if (truncated) {
         InfinityMetaLine(
             segments = listOf(status, stringResource(R.string.linux_terminal_job_truncated)),
             style = MaterialTheme.typography.bodySmall,

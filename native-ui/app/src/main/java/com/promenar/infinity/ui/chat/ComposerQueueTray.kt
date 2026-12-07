@@ -216,6 +216,7 @@ private fun QueuedMessageRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 10.dp),
                 )
             } else {

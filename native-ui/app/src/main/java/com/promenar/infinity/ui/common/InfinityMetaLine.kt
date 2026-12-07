@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 
 /** 分段元数据之间的分隔符；只在同一行相邻的两段之间绘制。 */
@@ -37,10 +38,19 @@ fun InfinityMetaLine(
     val visible = segments.filter(String::isNotBlank)
     if (visible.isEmpty()) return
     val textColor = color.takeOrElse { style.color.takeOrElse { LocalContentColor.current } }
+    val singleLine = maxLines == 1
     Layout(
         modifier = modifier,
         content = {
-            visible.forEach { segment -> Text(text = segment, style = style, color = textColor) }
+            visible.forEach { segment ->
+                Text(
+                    text = segment,
+                    style = style,
+                    color = textColor,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+                )
+            }
             repeat(visible.size - 1) {
                 Text(
                     text = " $InfinityMetaSeparator ",

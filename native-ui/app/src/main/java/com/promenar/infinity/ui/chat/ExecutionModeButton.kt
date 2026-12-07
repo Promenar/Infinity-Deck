@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.ExecutionMode
@@ -124,12 +125,18 @@ internal fun ExecutionModeButton(
                     text = {
                         // 浮层只放标题和一行短说明，完整解释在“Agent 可达范围”面板；说明须短到菜单宽度内放得下一行。
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(option.labelRes), style = InfinityTypography.labelLarge, maxLines = 1)
+                            Text(
+                                stringResource(option.labelRes),
+                                style = InfinityTypography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text(
                                 stringResource(option.hintRes()),
                                 style = InfinityTypography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     },
@@ -165,7 +172,14 @@ internal fun ExecutionModeButton(
                     }
                 }
                 InfinityMenuItem(
-                    text = { Text(stringResource(R.string.chat_timed_grant_revoke), style = InfinityTypography.labelLarge, maxLines = 1) },
+                    text = {
+                        Text(
+                            stringResource(R.string.chat_timed_grant_revoke),
+                            style = InfinityTypography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.TimerOff, contentDescription = null) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     haptic = InfinityHapticEvent.SELECTION,

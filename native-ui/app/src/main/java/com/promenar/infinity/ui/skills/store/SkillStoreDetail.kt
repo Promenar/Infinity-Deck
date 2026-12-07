@@ -276,6 +276,8 @@ private fun StoreDetailButtons(
                 Text(
                     stringResource(R.string.skill_store_downloading, storeSizeText(operation.downloadedBytes), storeSizeText(operation.totalBytes)),
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = InfinitySpacing.Small),
                 )
             }
@@ -285,7 +287,13 @@ private fun StoreDetailButtons(
                 enabled = false,
             ) {
                 InfinityCircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(stringResource(R.string.skill_store_installing), maxLines = 1, modifier = Modifier.padding(start = InfinitySpacing.Small))
+                Text(
+                    stringResource(R.string.skill_store_installing),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = InfinitySpacing.Small),
+                )
             }
             item.requiresAppUpdate -> Unit
             item.installState is StoreInstallState.UpdateAvailable -> InfinityButton(

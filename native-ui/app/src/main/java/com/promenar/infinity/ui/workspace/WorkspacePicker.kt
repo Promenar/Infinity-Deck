@@ -492,6 +492,7 @@ fun WorkspacePickerContent(
                     WorkspacePickerPage.Projects -> folderItems(state, onRetry, emptyText = R.string.workspace_picker_projects_empty) { folder ->
                         InfinitySettingsItem(
                             title = folder.name,
+                            singleLineTitle = true,
                             onClick = { onSelectProject(folder.name) },
                             role = Role.RadioButton,
                             selected = state.selectedProject == folder.name,
@@ -506,6 +507,7 @@ fun WorkspacePickerContent(
                     is WorkspacePickerPage.Shared -> folderItems(state, onRetry, emptyText = R.string.workspace_picker_folder_empty) { folder ->
                         InfinitySettingsItem(
                             title = folder.name,
+                            singleLineTitle = true,
                             onClick = { onNavigate(page.copy(path = folder.path)) },
                             showChevron = true,
                             horizontalPadding = 0.dp,
@@ -517,6 +519,7 @@ fun WorkspacePickerContent(
                         InfinitySettingsItem(
                             // 起点列表显示完整路径（/root、/home），子目录只显示名称。
                             title = if (page.path == null) path else folder.name,
+                            singleLineTitle = true,
                             onClick = { onNavigate(WorkspacePickerPage.Linux(path)) },
                             showChevron = true,
                             horizontalPadding = 0.dp,

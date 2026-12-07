@@ -93,6 +93,40 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertNotIn("chat_task_title", result.stdout)
         self.assertNotIn("share_status", result.stdout)
 
+    def test_single_line_text_requires_explicit_overflow_or_no_soft_wrap(self) -> None:
+        failing = self._run({
+            self.UI: """
+                fun Screen() {
+                    Text(text = title, maxLines = 1)
+                }
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("缺少 overflow 或 softWrap = false", failing.stdout)
+
+        passing = self._run({
+            self.UI: """
+                fun Screen() {
+                    Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(text = badge, maxLines = 1, softWrap = false)
+                }
+            """,
+        })
+        self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
+
+    def test_basic_marquee_and_input_marquee_are_blocked(self) -> None:
+        failing = self._run({
+            self.UI: """
+                fun Screen() {
+                    Text(text = title, maxLines = 1, softWrap = false, modifier = Modifier.basicMarquee())
+                    InfinityTextField(value = v, onValueChange = {}, modifier = Modifier.then(InfinityMarquee))
+                }
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("禁止直调 basicMarquee", failing.stdout)
+        self.assertIn("可编辑输入框禁止叠加跑马灯", failing.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

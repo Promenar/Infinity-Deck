@@ -1175,6 +1175,8 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                     Text(
                         stringResource(if (search.withinCurrentFolder) R.string.fm_search_scope_folder else R.string.fm_search_scope_location),
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1209,6 +1211,8 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                             stringResource(R.string.fm_search_type_count, search.types.size)
                         },
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1246,6 +1250,8 @@ private fun FileSearchFilters(search: FileSearchState, actions: FileManagerUiAct
                     Text(
                         text = stringResource(if (activeBucket == 0) R.string.fm_search_modified else ModifiedBuckets[activeBucket].first),
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },

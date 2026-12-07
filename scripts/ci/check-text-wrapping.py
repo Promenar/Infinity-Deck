@@ -9,6 +9,8 @@
 3. `OutlinedTextField` / `TextField` 必须传入带 `.forInput()` 的 `textStyle`；
    `BasicTextField` 传入的 `textStyle` 必须带 `.forInput()`。
 4. 字符串资源中带占位符且含 "·" 的格式串只允许出现在白名单中。
+5. 界面代码（`ui/` 与 `recording/`）中 `Text(..., maxLines = 1, ...)` 必须显式指定 `overflow` 或 `softWrap = false`，禁止隐性回退为 `TextOverflow.Clip` 硬腰斩。
+6. 禁止直调 `basicMarquee(`；T1 自动跑马灯统一使用 `InfinityMarqueeLine` / `InfinityMarqueeText`（保证尊重系统移除动画与手滑接管），且禁止与可编辑输入框混用。
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ FORMAT_STRING_ALLOWLIST = {
 }
 
 FIELD_CALL = re.compile(r"(?<![A-Za-z_])(OutlinedTextField|TextField|BasicTextField)\(")
+ALL_INPUT_CALL = re.compile(r"(?<![A-Za-z_])(InfinityTextField|InfinityFieldRow|OutlinedTextField|TextField|BasicTextField)\(")
+TEXT_CALL = re.compile(r"(?<![A-Za-z_.])Text\(")
+BASIC_MARQUEE = re.compile(r"(?<![A-Za-z_])basicMarquee\(")
 RAW_STYLE = re.compile(r"(?<![A-Za-z_.])TextStyle\(")
 DOT_JOIN = re.compile(r'" [·•] "|[·•] \$|\$\{?[A-Za-z_][\w.]*\}? [·•] ')
 STRING_ENTRY = re.compile(r'<string name="([^"]+)"[^>]*>([^<]*)</string>')
@@ -117,11 +122,41 @@ def check_kotlin(path: Path, relative: str) -> list[str]:
                 problems.append(f"{relative}:{line_of(text, match.start())}: 主题外直接新建 TextStyle，改用 typography 角色")
 
     is_ui = "/ui/" in f"/{relative}"
+    is_ui_or_recording = is_ui or "/recording/" in f"/{relative}"
     for match in DOT_JOIN.finditer(text) if is_ui else ():
         line = line_text(text, match.start())
         if ALLOW_MARKER in line or line.lstrip().startswith(("//", "*", "/*")):
             continue
         problems.append(f"{relative}:{line_of(text, match.start())}: 以“·”拼接元数据，改用 InfinityMetaLine")
+
+    if is_ui_or_recording:
+        for match in BASIC_MARQUEE.finditer(text):
+            line = line_text(text, match.start())
+            if ALLOW_MARKER in line or line.lstrip().startswith(("//", "*", "/*")):
+                continue
+            problems.append(f"{relative}:{line_of(text, match.start())}: 禁止直调 basicMarquee，T1 焦点状态槽统一使用 InfinityMarqueeLine / InfinityMarqueeText")
+
+        for match in TEXT_CALL.finditer(text):
+            prefix = line_text(text, match.start())
+            if "fun " in prefix or "import " in prefix or ALLOW_MARKER in prefix or prefix.lstrip().startswith(("//", "*", "/*")):
+                continue
+            close = matching_paren(text, match.end() - 1)
+            arguments = text[match.end() : close]
+            max_lines = top_level_argument(arguments, "maxLines")
+            if max_lines == "1":
+                has_overflow = top_level_argument(arguments, "overflow") is not None
+                soft_wrap = top_level_argument(arguments, "softWrap")
+                if not has_overflow and soft_wrap != "false":
+                    problems.append(f"{relative}:{line_of(text, match.start())}: Text(maxLines = 1) 缺少 overflow 或 softWrap = false，会触发隐性硬裁切")
+
+        for match in ALL_INPUT_CALL.finditer(text):
+            prefix = line_text(text, match.start())
+            if "fun " in prefix or "import " in prefix or ALLOW_MARKER in prefix or prefix.lstrip().startswith(("//", "*", "/*")):
+                continue
+            close = matching_paren(text, match.end() - 1)
+            arguments = text[match.end() : close]
+            if "InfinityMarquee" in arguments or "basicMarquee" in arguments:
+                problems.append(f"{relative}:{line_of(text, match.start())}: 可编辑输入框禁止叠加跑马灯（视觉宪法 v1.4 T3）")
 
     for match in FIELD_CALL.finditer(text):
         prefix = line_text(text, match.start())

@@ -30,15 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.library.CitationSource
 import com.promenar.infinity.domain.library.CitedDocument
 import com.promenar.infinity.domain.library.DocumentCitation
-import com.promenar.infinity.ui.common.InfinityIdentifierText
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.ProvideGroupedPress
 import com.promenar.infinity.ui.common.bettboxListGroupItem
@@ -116,7 +115,6 @@ private fun CitedDocumentRow(doc: CitedDocument, onOpen: () -> Unit) {
     CitedRowLayout(
         icon = Icons.Rounded.Description,
         title = doc.name,
-        identifier = true,
         meta = listOfNotNull(
             pluralStringResource(R.plurals.library_cited_count, doc.count, doc.count),
             doc.lastSessionTitle,
@@ -133,8 +131,6 @@ private fun CitedRowLayout(
     title: String,
     meta: List<String>,
     onClick: (() -> Unit)?,
-    /** 标题是文件名：在分隔符处断行，不拆开单词。 */
-    identifier: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -148,12 +144,12 @@ private fun CitedRowLayout(
     ) {
         Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(InfinitySpacing.RowIconSize))
         Column(Modifier.weight(1f)) {
-            if (identifier) {
-                InfinityIdentifierText(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
             }
-            InfinityMetaLine(meta, style = MaterialTheme.typography.labelSmall, color = scheme.outline)
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(meta, style = MaterialTheme.typography.labelSmall, color = scheme.outline, maxLines = 1)
+            }
         }
         if (onClick != null) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = scheme.outline, modifier = Modifier.size(20.dp))
@@ -178,7 +174,8 @@ internal fun LibraryCitedContent(host: LibraryPageHost, padding: PaddingValues) 
                         doc.lastSessionTitle,
                         DateUtils.getRelativeTimeSpanString(doc.lastCitedAt, now, DateUtils.MINUTE_IN_MILLIS).toString(),
                     ),
-                    subtitleMaxLines = 2,
+                    singleLineTitle = true,
+                    subtitleMaxLines = 1,
                     onClick = { host.navigator.push(LibraryPageKeys.document(doc.documentId)) },
                     showChevron = true,
                     modifier = Modifier.animateItem().bettboxListGroupItem(index, top.size),

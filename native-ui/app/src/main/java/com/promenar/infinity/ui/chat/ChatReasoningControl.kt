@@ -204,7 +204,8 @@ internal fun ChatReasoningChip(
                         style = MaterialTheme.typography.labelLarge,
                         color = contentColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Clip,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

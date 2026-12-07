@@ -178,6 +178,7 @@ internal fun RowScope.EmbeddedToolLiveActions(
                     style = InfinityTypography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
             } else {
@@ -250,6 +251,7 @@ internal fun ToolLiveOutputPanel(
                             style = InfinityTypography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                         )
                     } else {

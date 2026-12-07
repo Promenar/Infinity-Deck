@@ -179,10 +179,12 @@ internal fun TokenUsageScreenContent(
                             ),
                             subtitle = stringResource(R.string.token_category_counts,
                                 formatTokenCount(category.usage.inputTokens), formatTokenCount(category.usage.outputTokens)),
-                                                        trailingContent = {
+                            trailingContent = {
                                 if (category.category == "kg") Text(
                                     stringResource(R.string.kg_usage_calls, category.calls),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             },
                         )
@@ -319,7 +321,9 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                         fontSize = 36.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -340,21 +344,29 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                 Text(
                     text = stringResource(R.string.token_in_short, formatTokenCount(state.globalInput)),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = "·",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Text(
                     text = stringResource(R.string.token_out_short, formatTokenCount(state.globalOutput)),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -363,9 +375,12 @@ private fun GlobalStatsCard(state: TokenStatsState) {
                 Text(
                     text = stringResource(R.string.token_est_cost, state.globalCostUSD),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 if (state.globalCacheDiscountMissing) {
                     Text(
@@ -402,8 +417,10 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
                 if (coverage != null && cache.reportedRequests in 1 until cache.requests) {
                     Text(
                         text = stringResource(R.string.token_cache_coverage, java.text.NumberFormat.getPercentInstance(locale).format(coverage)),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -422,6 +439,8 @@ private fun CacheUsageCard(cache: CacheUsageAggregate) {
                 text = rateText,
                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
                 color = colors.primary,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.clearAndSetSemantics { contentDescription = rateDescription },
             )
             CacheSegmentBar(
@@ -448,13 +467,20 @@ private fun SessionRankingRow(rank: Int, session: SessionTokenUsage) {
         title = session.title ?: session.sessionId.take(8),
         subtitle = stringResource(R.string.token_in_out, formatTokenCount(session.inputTokens), formatTokenCount(session.outputTokens)),
         leadingContent = {
-            Text(rank.toString(), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+            Text(
+                rank.toString(),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
         },
-                trailingContent = {
+        trailingContent = {
             Text(
                 text = formatTokenCount(session.totalTokens),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         },
     )
@@ -667,6 +693,8 @@ private fun ModelBreakdownRow(model: ModelCostInfo) {
                 text = formatTokenCount(model.inputTokens + model.outputTokens),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         },
     )

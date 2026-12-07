@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.common
 
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -70,7 +72,7 @@ fun ChannelLimitChip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(label, style = InfinityTypography.labelSmall, maxLines = 1)
+                Text(label, style = InfinityTypography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(12.dp))
             }
         }

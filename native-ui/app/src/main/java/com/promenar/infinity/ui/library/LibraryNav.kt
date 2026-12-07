@@ -541,7 +541,7 @@ private fun LibraryFoldRow(text: String, expanded: Boolean, onClick: () -> Unit,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(InfinitySpacing.RowIconSize).graphicsLayer { rotationZ = rotation },
         )
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -725,6 +725,7 @@ internal fun LibraryLocationRows(host: LibraryPageHost) {
                         onClick = { host.navigator.push(entry.key) },
                         onLongClick = if (hasContextMenu) ({ menuOpen = true }) else null,
                         showChevron = true,
+                        singleLineTitle = true,
                         modifier = Modifier.testTag(LibraryTags.navItem(entry.key)),
                     )
                     if (hasContextMenu) {
@@ -746,6 +747,7 @@ internal fun LibraryLocationRows(host: LibraryPageHost) {
                     title = action.title,
                     onClick = group.onAction,
                     showChevron = true,
+                    singleLineTitle = true,
                     modifier = Modifier.testTag(LibraryTags.navItem(action.key)),
                 )
             }

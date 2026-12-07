@@ -703,6 +703,7 @@ private fun ProviderStateChip(text: String, warning: Boolean) {
         style = MaterialTheme.typography.labelSmall,
         color = if (warning) domain.onWarningContainer else scheme.onSurfaceVariant,
         maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .background(if (warning) domain.warningContainer else scheme.surfaceContainerHighest, RoundedCornerShape(5.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),

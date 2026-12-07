@@ -52,8 +52,12 @@ import com.promenar.infinity.data.tailnet.TailnetEndpoints
 import com.promenar.infinity.data.tailnet.TailnetPeer
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMarqueeLine
+import com.promenar.infinity.ui.common.InfinityMarqueeText
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.SettingsToggle
@@ -165,7 +169,7 @@ internal fun ProviderApiSourceRows(
                 ) {
                     Column {
                         InfinityGroupDivider()
-                        Box(Modifier.padding(start = InfinitySpacing.RowHorizontal, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                        Box(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp)) {
                             BuiltInProxyStatusRow(builtInProxy, onOpenBuiltInProxySettings)
                         }
                     }
@@ -179,7 +183,7 @@ internal fun ProviderApiSourceRows(
         ) {
             Column {
                 InfinityGroupDivider()
-                Box(Modifier.padding(start = InfinitySpacing.RowHorizontal, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                Box(Modifier.padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp)) {
                     BuiltInTailscaleRow(source.builtIn, tailnet, onOpenTailscaleSettings)
                 }
             }
@@ -227,15 +231,30 @@ private fun BuiltInProxyStatusRow(
                 .background(dotColor, CircleShape),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            detail?.let {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (proxy.running) scheme.onSurfaceVariant else colors.warning,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
                 )
+            }
+            detail?.let {
+                if (proxy.running) {
+                    InfinityMarqueeText(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.warning,
+                    )
+                }
             }
         }
         if (proxy.available) {
@@ -276,11 +295,15 @@ private fun BuiltInTailscaleRow(
             BuiltInTailscaleStatus.UNAVAILABLE -> R.string.provider_tailnet_status_unavailable
         },
     )
-    val detail = when (status) {
-        BuiltInTailscaleStatus.CONNECTED ->
-            listOfNotNull(tailnet.selfName, tailnet.tailnetName).joinToString(" · ").takeIf { it.isNotBlank() } // wrap-check: allow 单行省略
-        BuiltInTailscaleStatus.UNAVAILABLE -> stringResource(R.string.provider_tailnet_status_unavailable_detail)
-        else -> null
+    val connectedSegments = if (status == BuiltInTailscaleStatus.CONNECTED) {
+        listOfNotNull(tailnet.selfName, tailnet.tailnetName).filter(String::isNotBlank)
+    } else {
+        emptyList()
+    }
+    val unavailableDetail = if (status == BuiltInTailscaleStatus.UNAVAILABLE) {
+        stringResource(R.string.provider_tailnet_status_unavailable_detail)
+    } else {
+        null
     }
     val action = when (status) {
         BuiltInTailscaleStatus.DISABLED -> R.string.provider_tailnet_action_enable
@@ -306,16 +329,28 @@ private fun BuiltInTailscaleRow(
                 ),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            detail?.let {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall.let { style ->
-                        if (status == BuiltInTailscaleStatus.CONNECTED) style.copy(fontFamily = InfinityMonospace) else style
-                    },
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            if (connectedSegments.isNotEmpty()) {
+                InfinityMarqueeLine(Modifier.fillMaxWidth()) {
+                    InfinityMetaLine(
+                        segments = connectedSegments,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InfinityMonospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            } else if (unavailableDetail != null) {
+                Text(
+                    text = unavailableDetail,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (status == BuiltInTailscaleStatus.CONNECTED) 1 else 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

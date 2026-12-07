@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
@@ -87,7 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
-import com.promenar.infinity.ui.theme.breakableIdentifier
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.ProvideGroupedPress
 
 private const val TEXT_PREVIEW_BYTES = 256 * 1024
@@ -325,23 +324,29 @@ fun KnowledgeWorkspaceListContent(
                         .fillMaxWidth()
                         .clickable(role = Role.Button) { onOpen(workspace) }
                         .testTag("knowledge_workspace_${workspace.id}"),
-                    headlineContent = { Text(workspace.displayName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = {
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(workspace.displayName, maxLines = 1, softWrap = false)
+                        }
+                    },
                     supportingContent = {
-                        InfinityMetaLine(
-                            // 内置文件夹只在显示名与目录名不同时补目录名；设备文件夹的路径本身有用。
-                            segments = listOfNotNull(
-                                workspaceKindLabel(workspace.kind),
-                                when {
-                                    workspace.kind == WorkspaceEntity.KIND_SHARED -> compactSharedPath(workspace.location)
-                                    workspace.kind == WorkspaceEntity.KIND_LINUX_HOME -> workspaceLocationText(workspace.kind, workspace.location)
-                                    workspace.displayName != workspace.location -> workspace.location
-                                    else -> null
-                                }?.breakableIdentifier(),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                        )
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            InfinityMetaLine(
+                                // 内置文件夹只在显示名与目录名不同时补目录名；设备文件夹的路径本身有用。
+                                segments = listOfNotNull(
+                                    workspaceKindLabel(workspace.kind),
+                                    when {
+                                        workspace.kind == WorkspaceEntity.KIND_SHARED -> compactSharedPath(workspace.location)
+                                        workspace.kind == WorkspaceEntity.KIND_LINUX_HOME -> workspaceLocationText(workspace.kind, workspace.location)
+                                        workspace.displayName != workspace.location -> workspace.location
+                                        else -> null
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     },
                     leadingContent = { WorkspaceKindIcon(workspace.kind) },
                     trailingContent = {
