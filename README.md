@@ -18,7 +18,7 @@
 
 Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把模型调度、真实执行环境、多模态创作与个人知识沉淀收进同一台手机：合上外屏随时随手记、听写与交办；展开内屏自动切换为三栏工作台与右侧固定检视器，继续把复杂任务完整做完。
 
-- **多步智能体与免 Root Linux**：内置 Alpine 3.24.3 Linux 与交互式 PTY 终端（`git`、`ripgrep`、`Python 3`、`Node.js`、`FFmpeg` 一键就绪），支持多步计划、子代理并行、分支会话、Git 检视器、内置受控浏览器与原生交互画布。
+- **多步智能体与免 Root Linux**：内置 Alpine 3.24.3 Linux 与交互式 PTY 终端（常用命令行工具含 `file`/`jq`/`zip`/GNU 工具集、`git`、`ripgrep`、`Python 3`、`Node.js`、`FFmpeg` 一键就绪），支持多步计划、子代理并行、分支会话、Git 检视器、内置受控浏览器与原生交互画布。
 - **多角色跑团与互动叙事「剧场」**：独立于日常对话列表的多故事叙事工作台，支持多世界观筛选与房内动态绑定/刷新世界书、角色立绘体系（静态透明图/动态图/静音循环短视频、全入口默认交互裁切与时长裁剪、融景沉浸/流内立绘卡、7 组表情差分与房内临时换装）、建房内联自建本局玩家身份与角色、SillyTavern V2/V3 PNG/JSON 角色卡互转、剧场全局/房间通用/单席位三层模型与音色配置、房内热改与 NPC 暂离去向；提供导演/玩家双视角与防剧透锁、公开/私聊/旁白发言、四种串行调度、本地明暗掷骰、多卡片状态面板与分支安全重说，支持导入日常智能体副本，并开放内置智能体剧场管理工具集以便在日常对话中直接筹建房间、设定角色与绑定生成的立绘资产。
 - **影视短片制作面板**：从剧本拆解、角色/场景/道具/声音资产库、分镜预演、多版视频候选对比，到直连家中 ComfyUI 跑 2× 超分与剪辑时间线连播，一套面板管到底。
 - **离线录音听写与混合知识库**：内置 Sherpa-ONNX 离线流式听写、说话人分段与本地声纹库、热词加权，支持纯本地/按条授权云端整理，沉淀进「资料」后支持 FTS5 + 向量 + Rerank 混合检索与知识图谱。
@@ -54,7 +54,7 @@ Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把
   <tr>
     <td width="50%" align="center">
       <img src="assets/screenshots/v087/v087-inner-linux.webp" alt="免 Root 内置 Alpine Linux 环境与工具链" />
-      <br /><sub><b>免 Root Alpine Linux</b>：预置 git / ripgrep / Python 3 / Node.js / FFmpeg 与 PTY 终端</sub>
+      <br /><sub><b>免 Root Alpine Linux</b>：预置常用命令行工具 / git / ripgrep / Python 3 / Node.js / FFmpeg 与 PTY 终端</sub>
     </td>
     <td width="50%" align="center">
       <img src="assets/screenshots/v087/v087-inner-recording.webp" alt="离线录音听写与声纹整理设置" />
@@ -84,7 +84,7 @@ Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把
 - **完整性校验**：
 
 ```bash
-sha256sum infinity-v0.97.0-beta.apk
+sha256sum infinity-v0.98.0-beta.apk
 ```
 
 安装后进入首次引导，配置任一模型服务商（支持 OpenAI、Anthropic、Gemini、DeepSeek、智谱、MiniMax、OpenRouter 一键 OAuth 登录或自托管兼容端点）即可开始使用。详细渠道差异与迁移方法见 [安装、升级与数据迁移](docs/guide/install-and-upgrade.md)。

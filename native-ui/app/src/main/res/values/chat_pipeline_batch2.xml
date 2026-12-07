@@ -59,6 +59,8 @@
     <plurals name="chat_step_pending_count"><item quantity="one">%1$d tool is waiting</item><item quantity="other">%1$d tools are waiting</item></plurals>
     <plurals name="chat_step_interrupted_count"><item quantity="one">Interrupted · %1$d tool unfinished</item><item quantity="other">Interrupted · %1$d tools unfinished</item></plurals>
     <string name="chat_tool_error_title">Failed</string>
+    <string name="chat_tool_agent_guidance_toggle">Agent guidance</string>
+    <string name="chat_tool_agent_guidance_header">Guidance sent to model</string>
     <plurals name="chat_step_schedule_done"><item quantity="one">Updated %1$d scheduled task</item><item quantity="other">Updated scheduled tasks %1$d times</item></plurals>
     <string name="chat_step_schedule_running">Setting up a scheduled task…</string>
     <string name="chat_step_schedule_name">Scheduled task</string>

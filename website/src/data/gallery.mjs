@@ -77,7 +77,7 @@ export const WORKFLOWS = [
     num: '05',
     tag: '免 Root Alpine Linux 与 Git',
     title: '手机里自带完整 Linux 命令行与 Git 检视器，无需 Root 与外部终端',
-    desc: '侧载版随包集成 Alpine 3.24.3 与 proot 运行时，勾选即可安装 git、ripgrep、Python 3、Node.js 与 FFmpeg。内置交互式 PTY 终端与多分支 Git 检视器，自动通过本机代理注入 Git 与 gh 凭据。',
+    desc: '侧载版随包集成 Alpine 3.24.3 与 proot 运行时，勾选即可安装常用命令行工具（file/jq/zip/GNU 工具集等）、git、ripgrep、Python 3、Node.js 与 FFmpeg。内置交互式 PTY 终端与多分支 Git 检视器，自动通过本机代理注入 Git 与 gh 凭据。',
     bullets: [
       '工作区固定映射为 /workspace，会话私有目录 /home/session 重置系统不受影响',
       'Git 检视器只读展示分支、增删行统计、提交历史，并支持多分支 Worktree 隔离',

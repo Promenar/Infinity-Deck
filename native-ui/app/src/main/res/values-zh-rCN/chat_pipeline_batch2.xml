@@ -59,6 +59,8 @@
     <plurals name="chat_step_pending_count"><item quantity="other">有 %1$d 个工具等待处理</item></plurals>
     <plurals name="chat_step_interrupted_count"><item quantity="other">已中断 · %1$d 个工具未完成</item></plurals>
     <string name="chat_tool_error_title">执行失败</string>
+    <string name="chat_tool_agent_guidance_toggle">模型纠偏提示</string>
+    <string name="chat_tool_agent_guidance_header">已发送给模型的提示</string>
     <plurals name="chat_step_schedule_done"><item quantity="other">处理了 %1$d 次定时任务</item></plurals>
     <string name="chat_step_schedule_running">正在设置定时任务…</string>
     <string name="chat_step_schedule_name">定时任务</string>

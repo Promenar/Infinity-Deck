@@ -161,8 +161,8 @@
       "linux_sha256": "bde9d19250db271284ed443bf8f5e3eea28aeae1fe7d096c12d786de94b55385"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2ExpandedToolsDarkPreview_工具展开 长参数与结果_b449bf94_0.png": {
-      "base_sha256": "ff6510bafc8ff5917368949247f5c9a76dbe9a2bcdc914adea4115ca92d445c3",
-      "linux_sha256": "ff6510bafc8ff5917368949247f5c9a76dbe9a2bcdc914adea4115ca92d445c3"
+      "base_sha256": "38bb31826bb9feeeb88b324b01aeed61773f66c09bd9f77e869b0ec2f4dea64e",
+      "linux_sha256": "38bb31826bb9feeeb88b324b01aeed61773f66c09bd9f77e869b0ec2f4dea64e"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2StepStatesDarkPreview_步骤行 思考与工具各状态_732db4a8_0.png": {
       "base_sha256": "8f82209ca24ab79e17621f7d9443736029379f8035237f5eb614748991e6032a",
@@ -385,28 +385,28 @@
       "linux_sha256": "0cf9a16399a598f1f78fe065ff478fea920bfa2bc0dc32c744534c99db766f57"
     },
     "com/promenar/infinity/ui/chat/SubagentScreenshotTestKt/subagentViewerDarkPreview_子代理查看页 深色_67144fa6_0.png": {
-      "base_sha256": "461078a328884621072d585d86fd4ad8f7d396786b75cc138b63db96785b2809",
-      "linux_sha256": "461078a328884621072d585d86fd4ad8f7d396786b75cc138b63db96785b2809"
+      "base_sha256": "e1f225b607d4ca685c467444093c42d55c21495a166d1fb60bb437425bf25a72",
+      "linux_sha256": "e1f225b607d4ca685c467444093c42d55c21495a166d1fb60bb437425bf25a72"
     },
     "com/promenar/infinity/ui/chat/SubagentScreenshotTestKt/subagentViewerFailedEnglishPreview_Subagent viewer failed English 360dp font130_d36cedff_0.png": {
-      "base_sha256": "98079820e24ee9f64f654dc55a89c3f712f6587c2d163f8a79103ef88529a29d",
-      "linux_sha256": "98079820e24ee9f64f654dc55a89c3f712f6587c2d163f8a79103ef88529a29d"
+      "base_sha256": "cea2c350066cbe799e9ff12d2b04638e8360a470d69dac9de6c1c5316a33c694",
+      "linux_sha256": "cea2c350066cbe799e9ff12d2b04638e8360a470d69dac9de6c1c5316a33c694"
     },
     "com/promenar/infinity/ui/chat/TailnetGatewayScreenshotTestKt/tailnetPeerOptionsLightPreview_设备面板 浅英360 大字_277e92f3_0.png": {
       "base_sha256": "98b9bc34ef51746ce9a1602e1e181f22e9a0cc8458b3511c645cdcbe00ac3ddf",
       "linux_sha256": "844a3a302711e7fdc573d2787ae338b78adb551238ca45cfaf0c5bb58247d30f"
     },
     "com/promenar/infinity/ui/chat/ToolErrorBlockScreenshotTestKt/toolErrorBlockDarkPreview_工具失败详情 深色中文_1903f345_0.png": {
-      "base_sha256": "9476466ef0f9b33c567f1a6b55fcdd22c3dfbdeb438d269be742ad41a274513e",
-      "linux_sha256": "9476466ef0f9b33c567f1a6b55fcdd22c3dfbdeb438d269be742ad41a274513e"
+      "base_sha256": "617f620f6b723c6bd1d948f887175eabeca640346112213118b4b6df562f7499",
+      "linux_sha256": "617f620f6b723c6bd1d948f887175eabeca640346112213118b4b6df562f7499"
     },
     "com/promenar/infinity/ui/chat/ToolErrorBlockScreenshotTestKt/toolErrorBlockLargeFontPreview_工具失败详情 窄屏大字深色_6fb504fb_0.png": {
-      "base_sha256": "ad589e96f3af3502a680e2c5664d6dad1946ce19300222901554ef27d498799b",
-      "linux_sha256": "ad589e96f3af3502a680e2c5664d6dad1946ce19300222901554ef27d498799b"
+      "base_sha256": "f861496883444a1126f07495c42d6cc7bae0cd559b9138a07d4c6f924300b189",
+      "linux_sha256": "f861496883444a1126f07495c42d6cc7bae0cd559b9138a07d4c6f924300b189"
     },
     "com/promenar/infinity/ui/chat/ToolErrorBlockScreenshotTestKt/toolErrorBlockLightPreview_工具失败详情 浅色英文_4359f360_0.png": {
-      "base_sha256": "b9fdd848ea1f8adcc5ba6e03ec9807cd26c31664d18ad314f1b37b1bfcbbc1d1",
-      "linux_sha256": "b9fdd848ea1f8adcc5ba6e03ec9807cd26c31664d18ad314f1b37b1bfcbbc1d1"
+      "base_sha256": "8fa5ba76b086613cc8038e63ad12a72bb6bd630afecdb1a16ca5baa2b493397f",
+      "linux_sha256": "8fa5ba76b086613cc8038e63ad12a72bb6bd630afecdb1a16ca5baa2b493397f"
     },
     "com/promenar/infinity/ui/chat/components/AgentActivityScreenshotTestKt/scheduleApprovalPlayDarkEnglishPreview_定时审批 Play 深英360_8bfd6802_0.png": {
       "base_sha256": "0d75502b3dc49eaa890402d922202d58e6f3fd6fbfe4e04b7a1472db7df7bd58",
@@ -537,8 +537,8 @@
       "linux_sha256": "af2b83a13a7f78b7fbee0191feba336fdd9ffcf01ae70087dcff7401d90a81c2"
     },
     "com/promenar/infinity/ui/linux/LinuxSettingsScreenshotTestKt/linuxManageRunModeDarkPreview_Linux 环境管理 默认模式与补装 深色_fe61f05b_0.png": {
-      "base_sha256": "f789e66713a4c2030dbe51ce5a81756a8c988dd9ef93bbe86f8ddd24eee68a01",
-      "linux_sha256": "f789e66713a4c2030dbe51ce5a81756a8c988dd9ef93bbe86f8ddd24eee68a01"
+      "base_sha256": "7a7cd63824388e40ab819b1b9b7fa7ee002e82d71580c85eb449641f417d38de",
+      "linux_sha256": "7a7cd63824388e40ab819b1b9b7fa7ee002e82d71580c85eb449641f417d38de"
     },
     "com/promenar/infinity/ui/linux/LinuxTerminalScreenshotTestKt/commandOutputStderrLightPreview_命令输出 stderr 浅色_9f0ae00f_0.png": {
       "base_sha256": "91bc2d9d27d519c08233bf9555861bead9a9b9558fd0d9f1c4b15deeddf582ae",
@@ -925,12 +925,12 @@
       "linux_sha256": "c82eaeb7fb816369f818b2305aa20d51af417c1a2ebad62a6ce7469d1fc1d98f"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLinuxFoldPreview_Onboarding Linux Chinese foldable_25b0921f_0.png": {
-      "base_sha256": "a355f08eef63c1b26b80b18b800de8599acf53cbef1e874c330f8760710126a6",
-      "linux_sha256": "a355f08eef63c1b26b80b18b800de8599acf53cbef1e874c330f8760710126a6"
+      "base_sha256": "24525237ccb9feb0c7e35d280f8cdfefee368a8937a106029b40c788ab9488f3",
+      "linux_sha256": "24525237ccb9feb0c7e35d280f8cdfefee368a8937a106029b40c788ab9488f3"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLinuxPreview_Onboarding Linux Chinese_67929436_0.png": {
-      "base_sha256": "1cfba95b663c16504a48494eaa4872d620b56564f0a5305a6701bf041f408fc8",
-      "linux_sha256": "1cfba95b663c16504a48494eaa4872d620b56564f0a5305a6701bf041f408fc8"
+      "base_sha256": "e8785742ad46ef2d66963db56a584305d20ffd47bbd5f0652d96d1e04706d916",
+      "linux_sha256": "e8785742ad46ef2d66963db56a584305d20ffd47bbd5f0652d96d1e04706d916"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingModelEmptyPreview_Onboarding model empty English_ca12dc53_0.png": {
       "base_sha256": "19729f5a5326cbde4526dea0755ecb77073509a4c02b2e9541e54aea64cde759",

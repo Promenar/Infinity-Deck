@@ -32,6 +32,37 @@ fun toolErrorBlockLightPreview() = ToolErrorBlockPreview(dark = false)
 @Composable
 fun toolErrorBlockLargeFontPreview() = ToolErrorBlockPreview(dark = true)
 
+@PreviewTest
+@Preview(name = "工具失败详情 模型提示分离 深色中文", widthDp = 411, heightDp = 820, locale = "zh-rCN")
+@Composable
+fun toolErrorBlockSeparatedGuidanceDarkPreview() = ToolErrorSeparatedPreview(dark = true)
+
+@PreviewTest
+@Preview(name = "工具失败详情 模型提示分离 浅色英文", widthDp = 411, heightDp = 820, locale = "en")
+@Composable
+fun toolErrorBlockSeparatedGuidanceLightPreview() = ToolErrorSeparatedPreview(dark = false)
+
+@Composable
+private fun ToolErrorSeparatedPreview(dark: Boolean) {
+    InfinityTheme(
+        preferences = InfinityThemePreferences(
+            mode = if (dark) InfinityThemeMode.DARK else InfinityThemeMode.LIGHT,
+            colorSource = InfinityColorSource.INFINITY,
+        ),
+    ) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(ChatStepSpacing),
+            ) {
+                val missingFileJson = """工具执行失败：{"error_code":null,"guidance":"可以用 apk add file 安装缺少的软件包（遵循命令审批）；不要改用其它运行环境。","exit_code":127,"stderr":"/bin/sh: file: not found","stdout":"-rw------- 1 root root 1499638 keeper_main.png","missing_command":"file","suggested_package":"file"}"""
+                ToolErrorBlock(content = missingFileJson)
+                ToolErrorBlock(content = missingFileJson, initialGuidanceExpanded = true)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ToolErrorBlockPreview(dark: Boolean) {
     InfinityTheme(

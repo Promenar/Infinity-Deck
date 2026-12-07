@@ -10,7 +10,7 @@ Infinity Deck 在手机端提供多层可执行运行时与开箱即用的私有
 
 仅侧载版（`arm64-v8a`）提供；无需 Root、无需额外安装外部终端应用即可获得真实 Linux 环境。
 
-- **开箱即用**：安装包内含 Alpine 3.24.3 minirootfs 与 proot 运行时；基础安装约 64 MB，附加包（`git`、`ripgrep`、`Python 3` 含 `pip`、`Node.js` 含 `npm`、`FFmpeg`）可按需一键勾选安装（支持测速切换清华大学等国内镜像源）。
+- **开箱即用**：安装包内含 Alpine 3.24.3 minirootfs 与 proot 运行时；基础安装约 64 MB，附加包（常用命令行工具含 `file`/`jq`/`zip`/`sqlite`/GNU 工具集、`git`、`ripgrep`、`Python 3` 含 `pip`、`Node.js` 含 `npm`、`FFmpeg`）默认全选并可按需勾选安装，已安装环境也可在管理页一键补装（支持测速切换清华大学等国内镜像源）。
 - **固定路径映射**：当前主工作区固定挂载为 `/workspace`，会话私有目录为 `/home/session`（重置 Linux 时不受影响），真实路径外部挂载为 `/mnt/<别名>`，用户技能目录为 `/mnt/skills`。
 - **交互式 PTY 终端**：内置完整伪终端（`TERM=xterm-256color`），配齐 `Esc`、`Tab`、`Ctrl`、`Alt` 与方向快捷栏，支持多标签页直接输入命令。
 - **Git 与 `gh` 无感凭据代理**：在「设置 → Git 凭据」配置账号令牌或通过浏览器登录 GitHub 后，Linux 里的原生 `git` 与 `gh` 自动通过本机凭据注入代理访问仓库，无需在容器内重复登录，也不会把明文令牌写入 `~/.gitconfig`。

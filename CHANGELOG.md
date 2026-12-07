@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.98.0-beta] - 2026-12-07
+
+- **内置 Alpine Linux 新增「常用命令行工具」推荐附加包 · 命令缺包映射扩充 · 工具错误卡片分离展示**：
+  - **Linux 17 项常用轻量 CLI + GNU 兼容推荐包（[LinuxPackages.kt](native-ui/app/src/main/java/com/promenar/infinity/domain/linux/LinuxPackages.kt)、[LinuxSettingsFormat.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/linux/settings/LinuxSettingsFormat.kt)、[LinuxRunModeSettings.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/linux/settings/LinuxRunModeSettings.kt)）**：在 `LinuxOptionalPackage` 首位新增默认勾选的 `CLI_TOOLS` 组合（`file`、`jq`、`sqlite`、`tree`、`less`、`nano`、`zip`、`unzip`、`patch`、`diffutils`、`tar`、`xz` 及 GNU `coreutils`/`findutils`/`grep`/`sed`/`gawk`，下载约 4.6 MB / 安装约 21 MB，空间预留 36 MiB，全选合计 504 MiB），保持 `alpine-minirootfs` 官方原包与 `LinuxPackagePresets.BASE` 不变；首次引导与设置安装页默认勾选，存量已安装环境进入「设置 → Linux 环境」可自动识别并一键无损补装。
+  - **42 项 Alpine 缺失命令映射与结构化诊断（[RunModeMessages.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/RunModeMessages.kt)、[BuiltinExecService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/exec/BuiltinExecService.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)）**：扩充 `LinuxMissingCommandGuidance` 命令到 Alpine 3.24 软件包映射至 42 项（涵盖 `file`、`jq`、`sqlite3`、`zip`/`unzip`、`rg`、`ffprobe`、`node`/`npm`/`npx`、`ssh`/`scp`、`yq`、`zstd` 等）；在保持 `CommandToolResult` 前 13 个共享键不变的前提下，按需于 `backendFields` 写入 `user_message`、`missing_command` 与 `suggested_package`，同时完整保留面向模型的 `guidance`。
+  - **对话工具错误卡片分离「用户可读原因」与默认折叠「模型纠偏提示」（[ToolErrorPresentation.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ToolErrorPresentation.kt)、[ToolErrorBlock.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ToolErrorBlock.kt)）**：经 3 帧高保真 Compose Preview 原型（`LinuxCliToolsAndErrorCardPrototype.kt` / `linux-cli-error-proto-v1`）确认后落地；主正文直白呈现用户可读失败原因（同时向后兼容既有历史会话记录的 `exit 127`、超时、停止与 Git 凭据失败自动分离），面向模型的完整纠偏指令默认折叠收纳在扁平发丝边胶囊「模型纠偏提示」内，点击后按系统减少动态效果平滑展开；同步补齐双态截图基准与中英文资源。
+
 ## [0.97.0-beta] - 2026-12-07
 
 - **全站按钮与筛选芯片升级为「精密微边扁平（Flat Precision）」语言 · 视觉宪法 v1.3**：
