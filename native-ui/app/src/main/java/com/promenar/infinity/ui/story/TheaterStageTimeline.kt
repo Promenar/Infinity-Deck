@@ -1,0 +1,1209 @@
+package com.promenar.infinity.ui.story
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.TheaterComedy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.promenar.infinity.R
+import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.data.model.MessageRole
+import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
+import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import com.promenar.infinity.ui.chat.AssistantActionRow
+import com.promenar.infinity.ui.chat.MessageContextMenu
+import com.promenar.infinity.ui.chat.ReadAloudPhase
+import com.promenar.infinity.ui.chat.UserMessageBubble
+import com.promenar.infinity.ui.chat.liveClockText
+import com.promenar.infinity.ui.common.GenerationDots
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InlineEditorKeyAction
+import com.promenar.infinity.ui.common.MarkdownText
+import com.promenar.infinity.ui.common.infinityImeSafeKeyEvent
+import com.promenar.infinity.ui.common.infinityMenuTouch
+import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
+import com.promenar.infinity.ui.common.resolveInlineEditorKeyAction
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+private val stageDiceJson = Json { ignoreUnknownKeys = true }
+
+/** 静谧居中舞台空态：对齐 ChatScreen 留白呼吸感，不使用沉重边框卡片。 */
+@Composable
+internal fun TheaterStageEmptyPlaceholder(
+    roomTitle: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.TheaterComedy,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.42f),
+            modifier = Modifier.size(32.dp),
+        )
+        Text(
+            text = roomTitle,
+            style = InfinityTypography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface.copy(alpha = 0.86f),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = stringResource(R.string.theater_room_empty_stage),
+            style = InfinityTypography.bodySmall,
+            color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** 隐蔽私聊时间线分隔提示：1:1 对齐 ChatScreen 的 ContextCompactionTimelineDivider 极简中置细线语汇。 */
+@Composable
+internal fun TheaterStageHiddenPrivateRow(
+    item: StoryTimelineItem.HiddenPrivateEvent,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val lineColor = scheme.outlineVariant.copy(alpha = 0.45f)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (item.hiddenDiceCount > 0) {
+            TheaterStageHiddenDiceLine(count = item.hiddenDiceCount)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.5.dp, color = lineColor)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = domain.warning.copy(alpha = 0.85f),
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = stringResource(
+                        R.string.theater_hidden_private_event,
+                        item.participantNames.joinToString("、"),
+                    ),
+                    style = InfinityTypography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.5.dp, color = lineColor)
+        }
+    }
+}
+
+/**
+ * 剧场可见时间线消息：
+ * - PLAYER：100% 复用 ChatScreen 的 UserMessageBubble（原位内联编辑、长按菜单、选字复制），私聊眉标采用极简无框排版。
+ * - CHARACTER / GM（戏外主持人）：100% 开放式杂志排版（对齐 PipelineBubble），26dp 头像 + 名称 + 静默排版元信息，
+ *   全消息区域支持长按呼出 MessageContextMenu 与原位内联编辑卡，底栏 1:1 复用 AssistantActionRow 并行内无缝融入 < 1 / 2 > 分支切换。
+ * - NARRATOR：对齐 ThinkingTrace 的 2dp 细竖线舞台指示语汇，同样支持长按菜单与原位编辑。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TheaterStageVisibleRow(
+    item: StoryTimelineItem.Visible,
+    fontSize: Int,
+    isDirectorView: Boolean,
+    readAloudPhase: ReadAloudPhase,
+    busy: Boolean,
+    portraitMode: StoryPortraitDisplayMode,
+    portraitAsset: StoryPortraitAsset?,
+    compactScreen: Boolean,
+    allowInlineAnimatedGif: Boolean,
+    frostedReadable: Boolean,
+    onOpenPortrait: (() -> Unit)?,
+    onCopy: () -> Unit,
+    onSelectText: () -> Unit,
+    onReadAloud: () -> Unit,
+    onReroll: () -> Unit,
+    onRegeneratePlayer: () -> Unit,
+    onEditPlayerSubmit: (String) -> Unit,
+    onEditInlineSubmit: (String) -> Unit,
+    onRequestDelete: () -> Unit,
+    onSettleWorldEffects: () -> Unit,
+    onSwitchBranch: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val wallpaper = LocalChatWallpaperConfig.current
+    val darkSurface = scheme.background.luminance() < 0.5f
+    val palette = rememberTheaterObsidianPalette()
+    val timestampText = remember(item.createdAt) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.createdAt))
+    }
+    val branchIds = remember(item.messageId, item.orderedBranchMessageIds, item.siblingMessageIds) {
+        item.orderedBranchMessageIds.ifEmpty { listOf(item.messageId) + item.siblingMessageIds }
+    }
+    val totalBranches = maxOf(item.branchCount, branchIds.size)
+    val settleMenuBlock: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (item.canSettleWorldEffects && !busy) {
+            { dismiss ->
+                InfinityMenuItem(
+                    text = { Text(stringResource(R.string.theater_private_settle_action)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        dismiss()
+                        onSettleWorldEffects()
+                    },
+                )
+            }
+        } else {
+            null
+        }
+
+    when (item.authorKind) {
+        "PLAYER" -> {
+            val privateNames = item.privateAudienceNames?.filterNot { it == item.authorName }
+            val syntheticMessage = remember(item.messageId, item.content, item.createdAt) {
+                Message(
+                    id = item.messageId,
+                    role = MessageRole.USER,
+                    content = item.content,
+                    createdAt = item.createdAt,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!privateNames.isNullOrEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                UserMessageBubble(
+                    message = syntheticMessage,
+                    fontSize = fontSize,
+                    onCopy = onCopy,
+                    onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                    onEditSubmit = if (item.canEdit && !busy) { payload ->
+                        onEditPlayerSubmit(payload.content)
+                    } else null,
+                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                    extraMenuItems = settleMenuBlock,
+                )
+                if (totalBranches > 1) {
+                    TheaterInlineBranchStepper(
+                        branchIds = branchIds,
+                        currentIndex = item.branchIndex,
+                        totalBranches = totalBranches,
+                        busy = busy,
+                        onSwitchBranch = onSwitchBranch,
+                    )
+                }
+            }
+        }
+
+        "NARRATOR" -> {
+            var showNarratorMenu by remember(item.messageId) { mutableStateOf(false) }
+            var isEditing by rememberSaveable(item.messageId) { mutableStateOf(false) }
+            val menuTouch = rememberInfinityMenuTouch()
+            LaunchedEffect(item.canEdit, busy) {
+                if (!item.canEdit || busy) isEditing = false
+            }
+
+            AnimatedContent(
+                targetState = isEditing && item.canEdit && !busy,
+                transitionSpec = {
+                    (fadeIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                        expandVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)))
+                        .togetherWith(
+                            fadeOut(tween(InfinityMotion.DurationShort)) +
+                                shrinkVertically(tween(InfinityMotion.DurationShort)),
+                        )
+                },
+                label = "theater_narrator_edit",
+                modifier = Modifier.fillMaxWidth(),
+            ) { editing ->
+                if (editing) {
+                    TheaterInlineMessageEditorCard(
+                        initialContent = item.content,
+                        fontSize = fontSize,
+                        onCancel = { isEditing = false },
+                        onSave = { updated ->
+                            isEditing = false
+                            onEditInlineSubmit(updated)
+                        },
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .infinityMenuTouch(menuTouch)
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = { showNarratorMenu = true },
+                                    )
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .padding(vertical = 3.dp)
+                                        .heightIn(min = 18.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.outlineVariant.copy(alpha = 0.72f)),
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Campaign,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .size(14.dp),
+                                )
+                                MarkdownText(
+                                    markdown = item.content,
+                                    fontSize = (fontSize - 1).coerceAtLeast(13),
+                                    overrideColor = scheme.onSurfaceVariant,
+                                    compactSpacing = false,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            MessageContextMenu(
+                                expanded = showNarratorMenu,
+                                onDismiss = { showNarratorMenu = false },
+                                touch = menuTouch,
+                                onCopy = onCopy,
+                                onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                timestamp = timestampText,
+                            )
+                        }
+                        if (totalBranches > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TheaterInlineBranchStepper(
+                                    branchIds = branchIds,
+                                    currentIndex = item.branchIndex,
+                                    totalBranches = totalBranches,
+                                    busy = busy,
+                                    onSwitchBranch = onSwitchBranch,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        else -> {
+            val isGm = item.authorKind == "GM"
+            val accent = theaterActorAccent(item.participantId ?: item.authorName, item.avatarColor, isGm)
+            val isPrivate = !item.privateAudienceNames.isNullOrEmpty()
+            val isBackstage = isPrivate && isDirectorView
+            val useInlineCard = !isGm && portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
+            val useCardBackdrop = !isGm && portraitMode == StoryPortraitDisplayMode.CARD_BACKDROP && portraitAsset != null
+            val useReadingSurface = frostedReadable || wallpaper.effectiveAssistantCard
+            val moodLabel = item.expressionMood?.takeIf { !isGm && it != StoryMood.NEUTRAL.key }?.let {
+                stringResource(storyMoodLabelRes(it))
+            }
+            val speakerDisplayName = if (isGm) {
+                stringResource(R.string.theater_host_display_name)
+            } else {
+                item.authorName
+            }
+            val mastheadMeta = buildList {
+                if (isGm) add(stringResource(R.string.theater_badge_gm))
+                if (moodLabel != null) add(moodLabel)
+                if (isPrivate) {
+                    add(
+                        if (isDirectorView) {
+                            stringResource(R.string.theater_badge_only_visible, item.privateAudienceNames!!.joinToString("、"))
+                        } else {
+                            stringResource(R.string.theater_badge_private_reply)
+                        },
+                    )
+                }
+            }
+
+            var showActorMenu by remember(item.messageId) { mutableStateOf(false) }
+            var isEditing by rememberSaveable(item.messageId) { mutableStateOf(false) }
+            val actorMenuTouch = rememberInfinityMenuTouch()
+            LaunchedEffect(item.canEdit, busy) {
+                if (!item.canEdit || busy) isEditing = false
+            }
+
+            val editorialTurn: @Composable () -> Unit = {
+                AnimatedContent(
+                    targetState = isEditing && item.canEdit && !busy,
+                    transitionSpec = {
+                        (fadeIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                            expandVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)))
+                            .togetherWith(
+                                fadeOut(tween(InfinityMotion.DurationShort)) +
+                                    shrinkVertically(tween(InfinityMotion.DurationShort)),
+                            )
+                    },
+                    label = "theater_actor_edit",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { editing ->
+                    if (editing) {
+                        TheaterInlineMessageEditorCard(
+                            initialContent = item.content,
+                            fontSize = fontSize,
+                            onCancel = { isEditing = false },
+                            onSave = { updated ->
+                                isEditing = false
+                                onEditInlineSubmit(updated)
+                            },
+                        )
+                    } else {
+                        Box {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .infinityMenuTouch(actorMenuTouch)
+                                    .combinedClickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        onClick = {},
+                                        onLongClick = { showActorMenu = true },
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                // 极简编辑式栏头：26dp 头像 + 角色名 + 静默排版元信息（零边框标签噪点）
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (!useInlineCard) {
+                                        TheaterActorAvatar(
+                                            name = speakerDisplayName,
+                                            avatarPath = if (isGm) null else item.avatarPath,
+                                            avatarColor = if (isGm) null else item.avatarColor,
+                                            seed = item.participantId ?: item.authorName,
+                                            isGm = isGm,
+                                            size = 26.dp,
+                                            highlighted = readAloudPhase != ReadAloudPhase.IDLE,
+                                            modifier = if (onOpenPortrait != null && !isGm) {
+                                                Modifier.clickable(role = Role.Button, onClick = onOpenPortrait)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                    }
+                                    Text(
+                                        text = speakerDisplayName,
+                                        style = InfinityTypography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isPrivate) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            tint = if (isDirectorView) domain.warning else scheme.primary,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                    if (mastheadMeta.isNotEmpty()) {
+                                        InfinityMetaLine(
+                                            segments = mastheadMeta,
+                                            style = InfinityTypography.labelSmall,
+                                            color = when {
+                                                isBackstage -> domain.warning
+                                                isPrivate -> scheme.primary.copy(alpha = 0.88f)
+                                                else -> scheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+
+                                if (item.hiddenDiceCount > 0) {
+                                    TheaterStageHiddenDiceLine(count = item.hiddenDiceCount)
+                                }
+                                item.diceRolls.forEach { roll ->
+                                    TheaterStageDiceLine(roll = roll)
+                                }
+                                item.retrievalTrace?.let { trace ->
+                                    TheaterRetrievalTraceInline(
+                                        trace = trace,
+                                        palette = palette,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(if (useInlineCard) 12.dp else 0.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    if (useInlineCard) {
+                                        TheaterInlinePortraitCard(
+                                            asset = portraitAsset,
+                                            actorName = speakerDisplayName,
+                                            actorSeed = item.participantId ?: item.authorName,
+                                            actorColor = item.avatarColor,
+                                            isGm = isGm,
+                                            cardWidth = if (compactScreen) 52.dp else 64.dp,
+                                            cardHeight = if (compactScreen) 76.dp else 92.dp,
+                                            allowAnimatedGif = allowInlineAnimatedGif,
+                                            onClick = { onOpenPortrait?.invoke() },
+                                        )
+                                    }
+                                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                                        MarkdownText(
+                                            markdown = item.content,
+                                            fontSize = fontSize,
+                                            compactSpacing = false,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .then(if (useCardBackdrop) Modifier.padding(end = 12.dp) else Modifier),
+                                        )
+                                    }
+                                }
+
+                                // 1:1 复用智能体会话页 AssistantActionRow + 行内和谐融入分支切换
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        AssistantActionRow(
+                                            modelDisplayName = "",
+                                            timestamp = timestampText,
+                                            isGenerating = false,
+                                            onCopy = onCopy,
+                                            onReadAloud = onReadAloud,
+                                            readAloudPhase = readAloudPhase,
+                                            onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                            onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                            onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                            extraMenuItems = settleMenuBlock,
+                                            animateVisibility = false,
+                                        )
+                                    }
+                                    if (totalBranches > 1) {
+                                        Spacer(Modifier.width(4.dp))
+                                        TheaterInlineBranchStepper(
+                                            branchIds = branchIds,
+                                            currentIndex = item.branchIndex,
+                                            totalBranches = totalBranches,
+                                            busy = busy,
+                                            onSwitchBranch = onSwitchBranch,
+                                        )
+                                    }
+                                }
+                            }
+
+                            MessageContextMenu(
+                                expanded = showActorMenu,
+                                onDismiss = { showActorMenu = false },
+                                touch = actorMenuTouch,
+                                onCopy = onCopy,
+                                onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                extraMenuItems = settleMenuBlock,
+                                timestamp = timestampText,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item.presenceEvents.forEach { event ->
+                    TheaterStagePresenceCue(event = event, fallbackOperator = speakerDisplayName)
+                }
+                when {
+                    useCardBackdrop -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = InfinityShapeTokens.Large,
+                            color = palette.card,
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (isBackstage) domain.warning.copy(alpha = 0.45f) else accent.copy(alpha = 0.25f),
+                            ),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                            ) {
+                                TheaterCardBackdropLayer(
+                                    asset = portraitAsset,
+                                    actorName = speakerDisplayName,
+                                    accent = accent,
+                                    allowAnimatedGif = allowInlineAnimatedGif,
+                                    palette = palette,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                    editorialTurn()
+                                }
+                            }
+                        }
+                    }
+
+                    isBackstage -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = InfinityShapeTokens.Large,
+                            color = scheme.surfaceContainerLow.copy(alpha = if (useReadingSurface) 0.82f else 0.72f),
+                            border = BorderStroke(0.75.dp, domain.warning.copy(alpha = 0.42f)),
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                editorialTurn()
+                            }
+                        }
+                    }
+
+                    useReadingSurface -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = InfinityShapeTokens.Large,
+                            color = if (darkSurface) {
+                                scheme.surfaceContainerLow.copy(alpha = 0.78f)
+                            } else {
+                                InfinityPureWhite.copy(alpha = 0.84f)
+                            },
+                            border = BorderStroke(
+                                0.5.dp,
+                                if (darkSurface) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.40f),
+                            ),
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                editorialTurn()
+                            }
+                        }
+                    }
+
+                    else -> editorialTurn()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 原位内联编辑卡：1:1 对齐 ChatScreen UserMessageInlineEditorCard 的黑曜石槽位与编辑手感，
+ * 替代过去割裂的确认弹窗编辑。
+ */
+@Composable
+private fun TheaterInlineMessageEditorCard(
+    initialContent: String,
+    fontSize: Int,
+    onCancel: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focusRequester = remember { FocusRequester() }
+    var fieldValue by remember(initialContent) {
+        mutableStateOf(TextFieldValue(text = initialContent, selection = TextRange(initialContent.length)))
+    }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+    val canSave = fieldValue.text.trim().isNotEmpty()
+
+    Surface(
+        shape = InfinityShapeTokens.ListGroup,
+        color = scheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.42f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.theater_msg_edit_title),
+                    style = InfinityTypography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                )
+            }
+            Surface(
+                shape = InfinityShapeTokens.Field,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { fieldValue = it },
+                    textStyle = InfinityTypography.bodyLarge.copy(
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.5).sp,
+                        color = scheme.onSurface,
+                    ).forInput(),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 72.dp, max = 240.dp)
+                        .focusRequester(focusRequester)
+                        .infinityImeSafeKeyEvent { keyEvent ->
+                            when (
+                                resolveInlineEditorKeyAction(
+                                    key = keyEvent.key,
+                                    type = keyEvent.type,
+                                    isShiftPressed = keyEvent.isShiftPressed,
+                                    isCtrlPressed = keyEvent.isCtrlPressed,
+                                    isAltPressed = keyEvent.isAltPressed,
+                                    isMetaPressed = keyEvent.isMetaPressed,
+                                    isComposing = fieldValue.composition != null,
+                                    canSubmit = canSave,
+                                )
+                            ) {
+                                InlineEditorKeyAction.CANCEL -> {
+                                    onCancel()
+                                    true
+                                }
+                                InlineEditorKeyAction.SUBMIT -> {
+                                    onSave(fieldValue.text.trim())
+                                    true
+                                }
+                                InlineEditorKeyAction.CONSUME_NOOP -> true
+                                InlineEditorKeyAction.PASS_THROUGH -> false
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.theater_msg_edit_hint),
+                style = InfinityTypography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InfinityButton(
+                    text = stringResource(R.string.common_btn_cancel),
+                    onClick = onCancel,
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_save),
+                    onClick = { if (canSave) onSave(fieldValue.text.trim()) },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    enabled = canSave,
+                )
+            }
+        }
+    }
+}
+
+/** 极简内联分支切换：与 AssistantActionRow 时间戳同权重、同字号、零沉重外框。 */
+@Composable
+private fun TheaterInlineBranchStepper(
+    branchIds: List<String>,
+    currentIndex: Int,
+    totalBranches: Int,
+    busy: Boolean,
+    onSwitchBranch: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val currentIdx = currentIndex.coerceIn(0, totalBranches - 1)
+    val hasPrev = currentIdx > 0 && !busy
+    val hasNext = currentIdx < totalBranches - 1 && !busy
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = hasPrev, role = Role.Button) {
+                    branchIds.getOrNull(currentIdx - 1)?.let(onSwitchBranch)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronLeft,
+                contentDescription = stringResource(R.string.theater_branch_prev_cd),
+                tint = if (hasPrev) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.30f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = stringResource(R.string.theater_branch_counter, currentIdx + 1, totalBranches),
+            style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = hasNext, role = Role.Button) {
+                    branchIds.getOrNull(currentIdx + 1)?.let(onSwitchBranch)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = stringResource(R.string.theater_branch_next_cd),
+                tint = if (hasNext) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.30f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** 极简出场/退场线索：去卡片化单行排版，不打断故事节奏。 */
+@Composable
+private fun TheaterStagePresenceCue(
+    event: StoryPresenceEvent,
+    fallbackOperator: String,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = if (event.present) domain.success else domain.warning
+    val operator = event.operatorName.ifBlank { fallbackOperator }
+    val text = when {
+        event.present -> stringResource(R.string.theater_presence_event_present, operator, event.actorName)
+        event.note.isNotBlank() -> stringResource(R.string.theater_presence_event_absent_note, operator, event.actorName, event.note)
+        else -> stringResource(R.string.theater_presence_event_absent, operator, event.actorName)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = text,
+            style = InfinityTypography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 极简 2dp 竖线检定微条：对齐 ChatScreen InlineToolRow 极简工业美学，替代臃肿边框卡片。 */
+@Composable
+private fun TheaterStageDiceLine(roll: StoryDiceRollEntity) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val parsed = remember(roll.resultJson) {
+        runCatching { stageDiceJson.parseToJsonElement(roll.resultJson).jsonObject }.getOrNull()
+    }
+    val input = remember(roll.inputJson) {
+        runCatching { stageDiceJson.parseToJsonElement(roll.inputJson).jsonObject }.getOrNull()
+    }
+    val expression = parsed?.get("expression")?.jsonPrimitive?.contentOrNull
+        ?: input?.get("expression")?.jsonPrimitive?.contentOrNull
+        ?: "d20"
+    val total = parsed?.get("total")?.jsonPrimitive?.longOrNull
+        ?: parsed?.get("selected")?.jsonObject?.get("total")?.jsonPrimitive?.longOrNull
+    val dc = parsed?.get("dc")?.jsonPrimitive?.longOrNull ?: input?.get("dc")?.jsonPrimitive?.longOrNull
+    val skill = parsed?.get("skillValue")?.jsonPrimitive?.longOrNull
+        ?: parsed?.get("skill_value")?.jsonPrimitive?.longOrNull
+        ?: input?.get("skill_value")?.jsonPrimitive?.longOrNull
+    val success = parsed?.get("success")?.jsonPrimitive?.booleanOrNull
+    val critical = parsed?.get("critical")?.jsonPrimitive?.contentOrNull
+    val isSecret = roll.visibleToJson != null
+
+    val tone = when {
+        critical == "SUCCESS" || success == true -> domain.success
+        critical == "FAILURE" || success == false -> scheme.error
+        isSecret -> domain.warning
+        else -> scheme.primary
+    }
+    val prefix = stringResource(if (isSecret) R.string.theater_dice_secret_prefix else R.string.theater_dice_public_prefix)
+    val outcomeText = when {
+        critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
+        critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
+        success == true -> stringResource(R.string.theater_dice_success)
+        success == false -> stringResource(R.string.theater_dice_failure)
+        else -> null
+    }
+    val thresholdText = when {
+        dc != null -> "DC $dc"
+        skill != null -> "/ $skill"
+        else -> null
+    }
+    val formula = buildString {
+        append(expression)
+        if (total != null) append(" = $total")
+        if (thresholdText != null) append(" $thresholdText")
+    }
+    val segments = buildList {
+        add(prefix)
+        add(formula)
+        if (outcomeText != null) add(outcomeText)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(tone.copy(alpha = 0.72f)),
+        )
+        Icon(
+            imageVector = if (isSecret) Icons.Rounded.Lock else Icons.Rounded.Casino,
+            contentDescription = null,
+            tint = tone,
+            modifier = Modifier.size(14.dp),
+        )
+        InfinityMetaLine(
+            segments = segments,
+            style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TheaterStageHiddenDiceLine(count: Int) {
+    if (count <= 0) return
+    val domain = MaterialTheme.infinityDomainColors
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(domain.warning.copy(alpha = 0.70f)),
+        )
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = domain.warning,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = if (count == 1) {
+                stringResource(R.string.theater_hidden_secret_dice)
+            } else {
+                stringResource(R.string.theater_hidden_secret_dice_multi, count)
+            },
+            style = InfinityTypography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 剧场实时流式回复行：复用 ChatScreen 同款单活动点 GenerationDots 与 liveClockText（含 24h+ 上限）。 */
+@Composable
+internal fun TheaterStageStreamingRow(
+    liveState: StoryOrchestratorLiveState,
+    participants: List<SessionParticipantEntity>,
+    fontSize: Int,
+    runStartedAtMs: Long?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val inInspection = LocalInspectionMode.current
+    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
+    val isGm = seat?.kind == "GM"
+    val displayName = when {
+        isGm -> hostLabel
+        !liveState.activeSpeakerName.isNullOrBlank() -> liveState.activeSpeakerName
+        else -> seat?.displayName
+    }
+    val elapsedSec by produceState(initialValue = 0L, runStartedAtMs, inInspection) {
+        if (runStartedAtMs == null || inInspection) {
+            value = 0L
+        } else {
+            while (true) {
+                value = ((System.currentTimeMillis() - runStartedAtMs).coerceAtLeast(0L)) / 1_000L
+                delay(1_000L)
+            }
+        }
+    }
+    val elapsedText = liveClockText(elapsedSec)
+    val hasStreamingBody = liveState.streamingText.isNotBlank()
+    val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
+    val speakerAccent = if (seat != null) {
+        theaterActorAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
+    } else {
+        scheme.primary
+    }
+    val statusLabel = when {
+        liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
+            stringResource(R.string.theater_status_tools_label)
+        hasStreamingBody || liveState.phase == StoryOrchestratorPhase.STREAMING ->
+            stringResource(R.string.theater_status_streaming_label)
+        else ->
+            stringResource(R.string.theater_status_planning_label)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (seat != null) {
+                TheaterActorAvatar(
+                    name = displayName ?: seat.displayName,
+                    avatarPath = if (isGm) null else seat.avatarPath,
+                    avatarColor = if (isGm) null else seatAvatarColor,
+                    seed = seat.id,
+                    isGm = isGm,
+                    size = 26.dp,
+                    highlighted = true,
+                )
+            }
+            if (!displayName.isNullOrBlank()) {
+                Text(
+                    text = displayName,
+                    style = InfinityTypography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = speakerAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            if (!hasStreamingBody) {
+                GenerationDots()
+            }
+            InfinityMetaLine(
+                segments = listOf(statusLabel, elapsedText),
+                style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = if (hasStreamingBody) scheme.onSurfaceVariant else scheme.primary,
+                maxLines = 1,
+            )
+        }
+
+        val retrievalHint = liveState.retrievalStatusText?.takeIf {
+            it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
+        }
+        if (retrievalHint != null) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = scheme.primary.copy(alpha = 0.08f),
+                border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TheaterStatusDot(TheaterIndicatorTone.RUNNING)
+                    Text(
+                        text = retrievalHint,
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (hasStreamingBody) {
+            MarkdownText(
+                markdown = liveState.streamingText,
+                isStreaming = true,
+                fontSize = fontSize,
+                compactSpacing = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            GenerationDots()
+        }
+    }
+}

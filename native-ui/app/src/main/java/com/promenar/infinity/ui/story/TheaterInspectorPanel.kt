@@ -153,6 +153,163 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
+/**
+ * 嵌入三形态毛玻璃检视器（TheaterStageInspectorCard / TheaterStagePortraitDrawer + HorizontalPager）的单页签正文：
+ * 保持透明底以完整透出外层 FrostedChromeBackdropLayer，不再重复绘制顶部页签条。
+ */
+@Composable
+internal fun TheaterInspectorTabContent(
+    snapshot: StoryRoomSnapshot,
+    tab: TheaterInspectorTab,
+    isDirectorView: Boolean,
+    libraryCharacters: List<CharacterCardEntity>,
+    libraryPersonas: List<PlayerPersonaEntity>,
+    libraryLorebooks: List<LorebookEntity>,
+    theaterDefaultModels: StoryDefaultModels,
+    dailyAgents: List<AgentEntity>,
+    backgroundStatus: StoryRoomBackgroundStatus,
+    isSpoilerLocked: Boolean,
+    docked: Boolean,
+    onSelectTab: (TheaterInspectorTab) -> Unit,
+    onSubpageOpenChanged: (Boolean) -> Unit,
+    onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
+    onUpdateParticipantInRoom: (participantId: String, patch: StoryParticipantPatch, writeBackToLibrary: Boolean, onDone: () -> Unit) -> Unit,
+    onRemoveParticipant: (String) -> Unit,
+    onAddCharacter: (String) -> Unit,
+    onAddGuestAgent: (AgentEntity) -> Unit,
+    onAddManualStateField: (ownerId: String?, key: String, label: String, type: String, rawValue: String, meterMax: Double?, secret: Boolean) -> Unit,
+    onUpdateRoomModel: (String?) -> Unit,
+    onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onBindLorebook: (bookId: String, title: String) -> Unit,
+    onUnbindLorebook: (bindingId: String, title: String) -> Unit,
+    onRefreshLorebook: (bindingId: String, title: String) -> Unit,
+    onSwitchPlayerPersona: (String?) -> Unit,
+    onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
+    onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
+    onRetryBackgroundTasks: () -> Unit,
+    onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
+    onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
+    onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberTheaterObsidianPalette()
+    val providerModelsFlow = remember { runCatching { ProviderManager.getInstance().providerModels }.getOrNull() }
+    val providerModels = providerModelsFlow?.collectAsState()?.value.orEmpty()
+    val activeCast = remember(snapshot.participants) {
+        snapshot.participants.filterNot { it.profile().retired }
+    }
+    var editingSeatId by remember(snapshot.room.sessionId, tab) { mutableStateOf<String?>(null) }
+    val editingSeat = editingSeatId?.let { id -> activeCast.firstOrNull { it.id == id } }
+    LaunchedEffect(editingSeat != null) {
+        onSubpageOpenChanged(editingSeat != null)
+    }
+
+    val inspectorPages = remember(editingSeat?.id) {
+        if (editingSeat != null) {
+            listOf(TheaterInspectorPanePage.Tabs, TheaterInspectorPanePage.SeatEditor(editingSeat.id))
+        } else {
+            listOf(TheaterInspectorPanePage.Tabs)
+        }
+    }
+
+    InfinityPageStack(
+        pages = inspectorPages,
+        popped = if (inspectorPages.size > 1) inspectorPages.dropLast(1) else null,
+        onPop = { editingSeatId = null },
+        modifier = modifier,
+    ) { stack ->
+        when (val top = stack.last()) {
+            is TheaterInspectorPanePage.SeatEditor -> {
+                val targetSeat = activeCast.firstOrNull { it.id == top.seatId }
+                if (targetSeat != null) {
+                    TheaterInPaneSeatEditor(
+                        seat = targetSeat,
+                        roomModelId = snapshot.session.modelId,
+                        theaterDefaultModels = theaterDefaultModels,
+                        providerModels = providerModels,
+                        presentCount = activeCast.count { it.presence == "PRESENT" },
+                        isDirectorView = isDirectorView,
+                        canWriteBackToLibrary = targetSeat.characterCardId != null &&
+                            libraryCharacters.any { it.id == targetSeat.characterCardId },
+                        palette = palette,
+                        docked = docked,
+                        onBack = { editingSeatId = null },
+                        onSave = { patch, writeBack ->
+                            onUpdateParticipantInRoom(targetSeat.id, patch, writeBack) {
+                                editingSeatId = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            TheaterInspectorPanePage.Tabs -> {
+                when (tab) {
+                    TheaterInspectorTab.STATE -> TheaterStateBoardTab(
+                        stateBoard = snapshot.stateBoard,
+                        participants = activeCast,
+                        isDirectorView = isDirectorView,
+                        palette = palette,
+                        onAddManualStateField = onAddManualStateField,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    TheaterInspectorTab.CAST -> TheaterCastTab(
+                        participants = activeCast,
+                        hasStoryTurns = snapshot.hasStoryTurns,
+                        roomModelId = snapshot.session.modelId,
+                        theaterDefaultModels = theaterDefaultModels,
+                        providerModels = providerModels,
+                        libraryCharacters = libraryCharacters,
+                        dailyAgents = dailyAgents,
+                        palette = palette,
+                        onEditSeat = { editingSeatId = it },
+                        onTogglePresence = onTogglePresence,
+                        onRemoveParticipant = onRemoveParticipant,
+                        onAddCharacter = onAddCharacter,
+                        onAddGuestAgent = onAddGuestAgent,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    TheaterInspectorTab.GRAPH -> TheaterGraphTab(
+                        snapshot = snapshot,
+                        backgroundStatus = backgroundStatus,
+                        palette = palette,
+                        onOpenSettings = { onSelectTab(TheaterInspectorTab.SETTINGS) },
+                        onRetryBackgroundTasks = onRetryBackgroundTasks,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    TheaterInspectorTab.SETTINGS -> TheaterRoomSettingsTab(
+                        snapshot = snapshot,
+                        activeCast = activeCast,
+                        isDirectorView = isDirectorView,
+                        libraryPersonas = libraryPersonas,
+                        libraryLorebooks = libraryLorebooks,
+                        theaterDefaultModels = theaterDefaultModels,
+                        providerModels = providerModels,
+                        palette = palette,
+                        onUpdateRoomModel = onUpdateRoomModel,
+                        onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                        onBindLorebook = onBindLorebook,
+                        onUnbindLorebook = onUnbindLorebook,
+                        onRefreshLorebook = onRefreshLorebook,
+                        onSwitchPlayerPersona = onSwitchPlayerPersona,
+                        onUpdatePlayerPersona = onUpdatePlayerPersona,
+                        onUpdateRoomSettings = onUpdateRoomSettings,
+                        onUpdateRoomConfig = onUpdateRoomConfig,
+                        onUpdateRoomScenario = onUpdateRoomScenario,
+                        isSpoilerLocked = isSpoilerLocked,
+                        onUpdateExternalKnowledge = onUpdateExternalKnowledge,
+                        onLoadExternalSources = onLoadExternalSources,
+                        onLoadCollectionChapters = onLoadCollectionChapters,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun TheaterInspectorPanel(
     snapshot: StoryRoomSnapshot,
@@ -1333,10 +1490,11 @@ private fun TheaterInPaneSeatEditor(
 
     val canSetAbsent = !isGm && (seat.presence != "PRESENT" || presentCount > 1)
 
+    val seatChrome = com.promenar.infinity.ui.common.LocalFrostedChromeMaterial.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.chrome),
+            .background(seatChrome?.let { it.frostedTint?.copy(alpha = 0.96f) ?: it.container } ?: palette.chrome),
     ) {
         Row(
             modifier = Modifier

@@ -2316,6 +2316,10 @@
     <string name="theater_msg_edit_hint">Saving creates a sibling version; you can switch back to the original take anytime.</string>
     <string name="theater_msg_edited_notice">Saved edit as a new branch take</string>
     <string name="theater_private_settle_chip">Settle World Effects</string>
+    <string name="theater_private_settle_chip_short">Settle</string>
+    <string name="theater_stage_present_short">%1$d here</string>
+    <string name="theater_header_spoiler_locked_short">Spoiler Lock</string>
+    <string name="theater_composer_hint_private_settle">Private to %1$s (settles world effects)…</string>
     <string name="theater_private_settle_action">Settle to World</string>
     <string name="theater_private_settle_started">Handed off to Host to settle observable world effects</string>
     <string name="chat_step_theater_name">Theater</string>

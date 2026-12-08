@@ -2308,6 +2308,10 @@
     <string name="theater_msg_edit_hint">保存后将新建同父分支版本，原版本仍可通过版本切换找回。</string>
     <string name="theater_msg_edited_notice">已保存修改为新分支版本</string>
     <string name="theater_private_settle_chip">结算世界效果</string>
+    <string name="theater_private_settle_chip_short">世界结算</string>
+    <string name="theater_stage_present_short">%1$d 在场</string>
+    <string name="theater_header_spoiler_locked_short">防剧透锁</string>
+    <string name="theater_composer_hint_private_settle">对 %1$s 私聊（自动结算世界效果）…</string>
     <string name="theater_private_settle_action">结算到世界</string>
     <string name="theater_private_settle_started">已交给主持人按外在物理后果结算世界状态</string>
     <string name="chat_step_theater_name">剧场管理</string>

@@ -1,0 +1,1611 @@
+package com.promenar.infinity.ui.story
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.promenar.infinity.InfinityApplication
+import com.promenar.infinity.R
+import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.story.access.key
+import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
+import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
+import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
+import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
+import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.catalog.resolvePortrait
+import com.promenar.infinity.data.story.catalog.roomPortraitOverride
+import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
+import com.promenar.infinity.data.story.external.StoryExternalChapterItem
+import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
+import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
+import com.promenar.infinity.ui.chat.ChatComposerHeightCache
+import com.promenar.infinity.ui.chat.ChatGeneratingExtraBottom
+import com.promenar.infinity.ui.chat.ChatItemKind
+import com.promenar.infinity.ui.chat.ChatReadAloudUiState
+import com.promenar.infinity.ui.chat.ChatSkeleton
+import com.promenar.infinity.ui.chat.ComposerIslandHorizontalPadding
+import com.promenar.infinity.ui.chat.HISTORY_WINDOW_HEADER_KEY
+import com.promenar.infinity.ui.chat.HistoryWindowHeader
+import com.promenar.infinity.ui.chat.LocalComposerBackdrop
+import com.promenar.infinity.ui.chat.MessageTextSelectionSheet
+import com.promenar.infinity.ui.chat.SpeechOverride
+import com.promenar.infinity.ui.chat.TimelineAutoLoadOlderEffect
+import com.promenar.infinity.ui.chat.TimelinePrependAnchorEffect
+import com.promenar.infinity.ui.chat.chatComposerInsets
+import com.promenar.infinity.ui.chat.chatItemSpacing
+import com.promenar.infinity.ui.chat.composerBackdropSource
+import com.promenar.infinity.ui.chat.computeScrollIntoViewDelta
+import com.promenar.infinity.ui.chat.copyToClipboard
+import com.promenar.infinity.ui.chat.inspectorStripDrag
+import com.promenar.infinity.ui.chat.rememberChatReadAloudController
+import com.promenar.infinity.ui.chat.rememberTimelineAutoFollowConnection
+import com.promenar.infinity.ui.common.InfinityButton
+import com.promenar.infinity.ui.common.InfinityButtonSize
+import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
+import com.promenar.infinity.ui.common.InfinityInspectorGutter
+import com.promenar.infinity.ui.common.InfinityInspectorPlacement
+import com.promenar.infinity.ui.common.InfinityInspectorWidth
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinitySurfaceMood
+import com.promenar.infinity.ui.common.LocalInfinityInspectorLayout
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
+import com.promenar.infinity.ui.common.ReportInfinityNoticeHorizontalClearance
+import com.promenar.infinity.ui.common.infinityInspectorCanDock
+import com.promenar.infinity.ui.common.infinityInspectorPlacement
+import com.promenar.infinity.ui.common.infinityInspectorStripInset
+import com.promenar.infinity.ui.common.infinityInspectorWidth
+import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
+import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.TokenMotionInput
+import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.rememberBackdropSource
+import com.promenar.infinity.ui.common.rememberPanelTabPagerState
+import com.promenar.infinity.ui.pet.PetOverlay
+import com.promenar.infinity.ui.pet.petLineData
+import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
+import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
+import com.promenar.infinity.ui.theme.TouchLockUnlock
+import com.promenar.infinity.ui.theme.infinityDomainColors
+import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
+import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+
+private val TheaterItemFadeIn = tween<Float>(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)
+
+internal fun storyGenerationMotionPhase(phase: StoryOrchestratorPhase): GenerationMotionPhase? = when (phase) {
+    StoryOrchestratorPhase.IDLE -> null
+    StoryOrchestratorPhase.ACQUIRING,
+    StoryOrchestratorPhase.PLANNING,
+    StoryOrchestratorPhase.BUILDING_CONTEXT,
+    StoryOrchestratorPhase.COMMITTING,
+    StoryOrchestratorPhase.CANCELLING -> GenerationMotionPhase.WAIT
+    StoryOrchestratorPhase.STREAMING -> GenerationMotionPhase.STREAM
+    StoryOrchestratorPhase.EXECUTING_TOOLS -> GenerationMotionPhase.TOOL
+}
+
+private fun StoryOrchestratorPhase.toPetGenerationPhase(): GenerationPhase? = when (this) {
+    StoryOrchestratorPhase.IDLE -> null
+    StoryOrchestratorPhase.ACQUIRING,
+    StoryOrchestratorPhase.PLANNING,
+    StoryOrchestratorPhase.BUILDING_CONTEXT,
+    StoryOrchestratorPhase.COMMITTING,
+    StoryOrchestratorPhase.CANCELLING -> GenerationPhase.THINKING
+    StoryOrchestratorPhase.STREAMING -> GenerationPhase.STREAMING
+    StoryOrchestratorPhase.EXECUTING_TOOLS -> GenerationPhase.EXECUTING_TOOLS
+}
+
+@Composable
+internal fun TheaterRoomRoute(
+    sessionId: String,
+    onNavigateBack: () -> Unit,
+    onOpenDefaultModels: () -> Unit,
+    showBackButton: Boolean = true,
+    embeddedInWidePane: Boolean = false,
+    listPaneExpanded: Boolean? = null,
+    onToggleListPane: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val app = context.applicationContext as InfinityApplication
+    val vm: TheaterRoomViewModel = viewModel(
+        key = "theater-room-$sessionId",
+        factory = TheaterRoomViewModel.Factory(app, sessionId),
+    )
+    val state by vm.uiState.collectAsState()
+    val themePrefs by app.themePreferenceStore.state.collectAsState()
+    val notice = LocalInfinityNoticeController.current
+    val readAloud = rememberChatReadAloudController(
+        sessionId = sessionId,
+        providerManager = ProviderManager.getInstance(),
+        cloudModels = remember { ProviderCloudMediaModelSource(ProviderManager.getInstance()) },
+        backend = { app.productionMediaRuntime.geminiAudioBackend },
+        noticeController = { notice },
+        onOpenDefaultModels = onOpenDefaultModels,
+    )
+
+    val visibleIds = remember(state.snapshot?.timeline) {
+        state.snapshot?.timeline.orEmpty()
+            .filterIsInstance<StoryTimelineItem.Visible>()
+            .mapTo(hashSetOf()) { it.messageId }
+    }
+    LaunchedEffect(visibleIds) {
+        readAloud.onVisibilityNarrowed(visibleIds)
+    }
+
+    val showError: (String) -> Unit = { msg ->
+        notice?.show(InfinityNoticeSeverity.ERROR, msg)
+    }
+    val showSuccess: (String) -> Unit = { msg ->
+        notice?.show(InfinityNoticeSeverity.SUCCESS, msg)
+    }
+
+    LaunchedEffect(state.liveState.errorSeq, state.liveState.lastError) {
+        val err = state.liveState.lastError
+        if (!err.isNullOrBlank()) {
+            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            vm.consumeError()
+        }
+    }
+
+    CompositionLocalProvider(LocalInfinitySurfaceMood provides InfinitySurfaceMood.Obsidian) {
+        TheaterStageScreen(
+            state = state,
+            readAloudState = readAloud.uiState,
+            touchLockUnlock = themePrefs.touchLockUnlock,
+            showBackButton = showBackButton,
+            listPaneExpanded = listPaneExpanded,
+            onToggleListPane = onToggleListPane,
+            onNavigateBack = onNavigateBack,
+            onDraftChange = vm::setDraftText,
+            onModeChange = vm::setComposerMode,
+            onTogglePrivateTarget = vm::togglePrivateTarget,
+            onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
+            onCueActor = { vm.onCueActorClicked(it, showError) },
+            onSend = { vm.send(showError) },
+            onCancelRun = vm::cancelRun,
+            onCopyMessage = { text ->
+                copyToClipboard(context, text)
+                showSuccess(resources.getString(R.string.chat_copy_success))
+            },
+            onReadAloud = { item ->
+                readAloud.toggleStory(
+                    messageId = item.messageId,
+                    rawBodyMarkdown = item.content,
+                    authorized = true,
+                    isSecretDiceOnly = false,
+                    speechOverride = item.speechOverride?.let { SpeechOverride(it.speechModelId, it.voiceId) },
+                )
+            },
+            onReroll = { vm.reroll(it, showError) },
+            onDeleteMessage = { msgId ->
+                vm.deleteMessage(
+                    messageId = msgId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_deleted_notice)) },
+                    onError = showError,
+                )
+            },
+            onEditMessage = { msgId, newContent ->
+                vm.editMessage(
+                    messageId = msgId,
+                    newContent = newContent,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_edited_notice)) },
+                    onError = showError,
+                )
+            },
+            onEditAndRegeneratePlayer = { msgId, newContent ->
+                vm.editAndRegeneratePlayerMessage(msgId, newContent, showError)
+            },
+            onRegenerateFromPlayer = { msgId ->
+                vm.regenerateFromPlayerMessage(msgId, showError)
+            },
+            onSettleWorldEffects = { msgId ->
+                vm.settlePrivateWorldEffects(
+                    sourceMessageId = msgId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_private_settle_started)) },
+                    onError = showError,
+                )
+            },
+            onSwitchBranch = { vm.switchBranch(it, showError) },
+            onSwitchPerspective = { vm.setPerspective(it, showError) },
+            onConcludeAndUnlock = { vm.concludeAndUnlock(showError) },
+            onUpdateRoomSettings = { sched, cap, backstage, selfWrite ->
+                vm.updateRoomSettings(sched, cap, backstage, selfWrite, showError)
+            },
+            onTogglePresence = { id, present, note -> vm.setParticipantPresence(id, present, note, showError) },
+            onUpdateParticipantInRoom = { id, patch, writeBack, onDone ->
+                vm.updateParticipantInRoom(
+                    participantId = id,
+                    patch = patch,
+                    writeBackToLibrary = writeBack,
+                    onSuccess = { name ->
+                        showSuccess(resources.getString(R.string.theater_seat_saved_notice, name))
+                        onDone()
+                    },
+                    onError = showError,
+                )
+            },
+            onRemoveParticipant = { id -> vm.removeParticipant(id, showError) },
+            onAddCharacter = { cardId -> vm.addCharacterFromLibrary(cardId, onError = showError) },
+            onAddGuestAgent = { agent -> vm.addGuestAgent(agent, showError) },
+            onAddManualStateField = { ownerId, key, label, type, rawValue, maxVal, secret ->
+                vm.addOrEditManualStateField(ownerId, key, label, type, rawValue, maxVal, secret, showError)
+            },
+            onUpdateRoomModel = { modelId -> vm.updateRoomModel(modelId, showError) },
+            onBindLorebook = { bookId, title ->
+                vm.bindLorebook(
+                    bookId = bookId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_bound, title)) },
+                    onError = showError,
+                )
+            },
+            onUnbindLorebook = { bindingId, title ->
+                vm.unbindLorebook(
+                    bindingId = bindingId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_unbound, title)) },
+                    onError = showError,
+                )
+            },
+            onRefreshLorebook = { bindingId, title ->
+                vm.refreshLorebookBinding(
+                    bindingId = bindingId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_lorebook_refreshed, title)) },
+                    onError = showError,
+                )
+            },
+            onSwitchPlayerPersona = { personaId ->
+                vm.switchRoomPlayerPersona(
+                    personaId = personaId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onError = showError,
+                )
+            },
+            onUpdatePlayerPersona = { name, desc, secret, writeBack ->
+                vm.updateRoomPlayerPersona(
+                    name = name,
+                    description = desc,
+                    secretNotes = secret,
+                    writeBackToLibrary = writeBack,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_room_player_saved)) },
+                    onError = showError,
+                )
+            },
+            onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
+            onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
+            onUpdateRoomConfig = { preset, rag, graph, choices, presenceIso ->
+                vm.updateRoomConfig(preset, rag, graph, choices, presenceIso, showError)
+            },
+            onUpdateRoomScenario = { scenario ->
+                vm.updateRoomScenario(
+                    scenario = scenario,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_scenario_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onUpdateExternalKnowledge = { externalConfig ->
+                vm.updateExternalKnowledge(
+                    config = externalConfig,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_ext_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onLoadExternalSources = vm::loadAvailableExternalSources,
+            onLoadCollectionChapters = vm::loadCollectionChapters,
+            onRetryBackgroundTasks = vm::retryBackgroundTasks,
+            onLoadOlderHistory = vm::loadOlderHistory,
+            onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
+        )
+    }
+}
+
+/**
+ * 剧场房间舞台页：1:1 以 ChatScreen.kt 为架构母版从零重建。
+ * - Scaffold + 主题背景 / 全局聊天壁纸 / 融景立绘全高背景录制源（composerBackdropSource）
+ * - FrostedTopBar + Material3 TopAppBar + reportInfinityNoticeHeaderBottom
+ * - 全高穿透滚动 LazyColumn + ChatComposerHeightCache + WindowInsets.ime 跟随 + chatItemSpacing + animateItem
+ * - 纯净 ChatComposerIslandShell + RunDockRow 点阵屏 + 外部单行统一舞台条
+ * - 三形态统一毛玻璃检视器（宽屏悬浮分栏/覆盖卡 + 收起态可拖拽边缘条 / 竖屏 93% 熏黑毛玻璃上滑抽屉 + HorizontalPager）
+ */
+@Composable
+private fun TheaterStageScreen(
+    state: TheaterRoomUiState,
+    readAloudState: ChatReadAloudUiState,
+    touchLockUnlock: TouchLockUnlock,
+    showBackButton: Boolean,
+    listPaneExpanded: Boolean?,
+    onToggleListPane: (() -> Unit)?,
+    onNavigateBack: () -> Unit,
+    onDraftChange: (String) -> Unit,
+    onModeChange: (TheaterComposerMode) -> Unit,
+    onTogglePrivateTarget: (String) -> Unit,
+    onToggleSettleWorldEffects: () -> Unit,
+    onCueActor: (String) -> Unit,
+    onSend: () -> Unit,
+    onCancelRun: () -> Unit,
+    onCopyMessage: (String) -> Unit,
+    onReadAloud: (StoryTimelineItem.Visible) -> Unit,
+    onReroll: (String) -> Unit,
+    onDeleteMessage: (String) -> Unit,
+    onEditMessage: (String, String) -> Unit,
+    onEditAndRegeneratePlayer: (String, String) -> Unit,
+    onRegenerateFromPlayer: (String) -> Unit,
+    onSettleWorldEffects: (String) -> Unit,
+    onSwitchBranch: (String) -> Unit,
+    onSwitchPerspective: (StoryPerspective) -> Unit,
+    onConcludeAndUnlock: () -> Unit,
+    onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
+    onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
+    onUpdateParticipantInRoom: (participantId: String, patch: StoryParticipantPatch, writeBackToLibrary: Boolean, onDone: () -> Unit) -> Unit,
+    onRemoveParticipant: (String) -> Unit,
+    onAddCharacter: (String) -> Unit,
+    onAddGuestAgent: (AgentEntity) -> Unit,
+    onAddManualStateField: (String?, String, String, String, String, Double?, Boolean) -> Unit,
+    onUpdateRoomModel: (String?) -> Unit,
+    onBindLorebook: (bookId: String, title: String) -> Unit,
+    onUnbindLorebook: (bindingId: String, title: String) -> Unit,
+    onRefreshLorebook: (bindingId: String, title: String) -> Unit,
+    onSwitchPlayerPersona: (String?) -> Unit,
+    onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
+    onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
+    onSelectQuickChoice: (String) -> Unit,
+    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
+    onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
+    onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
+    onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
+    onRetryBackgroundTasks: () -> Unit,
+    onLoadOlderHistory: () -> Unit,
+    onDeleteRoom: () -> Unit,
+) {
+    val snapshot = state.snapshot
+    val sessionId = snapshot?.room?.sessionId
+    val palette = rememberTheaterObsidianPalette()
+    val scheme = MaterialTheme.colorScheme
+    val wallpaperConfig = LocalChatWallpaperConfig.current
+    val wallpaperDark = scheme.background.luminance() < 0.5f
+    val animationsEnabled = rememberAnimationsEnabled()
+    val density = LocalDensity.current
+    val inInspection = LocalInspectionMode.current
+    val uiScope = rememberCoroutineScope()
+
+    val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
+    val roomPortraitModeOverride = snapshot?.room?.portraitDisplayModeOverride()
+    val sessionFontSize = remember(snapshot?.session?.options) {
+        snapshot?.session?.options
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw -> runCatching { org.json.JSONObject(raw).optInt("fontSize", 15) }.getOrDefault(15) }
+            ?.coerceIn(12, 24)
+            ?: 15
+    }
+    val participantsById = remember(snapshot?.participants) {
+        snapshot?.participants.orEmpty().associateBy { it.id }
+    }
+    val presentActors = remember(snapshot?.participants) {
+        snapshot?.participants.orEmpty().filter { it.presence == "PRESENT" && !it.profile().retired }
+    }
+    val hasPresentHost = remember(presentActors) { presentActors.any { it.kind == "GM" } }
+    val actorMoods = snapshot?.actorMoods.orEmpty()
+    val presentPortraitActors = remember(presentActors, actorMoods) {
+        presentActors.filter { seat -> seat.kind != "GM" && seat.resolvePortrait(actorMoods[seat.id]) != null }
+    }
+    val latestVisibleSpeakerId = remember(snapshot?.timeline) {
+        snapshot?.timeline.orEmpty()
+            .asReversed()
+            .filterIsInstance<StoryTimelineItem.Visible>()
+            .firstOrNull { it.participantId != null }
+            ?.participantId
+    }
+
+    var clearViewMode by remember(sessionId) { mutableStateOf(false) }
+    var manualFocusActorId by remember(sessionId) { mutableStateOf<String?>(null) }
+    var lightboxTarget by remember { mutableStateOf<Pair<SessionParticipantEntity, String?>?>(null) }
+    var peekConfirmOpen by remember { mutableStateOf(false) }
+    var unlockConfirmOpen by remember { mutableStateOf(false) }
+    var deleteRoomConfirmOpen by remember { mutableStateOf(false) }
+    var deleteMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var touchLocked by remember(sessionId) { mutableStateOf(false) }
+
+    // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
+    var inspectorOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var activeInspectorTab by rememberSaveable(sessionId) { mutableStateOf(TheaterInspectorTab.STATE) }
+    var inspectorWidened by rememberSaveable { mutableStateOf(false) }
+    var inspectorSubpageOpen by remember(sessionId) { mutableStateOf(false) }
+
+    LaunchedEffect(state.liveState.activeSpeakerParticipantId) {
+        if (!state.liveState.activeSpeakerParticipantId.isNullOrBlank()) {
+            manualFocusActorId = null
+        }
+    }
+
+    val ambientActor = remember(
+        presentPortraitActors,
+        state.liveState.activeSpeakerParticipantId,
+        manualFocusActorId,
+        latestVisibleSpeakerId,
+    ) {
+        val streamingId = state.liveState.activeSpeakerParticipantId
+        presentPortraitActors.firstOrNull { it.id == streamingId }
+            ?: presentPortraitActors.firstOrNull { it.id == manualFocusActorId }
+            ?: presentPortraitActors.firstOrNull { it.id == latestVisibleSpeakerId }
+            ?: presentPortraitActors.firstOrNull()
+    }
+    val ambientMood = ambientActor?.let { actorMoods[it.id] }
+    val ambientAsset = ambientActor?.resolvePortrait(ambientMood)
+    val ambientIndex = remember(presentPortraitActors, ambientActor) {
+        presentPortraitActors.indexOfFirst { it.id == ambientActor?.id }.coerceAtLeast(0)
+    }
+
+    val roomScrollKey = "${sessionId.orEmpty()}:${state.viewer.key}"
+    val listState = remember(roomScrollKey) { LazyListState() }
+    val timelineItems = snapshot?.timeline.orEmpty()
+    val timelineKeys = remember(timelineItems) {
+        timelineItems.map { item ->
+            when (item) {
+                is StoryTimelineItem.Visible -> item.messageId
+                is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+            }
+        }
+    }
+    val timelineSize = timelineItems.size
+    val isActive = state.liveState.phase != StoryOrchestratorPhase.IDLE
+    val showHistoryHeader = state.historyWindow.hasOlder || state.historyWindow.loadingOlder
+    val leadingItemCount = if (showHistoryHeader) 1 else 0
+    val tailItemIndex = when {
+        isActive -> leadingItemCount + timelineSize
+        timelineSize > 0 -> leadingItemCount + timelineSize - 1
+        else -> -1
+    }
+
+    // 与 ChatScreen 同构：进程级基线高度缓存 + 实测动态留白 + IME 动画平滑跟随
+    val cachedComposerHeightPx = ChatComposerHeightCache.shared.get(
+        hasRunDock = isActive,
+        density = density.density,
+        fontScale = density.fontScale,
+    ) ?: 0
+    var measuredComposerHeightPx by remember { mutableIntStateOf(0) }
+    var measuredForRunDock by remember { mutableStateOf<Boolean?>(null) }
+    val composerHeightPx = when {
+        measuredComposerHeightPx > 0 && measuredForRunDock == isActive -> measuredComposerHeightPx
+        cachedComposerHeightPx > 0 -> cachedComposerHeightPx
+        measuredComposerHeightPx > 0 -> measuredComposerHeightPx
+        else -> 0
+    }
+    val currentComposerHeightPx by rememberUpdatedState(composerHeightPx)
+    val currentRunDockVisible by rememberUpdatedState(isActive)
+    val composerHeight = with(density) { composerHeightPx.toDp() }
+    val composerInsets = chatComposerInsets(composerHeight, runDockVisible = isActive)
+    val canCacheBaselineHeight = state.draftText.isEmpty() &&
+        state.composerMode == TheaterComposerMode.PUBLIC &&
+        snapshot?.quickChoices.orEmpty().isEmpty()
+    LaunchedEffect(
+        measuredComposerHeightPx,
+        isActive,
+        canCacheBaselineHeight,
+        density.density,
+        density.fontScale,
+    ) {
+        if (measuredComposerHeightPx <= 0 || !canCacheBaselineHeight) return@LaunchedEffect
+        delay(250L)
+        ChatComposerHeightCache.shared.record(
+            hasRunDock = isActive,
+            heightPx = measuredComposerHeightPx,
+            density = density.density,
+            fontScale = density.fontScale,
+        )
+    }
+
+    var initialSettled by remember(roomScrollKey) { mutableStateOf(inInspection) }
+    var autoFollowEnabled by remember(roomScrollKey) { mutableStateOf(true) }
+    var petIslandBounds by remember { mutableStateOf(Rect.Zero) }
+    val generatingExtraBottom by animateDpAsState(
+        targetValue = if (isActive) ChatGeneratingExtraBottom else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "theater_generating_bottom",
+    )
+    val showTopBarDivider by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val isUserScrolledAway by remember(tailItemIndex, composerHeightPx) {
+        derivedStateOf {
+            if (tailItemIndex < 0) return@derivedStateOf false
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@derivedStateOf false
+            val threshold = with(density) { 60.dp.toPx() }
+            val contentEdge = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+            val targetItem = visibleItems.firstOrNull { it.index == tailItemIndex }
+                ?: return@derivedStateOf true
+            val targetBottom = targetItem.offset + targetItem.size
+            targetBottom > contentEdge + threshold
+        }
+    }
+    val userScrollConnection = rememberTimelineAutoFollowConnection(
+        isAutoFollowEnabled = { autoFollowEnabled },
+        onAutoFollowChange = { autoFollowEnabled = it },
+    )
+
+    suspend fun snapTailToBottom(targetIndex: Int) {
+        if (targetIndex < 0) return
+        val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        if (visible == null) {
+            listState.scrollToItem(targetIndex, 100_000)
+            withFrameNanos { }
+        }
+        val layout = listState.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == targetIndex } ?: return
+        val liveInsets = chatComposerInsets(
+            with(density) { currentComposerHeightPx.toDp() },
+            runDockVisible = currentRunDockVisible,
+        )
+        val overlapPx = with(density) {
+            (if (currentRunDockVisible) liveInsets.streamingOverlap else liveInsets.contentBottom).roundToPx()
+        }
+        val delta = computeScrollIntoViewDelta(
+            itemOffset = item.offset,
+            itemSize = item.size,
+            viewportStart = layout.viewportStartOffset,
+            targetBottom = layout.viewportEndOffset - overlapPx,
+            preserveTop = false,
+        )
+        if (delta > 0 && listState.canScrollForward) {
+            listState.scrollBy(delta.toFloat())
+        }
+    }
+
+    LaunchedEffect(roomScrollKey, state.loading, snapshot != null, tailItemIndex) {
+        if (initialSettled) return@LaunchedEffect
+        if (state.loading || snapshot == null) return@LaunchedEffect
+        if (tailItemIndex >= 0) {
+            snapTailToBottom(tailItemIndex)
+        }
+        initialSettled = true
+    }
+
+    TimelinePrependAnchorEffect(
+        sessionKey = roomScrollKey,
+        listState = listState,
+        contentKeys = timelineKeys,
+        leadingItemCount = leadingItemCount,
+    )
+    TimelineAutoLoadOlderEffect(
+        sessionKey = roomScrollKey,
+        listState = listState,
+        historyWindow = state.historyWindow,
+        initialSettled = initialSettled,
+        onLoadOlder = onLoadOlderHistory,
+    )
+
+    val tailItemKey = timelineKeys.lastOrNull()
+    LaunchedEffect(
+        roomScrollKey,
+        initialSettled,
+        autoFollowEnabled,
+        tailItemIndex,
+        tailItemKey,
+        isActive,
+        state.liveState.streamingText.length,
+    ) {
+        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+        withFrameNanos { }
+        snapTailToBottom(tailItemIndex)
+    }
+
+    // 与 ChatScreen 一致：监听输入区高度、软键盘 IME 高度与尾项几何变化，.conflate() 平滑跟随
+    val imeInsets = WindowInsets.ime
+    LaunchedEffect(roomScrollKey, initialSettled, autoFollowEnabled, tailItemIndex) {
+        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val target = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
+            listOf(
+                currentComposerHeightPx,
+                imeInsets.getBottom(density),
+                layout.viewportEndOffset,
+                layout.afterContentPadding,
+                layout.totalItemsCount,
+                target?.offset ?: Int.MIN_VALUE,
+                target?.size ?: 0,
+            )
+        }.conflate().collect { geometry ->
+            if (geometry[2] <= 0 || geometry[4] == 0) return@collect
+            withFrameNanos { }
+            if (autoFollowEnabled) snapTailToBottom(tailItemIndex)
+        }
+    }
+
+    LaunchedEffect(roomScrollKey, tailItemIndex) {
+        if (tailItemIndex < 0) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling || autoFollowEnabled) return@collect
+            val layout = listState.layoutInfo
+            val contentEdge = layout.viewportEndOffset - layout.afterContentPadding
+            val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
+                ?.let { it.offset + it.size - contentEdge }
+            if (ChatAutoFollowPolicy.resumesWhenSettled(
+                    tailOverflowPx = tailOverflow,
+                    canScrollForward = listState.canScrollForward,
+                    tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
+                )
+            ) {
+                autoFollowEnabled = true
+            }
+        }
+    }
+
+    // 剧场独立动效覆盖 + 实时生成阶段/Token 速率驱动 RunDockScope 点阵屏与浮岛光效
+    val baseMotionStyles = LocalInfinityMotionStyles.current
+    val theaterMotionStyles = remember(baseMotionStyles) { baseMotionStyles.forTheater() }
+    val activeRunStartedAt = remember(state.liveState.activeRunId, isActive) {
+        if (isActive) System.currentTimeMillis() else null
+    }
+    val theaterGenerationMotion = rememberGenerationMotion(
+        phase = storyGenerationMotionPhase(state.liveState.phase),
+        retry = null,
+        sessionKey = sessionId,
+        tokenInput = TokenMotionInput(
+            content = state.liveState.streamingText,
+            reasoning = "",
+            messageId = state.liveState.activeRunId,
+            modelId = snapshot?.session?.modelId,
+            runStartedAt = activeRunStartedAt,
+            requestStartedAt = activeRunStartedAt,
+            firstOutputAt = null,
+            endedAt = null,
+            actualTokens = null,
+            eligibleUsage = false,
+        ),
+    )
+
+    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val runDockTitle = run {
+        val seat = state.liveState.activeSpeakerParticipantId?.let(participantsById::get)
+        val speakerName = when {
+            seat?.kind == "GM" -> hostLabel
+            !state.liveState.activeSpeakerName.isNullOrBlank() -> state.liveState.activeSpeakerName
+            else -> seat?.displayName
+        }
+        when {
+            !speakerName.isNullOrBlank() && state.liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
+                stringResource(R.string.theater_status_tools, speakerName)
+            !speakerName.isNullOrBlank() ->
+                stringResource(R.string.theater_status_streaming, speakerName)
+            else ->
+                stringResource(R.string.theater_status_planning)
+        }
+    }
+    val backgroundSignal = remember(snapshot?.roomConfig, state.backgroundStatus) {
+        resolveTheaterBackgroundSignal(snapshot, state.backgroundStatus)
+    }
+
+    CompositionLocalProvider(
+        LocalInfinityMotionStyles provides theaterMotionStyles,
+        LocalGenerationMotion provides theaterGenerationMotion,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // 与 ChatScreen 1:1 对齐的三形态检视器判定：
+            // 宽屏（内屏/平板）：右缘独立 20dp 圆角悬浮/固定分栏卡片 + 收起态 24dp 可拖拽边缘条；
+            // 竖屏外屏：同窗口 93% 熏黑毛玻璃上滑抽屉 + HorizontalPager 跟手横滑。
+            val wideInspectorMode = LocalInfinityInspectorLayout.current || maxWidth >= 680.dp
+            val inspectorWidth = infinityInspectorWidth(maxWidth, inspectorWidened)
+            val inspectorFloats = infinityInspectorPlacement(maxWidth, inspectorWidth) == InfinityInspectorPlacement.Float
+            val wideInspectorDockedOpen = wideInspectorMode && inspectorOpen && !inspectorFloats && snapshot != null
+            val wideInspectorOverlayOpen = wideInspectorMode && inspectorOpen && inspectorFloats && snapshot != null
+            val portraitDrawerOpen = !wideInspectorMode && inspectorOpen && snapshot != null
+            val canRestoreToDocked = inspectorWidened && infinityInspectorCanDock(maxWidth, InfinityInspectorWidth)
+            val dismissWideOverlay: () -> Unit = {
+                if (canRestoreToDocked) inspectorWidened = false else inspectorOpen = false
+            }
+
+            val stageEndReserved by animateDpAsState(
+                targetValue = if (wideInspectorDockedOpen) inspectorWidth + InfinityInspectorGutter else 0.dp,
+                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                label = "theater_inspector_reserved",
+            )
+            val stageStripInset by animateDpAsState(
+                targetValue = if (wideInspectorMode && !wideInspectorDockedOpen && snapshot != null) {
+                    infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
+                } else {
+                    0.dp
+                },
+                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                label = "theater_strip_inset",
+            )
+
+            val wideAmbientLayout = maxWidth >= 600.dp && !wideInspectorDockedOpen
+            val ambientActive = effectivePortraitMode == StoryPortraitDisplayMode.AMBIENT &&
+                ambientActor != null && ambientAsset != null && !wideInspectorDockedOpen
+            val compactScreen = maxWidth < 520.dp
+            val useCenteredInlineWidth = !ambientActive && !wideInspectorDockedOpen &&
+                (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD ||
+                    effectivePortraitMode == StoryPortraitDisplayMode.CARD_BACKDROP) && maxWidth >= 640.dp
+
+            LaunchedEffect(ambientActive) {
+                if (!ambientActive && clearViewMode) clearViewMode = false
+            }
+
+            val handleTogglePerspective: () -> Unit = {
+                when {
+                    state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
+                    state.isSpoilerLocked -> unlockConfirmOpen = true
+                    else -> peekConfirmOpen = true
+                }
+            }
+            val openInspectorAt: (TheaterInspectorTab) -> Unit = { tab ->
+                activeInspectorTab = tab
+                inspectorOpen = true
+                if (!wideInspectorMode && onToggleListPane != null && listPaneExpanded == true) {
+                    onToggleListPane()
+                }
+            }
+
+            val composerSurface = LocalInfinityMotionStyles.current.surface
+            val stageBackdrop = rememberBackdropSource(
+                enabled = composerSurface == ComposerSurfaceStyle.FROSTED,
+            )
+            val itemsList = snapshot?.timeline.orEmpty()
+            val lastVisibleIdx = remember(itemsList) {
+                itemsList.indexOfLast { it is StoryTimelineItem.Visible }
+            }
+
+            // 三形态共用的 HorizontalPager 检视器正文（与 ChatScreen renderInspectorBody 同构）
+            val renderInspectorPager: @Composable (Boolean) -> Unit = { animateSwitch ->
+                val tabs = TheaterInspectorTab.entries
+                val pagerState = rememberPanelTabPagerState(
+                    tabs = tabs,
+                    selected = activeInspectorTab,
+                    onSelect = { tab ->
+                        if (tab != activeInspectorTab) activeInspectorTab = tab
+                    },
+                    key = sessionId,
+                    animateSelection = animateSwitch,
+                )
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 0,
+                    userScrollEnabled = !inspectorSubpageOpen,
+                    key = { tabs[it].name },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
+                ) { pageIndex ->
+                    if (snapshot != null) {
+                        TheaterInspectorTabContent(
+                            snapshot = snapshot,
+                            tab = tabs[pageIndex],
+                            isDirectorView = state.isDirectorView,
+                            libraryCharacters = state.libraryCharacters,
+                            libraryPersonas = state.libraryPersonas,
+                            libraryLorebooks = state.libraryLorebooks,
+                            theaterDefaultModels = state.theaterDefaultModels,
+                            dailyAgents = state.dailyAgents,
+                            backgroundStatus = state.backgroundStatus,
+                            isSpoilerLocked = state.isSpoilerLocked,
+                            docked = wideInspectorMode,
+                            onSelectTab = { activeInspectorTab = it },
+                            onSubpageOpenChanged = { inspectorSubpageOpen = it },
+                            onTogglePresence = onTogglePresence,
+                            onUpdateParticipantInRoom = onUpdateParticipantInRoom,
+                            onRemoveParticipant = onRemoveParticipant,
+                            onAddCharacter = onAddCharacter,
+                            onAddGuestAgent = onAddGuestAgent,
+                            onAddManualStateField = onAddManualStateField,
+                            onUpdateRoomModel = onUpdateRoomModel,
+                            onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                            onBindLorebook = onBindLorebook,
+                            onUnbindLorebook = onUnbindLorebook,
+                            onRefreshLorebook = onRefreshLorebook,
+                            onSwitchPlayerPersona = onSwitchPlayerPersona,
+                            onUpdatePlayerPersona = onUpdatePlayerPersona,
+                            onUpdateRoomSettings = onUpdateRoomSettings,
+                            onUpdateRoomConfig = onUpdateRoomConfig,
+                            onUpdateRoomScenario = onUpdateRoomScenario,
+                            onRetryBackgroundTasks = onRetryBackgroundTasks,
+                            onUpdateExternalKnowledge = onUpdateExternalKnowledge,
+                            onLoadExternalSources = onLoadExternalSources,
+                            onLoadCollectionChapters = onLoadCollectionChapters,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            if (touchLocked) {
+                TheaterStageTouchLockOverlay(
+                    isGenerating = isActive,
+                    stepLabel = runDockTitle,
+                    startedAtMs = activeRunStartedAt,
+                    unlock = touchLockUnlock,
+                    onUnlock = { touchLocked = false },
+                )
+            }
+
+            Scaffold(
+                containerColor = scheme.background,
+                topBar = {
+                    if (!(ambientActive && clearViewMode)) {
+                        TheaterStageTopBar(
+                            backdrop = stageBackdrop,
+                            title = snapshot?.session?.title ?: stringResource(R.string.theater_title),
+                            snapshot = snapshot,
+                            isDirectorView = state.isDirectorView,
+                            isSpoilerLocked = state.isSpoilerLocked,
+                            showDivider = showTopBarDivider && !ambientActive,
+                            showBackButton = showBackButton,
+                            listPaneExpanded = listPaneExpanded,
+                            onToggleListPane = onToggleListPane,
+                            onNavigateBack = onNavigateBack,
+                            wideInspectorMode = wideInspectorMode,
+                            isGenerating = isActive,
+                            backgroundSignal = backgroundSignal,
+                            showClearViewButton = wideAmbientLayout && ambientActive,
+                            onToggleClearView = { clearViewMode = !clearViewMode },
+                            onTogglePerspective = handleTogglePerspective,
+                            onLockTouch = { touchLocked = true },
+                            onOpenPortraitInspector = { openInspectorAt(activeInspectorTab) },
+                            onOpenRoomSettings = { openInspectorAt(TheaterInspectorTab.SETTINGS) },
+                            onRequestUnlock = { unlockConfirmOpen = true },
+                            onRequestDeleteRoom = { deleteRoomConfirmOpen = true },
+                        )
+                    }
+                },
+            ) { scaffoldPadding ->
+                val topBarInset = scaffoldPadding.calculateTopPadding()
+                val layoutDirection = LocalLayoutDirection.current
+                val stageContentModifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = scaffoldPadding.calculateStartPadding(layoutDirection),
+                        end = scaffoldPadding.calculateEndPadding(layoutDirection),
+                        bottom = scaffoldPadding.calculateBottomPadding(),
+                    )
+                    .padding(end = stageEndReserved)
+                    .imePadding()
+                val frostedReadable = ambientActive && wideAmbientLayout
+                val focusManager = LocalFocusManager.current
+                val showWallpaper = wallpaperConfig.isActive && !ambientActive
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Layer 1（背景录制源）：聊天壁纸 / 融景立绘 + 全高消息列表整体录制，顶栏、浮岛与毛玻璃检视器实时折射
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .composerBackdropSource(stageBackdrop),
+                    ) {
+                        if (showWallpaper) {
+                            ChatWallpaperLayer(
+                                config = wallpaperConfig,
+                                dark = wallpaperDark,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (ambientActive) {
+                            TheaterAmbientPortraitBackdrop(
+                                actorName = ambientActor.displayName,
+                                actorAvatarPath = ambientActor.avatarPath,
+                                actorSeed = ambientActor.id,
+                                actorColor = ambientActor.profile().avatarColor,
+                                isGm = ambientActor.kind == "GM",
+                                asset = ambientAsset,
+                                moodKey = ambientMood,
+                                presentPortraitCount = presentPortraitActors.size,
+                                selectedPortraitIndex = ambientIndex,
+                                wideLayout = wideAmbientLayout,
+                                clearViewMode = clearViewMode,
+                                palette = palette,
+                                onCycleActor = {
+                                    if (presentPortraitActors.size > 1) {
+                                        val next = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size]
+                                        manualFocusActorId = next.id
+                                    }
+                                },
+                                onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
+                                onToggleClearView = { clearViewMode = !clearViewMode },
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
+
+                        // 关键体验升级：融景竖屏模式不再用 Modifier.padding(top = 426.dp) 裁切列表，
+                        // 改为 contentPadding(top) 保持全高列表，使故事正文可平滑滑入毛玻璃顶栏后方！
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !(ambientActive && clearViewMode),
+                            enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                            modifier = stageContentModifier,
+                        ) {
+                            val listAlignmentModifier = if (ambientActive && wideAmbientLayout) {
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .fillMaxWidth(0.57f)
+                                    .fillMaxHeight()
+                            } else {
+                                Modifier
+                                    .align(Alignment.Center)
+                                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                            }
+                            val listTopPadding = if (ambientActive && !wideAmbientLayout) {
+                                360.dp
+                            } else {
+                                topBarInset + 8.dp
+                            }
+                            val horizontalStart = if (useCenteredInlineWidth) 22.dp else InfinitySpacing.ChatHorizontal
+                            val horizontalEnd = horizontalStart + stageStripInset
+
+                            LazyColumn(
+                                state = listState,
+                                modifier = listAlignmentModifier
+                                    .nestedScroll(userScrollConnection)
+                                    .graphicsLayer {
+                                        alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
+                                    }
+                                    .pointerInput(focusManager) {
+                                        detectTapGestures(onLongPress = {}, onTap = { focusManager.clearFocus() })
+                                    },
+                                contentPadding = PaddingValues(
+                                    start = horizontalStart,
+                                    top = listTopPadding,
+                                    end = horizontalEnd,
+                                    bottom = composerInsets.contentBottom + generatingExtraBottom,
+                                ),
+                            ) {
+                                if (showHistoryHeader) {
+                                    item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
+                                        HistoryWindowHeader(
+                                            segments = if (state.historyWindow.loadingOlder) {
+                                                listOf(stringResource(R.string.history_window_loading_older))
+                                            } else {
+                                                listOf(
+                                                    stringResource(R.string.history_window_load_older_theater),
+                                                    stringResource(R.string.history_window_remaining_count, state.historyWindow.remainingCount),
+                                                )
+                                            },
+                                            loading = state.historyWindow.loadingOlder,
+                                            onLoadOlder = onLoadOlderHistory,
+                                        )
+                                    }
+                                }
+
+                                if (!state.loading && itemsList.isEmpty() && !isActive) {
+                                    item(key = "empty-stage", contentType = "empty_stage") {
+                                        TheaterStageEmptyPlaceholder(
+                                            roomTitle = snapshot?.session?.title ?: stringResource(R.string.theater_title),
+                                        )
+                                    }
+                                }
+
+                                itemsIndexed(
+                                    items = itemsList,
+                                    key = { _, item ->
+                                        when (item) {
+                                            is StoryTimelineItem.Visible -> item.messageId
+                                            is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+                                        }
+                                    },
+                                    contentType = { _, item ->
+                                        when (item) {
+                                            is StoryTimelineItem.HiddenPrivateEvent -> "hidden_private"
+                                            is StoryTimelineItem.Visible -> item.authorKind
+                                        }
+                                    },
+                                ) { idx, item ->
+                                    val currentKind = if ((item as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
+                                        ChatItemKind.USER
+                                    } else {
+                                        ChatItemKind.ASSISTANT
+                                    }
+                                    val prevKind = itemsList.getOrNull(idx - 1)?.let { prev ->
+                                        if ((prev as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
+                                            ChatItemKind.USER
+                                        } else {
+                                            ChatItemKind.ASSISTANT
+                                        }
+                                    }
+                                    val spacingBefore = when {
+                                        idx == 0 -> 10.dp
+                                        prevKind == ChatItemKind.ASSISTANT && currentKind == ChatItemKind.ASSISTANT -> 18.dp
+                                        else -> chatItemSpacing(prevKind, currentKind).beforeDp.dp
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .animateItem(fadeInSpec = TheaterItemFadeIn, placementSpec = null, fadeOutSpec = null)
+                                            .padding(top = spacingBefore),
+                                    ) {
+                                        when (item) {
+                                            is StoryTimelineItem.HiddenPrivateEvent -> TheaterStageHiddenPrivateRow(item = item)
+                                            is StoryTimelineItem.Visible -> {
+                                                val seat = item.participantId?.let(participantsById::get)
+                                                val resolvedPortrait = seat?.takeIf { it.kind != "GM" }?.resolvePortrait(item.expressionMood)
+                                                TheaterStageVisibleRow(
+                                                    item = item,
+                                                    fontSize = sessionFontSize,
+                                                    isDirectorView = state.isDirectorView,
+                                                    readAloudPhase = readAloudState.phaseFor(item.messageId),
+                                                    busy = isActive,
+                                                    portraitMode = effectivePortraitMode,
+                                                    portraitAsset = resolvedPortrait,
+                                                    compactScreen = compactScreen,
+                                                    allowInlineAnimatedGif = idx == lastVisibleIdx,
+                                                    frostedReadable = frostedReadable,
+                                                    onOpenPortrait = if (seat != null && resolvedPortrait != null) {
+                                                        { lightboxTarget = seat to item.expressionMood }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onCopy = { onCopyMessage(item.content) },
+                                                    onSelectText = { selectTextTarget = item },
+                                                    onReadAloud = { onReadAloud(item) },
+                                                    onReroll = { onReroll(item.messageId) },
+                                                    onRegeneratePlayer = { onRegenerateFromPlayer(item.messageId) },
+                                                    onEditPlayerSubmit = { newContent ->
+                                                        autoFollowEnabled = true
+                                                        onEditAndRegeneratePlayer(item.messageId, newContent)
+                                                    },
+                                                    onEditInlineSubmit = { newContent ->
+                                                        onEditMessage(item.messageId, newContent)
+                                                    },
+                                                    onRequestDelete = { deleteMessageTarget = item },
+                                                    onSettleWorldEffects = {
+                                                        autoFollowEnabled = true
+                                                        onSettleWorldEffects(item.messageId)
+                                                    },
+                                                    onSwitchBranch = onSwitchBranch,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (isActive) {
+                                    item(key = "live-streaming", contentType = "live_streaming") {
+                                        Column(
+                                            modifier = Modifier
+                                                .animateItem(fadeInSpec = TheaterItemFadeIn, placementSpec = null, fadeOutSpec = null)
+                                                .padding(top = 20.dp),
+                                        ) {
+                                            TheaterStageStreamingRow(
+                                                liveState = state.liveState,
+                                                participants = snapshot?.participants.orEmpty(),
+                                                fontSize = sessionFontSize,
+                                                runStartedAtMs = activeRunStartedAt,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                item(key = "theater_bottom_spacer", contentType = "bottom_spacer") {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Layer 2（背景录制源之外，杜绝自录制递归）：骨架屏 + 悬浮输入岛 + 桌宠 + 一键回底 FAB
+                    if (!(ambientActive && clearViewMode)) {
+                        Box(modifier = stageContentModifier) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = state.loading && itemsList.isEmpty(),
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .fillMaxHeight()
+                                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                                    .fillMaxWidth()
+                                    .padding(top = topBarInset, bottom = 160.dp),
+                            ) {
+                                ChatSkeleton(modifier = Modifier.fillMaxSize())
+                            }
+
+                            val overlayColumnModifier = if (ambientActive && wideAmbientLayout) {
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth(0.57f)
+                            } else {
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                                    .fillMaxWidth()
+                            }
+
+                            CompositionLocalProvider(LocalComposerBackdrop provides stageBackdrop) {
+                                Box(
+                                    modifier = overlayColumnModifier
+                                        .onSizeChanged {
+                                            measuredComposerHeightPx = it.height
+                                            measuredForRunDock = isActive
+                                        }
+                                        .padding(horizontal = ComposerIslandHorizontalPadding)
+                                        .padding(bottom = 8.dp)
+                                        .onGloballyPositioned { petIslandBounds = it.boundsInRoot() },
+                                ) {
+                                    TheaterStageComposerDock(
+                                        sessionKey = sessionId,
+                                        presentActors = presentActors,
+                                        hasPresentHost = hasPresentHost,
+                                        quickChoices = snapshot?.quickChoices.orEmpty(),
+                                        quickChoicesVisible = snapshot?.roomConfig?.quickChoicesEnabled == true,
+                                        composerMode = state.composerMode,
+                                        draftText = state.draftText,
+                                        privateTargetIds = state.privateTargetIds,
+                                        cueParticipantId = state.cueParticipantId,
+                                        settleWorldEffects = state.settleWorldEffects,
+                                        isGenerating = isActive,
+                                        runDockTitle = runDockTitle,
+                                        runStartedAtMs = activeRunStartedAt,
+                                        isDirectorView = state.isDirectorView,
+                                        isSpoilerLocked = state.isSpoilerLocked,
+                                        effectivePortraitMode = effectivePortraitMode,
+                                        roomPortraitModeOverride = roomPortraitModeOverride,
+                                        defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
+                                        onDraftChange = onDraftChange,
+                                        onModeChange = onModeChange,
+                                        onTogglePrivateTarget = onTogglePrivateTarget,
+                                        onToggleSettleWorldEffects = onToggleSettleWorldEffects,
+                                        onCueActor = onCueActor,
+                                        onOpenCastInspector = { openInspectorAt(TheaterInspectorTab.CAST) },
+                                        onOpenRunInspector = { openInspectorAt(TheaterInspectorTab.STATE) },
+                                        onTogglePerspective = handleTogglePerspective,
+                                        onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                                        onSelectQuickChoice = {
+                                            autoFollowEnabled = true
+                                            onSelectQuickChoice(it)
+                                        },
+                                        onSend = {
+                                            autoFollowEnabled = true
+                                            onSend()
+                                        },
+                                        onCancelRun = onCancelRun,
+                                    )
+                                }
+                            }
+
+                            if (!ambientActive) {
+                                PetOverlay(
+                                    islandBounds = petIslandBounds,
+                                    phase = state.liveState.phase.toPetGenerationPhase(),
+                                    awaitingApproval = false,
+                                    awaitingAnswer = false,
+                                    contentLength = state.liveState.streamingText.length,
+                                    reasoningLength = 0,
+                                    modelId = snapshot?.session?.modelId,
+                                    toolName = null,
+                                    sessionId = sessionId,
+                                    emptySession = snapshot != null && !state.loading && itemsList.isEmpty(),
+                                    lineData = petLineData(
+                                        sessionTitle = snapshot?.session?.title,
+                                        modelName = null,
+                                        outputChars = state.liveState.streamingText.length,
+                                        startedAt = activeRunStartedAt,
+                                        question = null,
+                                    ),
+                                )
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = isUserScrolledAway && (!isActive || !autoFollowEnabled),
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .then(
+                                        if (ambientActive && wideAmbientLayout) {
+                                            Modifier
+                                                .align(Alignment.BottomStart)
+                                                .fillMaxWidth(0.57f)
+                                        } else {
+                                            Modifier.align(Alignment.BottomCenter)
+                                        },
+                                    )
+                                    .padding(bottom = composerInsets.fabBottom),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    InfinityFloatingActionButton(
+                                        icon = Icons.Rounded.ArrowDownward,
+                                        contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
+                                        onClick = {
+                                            autoFollowEnabled = true
+                                            uiScope.launch { snapTailToBottom(tailItemIndex) }
+                                        },
+                                        primary = false,
+                                        compact = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Layer 3（宽屏三形态检视器）：1:1 复刻 ChatScreen 的悬浮分栏/覆盖卡 + 收起态可拖拽边缘条
+                    if (wideInspectorMode && snapshot != null && !(ambientActive && clearViewMode)) {
+                        val composerReserve = with(density) { composerHeightPx.toDp() }
+                        val animatedInspectorWidth by animateDpAsState(
+                            targetValue = inspectorWidth,
+                            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                            label = "theater_inspector_width",
+                        )
+                        val latestInspectorWidth by rememberUpdatedState(inspectorWidth)
+                        val inspectorWidthSettled by remember {
+                            derivedStateOf { animatedInspectorWidth == latestInspectorWidth }
+                        }
+                        ReportInfinityNoticeHorizontalClearance(
+                            endOffset = animatedInspectorWidth + InfinityInspectorGutter + 12.dp,
+                            enabled = inspectorOpen,
+                        )
+
+                        val scrimDark = MaterialTheme.infinityDomainColors.isDark
+                        val scrimInteraction = remember { MutableInteractionSource() }
+                        val scrimLabel = stringResource(
+                            if (canRestoreToDocked) R.string.chat_inspector_restore_width else R.string.chat_inspector_collapse,
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = wideInspectorOverlayOpen,
+                            enter = fadeIn(tween(InfinityMotion.DurationShort)),
+                            exit = fadeOut(tween(InfinityMotion.DurationShort)),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topBarInset),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(scheme.scrim.copy(alpha = if (scrimDark) 0.46f else 0.18f))
+                                    .clickable(
+                                        interactionSource = scrimInteraction,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClickLabel = scrimLabel,
+                                        onClick = dismissWideOverlay,
+                                    ),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topBarInset, bottom = scaffoldPadding.calculateBottomPadding())
+                                .imePadding(),
+                        ) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = inspectorOpen,
+                                enter = slideInHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it / 3 } +
+                                    fadeIn(tween(InfinityMotion.DurationShort)),
+                                exit = slideOutHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it / 3 } +
+                                    fadeOut(tween(InfinityMotion.DurationShort)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = InfinityInspectorGutter, bottom = 8.dp)
+                                    .width(animatedInspectorWidth)
+                                    .fillMaxHeight(),
+                            ) {
+                                BackHandler(enabled = inspectorOpen && !inspectorSubpageOpen) {
+                                    inspectorOpen = false
+                                }
+                                TheaterStageInspectorCard(
+                                    activeTab = activeInspectorTab,
+                                    onSelectTab = { activeInspectorTab = it },
+                                    widened = inspectorWidened,
+                                    onToggleWiden = { inspectorWidened = !inspectorWidened },
+                                    onCollapse = { inspectorOpen = false },
+                                    backgroundSignal = backgroundSignal,
+                                    floating = inspectorFloats,
+                                    frosted = inspectorFloats || showWallpaper || ambientActive,
+                                    backdrop = stageBackdrop,
+                                    onLockTouch = if (isActive) ({ touchLocked = true }) else null,
+                                ) {
+                                    val settled = inspectorWidthSettled &&
+                                        !transition.isRunning &&
+                                        transition.currentState == EnterExitState.Visible &&
+                                        transition.targetState == EnterExitState.Visible
+                                    renderInspectorPager(settled)
+                                }
+                            }
+
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = 8.dp, end = InfinityInspectorGutter, bottom = composerReserve + 8.dp),
+                            ) {
+                                var stripHeight by remember { mutableIntStateOf(0) }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !inspectorOpen,
+                                    enter = fadeIn(tween(InfinityMotion.DurationShort, delayMillis = 90)) +
+                                        slideInHorizontally(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) { it },
+                                    exit = fadeOut(tween(InfinityMotion.DurationShort)) +
+                                        slideOutHorizontally(tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate)) { it },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .inspectorStripDrag((constraints.maxHeight - stripHeight).coerceAtLeast(0).toFloat())
+                                        .onSizeChanged { stripHeight = it.height },
+                                ) {
+                                    TheaterStageInspectorStrip(
+                                        onOpenTab = { tab ->
+                                            activeInspectorTab = tab
+                                            inspectorOpen = true
+                                        },
+                                        onExpand = { inspectorOpen = true },
+                                        backgroundSignal = backgroundSignal,
+                                        backdrop = stageBackdrop,
+                                        onLockTouch = if (isActive) ({ touchLocked = true }) else null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 清屏赏绘覆盖层
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = ambientActive && clearViewMode,
+                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(role = Role.Button) { clearViewMode = false },
+                        ) {
+                            InfinityButton(
+                                text = stringResource(R.string.theater_portrait_exit_clear_view),
+                                onClick = { clearViewMode = false },
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.VisibilityOff,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Layer 4（竖屏 93% 熏黑毛玻璃上滑抽屉）：叠在 Scaffold（含 TopBar）之上，1:1 复刻 ChatPortraitObsidianDrawer
+            if (!wideInspectorMode && snapshot != null) {
+                val scrimDark = MaterialTheme.infinityDomainColors.isDark
+                val scrimInteraction = remember { MutableInteractionSource() }
+                val collapseLabel = stringResource(R.string.chat_inspector_collapse)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = portraitDrawerOpen,
+                    enter = fadeIn(tween(InfinityMotion.DurationShort)),
+                    exit = fadeOut(tween(InfinityMotion.DurationShort)),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(scheme.scrim.copy(alpha = if (scrimDark) 0.56f else 0.22f))
+                            .clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = collapseLabel,
+                                onClick = { inspectorOpen = false },
+                            ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .imePadding(),
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = portraitDrawerOpen,
+                        enter = slideInVertically(
+                            tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                        ) { it / 2 } + fadeIn(tween(InfinityMotion.DurationShort)),
+                        exit = slideOutVertically(
+                            tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate),
+                        ) { it / 2 } + fadeOut(tween(InfinityMotion.DurationShort)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.93f),
+                    ) {
+                        TheaterStagePortraitDrawer(
+                            activeTab = activeInspectorTab,
+                            onSelectTab = { activeInspectorTab = it },
+                            onClose = { inspectorOpen = false },
+                            backgroundSignal = backgroundSignal,
+                            showBottomBar = !inspectorSubpageOpen,
+                            backdrop = stageBackdrop,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            renderInspectorPager(true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 高清立绘查看器
+    lightboxTarget?.let { (seat, moodKey) ->
+        TheaterPortraitLightbox(
+            actorName = seat.displayName,
+            subtitle = snapshot?.session?.title,
+            avatarPath = seat.avatarPath,
+            actorSeed = seat.id,
+            actorColor = seat.profile().avatarColor,
+            isGm = seat.kind == "GM",
+            manifest = seat.effectivePortraitManifest(),
+            roomOverride = seat.roomPortraitOverride(),
+            roomOverrideLabel = seat.roomPortraitOverrideLabel(),
+            initialMood = moodKey ?: actorMoods[seat.id],
+            onDismiss = { lightboxTarget = null },
+        )
+    }
+
+    if (peekConfirmOpen) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_peek_dialog_title),
+            message = stringResource(R.string.theater_peek_dialog_message),
+            confirmText = stringResource(R.string.theater_peek_dialog_confirm),
+            onConfirm = {
+                peekConfirmOpen = false
+                onSwitchPerspective(StoryPerspective.DIRECTOR)
+            },
+            onCancel = { peekConfirmOpen = false },
+        )
+    }
+
+    if (unlockConfirmOpen) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_unlock_dialog_title),
+            message = stringResource(R.string.theater_unlock_dialog_message),
+            confirmText = stringResource(R.string.theater_unlock_dialog_confirm),
+            onConfirm = {
+                unlockConfirmOpen = false
+                onConcludeAndUnlock()
+            },
+            onCancel = { unlockConfirmOpen = false },
+            isDestructive = true,
+        )
+    }
+
+    if (deleteRoomConfirmOpen) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_delete_room_title),
+            message = stringResource(R.string.theater_delete_room_message),
+            confirmText = stringResource(R.string.theater_action_delete),
+            onConfirm = {
+                deleteRoomConfirmOpen = false
+                onDeleteRoom()
+            },
+            onCancel = { deleteRoomConfirmOpen = false },
+            isDestructive = true,
+        )
+    }
+
+    deleteMessageTarget?.let { target ->
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_msg_delete_title),
+            message = stringResource(R.string.theater_msg_delete_message),
+            confirmText = stringResource(R.string.theater_action_delete),
+            onConfirm = {
+                deleteMessageTarget = null
+                onDeleteMessage(target.messageId)
+            },
+            onCancel = { deleteMessageTarget = null },
+            isDestructive = true,
+        )
+    }
+
+    selectTextTarget?.let { target ->
+        MessageTextSelectionSheet(
+            show = true,
+            text = target.content,
+            sourceMessageId = target.messageId,
+            fontSize = sessionFontSize,
+            onDismiss = { selectTextTarget = null },
+        )
+    }
+}
