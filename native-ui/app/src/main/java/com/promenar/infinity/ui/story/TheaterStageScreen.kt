@@ -91,7 +91,6 @@ import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.story.access.key
-import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
@@ -107,6 +106,7 @@ import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
@@ -144,6 +144,7 @@ import com.promenar.infinity.ui.common.InfinityInspectorPlacement
 import com.promenar.infinity.ui.common.InfinityInspectorWidth
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityInspectorLayout
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
@@ -264,6 +265,14 @@ internal fun TheaterRoomRoute(
             onTogglePrivateTarget = vm::togglePrivateTarget,
             onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
             onCueActor = { vm.onCueActorClicked(it, showError) },
+            onTriggerNarratorAdvance = { vm.triggerNarratorAdvance(showError) },
+            onCompactContextNow = {
+                vm.compactContextNow(
+                    onResult = showSuccess,
+                    onError = showError,
+                )
+            },
+            onRenameRoom = { newTitle -> vm.renameRoom(newTitle, showError) },
             onSend = { vm.send(showError) },
             onCancelRun = vm::cancelRun,
             onCopyMessage = { text ->
@@ -374,8 +383,21 @@ internal fun TheaterRoomRoute(
             },
             onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
             onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
-            onUpdateRoomConfig = { preset, rag, graph, choices, presenceIso ->
-                vm.updateRoomConfig(preset, rag, graph, choices, presenceIso, showError)
+            onUpdateRoomConfig = { patch ->
+                vm.updateRoomConfig(
+                    ragEnabled = patch.ragEnabled,
+                    graphEnabled = patch.graphEnabled,
+                    quickChoicesEnabled = patch.quickChoicesEnabled,
+                    presenceIsolationEnabled = patch.presenceIsolationEnabled,
+                    ragTopK = patch.ragTopK,
+                    autoCompactionThreshold = patch.autoCompactionThreshold,
+                    keepRecentMessages = patch.keepRecentMessages,
+                    characterWordTarget = patch.characterWordTarget,
+                    narratorWordTarget = patch.narratorWordTarget,
+                    narratorModelId = patch.narratorModelId,
+                    clearNarratorModel = patch.clearNarratorModel,
+                    onError = showError,
+                )
             },
             onUpdateRoomScenario = { scenario ->
                 vm.updateRoomScenario(
@@ -422,6 +444,9 @@ private fun TheaterStageScreen(
     onTogglePrivateTarget: (String) -> Unit,
     onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
+    onTriggerNarratorAdvance: () -> Unit,
+    onCompactContextNow: () -> Unit,
+    onRenameRoom: (String) -> Unit,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
     onCopyMessage: (String) -> Unit,
@@ -450,7 +475,7 @@ private fun TheaterStageScreen(
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onSelectQuickChoice: (String) -> Unit,
-    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit,
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
     onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
@@ -503,6 +528,8 @@ private fun TheaterStageScreen(
     var lightboxTarget by remember { mutableStateOf<Pair<SessionParticipantEntity, String?>?>(null) }
     var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
+    var renameDialogOpen by remember { mutableStateOf(false) }
+    var renameDraft by remember(sessionId) { mutableStateOf("") }
     var deleteRoomConfirmOpen by remember { mutableStateOf(false) }
     var deleteMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
@@ -511,6 +538,8 @@ private fun TheaterStageScreen(
     // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
     var inspectorOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
     var activeInspectorTab by rememberSaveable(sessionId) { mutableStateOf(TheaterInspectorTab.STATE) }
+    var settingsSectionTarget by remember(sessionId) { mutableStateOf(TheaterSettingsSectionTarget.NONE) }
+    var settingsSectionNonce by remember(sessionId) { mutableIntStateOf(0) }
     var inspectorWidened by rememberSaveable { mutableStateOf(false) }
     var inspectorSubpageOpen by remember(sessionId) { mutableStateOf(false) }
 
@@ -772,13 +801,19 @@ private fun TheaterStageScreen(
             !state.liveState.activeSpeakerName.isNullOrBlank() -> state.liveState.activeSpeakerName
             else -> seat?.displayName
         }
-        when {
-            !speakerName.isNullOrBlank() && state.liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
-                stringResource(R.string.theater_status_tools, speakerName)
-            !speakerName.isNullOrBlank() ->
-                stringResource(R.string.theater_status_streaming, speakerName)
-            else ->
-                stringResource(R.string.theater_status_planning)
+        when (state.liveState.stage) {
+            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_status_compacting)
+            StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_status_host_planning)
+            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_status_host_settlement)
+            StoryLiveStage.NARRATOR -> stringResource(R.string.theater_status_narrator)
+            else -> when {
+                !speakerName.isNullOrBlank() && state.liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
+                    stringResource(R.string.theater_status_tools, speakerName)
+                !speakerName.isNullOrBlank() ->
+                    stringResource(R.string.theater_status_streaming, speakerName)
+                else ->
+                    stringResource(R.string.theater_status_planning)
+            }
         }
     }
     val backgroundSignal = remember(snapshot?.roomConfig, state.backgroundStatus) {
@@ -845,6 +880,11 @@ private fun TheaterStageScreen(
                     onToggleListPane()
                 }
             }
+            val openSettingsSection: (TheaterSettingsSectionTarget) -> Unit = { target ->
+                settingsSectionTarget = target
+                settingsSectionNonce += 1
+                openInspectorAt(TheaterInspectorTab.SETTINGS)
+            }
 
             val composerSurface = LocalInfinityMotionStyles.current.surface
             val stageBackdrop = rememberBackdropSource(
@@ -889,8 +929,12 @@ private fun TheaterStageScreen(
                             backgroundStatus = state.backgroundStatus,
                             isSpoilerLocked = state.isSpoilerLocked,
                             docked = wideInspectorMode,
+                            settingsSectionTarget = settingsSectionTarget,
+                            settingsSectionNonce = settingsSectionNonce,
                             onSelectTab = { activeInspectorTab = it },
                             onSubpageOpenChanged = { inspectorSubpageOpen = it },
+                            onTogglePerspective = handleTogglePerspective,
+                            onRequestUnlock = { unlockConfirmOpen = true },
                             onTogglePresence = onTogglePresence,
                             onUpdateParticipantInRoom = onUpdateParticipantInRoom,
                             onRemoveParticipant = onRemoveParticipant,
@@ -946,11 +990,21 @@ private fun TheaterStageScreen(
                             isGenerating = isActive,
                             backgroundSignal = backgroundSignal,
                             showClearViewButton = wideAmbientLayout && ambientActive,
+                            hasPresentHost = hasPresentHost,
                             onToggleClearView = { clearViewMode = !clearViewMode },
+                            onRenameRoom = {
+                                renameDraft = snapshot?.session?.title.orEmpty()
+                                renameDialogOpen = true
+                            },
+                            onSelectScheduling = { sched ->
+                                onUpdateRoomSettings(sched, null, null, null)
+                            },
+                            onOpenLorebooksSettings = { openSettingsSection(TheaterSettingsSectionTarget.LOREBOOKS) },
+                            onOpenExternalKnowledgeSettings = { openSettingsSection(TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE) },
                             onTogglePerspective = handleTogglePerspective,
                             onLockTouch = { touchLocked = true },
                             onOpenPortraitInspector = { openInspectorAt(activeInspectorTab) },
-                            onOpenRoomSettings = { openInspectorAt(TheaterInspectorTab.SETTINGS) },
+                            onOpenRoomSettings = { openSettingsSection(TheaterSettingsSectionTarget.NONE) },
                             onRequestUnlock = { unlockConfirmOpen = true },
                             onRequestDeleteRoom = { deleteRoomConfirmOpen = true },
                         )
@@ -1239,10 +1293,10 @@ private fun TheaterStageScreen(
                                         cueParticipantId = state.cueParticipantId,
                                         settleWorldEffects = state.settleWorldEffects,
                                         isGenerating = isActive,
+                                        isCompressing = state.isCompressing,
+                                        contextUsage = snapshot?.contextUsage,
                                         runDockTitle = runDockTitle,
                                         runStartedAtMs = activeRunStartedAt,
-                                        isDirectorView = state.isDirectorView,
-                                        isSpoilerLocked = state.isSpoilerLocked,
                                         effectivePortraitMode = effectivePortraitMode,
                                         roomPortraitModeOverride = roomPortraitModeOverride,
                                         defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
@@ -1251,9 +1305,13 @@ private fun TheaterStageScreen(
                                         onTogglePrivateTarget = onTogglePrivateTarget,
                                         onToggleSettleWorldEffects = onToggleSettleWorldEffects,
                                         onCueActor = onCueActor,
+                                        onTriggerNarratorAdvance = {
+                                            autoFollowEnabled = true
+                                            onTriggerNarratorAdvance()
+                                        },
+                                        onCompactContextNow = onCompactContextNow,
                                         onOpenCastInspector = { openInspectorAt(TheaterInspectorTab.CAST) },
                                         onOpenRunInspector = { openInspectorAt(TheaterInspectorTab.STATE) },
-                                        onTogglePerspective = handleTogglePerspective,
                                         onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                                         onSelectQuickChoice = {
                                             autoFollowEnabled = true
@@ -1568,6 +1626,34 @@ private fun TheaterStageScreen(
             },
             onCancel = { unlockConfirmOpen = false },
             isDestructive = true,
+        )
+    }
+
+    if (renameDialogOpen) {
+        val trimmedTitle = renameDraft.trim()
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_rename_room_title),
+            message = "",
+            confirmText = stringResource(R.string.theater_rename_room_confirm),
+            confirmEnabled = trimmedTitle.isNotEmpty(),
+            onConfirm = {
+                renameDialogOpen = false
+                if (trimmedTitle.isNotEmpty()) {
+                    onRenameRoom(trimmedTitle)
+                }
+            },
+            onCancel = { renameDialogOpen = false },
+            content = {
+                InfinityTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    label = { androidx.compose.material3.Text(stringResource(R.string.theater_rename_room_label)) },
+                    placeholder = { androidx.compose.material3.Text(stringResource(R.string.theater_rename_room_hint)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
         )
     }
 

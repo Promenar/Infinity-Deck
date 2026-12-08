@@ -3033,7 +3033,17 @@ private val ContextLeafLabels = mapOf(
     "web_search" to R.string.chat_context_leaf_web_search,
     "task_plan" to R.string.chat_context_leaf_task_plan,
     "status_board" to R.string.chat_context_leaf_status_board,
+    "state_board" to R.string.chat_context_leaf_status_board,
     "skill_body" to R.string.chat_context_leaf_skill_body,
+    "stage_instructions" to R.string.chat_context_leaf_stage_instructions,
+    "character_scenario" to R.string.chat_context_leaf_character_scenario,
+    "lorebook" to R.string.chat_context_leaf_lorebook,
+    "story_tools" to R.string.chat_context_leaf_story_tools,
+    "uncompressed_dialogue" to R.string.chat_context_leaf_uncompressed_dialogue,
+    "rag_history" to R.string.chat_context_leaf_rag_history,
+    "rag_lore" to R.string.chat_context_leaf_rag_lore,
+    "external_knowledge" to R.string.chat_context_leaf_external_knowledge,
+    "story_graph" to R.string.chat_context_leaf_story_graph,
 )
 
 /** 环形总览：底环、用量弧与一道自动压缩阈值刻度，中间写百分比。 */

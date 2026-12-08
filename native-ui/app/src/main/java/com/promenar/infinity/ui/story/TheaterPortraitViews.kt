@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1246,13 +1247,13 @@ internal fun TheaterCardBackdropLayer(
                 ),
             )
         }
-        // 右侧受控宽度的偏上智能取景立绘（视频立绘在列表卡中复用静态封面，保证流畅滚动零多路解码压力）
+        // 右侧受控高度的贴顶偏上取景立绘：封顶 300dp 并底部柔和羽化融入卡片底色，长消息绝不纵向拉伸变形
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .fillMaxWidth(0.62f)
-                .widthIn(max = 280.dp),
+                .align(Alignment.TopEnd)
+                .fillMaxWidth(0.60f)
+                .widthIn(max = 260.dp)
+                .heightIn(max = 300.dp),
         ) {
             TheaterPortraitMediaSurface(
                 asset = asset,
@@ -1262,7 +1263,7 @@ internal fun TheaterCardBackdropLayer(
                 cropAlignment = upperFaceAlignment,
                 modifier = Modifier.fillMaxSize(),
             )
-            // 立绘左缘平滑羽化过渡到卡片基底
+            // 立绘左缘水平羽化 + 底部垂直羽化自然过渡到卡片基底
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
                     brush = Brush.horizontalGradient(
@@ -1270,6 +1271,14 @@ internal fun TheaterCardBackdropLayer(
                         0.32f to scrimBase.copy(alpha = if (palette.isDark) 0.72f else 0.78f),
                         0.68f to scrimBase.copy(alpha = if (palette.isDark) 0.24f else 0.34f),
                         1.0f to Color.Transparent,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.58f to scrimBase.copy(alpha = if (palette.isDark) 0.14f else 0.18f),
+                        0.86f to scrimBase.copy(alpha = if (palette.isDark) 0.78f else 0.84f),
+                        1.0f to scrimBase,
                     ),
                 )
             }

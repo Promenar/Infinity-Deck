@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -54,12 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.isAltPressed
@@ -85,6 +82,7 @@ import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
@@ -379,7 +377,7 @@ internal fun TheaterStageVisibleRow(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box {
                             val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .infinityMenuTouch(menuTouch)
@@ -388,46 +386,51 @@ internal fun TheaterStageVisibleRow(
                                         indication = null,
                                         onClick = {},
                                         onLongClick = { showNarratorMenu = true },
-                                    )
-                                    .drawBehind {
-                                        val barWidth = 2.dp.toPx()
-                                        val insetY = 3.dp.toPx()
-                                        drawRoundRect(
-                                            color = ruleColor,
-                                            topLeft = Offset(0f, insetY),
-                                            size = Size(barWidth, (size.height - insetY * 2f).coerceAtLeast(barWidth)),
-                                            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                                        )
-                                    }
-                                    .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Campaign,
-                                        contentDescription = null,
-                                        tint = scheme.onSurfaceVariant.copy(alpha = 0.80f),
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.theater_composer_mode_narrator),
-                                        style = InfinityTypography.labelMedium,
-                                        color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
-                                        maxLines = 1,
-                                        softWrap = false,
+                                Box(modifier = Modifier.matchParentSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(vertical = 3.dp)
+                                            .width(2.dp)
+                                            .fillMaxHeight()
+                                            .background(ruleColor, CircleShape),
                                     )
                                 }
-                                SelectionContainer(modifier = Modifier.fillMaxWidth()) {
-                                    MarkdownText(
-                                        markdown = item.content,
-                                        fontSize = (fontSize - 1).coerceAtLeast(13),
-                                        overrideColor = scheme.onSurfaceVariant,
-                                        compactSpacing = false,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Campaign,
+                                            contentDescription = null,
+                                            tint = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.theater_composer_mode_narrator),
+                                            style = InfinityTypography.labelMedium,
+                                            color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    SelectionContainer(modifier = Modifier.fillMaxWidth()) {
+                                        MarkdownText(
+                                            markdown = item.content,
+                                            fontSize = (fontSize - 1).coerceAtLeast(13),
+                                            overrideColor = scheme.onSurfaceVariant,
+                                            compactSpacing = false,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
                             }
                             MessageContextMenu(
@@ -437,11 +440,45 @@ internal fun TheaterStageVisibleRow(
                                 onCopy = onCopy,
                                 onSelectText = if (item.content.isNotBlank()) onSelectText else null,
                                 onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                onRegenerate = if (item.canReroll && !busy) onReroll else null,
                                 onDelete = if (item.canDelete && !busy) onRequestDelete else null,
                                 timestamp = timestampText,
                             )
                         }
-                        if (totalBranches > 1) {
+                        if (item.canReroll) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AssistantActionRow(
+                                        modelDisplayName = "",
+                                        timestamp = timestampText,
+                                        isGenerating = false,
+                                        onCopy = onCopy,
+                                        onReadAloud = onReadAloud,
+                                        readAloudPhase = readAloudPhase,
+                                        onRegenerate = if (!busy) onReroll else null,
+                                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                        onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
+                                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                        animateVisibility = false,
+                                    )
+                                }
+                                if (totalBranches > 1) {
+                                    Spacer(Modifier.width(4.dp))
+                                    TheaterInlineBranchStepper(
+                                        branchIds = branchIds,
+                                        currentIndex = item.branchIndex,
+                                        totalBranches = totalBranches,
+                                        busy = busy,
+                                        onSwitchBranch = onSwitchBranch,
+                                    )
+                                }
+                            }
+                        } else if (totalBranches > 1) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
@@ -1113,12 +1150,20 @@ internal fun TheaterStageStreamingRow(
     val scheme = MaterialTheme.colorScheme
     val inInspection = LocalInspectionMode.current
     val hostLabel = stringResource(R.string.theater_host_display_name)
+    val narratorLabel = stringResource(R.string.theater_narrator_display_name)
     val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
-    val isGm = seat?.kind == "GM"
-    val displayName = when {
-        isGm -> hostLabel
-        !liveState.activeSpeakerName.isNullOrBlank() -> liveState.activeSpeakerName
-        else -> seat?.displayName
+    val isGm = seat?.kind == "GM" || liveState.stage == StoryLiveStage.HOST_PLANNING ||
+        liveState.stage == StoryLiveStage.HOST_SETTLEMENT || liveState.stage == StoryLiveStage.PRIVATE_HOST
+    val isNarratorStage = liveState.stage == StoryLiveStage.NARRATOR
+    val displayName = when (liveState.stage) {
+        StoryLiveStage.NARRATOR -> narratorLabel
+        StoryLiveStage.HOST_PLANNING, StoryLiveStage.HOST_SETTLEMENT, StoryLiveStage.PRIVATE_HOST -> hostLabel
+        StoryLiveStage.COMPACTION -> stringResource(R.string.chat_summary_card_title)
+        else -> when {
+            isGm -> hostLabel
+            !liveState.activeSpeakerName.isNullOrBlank() -> liveState.activeSpeakerName
+            else -> seat?.displayName
+        }
     }
     val elapsedSec by produceState(initialValue = 0L, runStartedAtMs, inInspection) {
         if (runStartedAtMs == null || inInspection) {
@@ -1133,12 +1178,16 @@ internal fun TheaterStageStreamingRow(
     val elapsedText = liveClockText(elapsedSec)
     val hasStreamingBody = liveState.streamingText.isNotBlank()
     val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
-    val speakerAccent = if (seat != null) {
-        theaterActorAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
-    } else {
-        scheme.primary
+    val speakerAccent = when {
+        isNarratorStage -> scheme.onSurfaceVariant
+        seat != null -> theaterActorAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
+        else -> scheme.primary
     }
     val statusLabel = when {
+        liveState.stage == StoryLiveStage.COMPACTION -> stringResource(R.string.theater_status_compacting)
+        liveState.stage == StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_status_host_planning)
+        liveState.stage == StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_status_host_settlement)
+        liveState.stage == StoryLiveStage.NARRATOR && !hasStreamingBody -> stringResource(R.string.theater_status_narrator)
         liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
             stringResource(R.string.theater_status_tools_label)
         hasStreamingBody || liveState.phase == StoryOrchestratorPhase.STREAMING ->
@@ -1147,82 +1196,109 @@ internal fun TheaterStageStreamingRow(
             stringResource(R.string.theater_status_planning_label)
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        if (isNarratorStage) {
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(vertical = 3.dp)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(ruleColor, CircleShape),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isNarratorStage) {
+                        Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                    } else Modifier,
+                ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (seat != null) {
-                TheaterActorAvatar(
-                    name = displayName ?: seat.displayName,
-                    avatarPath = if (isGm) null else seat.avatarPath,
-                    avatarColor = if (isGm) null else seatAvatarColor,
-                    seed = seat.id,
-                    isGm = isGm,
-                    size = 26.dp,
-                    highlighted = true,
-                )
-            }
-            if (!displayName.isNullOrBlank()) {
-                Text(
-                    text = displayName,
-                    style = InfinityTypography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = speakerAccent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-            if (!hasStreamingBody) {
-                GenerationDots()
-            }
-            InfinityMetaLine(
-                segments = listOf(statusLabel, elapsedText),
-                style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = if (hasStreamingBody) scheme.onSurfaceVariant else scheme.primary,
-                maxLines = 1,
-            )
-        }
-
-        val retrievalHint = liveState.retrievalStatusText?.takeIf {
-            it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
-        }
-        if (retrievalHint != null) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = scheme.primary.copy(alpha = 0.08f),
-                border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TheaterStatusDot(TheaterIndicatorTone.RUNNING)
-                    Text(
-                        text = retrievalHint,
-                        style = InfinityTypography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                when {
+                    isNarratorStage -> Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    seat != null -> TheaterActorAvatar(
+                        name = displayName ?: seat.displayName,
+                        avatarPath = if (isGm) null else seat.avatarPath,
+                        avatarColor = if (isGm) null else seatAvatarColor,
+                        seed = seat.id,
+                        isGm = isGm,
+                        size = 26.dp,
+                        highlighted = true,
                     )
                 }
+                if (!displayName.isNullOrBlank()) {
+                    Text(
+                        text = displayName,
+                        style = InfinityTypography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = speakerAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                if (!hasStreamingBody) {
+                    GenerationDots()
+                }
+                InfinityMetaLine(
+                    segments = listOf(statusLabel, elapsedText),
+                    style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (hasStreamingBody) scheme.onSurfaceVariant else scheme.primary,
+                    maxLines = 1,
+                )
             }
-        }
 
-        if (hasStreamingBody) {
-            MarkdownText(
-                markdown = liveState.streamingText,
-                isStreaming = true,
-                fontSize = fontSize,
-                compactSpacing = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            GenerationDots()
+            val retrievalHint = liveState.retrievalStatusText?.takeIf {
+                it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
+            }
+            if (retrievalHint != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = scheme.primary.copy(alpha = 0.08f),
+                    border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TheaterStatusDot(TheaterIndicatorTone.RUNNING)
+                        Text(
+                            text = retrievalHint,
+                            style = InfinityTypography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (hasStreamingBody) {
+                MarkdownText(
+                    markdown = liveState.streamingText,
+                    isStreaming = true,
+                    fontSize = fontSize,
+                    compactSpacing = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GenerationDots()
+            }
         }
     }
 }

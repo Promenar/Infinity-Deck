@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -65,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,10 +94,10 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
-import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
+import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
@@ -140,18 +146,38 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinitySlider
+import com.promenar.infinity.ui.common.InfinityStepperSetting
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+
+internal data class TheaterRoomConfigPatch(
+    val ragEnabled: Boolean? = null,
+    val graphEnabled: Boolean? = null,
+    val quickChoicesEnabled: Boolean? = null,
+    val presenceIsolationEnabled: Boolean? = null,
+    val ragTopK: Int? = null,
+    val autoCompactionThreshold: Double? = null,
+    val keepRecentMessages: Int? = null,
+    val characterWordTarget: Int? = null,
+    val narratorWordTarget: Int? = null,
+    val narratorModelId: String? = null,
+    val clearNarratorModel: Boolean = false,
+)
+
+internal enum class TheaterSettingsSectionTarget { NONE, LOREBOOKS, EXTERNAL_KNOWLEDGE }
 
 /**
  * 嵌入三形态毛玻璃检视器（TheaterStageInspectorCard / TheaterStagePortraitDrawer + HorizontalPager）的单页签正文：
@@ -170,8 +196,12 @@ internal fun TheaterInspectorTabContent(
     backgroundStatus: StoryRoomBackgroundStatus,
     isSpoilerLocked: Boolean,
     docked: Boolean,
+    settingsSectionTarget: TheaterSettingsSectionTarget,
+    settingsSectionNonce: Int,
     onSelectTab: (TheaterInspectorTab) -> Unit,
     onSubpageOpenChanged: (Boolean) -> Unit,
+    onTogglePerspective: () -> Unit,
+    onRequestUnlock: () -> Unit,
     onTogglePresence: (participantId: String, present: Boolean, note: String) -> Unit,
     onUpdateParticipantInRoom: (participantId: String, patch: StoryParticipantPatch, writeBackToLibrary: Boolean, onDone: () -> Unit) -> Unit,
     onRemoveParticipant: (String) -> Unit,
@@ -186,7 +216,7 @@ internal fun TheaterInspectorTabContent(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
-    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit,
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
     onRetryBackgroundTasks: () -> Unit,
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
@@ -288,6 +318,10 @@ internal fun TheaterInspectorTabContent(
                         theaterDefaultModels = theaterDefaultModels,
                         providerModels = providerModels,
                         palette = palette,
+                        settingsSectionTarget = settingsSectionTarget,
+                        settingsSectionNonce = settingsSectionNonce,
+                        onTogglePerspective = onTogglePerspective,
+                        onRequestUnlock = onRequestUnlock,
                         onUpdateRoomModel = onUpdateRoomModel,
                         onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                         onBindLorebook = onBindLorebook,
@@ -336,7 +370,7 @@ internal fun TheaterInspectorPanel(
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
     backgroundStatus: StoryRoomBackgroundStatus = StoryRoomBackgroundStatus(),
-    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit = {},
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
     onRetryBackgroundTasks: () -> Unit = {},
     isSpoilerLocked: Boolean = false,
@@ -1992,6 +2026,7 @@ private fun TheaterInPaneSeatEditor(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TheaterRoomSettingsTab(
     snapshot: StoryRoomSnapshot,
@@ -2002,6 +2037,10 @@ private fun TheaterRoomSettingsTab(
     theaterDefaultModels: StoryDefaultModels,
     providerModels: List<ModelInfo>,
     palette: TheaterObsidianPalette,
+    settingsSectionTarget: TheaterSettingsSectionTarget = TheaterSettingsSectionTarget.NONE,
+    settingsSectionNonce: Int = 0,
+    onTogglePerspective: () -> Unit = {},
+    onRequestUnlock: () -> Unit = {},
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
@@ -2010,7 +2049,7 @@ private fun TheaterRoomSettingsTab(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomSettings: (StoryScheduling?, Int?, Boolean?, Boolean?) -> Unit,
-    onUpdateRoomConfig: (StoryContextBudgetPreset?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit = {},
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit = {},
     isSpoilerLocked: Boolean = false,
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit = {},
@@ -2023,7 +2062,6 @@ private fun TheaterRoomSettingsTab(
     val room = snapshot.room
     val config = snapshot.roomConfig
     val scenario = snapshot.scenario
-    val budget = snapshot.contextBudget
     val playerProfile = remember(room.playerSnapshotJson) { room.playerProfile() }
     val hasPresentGm = activeCast.any { it.kind == "GM" && it.presence == "PRESENT" }
 
@@ -2038,8 +2076,13 @@ private fun TheaterRoomSettingsTab(
     val roomModelLabel = snapshot.session.modelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: followTheaterLabel
+    val followRoomLabel = stringResource(R.string.theater_follow_room_model, roomModelLabel)
+    val narratorModelLabel = config.narratorModelId?.takeIf(String::isNotBlank)
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+        ?: followRoomLabel
 
     var showRoomModelPicker by remember { mutableStateOf(false) }
+    var showNarratorModelPicker by remember { mutableStateOf(false) }
     var showRoomPortraitModePicker by remember { mutableStateOf(false) }
     var showLorebookPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
@@ -2052,6 +2095,17 @@ private fun TheaterRoomSettingsTab(
     var loadingCutoffChapters by remember { mutableStateOf(false) }
     var cutoffChapters by remember { mutableStateOf<List<StoryExternalChapterItem>>(emptyList()) }
     var editingPersonaInline by remember(room.sessionId) { mutableStateOf(false) }
+
+    val lorebooksBringIntoView = remember { BringIntoViewRequester() }
+    val externalBringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(settingsSectionTarget, settingsSectionNonce) {
+        if (settingsSectionNonce <= 0) return@LaunchedEffect
+        when (settingsSectionTarget) {
+            TheaterSettingsSectionTarget.LOREBOOKS -> lorebooksBringIntoView.bringIntoView()
+            TheaterSettingsSectionTarget.EXTERNAL_KNOWLEDGE -> externalBringIntoView.bringIntoView()
+            TheaterSettingsSectionTarget.NONE -> Unit
+        }
+    }
 
     LaunchedEffect(showExternalMountPicker) {
         if (!showExternalMountPicker) return@LaunchedEffect
@@ -2089,7 +2143,40 @@ private fun TheaterRoomSettingsTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 0. Scenario & Module Outline
+        // 0. 阅读视角（从输入浮岛迁入房间设置，低频设置更克制）
+        Text(
+            text = stringResource(R.string.theater_settings_perspective_section),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        InfinitySegmentedControl(
+            segments = listOf(
+                InfinitySegment(StoryPerspective.PLAYER, stringResource(R.string.theater_badge_player)),
+                InfinitySegment(StoryPerspective.DIRECTOR, stringResource(R.string.theater_badge_director)),
+            ),
+            selected = if (isDirectorView) StoryPerspective.DIRECTOR else StoryPerspective.PLAYER,
+            onSelect = { chosen ->
+                val wantDirector = chosen == StoryPerspective.DIRECTOR
+                if (wantDirector != isDirectorView) {
+                    onTogglePerspective()
+                }
+            },
+            fillWidth = true,
+            compact = true,
+        )
+        if (isSpoilerLocked && !isDirectorView) {
+            InfinityButton(
+                text = stringResource(R.string.theater_menu_conclude_unlock),
+                onClick = onRequestUnlock,
+                variant = InfinityButtonVariant.AccentSurface,
+                size = InfinityButtonSize.Compact,
+                icon = Icons.Rounded.LockOpen,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        // 0.25 剧本大纲
         Text(
             text = stringResource(R.string.theater_room_scenario_section),
             style = MaterialTheme.typography.labelMedium,
@@ -2162,100 +2249,150 @@ private fun TheaterRoomSettingsTab(
             }
         }
 
-        // 0.5 Dynamic Context Budget & Independent RAG / Graph / Choices Toggles
+        // 0.5 记忆、RAG 与自动压缩（取消 4K/16K/40K 强控，统一 RAG 召回条数与模型窗口占比自动压缩）
         Text(
-            text = stringResource(R.string.theater_room_memory_section),
+            text = stringResource(R.string.theater_settings_memory_section_v3),
             style = MaterialTheme.typography.labelMedium,
             color = scheme.primary,
             fontWeight = FontWeight.SemiBold,
         )
-        InfinitySegmentedControl(
-            segments = listOf(
-                InfinitySegment(StoryContextBudgetPreset.COMPACT, stringResource(R.string.theater_budget_compact)),
-                InfinitySegment(StoryContextBudgetPreset.AUTO, stringResource(R.string.theater_budget_auto)),
-                InfinitySegment(StoryContextBudgetPreset.DEEP, stringResource(R.string.theater_budget_deep)),
-            ),
-            selected = config.contextBudgetPreset,
-            onSelect = { onUpdateRoomConfig(it, null, null, null, null) },
-            fillWidth = true,
-            compact = true,
-        )
-        val showExternalBudget = config.externalKnowledge.enabled && budget.externalTokenBudget > 0
-        Text(
-            text = when {
-                config.ragEnabled && showExternalBudget -> stringResource(
-                    R.string.theater_budget_summary_rag_ext,
-                    formatTheaterContextWindow(budget.modelContextLength),
-                    formatTheaterTokenExact(budget.loreAvailableTokens),
-                    formatTheaterTokenExact(budget.semanticTokenBudget),
-                    formatTheaterTokenExact(budget.externalTokenBudget),
-                )
-                !config.ragEnabled && showExternalBudget -> stringResource(
-                    R.string.theater_budget_summary_no_rag_ext,
-                    formatTheaterContextWindow(budget.modelContextLength),
-                    formatTheaterTokenExact(budget.loreAvailableTokens),
-                    formatTheaterTokenExact(budget.externalTokenBudget),
-                )
-                config.ragEnabled -> stringResource(
-                    R.string.theater_budget_summary_rag,
-                    formatTheaterContextWindow(budget.modelContextLength),
-                    formatTheaterTokenExact(budget.loreAvailableTokens),
-                    formatTheaterTokenExact(budget.semanticTokenBudget),
-                )
-                else -> stringResource(
-                    R.string.theater_budget_summary_no_rag,
-                    formatTheaterContextWindow(budget.modelContextLength),
-                    formatTheaterTokenExact(budget.loreAvailableTokens),
-                )
-            },
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = scheme.onSurfaceVariant,
-        )
+        val ragTopK = config.ragTopK.coerceIn(0, 20)
+        val thresholdPct = (config.autoCompactionThreshold * 100.0).roundToInt().coerceIn(50, 95)
+        val keepRecent = config.keepRecentMessages.coerceIn(6, 30)
         BettboxListGroup {
+            InfinityStepperSetting(
+                title = stringResource(R.string.theater_settings_rag_top_k_title),
+                description = stringResource(R.string.theater_settings_rag_top_k_desc),
+                value = if (ragTopK == 0) {
+                    stringResource(R.string.theater_settings_count_off)
+                } else {
+                    stringResource(R.string.theater_settings_count_items, ragTopK)
+                },
+                onDecrease = {
+                    if (ragTopK > 0) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK - 1))
+                },
+                onIncrease = {
+                    if (ragTopK < 20) onUpdateRoomConfig(TheaterRoomConfigPatch(ragTopK = ragTopK + 1))
+                },
+                canDecrease = ragTopK > 0,
+                canIncrease = ragTopK < 20,
+            )
+            InfinityGroupDivider()
+            InfinityStepperSetting(
+                title = stringResource(R.string.theater_settings_compaction_threshold_title),
+                description = stringResource(R.string.theater_settings_compaction_threshold_desc),
+                value = "$thresholdPct%",
+                onDecrease = {
+                    val next = (thresholdPct - 5).coerceAtLeast(50)
+                    if (next != thresholdPct) {
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
+                    }
+                },
+                onIncrease = {
+                    val next = (thresholdPct + 5).coerceAtMost(95)
+                    if (next != thresholdPct) {
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(autoCompactionThreshold = next / 100.0))
+                    }
+                },
+                canDecrease = thresholdPct > 50,
+                canIncrease = thresholdPct < 95,
+            )
+            InfinityGroupDivider()
+            InfinityStepperSetting(
+                title = stringResource(R.string.theater_settings_keep_recent_title),
+                description = stringResource(R.string.theater_settings_keep_recent_desc),
+                value = stringResource(R.string.theater_settings_count_items, keepRecent),
+                onDecrease = {
+                    val next = (keepRecent - 2).coerceAtLeast(6)
+                    if (next != keepRecent) {
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
+                    }
+                },
+                onIncrease = {
+                    val next = (keepRecent + 2).coerceAtMost(30)
+                    if (next != keepRecent) {
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(keepRecentMessages = next))
+                    }
+                },
+                canDecrease = keepRecent > 6,
+                canIncrease = keepRecent < 30,
+            )
+            InfinityGroupDivider()
             TheaterRoomConfigSwitchRow(
                 title = stringResource(R.string.theater_toggle_rag_title),
                 subtitle = stringResource(R.string.theater_toggle_rag_desc),
                 checked = config.ragEnabled,
-                onCheckedChange = { onUpdateRoomConfig(null, it, null, null, null) },
+                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(ragEnabled = it)) },
             )
             InfinityGroupDivider()
             TheaterRoomConfigSwitchRow(
                 title = stringResource(R.string.theater_toggle_graph_title),
                 subtitle = stringResource(R.string.theater_toggle_graph_desc),
                 checked = config.graphEnabled,
-                onCheckedChange = { onUpdateRoomConfig(null, null, it, null, null) },
+                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(graphEnabled = it)) },
             )
             InfinityGroupDivider()
             TheaterRoomConfigSwitchRow(
                 title = stringResource(R.string.theater_toggle_choices_title),
                 subtitle = stringResource(R.string.theater_toggle_choices_desc),
                 checked = config.quickChoicesEnabled,
-                onCheckedChange = { onUpdateRoomConfig(null, null, null, it, null) },
+                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(quickChoicesEnabled = it)) },
             )
             InfinityGroupDivider()
             TheaterRoomConfigSwitchRow(
                 title = stringResource(R.string.theater_toggle_presence_iso_title),
                 subtitle = stringResource(R.string.theater_toggle_presence_iso_desc),
                 checked = config.presenceIsolationEnabled,
-                onCheckedChange = { onUpdateRoomConfig(null, null, null, null, it) },
+                onCheckedChange = { onUpdateRoomConfig(TheaterRoomConfigPatch(presenceIsolationEnabled = it)) },
+            )
+        }
+
+        // 0.65 发言篇幅引导（软约束，宽范围滑块，角色与旁白独立可配）
+        Text(
+            text = stringResource(R.string.theater_settings_word_target_section),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        BettboxListGroup {
+            TheaterWordTargetSliderRow(
+                title = stringResource(R.string.theater_settings_char_word_target),
+                savedValue = config.characterWordTarget,
+                maxWords = 2000,
+                stepWords = 50,
+                onCommit = { target ->
+                    onUpdateRoomConfig(TheaterRoomConfigPatch(characterWordTarget = target))
+                },
+            )
+            InfinityGroupDivider()
+            TheaterWordTargetSliderRow(
+                title = stringResource(R.string.theater_settings_narrator_word_target),
+                savedValue = config.narratorWordTarget,
+                maxWords = 3000,
+                stepWords = 100,
+                onCommit = { target ->
+                    onUpdateRoomConfig(TheaterRoomConfigPatch(narratorWordTarget = target))
+                },
             )
         }
 
         // 0.75 Phase B: Read-Only External Library & Canon Mounts
-        TheaterExternalMountsSection(
-            externalConfig = config.externalKnowledge,
-            diagnostics = snapshot.externalMountDiagnostics,
-            isDirectorView = isDirectorView,
-            isSpoilerLocked = isSpoilerLocked,
-            palette = palette,
-            onUpdateExternal = onUpdateExternalKnowledge,
-            onOpenMountPicker = { showExternalMountPicker = true },
-            onOpenCutoffPicker = { colId, currentDocId ->
-                cutoffPickerTarget = colId to currentDocId
-            },
-        )
+        Box(modifier = Modifier.bringIntoViewRequester(externalBringIntoView)) {
+            TheaterExternalMountsSection(
+                externalConfig = config.externalKnowledge,
+                diagnostics = snapshot.externalMountDiagnostics,
+                isDirectorView = isDirectorView,
+                isSpoilerLocked = isSpoilerLocked,
+                palette = palette,
+                onUpdateExternal = onUpdateExternalKnowledge,
+                onOpenMountPicker = { showExternalMountPicker = true },
+                onOpenCutoffPicker = { colId, currentDocId ->
+                    cutoffPickerTarget = colId to currentDocId
+                },
+            )
+        }
 
-        // 1. Room default chat model
+        // 1. 模型与立绘（含内置旁白独立模型）
         Text(
             text = stringResource(R.string.theater_room_model_section),
             style = MaterialTheme.typography.labelMedium,
@@ -2280,6 +2417,13 @@ private fun TheaterRoomSettingsTab(
             )
             InfinityGroupDivider()
             TheaterSelectRow(
+                icon = Icons.Rounded.Campaign,
+                title = stringResource(R.string.theater_settings_narrator_model),
+                value = narratorModelLabel,
+                onClick = { showNarratorModelPicker = true },
+            )
+            InfinityGroupDivider()
+            TheaterSelectRow(
                 icon = storyPortraitModeIcon(snapshot.effectivePortraitDisplayMode),
                 title = stringResource(R.string.theater_room_portrait_mode),
                 value = roomPortraitValue,
@@ -2289,7 +2433,9 @@ private fun TheaterRoomSettingsTab(
 
         // 2. Bound Lorebooks
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(lorebooksBringIntoView),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -2548,6 +2694,22 @@ private fun TheaterRoomSettingsTab(
         onDismiss = { showRoomModelPicker = false },
     )
 
+    TheaterModelPickerSheet(
+        show = showNarratorModelPicker,
+        title = stringResource(R.string.theater_settings_narrator_model),
+        defaultLabel = followRoomLabel,
+        selectedModelId = config.narratorModelId,
+        models = chatModels,
+        onSelect = { selected ->
+            if (selected.isNullOrBlank()) {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(clearNarratorModel = true))
+            } else {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(narratorModelId = selected))
+            }
+        },
+        onDismiss = { showNarratorModelPicker = false },
+    )
+
     TheaterCompactOptionSheet(
         show = showLorebookPicker,
         onDismiss = { showLorebookPicker = false },
@@ -2687,6 +2849,85 @@ private fun theaterTwoLineRowMinHeight(): Dp {
                 InfinitySpacing.RowTwoLineGap +
                 typography.bodySmall.lineHeight.toDp(),
         )
+    }
+}
+
+@Composable
+private fun TheaterWordTargetSliderRow(
+    title: String,
+    savedValue: Int,
+    maxWords: Int,
+    stepWords: Int,
+    onCommit: (Int) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var draft by remember(savedValue) { mutableIntStateOf(savedValue.coerceIn(0, maxWords)) }
+    val valueText = if (draft <= 0) {
+        stringResource(R.string.theater_settings_word_target_unlimited)
+    } else {
+        stringResource(R.string.theater_settings_word_target_approx, draft)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = valueText,
+                style = InfinityTypography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = if (draft <= 0) scheme.onSurfaceVariant else scheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        InfinitySlider(
+            value = draft.toFloat(),
+            onValueChange = { raw ->
+                val snapped = ((raw / stepWords).roundToInt() * stepWords).coerceIn(0, maxWords)
+                draft = snapped
+            },
+            valueRange = 0f..maxWords.toFloat(),
+            onValueChangeFinished = {
+                if (draft != savedValue) onCommit(draft)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.theater_settings_word_target_unlimited),
+                style = InfinityTypography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = stringResource(R.string.theater_settings_word_target_max, maxWords),
+                style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
