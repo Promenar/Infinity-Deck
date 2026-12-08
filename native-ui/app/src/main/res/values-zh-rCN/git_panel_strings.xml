@@ -8,6 +8,7 @@
     <string name="git_panel_readonly_hint">只读 · 提交与推送交给智能体</string>
     <string name="git_panel_branch_detached">游离 HEAD %1$s</string>
     <string name="git_panel_branch_unknown">未知分支</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="git_panel_branch_unborn">%1$s · 尚无提交</string>
     <string name="git_panel_no_changes">无改动</string>
     <plurals name="git_panel_change_count">
@@ -22,6 +23,7 @@
     <string name="git_panel_group_staged">已暂存</string>
     <string name="git_panel_group_unstaged">未暂存</string>
     <string name="git_panel_group_untracked">未跟踪</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="git_panel_group_header">%1$s · %2$d</string>
     <plurals name="git_panel_group_truncated">
         <item quantity="other">仅显示前 %1$d 项</item>
@@ -47,6 +49,7 @@
     <string name="git_panel_diff_staged">已暂存改动</string>
     <string name="git_panel_diff_unstaged">未暂存改动</string>
     <string name="git_panel_diff_untracked">未跟踪 · 新文件</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="git_panel_diff_commit">%1$s · 相对父提交</string>
     <string name="git_panel_error_python">此设备暂不支持内置 Git 状态视图</string>
     <string name="git_panel_error_not_repository">当前工作区不是 Git 仓库</string>

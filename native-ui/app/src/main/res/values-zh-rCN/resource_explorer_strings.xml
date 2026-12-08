@@ -92,10 +92,14 @@
     <string name="explorer_search_files_title">全空间文件</string>
     <string name="explorer_search_include_remote">包含远程主机</string>
     <string name="explorer_search_searching">正在检索…</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="explorer_search_truncated">%1$s · 已截断</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="explorer_search_timed_out">%1$s · 超时</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="explorer_search_revoked">%1$s · 已撤权</string>
     <string name="explorer_search_skipped_remote">未搜远程主机</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="explorer_search_failed">%1$s · 不可用</string>
     <string name="explorer_search_no_file_hits">全空间未找到匹配文件名</string>
     <string name="explorer_search_hit_count">命中 %1$d 项</string>

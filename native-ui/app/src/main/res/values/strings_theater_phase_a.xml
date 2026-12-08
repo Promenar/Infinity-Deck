@@ -12,6 +12,7 @@
     <string name="theater_trace_row_memory">Memory</string>
     <string name="theater_trace_row_graph">Graph</string>
     <string name="theater_trace_row_external">Library</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_trace_worldbook_detail">%1$d matched (%2$d keyword + %3$d semantic · %4$s / %5$s)</string>
     <string name="theater_trace_worldbook_detail_no_sem">%1$d matched (%2$s / %3$s)</string>
     <string name="theater_trace_worldbook_detail_trimmed">%1$d matched, %2$d trimmed by budget (%3$s / %4$s)</string>
@@ -35,7 +36,9 @@
     <string name="theater_graph_sync_ok_title">Story Graph · Synced</string>
     <string name="theater_graph_sync_idle_title">Story Graph · Auto</string>
     <string name="theater_graph_sync_unconfigured_title">Summary/embedding model unconfigured</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_graph_sync_counts">%1$d nodes · %2$d relations</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_graph_sync_counts_with_mem">%1$d nodes · %2$d relations · memory %3$s</string>
     <string name="theater_graph_entities_section">Extracted Entities</string>
     <string name="theater_graph_edges_section">Relationships (Active Branch)</string>
@@ -70,16 +73,18 @@
     <string name="theater_budget_compact">Compact 4K</string>
     <string name="theater_budget_auto">Auto 16K</string>
     <string name="theater_budget_deep">Deep 40K</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_rag">Model window %1$s · dynamic worldbook cap %2$s (semantic %3$s); gracefully trims by priority.</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_no_rag">Model window %1$s · dynamic worldbook cap %2$s (keyword &amp; constant); gracefully trims by priority.</string>
     <string name="theater_toggle_rag_title">Theater Semantic Memory (RAG)</string>
-    <string name="theater_toggle_rag_desc">On by default; enables vector memory and semantic worldbook recall when an embedding model is configured</string>
+    <string name="theater_toggle_rag_desc">Recall theater memory and lore semantically</string>
     <string name="theater_toggle_graph_title">Auto Story Graph Extraction</string>
-    <string name="theater_toggle_graph_desc">Off by default; incrementally extracts branch-isolated character and clue graphs</string>
+    <string name="theater_toggle_graph_desc">Track character and clue graphs per branch</string>
     <string name="theater_toggle_choices_title">Quick Action Choices</string>
-    <string name="theater_toggle_choices_desc">GM suggests 2–4 tappable choices each turn while free text remains available</string>
+    <string name="theater_toggle_choices_desc">Offer 2–4 quick action choices each turn</string>
     <string name="theater_toggle_presence_iso_title">Absent Actor Knowledge Isolation</string>
-    <string name="theater_toggle_presence_iso_desc">Absent actors cannot recall public turns or graph edges from while they were away</string>
+    <string name="theater_toggle_presence_iso_desc">Absent actors cannot see missed events</string>
 
     <string name="theater_lore_sem_ready">Semantic index %1$d/%2$d</string>
     <string name="theater_lore_sem_running">Indexing %1$d/%2$d…</string>

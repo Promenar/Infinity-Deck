@@ -13,8 +13,11 @@
     <string name="library_remote_offline">Offline</string>
     <string name="library_remote_host_missing">SSH host missing</string>
     <string name="library_location_shared_storage">Device storage</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_kb_subtitle_ready">%1$d indexed · All ready</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_kb_subtitle_pending">%1$d indexed · %2$d pending</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_sessions_subtitle_retained">Active · %1$d retained</string>
     <string name="library_sessions_subtitle_active">Active session files</string>
     <string name="library_overview_remote_title">Remote transfers &amp; storage</string>
@@ -27,9 +30,7 @@
     <string name="library_transfers_idle_summary">No active transfers</string>
     <string name="library_transfers_more_queued">%1$d more queued</string>
     <string name="library_compact_memory_subtitle">%1$d memories</string>
-    <string name="library_compact_memory_subtitle_new">%1$d memories · %2$d new</string>
     <string name="library_compact_fragments_subtitle">%1$d searchable snippets</string>
-    <string name="library_compact_graph_subtitle">%1$d entities · %2$d relations</string>
 
     <!-- SFTP Add / Edit Mount Sheet -->
     <string name="sftp_mount_sheet_add_title">Add remote folder (SFTP)</string>
@@ -56,6 +57,7 @@
     <string name="sftp_mount_testing">Testing…</string>
     <string name="sftp_mount_save">Save mount</string>
     <string name="sftp_mount_saving">Saving…</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="sftp_mount_probe_ok">Remote folder reachable · %1$d ms</string>
     <string name="sftp_mount_probe_caps_writable">Writable</string>
     <string name="sftp_mount_probe_caps_readonly">Read-only</string>
@@ -93,6 +95,7 @@
     <string name="sftp_remote_action_view_transfer">View transfer</string>
     <string name="sftp_remote_props_title">Remote properties</string>
     <string name="sftp_remote_prop_host">Remote host</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="sftp_remote_prop_host_value">%1$s (SFTP · Verified)</string>
     <string name="sftp_remote_prop_remote_path">Remote path</string>
     <string name="sftp_remote_prop_virtual_path">Session path</string>
@@ -100,7 +103,6 @@
     <string name="sftp_remote_sha256_tap">Verify</string>
     <string name="sftp_remote_sha256_checking">Verifying…</string>
     <string name="sftp_remote_sha256_failed">Verification failed — tap to retry</string>
-    <string name="sftp_remote_cache_bar_title">Remote preview cache · %1$s / %2$s</string>
     <string name="sftp_remote_cache_clear">Clear cache</string>
     <string name="sftp_remote_download_pick_title">Download to local folder</string>
     <string name="sftp_remote_download_no_targets">No writable local workspace folder available</string>
@@ -158,6 +160,7 @@
     <string name="mount_sftp_chip_ro">SFTP · Read-only</string>
     <string name="mount_sftp_files_and_archive_only">File &amp; archive tools only</string>
     <string name="mount_sftp_security_footer">SFTP uses file tools only; SSH credentials stay hidden.</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_mounts_attach_sftp_desc">SFTP · %1$s · %2$s</string>
     <string name="remote_mount_approval_kind">Remote mount</string>
     <string name="remote_mount_approval_title_archive">Archive file to remote mount</string>

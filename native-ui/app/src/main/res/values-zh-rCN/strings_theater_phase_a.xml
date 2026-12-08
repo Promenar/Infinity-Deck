@@ -12,6 +12,7 @@
     <string name="theater_trace_row_memory">剧场记忆</string>
     <string name="theater_trace_row_graph">关系图谱</string>
     <string name="theater_trace_row_external">外部资料</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_trace_worldbook_detail">命中 %1$d 条（关键词 %2$d + 语义 %3$d · %4$s / %5$s）</string>
     <string name="theater_trace_worldbook_detail_no_sem">命中 %1$d 条（%2$s / %3$s）</string>
     <string name="theater_trace_worldbook_detail_trimmed">命中 %1$d 条，超出预算跳过 %2$d 条（%3$s / %4$s）</string>
@@ -35,7 +36,9 @@
     <string name="theater_graph_sync_ok_title">关系图谱 · 已同步</string>
     <string name="theater_graph_sync_idle_title">关系图谱 · 自动维护</string>
     <string name="theater_graph_sync_unconfigured_title">未配置摘要/向量模型</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_graph_sync_counts">%1$d 节点 · %2$d 关系</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_graph_sync_counts_with_mem">%1$d 节点 · %2$d 关系 · 记忆 %3$s</string>
     <string name="theater_graph_entities_section">已提取实体</string>
     <string name="theater_graph_edges_section">关系脉络（当前分支）</string>
@@ -70,16 +73,18 @@
     <string name="theater_budget_compact">精简 4K</string>
     <string name="theater_budget_auto">自适应 16K</string>
     <string name="theater_budget_deep">深度 40K</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_rag">当前模型窗口 %1$s · 动态分配世界书上限 %2$s（语义 %3$s）；超预算按优先级裁剪不丢包。</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_no_rag">当前模型窗口 %1$s · 动态分配世界书上限 %2$s（关键词与常驻）；超预算按优先级裁剪不丢包。</string>
     <string name="theater_toggle_rag_title">剧场语义记忆（RAG）</string>
-    <string name="theater_toggle_rag_desc">默认开启；配好默认向量模型时自动启用向量记忆与世界书语义召回</string>
+    <string name="theater_toggle_rag_desc">按向量模型召回剧场记忆与世界书</string>
     <string name="theater_toggle_graph_title">自动提取剧情图谱</string>
-    <string name="theater_toggle_graph_desc">默认关闭；开启后后台按分支增量维护人物与线索关系图谱</string>
+    <string name="theater_toggle_graph_desc">按分支增量维护人物与线索图谱</string>
     <string name="theater_toggle_choices_title">回合快捷行动选项</string>
-    <string name="theater_toggle_choices_desc">GM 每回合末附带 2–4 个可点选行动胶囊，仍可随时自由输入</string>
+    <string name="theater_toggle_choices_desc">每回合附带可点选行动选项</string>
     <string name="theater_toggle_presence_iso_title">角色暂离认知隔离</string>
-    <string name="theater_toggle_presence_iso_desc">暂离角色无法检索离场期间发生的公开对话与图谱边</string>
+    <string name="theater_toggle_presence_iso_desc">暂离角色看不到离场期对话与图谱</string>
 
     <string name="theater_lore_sem_ready">语义索引 %1$d/%2$d</string>
     <string name="theater_lore_sem_running">正在索引 %1$d/%2$d…</string>

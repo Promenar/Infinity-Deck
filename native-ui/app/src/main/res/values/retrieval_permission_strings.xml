@@ -48,5 +48,6 @@
     <string name="perm_docs_footer">Always includes this session\'s workspace</string>
     <string name="rag_trace_scope_bound_graph">Graph</string>
     <string name="rag_trace_graph_name">%1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="rag_trace_graph_session">Session · %1$s</string>
 </resources>

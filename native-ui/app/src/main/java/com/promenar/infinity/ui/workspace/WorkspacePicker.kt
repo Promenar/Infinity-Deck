@@ -66,7 +66,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -90,7 +89,9 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
+import com.promenar.infinity.ui.common.InfinityTagScrollRow
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityMotion
 import androidx.compose.animation.AnimatedContent
@@ -618,8 +619,13 @@ private fun LazyListScope.homeItems(
                 horizontalPadding = 0.dp,
                 leadingContent = { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = {
-                    Text(stringResource(R.string.workspace_picker_grant), color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(R.string.workspace_picker_grant),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 },
                 modifier = Modifier.testTag("workspace_picker_shared_permission"),
             )
@@ -797,25 +803,38 @@ private fun WorkspaceOptionRow(
             Box(Modifier.size(InfinitySpacing.RowIconSize), contentAlignment = Alignment.Center) { leading() }
         }
         Column(Modifier.weight(1f)) {
-            // 列表各项等高：标题与说明各限一行，避免换行把个别行撑高。
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
+            // 列表各项等高：标题、说明与标签均严格单行横滑，避免折行撑高个别行。
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
                 Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                 )
             }
-            if (showTags) WorkspaceKindTagRow(tagsKind, Modifier.padding(top = InfinitySpacing.Small - 2.dp))
+            if (subtitle != null) {
+                Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
+                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            if (showTags) {
+                InfinityTagScrollRow(
+                    modifier = Modifier.padding(top = InfinitySpacing.Small - 2.dp),
+                    spacing = InfinitySpacing.XSmall,
+                ) {
+                    workspaceKindTags(tagsKind).forEach { tag ->
+                        WorkspaceTagChip(stringResource(tag.label), tag.tone)
+                    }
+                }
+            }
         }
         when {
             selected == true -> Icon(Icons.Rounded.Check, null, Modifier.padding(start = InfinitySpacing.Medium).size(20.dp), MaterialTheme.colorScheme.primary)

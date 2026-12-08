@@ -3,8 +3,10 @@
     <!-- 文件面板 -->
 
     <!-- 任务日志对话框 -->
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="job_log_title_named">Job log · %1$s</string>
     <string name="job_log_status_live">Running · live</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="job_log_status_exited_code">Finished · exit %1$d</string>
     <string name="job_log_status_finished">Finished</string>
     <string name="job_log_status_stopped">Stopped</string>

@@ -20,6 +20,7 @@
     <string name="turn_graph_retry">Extract again</string>
     <string name="turn_graph_open_graph">View in graph</string>
     <string name="session_graph_queue_title">Background extraction</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_graph_queue_summary">%1$d pending · %2$d failed</string>
     <string name="turn_graph_sheet_done">Added %1$s and %2$s</string>
     <string name="turn_graph_sheet_partial">Added %1$s, extraction incomplete</string>

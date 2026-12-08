@@ -5,7 +5,6 @@
     <string name="chat_step_expand_all">Show all</string>
     <string name="chat_step_collapse_all">Collapse</string>
     <string name="chat_step_thought">Thought</string>
-    <plurals name="chat_step_thinking"><item quantity="one">Thinking · %1$ds</item><item quantity="other">Thinking · %1$ds</item></plurals>
     <plurals name="chat_step_thought_duration"><item quantity="one">Thought for %1$ds</item><item quantity="other">Thought for %1$ds</item></plurals>
     <plurals name="chat_step_failed_count"><item quantity="one">%1$d failed</item><item quantity="other">%1$d failed</item></plurals>
     <plurals name="chat_step_duration_ms"><item quantity="one">%1$dms</item><item quantity="other">%1$dms</item></plurals>
@@ -57,6 +56,7 @@
     <string name="chat_step_skill_name">Activate skill</string>
     <string name="chat_step_other_name">Other tool</string>
     <plurals name="chat_step_pending_count"><item quantity="one">%1$d tool is waiting</item><item quantity="other">%1$d tools are waiting</item></plurals>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <plurals name="chat_step_interrupted_count"><item quantity="one">Interrupted · %1$d tool unfinished</item><item quantity="other">Interrupted · %1$d tools unfinished</item></plurals>
     <string name="chat_tool_error_title">Failed</string>
     <string name="chat_tool_agent_guidance_toggle">Agent guidance</string>

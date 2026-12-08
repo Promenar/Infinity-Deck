@@ -915,32 +915,42 @@ internal fun CreateTheaterRoomScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.theater_create_quick_char_gm_toggle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurface,
-                    )
-                    Switch(checked = quickCharIsGm, onCheckedChange = { quickCharIsGm = it })
+                    InfinityScrollingLine(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.theater_create_quick_char_gm_toggle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    InfinitySwitch(checked = quickCharIsGm, onCheckedChange = { quickCharIsGm = it })
                 }
                 if (quickCharCanSaveToLibrary) {
                     InfinityGroupDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.theater_create_quick_char_save_library),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurface,
-                        )
-                        Switch(checked = quickCharSaveToLibrary, onCheckedChange = { quickCharSaveToLibrary = it })
+                        InfinityScrollingLine(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.theater_create_quick_char_save_library),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        InfinitySwitch(checked = quickCharSaveToLibrary, onCheckedChange = { quickCharSaveToLibrary = it })
                     }
                 }
             }

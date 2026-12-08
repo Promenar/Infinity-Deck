@@ -1112,7 +1112,7 @@
     <!-- ============ RAG Module ============ -->
 
     <!-- RagHomeScreen -->
-    <string name="rag_home_subtitle">文档、文件夹与对话记忆，可在对话中检索。</string>
+    <string name="rag_home_subtitle">文档、目录与对话记忆，供检索</string>
     <string name="rag_search_fts_warning">全文搜索不可用，仅显示标题匹配</string>
     <string name="rag_search_empty">没有匹配的文档</string>
     <string name="rag_search_body_match">正文命中</string>
@@ -1769,7 +1769,7 @@
     <string name="proxy_import_uri_placeholder">粘贴节点链接或 YAML（每行一条）</string>
     <string name="proxy_import_uri_submit">解析并导入</string>
     <string name="proxy_yaml_editor_title">proxy-nodes.yaml</string>
-    <string name="proxy_yaml_editor_subtitle">手动编辑节点配置（自动忽略分流规则）</string>
+    <string name="proxy_yaml_editor_subtitle">手动编辑节点，忽略分流规则</string>
     <string name="proxy_yaml_editor_placeholder">proxies:\n  - name: "Node-01"\n    type: socks5\n    server: 127.0.0.1\n    port: 1080</string>
     <string name="proxy_yaml_validate">校验</string>
     <string name="proxy_yaml_valid_summary">校验通过，共 %1$d 个可用节点</string>
@@ -1846,7 +1846,7 @@
     <string name="tailscale_auth_key_hint">粘贴以 tskey- 开头的 auth key</string>
     <string name="common_mode_workspace">按风险审批</string>
     <string name="common_mode_full_access">免批准</string>
-    <string name="common_mode_workspace_desc">工作区内免批，删除与高危操作需确认</string>
+    <string name="common_mode_workspace_desc">工作区内免批，删除与高危需确认</string>
     <string name="common_mode_full_access_desc">常规操作免批，仅敏感配置需确认</string>
     <string name="chat_runtime_changes_title">改动了运行时关键数据</string>
     <plurals name="chat_runtime_changes_more">
@@ -2214,15 +2214,15 @@
     <string name="theater_portrait_mode_title">立绘样式</string>
     <string name="theater_portrait_mode_ambient">融景沉浸</string>
     <string name="theater_portrait_mode_ambient_short">融景</string>
-    <string name="theater_portrait_mode_ambient_desc">无界羽化融边画布，支持一键清屏赏绘</string>
+    <string name="theater_portrait_mode_ambient_desc">羽化融边画布，支持一键清屏赏绘</string>
     <string name="theater_portrait_mode_card_backdrop">卡片映影</string>
     <string name="theater_portrait_mode_card_backdrop_short">映影</string>
-    <string name="theater_portrait_mode_card_backdrop_desc">角色立绘智能偏上取景铺作消息卡背景，兼顾沉浸与可读</string>
+    <string name="theater_portrait_mode_card_backdrop_desc">立绘铺作消息卡背景，兼顾沉浸可读</string>
     <string name="theater_portrait_mode_inline">流内立绘卡</string>
     <string name="theater_portrait_mode_inline_short">立绘卡</string>
-    <string name="theater_portrait_mode_inline_desc">发言左侧展示竖版立绘卡，多角色群像更流畅</string>
+    <string name="theater_portrait_mode_inline_desc">发言左侧竖版立绘，群像更流畅</string>
     <string name="theater_portrait_mode_off">关闭</string>
-    <string name="theater_portrait_mode_off_desc">仅保留圆形小头像，点击头像仍可查看大图</string>
+    <string name="theater_portrait_mode_off_desc">仅保留圆形头像，点击可查看大图</string>
     <string name="theater_portrait_mode_follow_default">跟随剧场默认（%1$s）</string>
     <string name="theater_global_portrait_mode">默认立绘样式</string>
     <string name="theater_room_portrait_mode">本房立绘样式</string>

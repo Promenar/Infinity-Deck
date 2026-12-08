@@ -110,7 +110,7 @@ private fun LabVersionSection(title: Int, versions: List<LabVersion>, onOpenVers
                 title = stringResource(version.title),
                 subtitle = description,
                 subtitleSegments = fit?.let { listOf(it, description) },
-                subtitleMaxLines = 2,
+                subtitleMaxLines = 2, // wrap-check: allow T4-视觉实验室参数说明
                 onClick = { onOpenVersion(version) },
                 showChevron = true,
                 modifier = Modifier.testTag("visual_lab_version_${version.id}"),

@@ -20,5 +20,6 @@
     <string name="subagent_model_add_title">Add a model</string>
 
     <!-- 会话里的子代理卡片与查看页 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_model_chosen_by_agent">%1$s · picked by agent</string>
 </resources>

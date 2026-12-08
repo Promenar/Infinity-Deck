@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 
@@ -68,10 +69,18 @@ internal fun KnowledgeGraphAccessibilitySheet(
                 ListItem(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sizeIn(minHeight = InfinitySpacing.MinimumTouchTarget)
+                        .sizeIn(minHeight = InfinitySpacing.RowTwoLineHeight)
                         .semantics { contentDescription = "${node.label}, ${node.type}" },
-                    headlineContent = { Text(node.label) },
-                    supportingContent = { Text(node.type) },
+                    headlineContent = {
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(node.label, maxLines = 1, softWrap = false)
+                        }
+                    },
+                    supportingContent = {
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(node.type, maxLines = 1, softWrap = false)
+                        }
+                    },
                     trailingContent = if (onExpandNode == null) null else {
                         {
                             val description = stringResource(R.string.kg_graph_expand_entity, node.label)
@@ -113,13 +122,17 @@ internal fun KnowledgeGraphAccessibilitySheet(
                 ListItem(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sizeIn(minHeight = InfinitySpacing.MinimumTouchTarget)
+                        .sizeIn(minHeight = InfinitySpacing.RowSingleLineHeight)
                         .semantics { contentDescription = relationDescription }
                         .testTag(
                             UiTags.KG_ACCESSIBILITY_RELATION_PREFIX +
                                 "$index:${edge.sourceId}-${edge.targetId}",
                         ),
-                    headlineContent = { Text(relationDescription) },
+                    headlineContent = {
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(relationDescription, maxLines = 1, softWrap = false)
+                        }
+                    },
                 )
             }
         }

@@ -16,10 +16,13 @@
     <!-- 通用 -->
     <string name="linux_title">Linux 环境</string>
     <string name="linux_status_not_installed">未安装</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_installing">正在安装 · 第 %1$d 步，共 %2$d 步</string>
     <string name="linux_status_interrupted">安装已暂停</string>
     <string name="linux_status_failed">安装失败</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_ready">就绪 · Alpine %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_ready_startup">就绪 · Alpine %1$s · 启动 %2$s</string>
     <string name="linux_status_resetting">正在重置…</string>
     <string name="linux_status_uninstalling">正在卸载…</string>
@@ -40,7 +43,7 @@
     <string name="linux_install_hero_body">在应用内直接运行命令与安装工具，无需 Termux 或 root。</string>
     <string name="linux_install_contents">安装内容</string>
     <string name="linux_install_base_title">Alpine Linux %1$s</string>
-    <string name="linux_install_base_subtitle">内置 · 解包后约 10 MB · 可离线安装</string>
+    <string name="linux_install_base_subtitle">内置约 10 MB，可离线安装</string>
     <string name="linux_install_space_title">可用空间</string>
     <string name="linux_install_space_ok">设备剩余 %1$s，足够</string>
     <string name="linux_install_space_low">设备只剩 %1$s，至少需要 %2$s</string>
@@ -55,13 +58,16 @@
     <string name="linux_step_workspace">创建工作区映射</string>
     <string name="linux_step_diagnostics">运行诊断</string>
     <string name="linux_step_unpack_pending">校验并解包内置系统</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_unpack_done">校验通过 · %1$s</string>
     <string name="linux_step_network_pending">DNS、CA 证书与代理</string>
     <string name="linux_step_network_done">DNS %1$s</string>
     <string name="linux_step_network_vpn">经 VPN</string>
     <string name="linux_step_network_proxy">已设置代理</string>
     <string name="linux_step_tools_pending">基础工具与所选附加包</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_tools_progress">镜像：%1$s · 已下载 %2$s / %3$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_tools_progress_unknown">镜像：%1$s · 已下载 %2$s</string>
     <string name="linux_step_tools_skipped">已跳过，可稍后在“软件包”中安装</string>
     <string name="linux_step_workspace_pending">会话工作区 → /workspace</string>
@@ -93,7 +99,8 @@
     <string name="linux_action_files">文件</string>
     <string name="linux_action_packages">软件包</string>
     <string name="linux_paths_title">路径映射</string>
-    <string name="linux_paths_subtitle">工作区 /workspace · 会话 /home/session · 挂载 /mnt/&lt;别名&gt;</string>
+    <string name="linux_paths_mapping">工作区 /workspace · 会话 /home/session · 挂载 /mnt/&lt;别名&gt;</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_section_storage">存储 · 共 %1$s</string>
     <string name="linux_section_storage_loading">存储</string>
     <string name="linux_storage_base">基础系统 %1$s</string>
@@ -104,20 +111,23 @@
     <string name="linux_storage_cleared">已释放 %1$s</string>
     <string name="linux_section_maintenance">网络与维护</string>
     <string name="linux_mirror_title">镜像源</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_mirror_summary_latency">%1$s · %2$s</string>
     <string name="linux_diagnostics_title">运行诊断</string>
     <string name="linux_diagnostics_never">尚未运行</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_passed">上次通过 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_failed">上次未通过 · %1$s</string>
     <string name="linux_diagnostics_running">正在运行…</string>
-    <string name="linux_phantom_procs_subtitle">Android 12+ 限制后台子进程数；任务被系统强杀时，可在系统「开发者选项 → 停用子进程限制」中关闭。</string>
+    <string name="linux_phantom_procs_footer">Android 12+ 限制后台子进程数；任务被系统强杀时，可在系统「开发者选项 → 停用子进程限制」中关闭。</string>
     <string name="linux_reset_title">重置环境</string>
-    <string name="linux_reset_subtitle">删除软件包与 /root，工作区文件不受影响</string>
+    <string name="linux_reset_subtitle">清空包与 /root，保留工作区</string>
     <string name="linux_reset_confirm_title">重置 Linux 环境？</string>
     <string name="linux_reset_confirm_body">已安装的软件包和 /root 中的全部内容都会被删除，工作区中的文件不受影响。</string>
     <string name="linux_reset_confirm_action">重置</string>
     <string name="linux_uninstall_title">卸载</string>
-    <string name="linux_uninstall_subtitle">释放 %1$s，Linux 会话需改用内置模式</string>
+    <string name="linux_uninstall_subtitle">释放 %1$s，会话改用内置模式</string>
     <string name="linux_uninstall_subtitle_plain">Linux 会话需改用内置模式</string>
     <string name="linux_uninstall_confirm_title">卸载 Linux 环境？</string>
     <string name="linux_uninstall_confirm_body">整个环境都会被删除，包括已安装的软件包和 /root，工作区中的文件不受影响。</string>
@@ -144,6 +154,7 @@
 
     <!-- 软件包 -->
     <string name="linux_packages_title">软件包</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_packages_summary">已安装 %1$d 个 · %2$d 个可更新</string>
     <string name="linux_packages_summary_loading">正在读取…</string>
     <string name="linux_packages_upgrade_all">全部更新</string>
@@ -152,6 +163,7 @@
     <string name="linux_packages_filter_installed">已安装</string>
     <string name="linux_packages_filter_updates">可更新 %1$d</string>
     <string name="linux_packages_filter_agent">由智能体安装</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_packages_search_results">搜索结果 · %1$s</string>
     <string name="linux_packages_installed_section">已安装</string>
     <string name="linux_packages_install">安装</string>
@@ -161,6 +173,7 @@
     <string name="linux_packages_update">更新</string>
     <string name="linux_packages_updating">更新中</string>
     <string name="linux_packages_refreshing">正在刷新索引</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_packages_origin_agent">由智能体安装 · 会话“%1$s”</string>
     <string name="linux_packages_origin_agent_unnamed">由智能体安装</string>
     <string name="linux_packages_origin_preset">安装时选择</string>

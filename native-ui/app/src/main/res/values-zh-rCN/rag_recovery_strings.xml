@@ -3,5 +3,6 @@
     <string name="rag_duplicate_file_name">%1$s - 副本</string>
     <string name="rag_import_unknown_file">未知文件</string>
     <string name="rag_import_unknown_error">未知错误</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="doc_editor_word_char_stats">%1$d 词 · %2$d 字</string>
 </resources>

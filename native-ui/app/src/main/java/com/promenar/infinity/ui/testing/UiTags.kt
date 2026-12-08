@@ -56,10 +56,13 @@ object UiTags {
     const val CHAT_QUEUE_MENU_QUEUE = "chat_queue_menu_queue"
     const val CHAT_QUEUE_MENU_STEER = "chat_queue_menu_steer"
     const val CHAT_QUEUE_MENU_NOW = "chat_queue_menu_now"
-    // 提问工具：待回答提问卡、页签、选项、跳过与提交、已答摘要
+    // 提问工具：待回答提问卡、页签、选项、自定义回答、跳过与提交、已答摘要
     const val CHAT_ASK_CARD = "chat_ask_card"
     const val CHAT_ASK_TAB_PREFIX = "chat_ask_tab_"
     const val CHAT_ASK_OPTION_PREFIX = "chat_ask_option_"
+    const val CHAT_ASK_CUSTOM_OPTION_PREFIX = "chat_ask_custom_option_"
+    const val CHAT_ASK_CUSTOM_INPUT_PREFIX = "chat_ask_custom_input_"
+    const val CHAT_ASK_CUSTOM_ERROR_PREFIX = "chat_ask_custom_error_"
     const val CHAT_ASK_SKIP = "chat_ask_skip"
     const val CHAT_ASK_SUBMIT = "chat_ask_submit"
     const val CHAT_ASK_ANSWERED = "chat_ask_answered"

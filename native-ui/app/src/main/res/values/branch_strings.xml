@@ -14,6 +14,7 @@
     <string name="branch_mode_differs_stricter">Differs from main session: risky commands and deletes need approval</string>
     <string name="branch_mode_differs_looser">Looser than main: commands run without asking.</string>
     <string name="branch_option_toggle">Switch</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="branch_worktree_line">From %1$s · %2$s</string>
     <string name="branch_worktree_reason">Why: %1$s %2$s</string>
     <string name="branch_worktree_approve_note">Creates a separate branch folder on approval.</string>
@@ -36,12 +37,14 @@
     <string name="branch_activity_idle">Not started</string>
     <string name="branch_activity_round_done">Round %1$d done</string>
     <string name="branch_auto_wake_paused">Paused after %1$d automatic messages. Send a message to continue</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="branch_origin_from">Dispatched from “%1$s” · work plan</string>
     <string name="branch_origin_parent_deleted">Main session deleted · work plan</string>
     <string name="session_message_sent_to">Sent to “%1$s”</string>
     <string name="session_message_from_parent">From main session</string>
     <string name="session_message_from_branch">From branch “%1$s”</string>
     <string name="session_message_from_subagent">From sub-agent “%1$s”</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_message_source_line">%1$s · %2$s</string>
     <string name="session_message_open_parent">Open main session</string>
     <string name="session_message_open_branch">Open branch</string>

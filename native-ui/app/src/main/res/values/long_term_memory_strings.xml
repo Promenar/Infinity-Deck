@@ -9,6 +9,7 @@
     <string name="ltm_switch_footer">Isolated chats keep their memories to themselves</string>
     <string name="ltm_empty">No memories yet</string>
     <string name="ltm_search_empty">No matching memories</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="ltm_group_title">%1$s · %2$d</string>
     <plurals name="ltm_count">
         <item quantity="one">%1$d memory, up to %2$d</item>

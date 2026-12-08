@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -153,6 +154,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                 }
             }
             else -> {
+                val uniformTwoLine = state.models.any { it.remoteModelId != it.name }
                 itemsIndexed(state.models, key = { _, model -> model.id }) { index, model ->
                     RiseIn(2 + index.coerceAtMost(8)) {
                         ModelCard(
@@ -160,6 +162,7 @@ internal fun OnboardingModelStep(state: OnboardingUiState, actions: OnboardingAc
                             selected = model.id == selectedId,
                             tag = modelTag(model, state),
                             enabled = !checking && !state.busy,
+                            uniformTwoLine = uniformTwoLine,
                             onClick = { selectedId = model.id },
                         )
                     }
@@ -189,12 +192,29 @@ private fun modelTag(model: ModelInfo, state: OnboardingUiState): ModelTag = whe
 }
 
 @Composable
-private fun ModelCard(model: ModelInfo, selected: Boolean, tag: ModelTag, enabled: Boolean, onClick: () -> Unit) {
+private fun ModelCard(
+    model: ModelInfo,
+    selected: Boolean,
+    tag: ModelTag,
+    enabled: Boolean,
+    uniformTwoLine: Boolean,
+    onClick: () -> Unit,
+) {
     val border by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else onboardingLineColor,
         tween(InfinityMotion.DurationShort),
         label = "model_border",
     )
+    val titleStyle = OnboardingType.rowTitle()
+    val subtitleStyle = OnboardingType.rowSubtitle().copy(fontFamily = InfinityMonospace, fontSize = 11.sp)
+    // 同列表只要存在副标题项，大字号下所有模型卡片按双行实算高度对齐，保证同组严格等高。
+    val rowMinHeight = with(LocalDensity.current) {
+        if (uniformTwoLine) {
+            maxOf(OnboardingDimens.RowMinHeight, titleStyle.lineHeight.toDp() + subtitleStyle.lineHeight.toDp() + 16.dp)
+        } else {
+            OnboardingDimens.RowMinHeight
+        }
+    }
     Surface(
         shape = InfinityShapeTokens.Field,
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else onboardingCardColor,
@@ -207,20 +227,23 @@ private fun ModelCard(model: ModelInfo, selected: Boolean, tag: ModelTag, enable
             .testTag(OnboardingTags.MODEL_OPTION),
     ) {
         Row(
-            Modifier.heightIn(min = OnboardingDimens.RowMinHeight).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = rowMinHeight)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RadioButton(selected = selected, onClick = null)
             Column(Modifier.weight(1f)) {
                 InfinityScrollingLine(Modifier.fillMaxWidth()) {
-                    Text(model.name, style = OnboardingType.rowTitle(), maxLines = 1, softWrap = false)
+                    Text(model.name, style = titleStyle, maxLines = 1, softWrap = false)
                 }
                 if (model.remoteModelId != model.name) {
                     InfinityScrollingLine(Modifier.fillMaxWidth()) {
                         Text(
                             model.remoteModelId,
-                            style = OnboardingType.rowSubtitle().copy(fontFamily = InfinityMonospace, fontSize = 11.sp),
+                            style = subtitleStyle,
                             color = onboardingFaintText,
                             maxLines = 1,
                             softWrap = false,

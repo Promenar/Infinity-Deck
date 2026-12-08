@@ -8,6 +8,7 @@
     <string name="run_dock_waiting_approval">等待审批</string>
     <string name="run_dock_plan_completed">计划已完成</string>
     <string name="run_dock_paused">已暂停</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="run_dock_paused_step">已暂停 · %1$s</string>
     <string name="run_dock_background">执行记录</string>
     <string name="run_detail_status_running">进行中</string>

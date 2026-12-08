@@ -18,6 +18,7 @@
     <string name="kg_budget_partial_hint">达到预算时保留已处理的部分。</string>
     <string name="kg_source_persistent">已有图谱</string>
     <string name="kg_source_jit">本轮抽取</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_hit_summary">%1$d 个实体 · %2$d 条路径</string>
     <string name="kg_trimmed_summary">已省略 %1$d 条低相关路径</string>
 </resources>

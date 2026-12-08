@@ -5,7 +5,9 @@
     <string name="library_graph_state_none">Not extracted</string>
     <string name="library_graph_state_extracting">Extracting</string>
     <string name="library_graph_state_extracting_progress">Extracting %1$d / %2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_graph_state_complete">%1$d entities · %2$d relations</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_graph_state_partial">Partial (%1$d/%2$d) · %3$s</string>
     <string name="library_graph_state_confirm">Waiting for usage confirmation</string>
     <string name="library_action_extract_graph">Extract graph</string>

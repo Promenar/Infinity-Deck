@@ -17,5 +17,6 @@
     <string name="subagent_model_missing">%1$s（不可用）</string>
     <string name="subagent_model_add_title">添加模型</string>
 
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_model_chosen_by_agent">%1$s · 智能体指定</string>
 </resources>

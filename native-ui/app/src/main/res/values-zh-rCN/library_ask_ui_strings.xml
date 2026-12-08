@@ -2,6 +2,7 @@
 <!-- 问资料（语义检索与资料里的答案）、文档定位与引用记录。 -->
 <resources>
     <string name="library_ask_answer_title">资料里的答案</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_ask_answer_model">快速模型 · %1$s</string>
     <string name="library_ask_answer_model_plain">快速模型</string>
     <string name="library_ask_retrieving">正在检索资料…</string>
@@ -40,6 +41,7 @@
     <string name="library_ask_kind_memory">记忆</string>
     <string name="library_ask_kind_entity">图谱实体</string>
 
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <plurals name="library_doc_locate_count">
         <item quantity="other">问资料命中 %1$d 处 · 第 %2$d 处</item>
     </plurals>

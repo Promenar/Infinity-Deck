@@ -4,6 +4,7 @@
     <string name="ux2_quote_annotation_placeholder">Add a note (quotes without one aren\'t sent)</string>
     <string name="ux2_quote_annotation_cd">Note for this quote</string>
     <string name="ux2_quote_remove_cd">Remove quote</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="ux2_quote_collapsed_summary">%1$d quotes · %2$d with notes</string>
     <string name="ux2_quote_expand">Expand</string>
     <string name="ux2_quote_collapse">Collapse quotes</string>

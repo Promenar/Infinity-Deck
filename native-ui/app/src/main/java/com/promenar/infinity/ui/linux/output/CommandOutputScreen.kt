@@ -223,7 +223,10 @@ fun CommandOutputContent(
             ) { shownState ->
                 OutputText(shownState, Modifier.fillMaxSize())
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
+            ) {
                 OutputAction(R.string.linux_output_copy, Icons.Rounded.ContentCopy, UiTags.LINUX_OUTPUT_COPY, enabled = true, onClick = onCopy)
                 OutputAction(R.string.linux_output_save, Icons.Rounded.Save, UiTags.LINUX_OUTPUT_SAVE, enabled = !state.saving, onClick = onSave)
                 val rerun = output.rerunCommand
@@ -308,6 +311,9 @@ private fun OutputTag(text: String, container: Color, content: Color) {
             text = text,
             style = MaterialTheme.typography.labelMedium,
             fontFamily = InfinityMonospace,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = InfinitySpacing.Small, vertical = 3.dp),
         )
     }
@@ -462,7 +468,14 @@ private fun androidx.compose.foundation.layout.RowScope.OutputAction(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(2.dp))
-            Text(stringResource(label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

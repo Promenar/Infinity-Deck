@@ -5,7 +5,9 @@
     <string name="library_graph_state_none">尚未抽取</string>
     <string name="library_graph_state_extracting">抽取中</string>
     <string name="library_graph_state_extracting_progress">抽取中 %1$d / %2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_graph_state_complete">%1$d 个实体 · %2$d 条关系</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_graph_state_partial">已部分抽取（%1$d/%2$d）· %3$s</string>
     <string name="library_graph_state_confirm">等待确认用量</string>
     <string name="library_action_extract_graph">抽取图谱</string>

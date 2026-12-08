@@ -4,6 +4,7 @@
     <string name="subagent_approval_channel_description">子代理需要授权时提醒</string>
     <string name="subagent_approval_notification_title">子代理等待审批</string>
     <string name="subagent_approval_notification_text">请求使用 %1$s，10 分钟内未处理将停止</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="subagent_approval_title">来自子代理 · %1$s</string>
     <string name="subagent_approval_allow">允许</string>
     <string name="subagent_approval_deny">拒绝</string>
@@ -13,9 +14,13 @@
     <string name="subagent_group_single">子代理</string>
     <plurals name="subagent_group_parallel"><item quantity="other">%1$d 个子代理</item></plurals>
     <string name="subagent_status_starting">正在启动</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_thinking">思考中 · 第 %1$d/%2$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_tool">正在调用 %1$s · 第 %2$d/%3$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_waiting">等待审批 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_done">已完成 · %1$s</string>
     <string name="subagent_status_failed">失败：%1$s</string>
     <string name="subagent_status_cancelled">已停止</string>
@@ -43,6 +48,7 @@
     <string name="skill_agent_task_desc">把最多 8 个子任务交给子代理并行处理，会额外消耗调用次数</string>
     <string name="subagent_approval_session_label">会话</string>
     <string name="subagent_approval_task_label">任务</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_failed_elapsed">失败 · %1$s</string>
     <string name="subagent_event_waiting_approval">等待你审批</string>
     <string name="subagent_event_needed_approval">需要审批</string>
@@ -51,10 +57,15 @@
     <string name="subagent_approval_deny_a11y">拒绝%1$s，风险类别 %2$s</string>
     <string name="subagent_status_queued">排队中</string>
     <string name="subagent_status_wrapping_up">收尾中</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_thinking_open">思考中 · 第 %1$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_tool_open">正在调用 %1$s · 第 %2$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_wrapping_up_step">收尾中 · 第 %1$d 步</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_stopped">已停止 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_wait_remaining">等待 · 剩 %1$s</string>
     <string name="subagent_running_background">后台运行</string>
     <string name="subagent_detach">转入后台</string>
@@ -62,13 +73,21 @@
     <string name="subagent_stop_cd">停止%1$s</string>
     <string name="subagent_viewer_stop">停止</string>
     <string name="subagent_viewer_unlimited">不限</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_parent_message">来自主会话 · 追加指令 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_wrap_up">来自主会话 · 请收尾 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_resume">来自主会话 · 继续 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_user">已转入后台 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_timeout">等待超时 · 主会话继续 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_parent">主会话本轮结束 · 子代理继续 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_stop_user">你停止了子代理 · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_stop_parent">主会话停止了子代理 · %1$s</string>
     <string name="subagent_retry">%1$s，%2$d 秒后第 %3$d 次重试</string>
     <string name="subagent_retry_rate_limit">限流</string>

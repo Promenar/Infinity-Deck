@@ -2554,10 +2554,31 @@ private fun BoundLorebookRow(
     onUnbind: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val semText = if (showSemanticStatus && info.semanticStatus != StoryBackgroundStageState.IDLE) {
+        when (info.semanticStatus) {
+            StoryBackgroundStageState.RUNNING -> stringResource(
+                R.string.theater_lore_sem_running,
+                info.indexedEntryCount,
+                info.entryCount,
+            )
+            StoryBackgroundStageState.SUCCESS -> stringResource(
+                R.string.theater_lore_sem_ready,
+                info.indexedEntryCount,
+                info.entryCount,
+            )
+            StoryBackgroundStageState.UNCONFIGURED -> stringResource(R.string.theater_lore_sem_unconfigured)
+            StoryBackgroundStageState.FAILED -> info.semanticError?.takeIf(String::isNotBlank)
+                ?: stringResource(R.string.theater_lore_sem_failed)
+            StoryBackgroundStageState.IDLE -> ""
+        }
+    } else {
+        ""
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .heightIn(min = theaterTwoLineRowMinHeight())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -2568,57 +2589,40 @@ private fun BoundLorebookRow(
             modifier = Modifier.size(18.dp),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = info.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            InfinityMetaLine(
-                segments = listOf(
-                    stringResource(R.string.theater_room_lorebook_entries_count, info.entryCount),
-                    if (info.sourceExists) {
-                        stringResource(R.string.theater_room_lorebook_snapshot_rev, info.bindingRevision)
-                    } else {
-                        stringResource(R.string.theater_room_lorebook_source_removed)
-                    },
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            if (showSemanticStatus && info.semanticStatus != StoryBackgroundStageState.IDLE) {
-                val semText = when (info.semanticStatus) {
-                    StoryBackgroundStageState.RUNNING -> stringResource(
-                        R.string.theater_lore_sem_running,
-                        info.indexedEntryCount,
-                        info.entryCount,
-                    )
-                    StoryBackgroundStageState.SUCCESS -> stringResource(
-                        R.string.theater_lore_sem_ready,
-                        info.indexedEntryCount,
-                        info.entryCount,
-                    )
-                    StoryBackgroundStageState.UNCONFIGURED -> stringResource(R.string.theater_lore_sem_unconfigured)
-                    StoryBackgroundStageState.FAILED -> info.semanticError?.takeIf(String::isNotBlank)
-                        ?: stringResource(R.string.theater_lore_sem_failed)
-                    StoryBackgroundStageState.IDLE -> ""
-                }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = info.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = listOf(
+                        stringResource(R.string.theater_room_lorebook_entries_count, info.entryCount),
+                        if (info.sourceExists) {
+                            stringResource(R.string.theater_room_lorebook_snapshot_rev, info.bindingRevision)
+                        } else {
+                            stringResource(R.string.theater_room_lorebook_source_removed)
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
                 if (semText.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        TheaterStatusDot(info.semanticStatus.toIndicatorTone())
-                        Text(
-                            text = semText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = if (info.semanticStatus == StoryBackgroundStageState.FAILED) scheme.error else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    TheaterStatusDot(info.semanticStatus.toIndicatorTone())
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = semText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (info.semanticStatus == StoryBackgroundStageState.FAILED) scheme.error else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }

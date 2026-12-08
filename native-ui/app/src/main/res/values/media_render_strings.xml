@@ -29,6 +29,7 @@
     <string name="media_unavailable_unreadable">Cannot be read</string>
     <string name="media_unavailable_directory">Is a folder</string>
     <string name="media_unavailable_no_session">Not linked to a conversation</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="media_unavailable_detail">%1$s · %2$s</string>
     <string name="media_loading">Loading media</string>
     <string name="media_saved_to">Saved to %1$s</string>

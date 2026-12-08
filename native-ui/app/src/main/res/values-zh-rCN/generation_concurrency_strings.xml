@@ -5,6 +5,7 @@
     <string name="generation_concurrency_details">正在生成</string>
     <string name="generation_concurrency_queued">排队中</string>
     <string name="generation_concurrency_untitled">未命名会话</string>
+    <!-- wrap-check: allow non-ui: 生成并发状态系统通知文案 -->
     <string name="generation_concurrency_line">%1$s · %2$s</string>
     <string name="generation_concurrency_stop_all">全部停止</string>
 </resources>

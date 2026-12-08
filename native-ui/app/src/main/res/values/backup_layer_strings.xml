@@ -12,6 +12,7 @@
     <string name="backup_layer_estimating">Calculating</string>
     <string name="backup_layer_estimate_failed">Size unavailable</string>
     <string name="backup_layer_separator">,\u0020</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="backup_layer_summary">%1$s · about %2$s</string>
     <string name="backup_encrypt_required">Required when keys are included</string>
     <string name="backup_layers_footer">Restore replaces only included items.</string>

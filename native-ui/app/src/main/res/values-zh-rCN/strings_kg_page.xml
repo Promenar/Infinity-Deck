@@ -10,24 +10,30 @@
     <string name="kg_type_other">其它</string>
     <string name="kg_type_filter_chip">%1$s %2$d</string>
     <string name="kg_scope_all_sources">全部来源</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_scope_meta_global">%1$d 实体 · %2$d 关系</string>
     <string name="kg_scope_meta_document">%1$d 实体</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_scope_meta_session">%1$d 轮 · %2$d 实体</string>
     <string name="kg_select_session">选择会话</string>
     <string name="kg_session_required">尚未选择会话</string>
     <string name="kg_session_options_empty">暂无会话图谱，可在知识库设置中开启对话抽取</string>
     <string name="kg_session_options_load_failed">会话列表加载失败</string>
     <string name="kg_session_untitled">未命名会话</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_session_option_meta">%1$d 轮 · %2$d 实体</string>
     <string name="kg_turns_all">全部轮次</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_turn_selected">第 %1$d 轮 · %2$d 实体</string>
     <string name="kg_turn_show_all">看全部</string>
     <string name="kg_turn_cd">第 %1$d 轮，%2$d 个实体</string>
     <string name="kg_extraction_scope_note">只抽取提问与最终回复</string>
     <string name="kg_entity_new_badge">新</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_entity_meta">%1$s · %2$d 条关系</string>
     <string name="kg_entity_sources">来源</string>
     <string name="kg_entity_relations">关系</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_entity_session_turns">%1$s · 第 %2$s 轮</string>
     <string name="kg_entity_sources_failed">来源加载失败</string>
     <string name="kg_entity_open_conversation">打开</string>

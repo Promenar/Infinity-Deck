@@ -9,6 +9,7 @@
     <string name="run_dock_waiting_approval">Waiting for approval</string>
     <string name="run_dock_plan_completed">Plan completed</string>
     <string name="run_dock_paused">Paused</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="run_dock_paused_step">Paused · %1$s</string>
     <string name="run_dock_background">Run activity</string>
     <string name="run_detail_status_running">Running</string>

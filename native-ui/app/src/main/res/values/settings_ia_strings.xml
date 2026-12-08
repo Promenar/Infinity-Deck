@@ -40,7 +40,10 @@
     <string name="settings_ia_depth_balanced">Balanced</string>
     <string name="settings_ia_depth_comprehensive">Thorough</string>
     <string name="settings_ia_depth_custom">Custom</string>
-    <string name="settings_ia_depth_values">Memory %1$d · Documents %2$d · Candidates %3$d · Final %4$d</string>
+    <string name="settings_ia_depth_memory_seg">Memory %1$d</string>
+    <string name="settings_ia_depth_doc_seg">Documents %1$d</string>
+    <string name="settings_ia_depth_candidates_seg">Candidates %1$d</string>
+    <string name="settings_ia_depth_final_seg">Final %1$d</string>
     <string name="settings_ia_hybrid_title">Hybrid search</string>
     <string name="settings_ia_hybrid_desc">Combines meaning and keyword search</string>
     <string name="settings_ia_rewrite_title">Query rewriting</string>
@@ -148,6 +151,7 @@
         <item quantity="one">%d project skill</item>
         <item quantity="other">%d project skills</item>
     </plurals>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_ia_project_skills_in">%1$s · %2$s</string>
     <string name="settings_ia_skills_footer">Global setting; change it in Skill packs</string>
     <string name="settings_ia_session_options">Session options</string>

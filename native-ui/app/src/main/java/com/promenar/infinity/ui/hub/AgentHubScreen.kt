@@ -1216,12 +1216,11 @@ private fun HubAgentRow(
                 }
             },
             title = entry.item.title,
-            singleLineTitle = true,
             // 会话数放在副标题开头，右侧只留展开箭头，长名称与大字号下标题不被挤压。
             subtitle = listOf(
                 pluralStringResource(R.plurals.hub_agent_session_count, entry.sessionCount, entry.sessionCount),
                 entry.item.subtitle,
-            ).filter { it.isNotBlank() }.joinToString(" · "),  // wrap-check: allow 含可能很长的智能体说明，按行数省略
+            ).filter { it.isNotBlank() }.joinToString(" · "),  // wrap-check: allow 含可能很长的智能体说明，单行渐隐横滑
             pinned = agent.isPinned,
             trailing = {
                 Icon(
@@ -1352,7 +1351,7 @@ private fun HubAgentSessions(
     }
 }
 
-/** 带头像的列表行：几何与设置行一致，头像位放大到 40dp。 */
+/** 带头像的列表行：几何与设置行一致，头像位放大到 40dp；标题与副标题始终严格单行渐隐横滑。 */
 @Composable
 private fun HubRowLayout(
     modifier: Modifier,
@@ -1361,16 +1360,22 @@ private fun HubRowLayout(
     subtitle: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     pinned: Boolean = false,
-    singleLineTitle: Boolean = false,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    // 放大字号时副标题放宽到两行，与设置行一致；开启 singleLineTitle 时标题严格单行横滑渐隐。
-    val maxLines = if (LocalDensity.current.fontScale > 1f) 2 else 1
-    val titleMaxLines = if (singleLineTitle) 1 else maxLines
+    val typography = MaterialTheme.typography
+    val minHeight = with(LocalDensity.current) {
+        maxOf(
+            InfinitySpacing.RowTwoLineHeight,
+            InfinitySpacing.Small * 2 +
+                typography.bodyLarge.lineHeight.toDp() +
+                InfinitySpacing.RowTwoLineGap +
+                typography.bodySmall.lineHeight.toDp(),
+        )
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+            .heightIn(min = minHeight)
             .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.Small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1387,11 +1392,11 @@ private fun HubRowLayout(
                     )
                     Spacer(Modifier.width(InfinitySpacing.XSmall))
                 }
-                HubRowText(title, MaterialTheme.typography.bodyLarge, titleColor, titleMaxLines)
+                HubRowText(title, typography.bodyLarge, titleColor, Modifier.weight(1f))
             }
             if (subtitle != null) {
                 Spacer(Modifier.height(InfinitySpacing.RowTwoLineGap))
-                HubRowText(subtitle, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant, maxLines)
+                HubRowText(subtitle, typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.fillMaxWidth())
             }
         }
         if (trailing != null) {
@@ -1405,15 +1410,16 @@ private fun HubRowLayout(
     }
 }
 
-/** 单行时放不下就横滑查看、右侧渐隐，不用省略号；大字号放宽到两行时按行数省略。 */
+/** 列表行单行文本：放不下时横向滑动并渐隐，保证各行在不同字号下严格等高。 */
 @Composable
-private fun HubRowText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, maxLines: Int) {
-    if (maxLines == 1) {
-        InfinityScrollingLine(Modifier.fillMaxWidth()) {
-            Text(text = text, style = style, color = color, maxLines = 1, softWrap = false)
-        }
-    } else {
-        Text(text = text, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+private fun HubRowText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    InfinityScrollingLine(modifier) {
+        Text(text = text, style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 

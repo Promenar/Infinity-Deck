@@ -16,10 +16,13 @@
     <!-- 通用 -->
     <string name="linux_title">Linux environment</string>
     <string name="linux_status_not_installed">Not installed</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_installing">Installing · Step %1$d of %2$d</string>
     <string name="linux_status_interrupted">Installation paused</string>
     <string name="linux_status_failed">Installation failed</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_ready">Ready · Alpine %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_status_ready_startup">Ready · Alpine %1$s · Starts in %2$s</string>
     <string name="linux_status_resetting">Resetting…</string>
     <string name="linux_status_uninstalling">Uninstalling…</string>
@@ -40,7 +43,7 @@
     <string name="linux_install_hero_body">Run commands and install packages in-app, no Termux or root needed.</string>
     <string name="linux_install_contents">What gets installed</string>
     <string name="linux_install_base_title">Alpine Linux %1$s</string>
-    <string name="linux_install_base_subtitle">Built in · about 10 MB unpacked · installs offline</string>
+    <string name="linux_install_base_subtitle">Built in, ~10 MB unpacked, offline</string>
     <string name="linux_install_space_title">Free space</string>
     <string name="linux_install_space_ok">%1$s free on this device, enough</string>
     <string name="linux_install_space_low">Only %1$s free; at least %2$s is needed</string>
@@ -55,13 +58,16 @@
     <string name="linux_step_workspace">Create workspace mapping</string>
     <string name="linux_step_diagnostics">Run diagnostics</string>
     <string name="linux_step_unpack_pending">Verify and unpack the built-in system</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_unpack_done">Verified · %1$s</string>
     <string name="linux_step_network_pending">DNS, CA certificates and proxy</string>
     <string name="linux_step_network_done">DNS %1$s</string>
     <string name="linux_step_network_vpn">via VPN</string>
     <string name="linux_step_network_proxy">proxy set</string>
     <string name="linux_step_tools_pending">Base tools and selected add-ons</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_tools_progress">Mirror: %1$s · %2$s of %3$s downloaded</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_step_tools_progress_unknown">Mirror: %1$s · %2$s downloaded</string>
     <string name="linux_step_tools_skipped">Skipped; install later from Packages</string>
     <string name="linux_step_workspace_pending">Session workspace → /workspace</string>
@@ -93,7 +99,8 @@
     <string name="linux_action_files">Files</string>
     <string name="linux_action_packages">Packages</string>
     <string name="linux_paths_title">Path mapping</string>
-    <string name="linux_paths_subtitle">Workspace /workspace · Session /home/session · Mounts /mnt/&lt;alias&gt;</string>
+    <string name="linux_paths_mapping">Workspace /workspace · Session /home/session · Mounts /mnt/&lt;alias&gt;</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_section_storage">Storage · %1$s total</string>
     <string name="linux_section_storage_loading">Storage</string>
     <string name="linux_storage_base">Base system %1$s</string>
@@ -104,20 +111,23 @@
     <string name="linux_storage_cleared">Freed %1$s</string>
     <string name="linux_section_maintenance">Network and maintenance</string>
     <string name="linux_mirror_title">Mirror</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_mirror_summary_latency">%1$s · %2$s</string>
     <string name="linux_diagnostics_title">Run diagnostics</string>
     <string name="linux_diagnostics_never">Not run yet</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_passed">Last passed · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_diagnostics_failed">Last failed · %1$s</string>
     <string name="linux_diagnostics_running">Running…</string>
-    <string name="linux_phantom_procs_subtitle">Android 12+ limits child processes; if tasks are killed, enable \"Disable child process restrictions\" in Developer options.</string>
+    <string name="linux_phantom_procs_footer">Android 12+ limits child processes; if tasks are killed, enable \"Disable child process restrictions\" in Developer options.</string>
     <string name="linux_reset_title">Reset environment</string>
-    <string name="linux_reset_subtitle">Removes packages and /root; workspace files stay</string>
+    <string name="linux_reset_subtitle">Clears packages and /root; keeps workspace</string>
     <string name="linux_reset_confirm_title">Reset the Linux environment?</string>
     <string name="linux_reset_confirm_body">Installed packages and everything in /root will be deleted. Files in your workspaces are not affected.</string>
     <string name="linux_reset_confirm_action">Reset</string>
     <string name="linux_uninstall_title">Uninstall</string>
-    <string name="linux_uninstall_subtitle">Frees %1$s. Linux conversations need to switch to built-in mode</string>
+    <string name="linux_uninstall_subtitle">Frees %1$s; sessions use built-in mode</string>
     <string name="linux_uninstall_subtitle_plain">Linux conversations need to switch to built-in mode</string>
     <string name="linux_uninstall_confirm_title">Uninstall the Linux environment?</string>
     <string name="linux_uninstall_confirm_body">The whole environment, including installed packages and /root, will be deleted. Files in your workspaces are not affected.</string>
@@ -144,6 +154,7 @@
 
     <!-- 软件包 -->
     <string name="linux_packages_title">Packages</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_packages_summary">%1$d installed · %2$d updates</string>
     <string name="linux_packages_summary_loading">Loading…</string>
     <string name="linux_packages_upgrade_all">Update all</string>
@@ -152,6 +163,7 @@
     <string name="linux_packages_filter_installed">Installed</string>
     <string name="linux_packages_filter_updates">Updates %1$d</string>
     <string name="linux_packages_filter_agent">Installed by agent</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_packages_search_results">Search results · %1$s</string>
     <string name="linux_packages_installed_section">Installed</string>
     <string name="linux_packages_install">Install</string>
@@ -161,6 +173,7 @@
     <string name="linux_packages_update">Update</string>
     <string name="linux_packages_updating">Updating</string>
     <string name="linux_packages_refreshing">Refreshing index</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_packages_origin_agent">Installed by agent · Session “%1$s”</string>
     <string name="linux_packages_origin_agent_unnamed">Installed by agent</string>
     <string name="linux_packages_origin_preset">Chosen during setup</string>

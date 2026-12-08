@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_scene_shots_duration">%1$d 镜 · %2$s 秒</string>
     <string name="p2_choose_character">选择角色</string>
     <string name="p2_tab_storyboard">分镜</string>
@@ -12,7 +13,6 @@
     <string name="p2_experimental_strip">自由试拍模式 · 无需先批准分镜即可出片</string>
     <string name="p2_review_shots">审片 %1$d 个镜头</string>
     <string name="p2_redo_shots">已否决 %1$d 个镜头</string>
-    <string name="p2_scene_waiting">第 %1$d 场 · 待审</string>
     <string name="p2_reference_review">参考包待审</string>
     <string name="p2_change_request">内容变更请求</string>
     <string name="p2_change_diff">%1$s：%2$s → %3$s</string>
@@ -56,6 +56,7 @@
     <string name="p2_filter_locked">已批准</string>
     <string name="p2_filter_todo">未生成</string>
     <string name="p2_no_output">暂无镜头</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_candidates_channel">候选 %1$d · %2$s</string>
     <string name="p2_cut_preview">预演</string>
     <string name="p2_cut_selected">已批准候选</string>
@@ -156,14 +157,13 @@
     <string name="p2_gaps_placeholder">无缺失（均已有占位）</string>
     <string name="p2_lock_then_output">批准后出片</string>
     <string name="p2_logline">梗概</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_media_counts">图像 %1$d · 视频 %2$d · 音频 %3$d</string>
     <string name="p2_no_shots_split">尚未拆镜</string>
     <string name="p2_outline">大纲</string>
     <string name="p2_progress_compact">%1$d/%2$d</string>
-    <string name="p2_reference_pending_detail">参考包待审 · %1$d 个镜头引用</string>
     <string name="p2_scene_locked_count">已批准 %1$d</string>
     <string name="p2_scene_pending">待审</string>
-    <string name="p2_scene_pending_detail">%1$s · 分镜与生成规划待定</string>
     <string name="p2_scenes">场次</string>
     <string name="p2_stage_animatic">预演 %1$d/%2$d 镜</string>
     <string name="p2_stage_assets">资产 %1$d/%2$d 已批准</string>
@@ -172,6 +172,7 @@
     <string name="p2_stage_episodes">%1$d/%2$d 集已批准</string>
     <string name="p2_stage_scenes">%1$d/%2$d 场已批准</string>
     <string name="p2_stage_shots">%1$d/%2$d 镜已批准</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_sound">对白 %1$d · 声音 %2$d</string>
     <string name="p2_task_kind_audio">音频</string>
     <string name="p2_task_kind_image">关键帧</string>
@@ -201,15 +202,20 @@
     <string name="p2_project_progress">项目进度</string>
     <string name="p2_optional_stage">可选环节</string>
     <string name="p2_skip">跳过</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_animatic_optional">%1$d/%2$d 镜 · 可选环节</string>
     <string name="p2_stage_unlock_after_board">批准分镜后解锁</string>
     <string name="p2_stage_no_visual_assets">暂无视觉资产</string>
     <string name="p2_stage_no_cuts">暂无粗剪版本</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_sound_summary">对白 %1$d 条 · 声音资产 %2$d</string>
     <string name="p2_stage_pending_fill">待补</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_count_pending">%1$d/%2$d · %3$d 待审</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_count_redo">%1$d/%2$d · %3$d 需重做</string>
     <string name="p2_stage_scenes_pending">%1$d 场待审</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_workflow_storyboard_summary">%1$d 场 · %2$d 镜 · %3$s 秒</string>
     <string name="p2_stage_shots_compact">%1$d/%2$d 镜</string>
     <string name="p2_review_action">审核</string>
@@ -348,7 +354,9 @@
     <string name="p2_empty_create_prompt_queued">已排队通知智能体建立制作项目。</string>
     <string name="p2_empty_create_prompt_unavailable">当前会话暂无法发送建项请求。</string>
     <string name="p2_empty_create_prompt_text">请为当前的视频创作任务建立制作项目并装载到制作面板（若工作区已有对应的 production.json 则直接挂载），同步录入制作方案/剧本、视觉资产与分镜。</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_empty_film_shots">电影 · %1$d 镜</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_empty_series_episodes">剧集 · %1$d 集</string>
     <string name="p2_experimental_menu_subtitle">跳过分镜锁场直接出片</string>
     <string name="p2_unbind_project">解除项目绑定</string>
@@ -358,6 +366,7 @@
     <string name="p2_tab_post_process">后处理</string>
     <string name="p2_stage_post_process">后处理</string>
     <string name="p2_stage_post_process_optional">%1$d/%2$d 已处理</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_post_process_optional_review">%1$d/%2$d 已处理 · %3$d 待审</string>
     <string name="p2_post_filter_all">全部</string>
     <string name="p2_post_filter_pending">待处理</string>
@@ -393,6 +402,7 @@
     <string name="p2_anchor_count">%1$d 帧锁帧</string>
     <string name="p2_anchor_frame_seconds">第 %1$d 帧（%2$s 秒）</string>
     <string name="p2_chain_readonly_title">链式生成记录</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_chain_readonly_meta">%1$d 段 · %2$d 帧</string>
     <string name="p2_chain_managed_by_agent">由智能体编排</string>
     <string name="p2_chain_readonly_empty">暂无分段记录</string>

@@ -10,6 +10,7 @@
     <string name="github_login_waiting_note">Code expires in %1$s</string>
     <string name="github_login_reopen">Open browser again</string>
     <string name="github_login_success_title">Signed in to GitHub</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="github_login_success_detail">User %1$s · token stored encrypted on this device</string>
     <string name="github_login_done">Done</string>
     <string name="github_login_retry">Try again</string>

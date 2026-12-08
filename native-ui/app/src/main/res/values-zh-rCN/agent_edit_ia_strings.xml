@@ -38,6 +38,7 @@
     <plurals name="agent_delete_message_sessions">
         <item quantity="other">将关闭 %d 个会话并删除智能体，无法撤销</item>
     </plurals>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="knowledge_search_query_line">智能体检索 · 查询词：%1$s</string>
     <string name="knowledge_search_path_unmounted">知识库未挂载</string>
     <string name="knowledge_search_path_snippet_only">只提供片段</string>

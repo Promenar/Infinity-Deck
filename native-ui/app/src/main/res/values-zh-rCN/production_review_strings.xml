@@ -16,18 +16,21 @@
     <string name="production_review_approved_queued">已批准 · 已排队</string>
     <string name="production_review_rejected_queued">已否决 · 已排队</string>
     <string name="production_review_already_queued">上一轮排队中</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <plurals name="production_review_queued_round">
         <item quantity="other">已排队 · 第 %1$d 轮 · %2$d 条</item>
     </plurals>
     <string name="production_review_reason">原因</string>
     <string name="production_review_reject_reason">否决原因</string>
     <string name="production_review_pending_suggestion">待发送建议</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="production_review_card_title">%1$s · 审核</string>
     <string name="production_review_content">建议</string>
     <string name="production_review_actions">审核</string>
     <string name="production_review_busy">会话不可用 · 未发送</string>
     <string name="production_review_busy_importing">文档导入中 · 未发送</string>
     <string name="production_review_busy_approval">会话有待批准项 · 未发送</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <plurals name="production_review_sent">
         <item quantity="other">已发送 · 第 %1$d 轮 · %2$d 条</item>
     </plurals>
@@ -60,6 +63,7 @@
     <string name="comfy_template_approval_nodes">节点</string>
     <string name="comfy_template_approval_added">新增 %1$s</string>
     <string name="comfy_template_approval_removed">删除 %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="comfy_template_approval_model">模型 · %1$s</string>
 
     <string name="production_review_entry">审批</string>

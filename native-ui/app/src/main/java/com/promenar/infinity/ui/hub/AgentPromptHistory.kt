@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,9 +41,11 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.diff.FileDiffView
-import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
+import com.promenar.infinity.ui.theme.forReading
 
 /** 当前内容对应的版本：最新一个与当前提示词相同的版本；没有相同内容时为空。 */
 internal fun currentRevisionId(revisions: List<AgentPromptRevision>, currentPrompt: String): String? =
@@ -148,20 +151,31 @@ private fun AgentPromptRevisionRow(revision: AgentPromptRevision, isCurrent: Boo
         border = BorderStroke(if (isCurrent) 1.5.dp else 1.dp, if (isCurrent) scheme.primary else scheme.outlineVariant.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth().testTag("agent_prompt_revision_${revision.id}"),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            InfinityMetaLine(
-                segments = revisionMeta(revision, isCurrent),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant,
-            )
-            Text(
-                text = revision.content.lineSequence().lastOrNull { it.isNotBlank() }
-                    ?: stringResource(R.string.agent_prompt_history_empty_content),
-                style = MaterialTheme.typography.bodyMedium.forReading(),
-                color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        ) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                InfinityMetaLine(
+                    segments = revisionMeta(revision, isCurrent),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = revision.content.lineSequence().lastOrNull { it.isNotBlank() }
+                        ?: stringResource(R.string.agent_prompt_history_empty_content),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

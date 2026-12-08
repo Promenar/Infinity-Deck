@@ -55,9 +55,9 @@ import kotlinx.coroutines.delay
 enum class LiveStepKind {
     /** 工具正在执行：动画与计时挂在该工具行的标题上。 */
     TOOL,
-    /** 等待用户批准工具调用：审批卡上方显示“已等待 m:ss”。 */
+    /** 等待用户批准工具调用：审批卡上方显示静态「等待审批」，不计秒表。 */
     APPROVAL,
-    /** 等待用户回答 `ask_user`：提问卡上方显示“已等待 m:ss”。 */
+    /** 等待用户回答 `ask_user`：提问卡上方显示静态「等待回答」，不计秒表。 */
     QUESTION,
     /** 推理正在流式到达：思考行本身显示“思考中 · m:ss”。 */
     THINKING,
@@ -86,7 +86,7 @@ data class LiveRetry(
 data class LiveStep(
     val kind: LiveStepKind,
     val motionPhase: GenerationMotionPhase,
-    /** 计时起点，墙钟毫秒。思考行沿用自身的思考计时、正文不计时，二者为 null。 */
+    /** 计时起点，墙钟毫秒。思考行沿用自身的思考计时，正文、审批与提问静默等待不计时，均为 null。 */
     val startedAt: Long? = null,
     /**
      * 挂载目标：工具为展示副本中的调用步骤 id（`消息id::步骤id`，与工具行内的调用步骤一致）；
@@ -213,11 +213,11 @@ internal fun resolveLiveStep(messages: List<Message>, signals: LiveTurnSignals):
     runningTool(assistants, finalAssistant, signals)?.let { return it }
     if (signals.awaitingApproval) {
         val owner = assistants.lastOrNull { it.id == signals.approvalMessageId } ?: finalAssistant
-        return LiveStep(LiveStepKind.APPROVAL, GenerationMotionPhase.APPROVAL, owner?.let(::lastActivityAt), owner?.id)
+        return LiveStep(LiveStepKind.APPROVAL, GenerationMotionPhase.APPROVAL, startedAt = null, targetId = owner?.id)
     }
     if (signals.awaitingAnswer) {
         val owner = assistants.lastOrNull { it.id == signals.questionMessageId } ?: finalAssistant
-        return LiveStep(LiveStepKind.QUESTION, GenerationMotionPhase.APPROVAL, owner?.let(::lastActivityAt), owner?.id)
+        return LiveStep(LiveStepKind.QUESTION, GenerationMotionPhase.APPROVAL, startedAt = null, targetId = owner?.id)
     }
     if (!signals.isGenerating) return null
 
@@ -294,10 +294,6 @@ private fun runningTool(assistants: List<Message>, finalAssistant: Message?, sig
 /** 没有可信时间的调用排在最后。 */
 private fun callOrder(call: com.promenar.infinity.data.model.ExecutionStep): Long = call.timestamp.takeIf { it > 0 } ?: Long.MAX_VALUE
 
-/** 一条助手消息最后一次有动静的时刻：创建时间与其工具步骤时间中最晚的一个。 */
-private fun lastActivityAt(message: Message): Long? =
-    (listOf(message.createdAt) + message.executionSteps.orEmpty().map { it.timestamp }).filter { it > 0 }.maxOrNull()
-
 /**
  * 等待模型的起点：本次任务开始、最后一条助手消息创建（续轮会新建消息）与最后一个工具步骤结束中最晚的时刻。
  */
@@ -308,8 +304,22 @@ private fun modelWaitStart(assistants: List<Message>, finalAssistant: Message?, 
         assistants.forEach { message -> message.executionSteps.orEmpty().forEach { add(it.timestamp) } }
     }.filter { it > 0 }.maxOrNull()
 
-/** 计时文字：分:秒，秒补足两位。 */
-internal fun liveClockText(seconds: Long): String = "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
+/** 实时计时器安全上限（24 小时）：达到上限后固定显示 `24h+` 并停止每秒重组。 */
+internal const val LIVE_CLOCK_MAX_SECONDS = 86_400L
+
+/** 计时文字：负值归零，不到 1 小时为 m:ss，1 小时至 23:59:59 为 h:mm:ss，达到 24 小时固定为 `24h+`。 */
+internal fun liveClockText(seconds: Long): String {
+    val clamped = seconds.coerceAtLeast(0L)
+    if (clamped >= LIVE_CLOCK_MAX_SECONDS) return "24h+"
+    val hours = clamped / 3_600L
+    val minutes = (clamped % 3_600L) / 60L
+    val secs = clamped % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(java.util.Locale.ROOT, hours, minutes, secs)
+    } else {
+        "%d:%02d".format(java.util.Locale.ROOT, minutes, secs)
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────
 //  界面
@@ -336,6 +346,7 @@ private fun rememberLiveNow(startedAt: Long): State<Long> {
         while (true) {
             val now = System.currentTimeMillis()
             value = now
+            if ((now - startedAt).coerceAtLeast(0L) / 1_000L >= LIVE_CLOCK_MAX_SECONDS) break
             delay(1_000 - (now - startedAt).mod(1_000L))
         }
     }
@@ -472,8 +483,8 @@ internal fun LiveWaitingRow(step: LiveStep, modifier: Modifier = Modifier) {
 }
 
 /**
- * 审批卡、提问卡上方的状态行：“等待审批 m:ss”“等待回答 m:ss”，前为等待审批阶段的动画。
- * 卡片外层是读屏即时播报区域，这一行只做视觉提示，不进入无障碍树，避免每秒播报。
+ * 审批卡、提问卡上方的状态行：默认纯静态「等待审批」「等待回答」（`startedAt == null` 不启动计时协程），前为等待审批阶段的动画。
+ * 卡片外层是读屏即时播报区域，这一行只做视觉提示，不进入无障碍树，避免打断读屏。
  */
 @Composable
 internal fun LiveWaitBadge(step: LiveStep, modifier: Modifier = Modifier) {

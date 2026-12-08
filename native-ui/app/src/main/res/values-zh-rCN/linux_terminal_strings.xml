@@ -5,6 +5,7 @@
     <string name="linux_terminal_subtitle_workspace">工作区：%1$s</string>
     <string name="linux_terminal_workspace_untitled">未命名会话</string>
     <string name="linux_terminal_tab">终端 %1$d</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_terminal_tab_exited">终端 %1$d · 已退出</string>
     <string name="linux_terminal_job_tab">任务 #%1$d</string>
     <string name="linux_terminal_new">新建终端</string>
@@ -53,6 +54,7 @@
     <string name="linux_output_runtime_termux">Termux</string>
     <string name="linux_output_runtime_ssh">SSH</string>
     <string name="linux_output_runtime_python">内置 Python</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_output_sizes">输出 %1$s · 错误 %2$s</string>
     <string name="linux_output_size_log">日志 %1$s</string>
     <string name="linux_output_size_log_name">日志</string>
@@ -67,7 +69,9 @@
     <string name="linux_output_truncated_tail">%1$s 仅保留最后 %2$s 字符（原始 %3$s）</string>
     <string name="linux_output_truncated_summary">%1$s 仅保留末尾 %2$s / %3$s 字符</string>
     <string name="linux_output_truncated_log">仅显示日志最后 %1$s 字符</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_truncated_log_path">仅显示日志最后 %1$s 字符 · 完整日志：%2$s</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_footer_complete">— 完整输出 · %1$s 字节 —</string>
     <string name="linux_output_footer_partial">— 以上为保留下来的尾部 —</string>
     <string name="linux_output_empty">（无输出）</string>

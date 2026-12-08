@@ -39,7 +39,10 @@
     <string name="settings_ia_depth_balanced">均衡</string>
     <string name="settings_ia_depth_comprehensive">全面</string>
     <string name="settings_ia_depth_custom">自定义</string>
-    <string name="settings_ia_depth_values">记忆 %1$d · 文档 %2$d · 召回候选 %3$d · 最终 %4$d</string>
+    <string name="settings_ia_depth_memory_seg">记忆 %1$d</string>
+    <string name="settings_ia_depth_doc_seg">文档 %1$d</string>
+    <string name="settings_ia_depth_candidates_seg">召回候选 %1$d</string>
+    <string name="settings_ia_depth_final_seg">最终 %1$d</string>
     <string name="settings_ia_hybrid_title">混合搜索</string>
     <string name="settings_ia_hybrid_desc">结合语义与关键词查找</string>
     <string name="settings_ia_rewrite_title">查询改写</string>
@@ -141,6 +144,7 @@
     <plurals name="settings_ia_project_skills">
         <item quantity="other">项目技能 %d 个</item>
     </plurals>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_ia_project_skills_in">%1$s · %2$s</string>
     <string name="settings_ia_skills_footer">全局设置，在技能包中修改</string>
     <string name="settings_ia_session_options">会话选项</string>

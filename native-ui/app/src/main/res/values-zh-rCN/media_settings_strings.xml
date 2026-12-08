@@ -29,7 +29,9 @@
     <string name="media_settings_mode_speech">语音</string>
     <string name="media_settings_mode_music">音乐</string>
     <string name="media_settings_limits">参考上限</string>
-    <string name="media_settings_limits_value">图 %1$d · 视频 %2$d · 音频 %3$d</string>
+    <string name="media_settings_limit_images">图 %1$d</string>
+    <string name="media_settings_limit_videos">视频 %1$d</string>
+    <string name="media_settings_limit_audio">音频 %1$d</string>
     <string name="media_settings_native_audio">原生音频</string>
     <string name="media_settings_supported">支持</string>
     <string name="media_settings_unsupported">不支持</string>
@@ -55,7 +57,8 @@
     <string name="media_settings_unit_input_audio">输入音频秒数</string>
     <string name="media_settings_unit_characters">字符</string>
     <string name="media_settings_unit_task">任务</string>
-    <string name="media_settings_rate_value">%1$s / %2$s · 免费 %3$s</string>
+    <string name="media_settings_rate_unit_price">%1$s / %2$s</string>
+    <string name="media_settings_rate_free_units">免费 %1$s</string>
     <string name="media_settings_save">保存</string>
     <string name="media_settings_edit">编辑</string>
     <string name="media_settings_cancel">取消</string>
@@ -130,7 +133,6 @@
     <string name="media_settings_param_max">不高于 %1$s</string>
     <string name="media_settings_on">开</string>
     <string name="media_settings_off">关</string>
-    <string name="media_settings_variable">可变长 · 0–%1$d</string>
     <string name="media_settings_alignment">向上 32 对齐</string>
     <string name="media_settings_frame_constraint">%1$d + %2$d × n</string>
     <string name="media_settings_max_frames">≤%1$d 帧</string>
@@ -177,7 +179,7 @@
     <string name="media_settings_diagnostic_30">节点 %1$s 缺少动态选项 %2$s（请将裸键 %3$s 改为扁平键 %2$s）</string>
     <string name="media_settings_connection">连接</string>
     <string name="media_settings_host_actions">主机</string>
-    <string name="media_settings_entry_subtitle">管理图像、视频与语音生成的默认通道与顺序</string>
+    <string name="media_settings_entry_subtitle">配置生图、视频与语音的默认通道</string>
 
     <string name="settings_ia_comfyui">ComfyUI</string>
     <string name="settings_ia_comfyui_subtitle">主机与工作流配置</string>

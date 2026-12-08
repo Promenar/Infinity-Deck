@@ -17,6 +17,7 @@
     <string name="workspace_picker_linux_not_ready">请先安装或修复 Linux 环境</string>
     <string name="workspace_tag_not_backed_up">不进备份</string>
     <string name="workspace_tag_cleared_on_reset">重置 Linux 时清空</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="workspace_picker_linux_home_desc">%1$s · 所有 Linux 会话共用</string>
     <string name="workspace_picker_linux_builtin_session">内置模式下不可用</string>
 </resources>

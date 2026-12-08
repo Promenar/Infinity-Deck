@@ -110,6 +110,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -119,6 +120,7 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -1764,11 +1766,19 @@ internal fun TheaterLorebookEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = InfinitySpacing.RowSingleLineHeight)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(stringResource(R.string.theater_field_scan_depth), style = MaterialTheme.typography.titleSmall)
+                    InfinityScrollingLine(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.theater_field_scan_depth),
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     InfinityInlineStepper(
                         title = stringResource(R.string.theater_field_scan_depth),
                         value = scanDepth.toString(),
@@ -1804,26 +1814,35 @@ internal fun TheaterLorebookEditorScreen(
                 BettboxListGroup {
                     entries.forEachIndexed { idx, entry ->
                         if (idx > 0) InfinityGroupDivider()
+                        val entryTitle = entry.name?.takeIf(String::isNotBlank) ?: entry.primaryKeys.firstOrNull() ?: "#${idx + 1}"
+                        val entryPreview = entry.content.lineSequence()
+                            .map(String::trim)
+                            .filter(String::isNotEmpty)
+                            .joinToString(" ")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = InfinitySpacing.RowTwoLineHeight)
                                 .clickable(role = Role.Button) { editingEntryIndex = idx }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(
-                                        text = entry.name?.takeIf(String::isNotBlank) ?: entry.primaryKeys.firstOrNull() ?: "#${idx + 1}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                                        Text(
+                                            text = entryTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                     if (entry.constant) {
                                         TheaterTagBadge(text = stringResource(R.string.theater_lore_entry_constant))
                                     }
@@ -1840,13 +1859,15 @@ internal fun TheaterLorebookEditorScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = entry.content,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = entryPreview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                             InfinityIconButton(
                                 onClick = { entries.removeAt(idx) },
@@ -2135,21 +2156,30 @@ private fun LoreEntryEditDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(R.string.theater_lore_constant_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = scheme.onSurface,
-                                )
-                                Text(
-                                    text = stringResource(R.string.theater_lore_constant_desc),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = stringResource(R.string.theater_lore_constant_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = stringResource(R.string.theater_lore_constant_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                             InfinitySwitch(checked = constant, onCheckedChange = { constant = it })
                         }

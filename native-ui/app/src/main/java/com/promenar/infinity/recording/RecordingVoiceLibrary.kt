@@ -128,7 +128,6 @@ internal fun RecordingVoiceLibraryContent(
                                     pluralStringResource(R.plurals.recording_voice_sample_count, person.samples.size, person.samples.size),
                                     latest?.let { stringResource(R.string.recording_voice_recent, voiceDate(it)) },
                                 ),
-                                subtitleMaxLines = 2,
                                 leadingContent = { RecordingVoiceAvatar(person.name) },
                                 onClick = { onPerson(person) }, showChevron = true,
                             )

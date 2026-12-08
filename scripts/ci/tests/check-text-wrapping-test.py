@@ -221,6 +221,48 @@ class CheckTextWrappingTest(unittest.TestCase):
         })
         self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
 
+    def test_equality_comparison_on_multiline_param_is_not_flagged(self) -> None:
+        common = "native-ui/app/src/main/java/com/example/ui/common/Row.kt"
+        result = self._run({
+            common: """
+                fun Row(subtitleMaxLines: Int = 1) {
+                    if (subtitleMaxLines == 1) {
+                        println("ok")
+                    }
+                }
+            """,
+        })
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_xml_dot_format_inline_allow_requires_category_and_reason(self) -> None:
+        zh_xml = "native-ui/app/src/main/res/values-zh-rCN/notify_strings.xml"
+        passing = self._run({
+            zh_xml: """
+                <resources>
+                    <!-- wrap-check: allow non-ui: 后台前台服务通知正文 -->
+                    <string name="bg_running_notice">运行中 · %1$d 个任务</string>
+                    <string name="sheet_named_title">任务日志 · %1$s</string> <!-- wrap-check: allow title: 弹窗单行标题 -->
+                    <!-- wrap-check: allow single-line: 单行状态胶囊 -->
+                    <plurals name="items_badge"><item quantity="other">已就绪 · %1$d 项</item></plurals>
+                </resources>
+            """,
+        })
+        self.assertEqual(passing.returncode, 0, passing.stdout + passing.stderr)
+
+        failing = self._run({
+            zh_xml: """
+                <resources>
+                    <!-- wrap-check: allow 无分类原因 -->
+                    <string name="bad_missing_cat">%1$s · %2$s</string>
+                    <!-- wrap-check: allow title: -->
+                    <string name="bad_missing_reason">标题 · %1$s</string>
+                </resources>
+            """,
+        })
+        self.assertEqual(failing.returncode, 1)
+        self.assertIn("bad_missing_cat", failing.stdout)
+        self.assertIn("bad_missing_reason", failing.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

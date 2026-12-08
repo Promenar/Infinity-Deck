@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 图谱页时间轴与实体状态变化 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_timeline_latest">最新 · 共 %1$d 篇</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_timeline_as_of">截至第 %1$d 篇 · %2$s</string>
     <string name="kg_timeline_hint">按阅读顺序</string>
     <string name="kg_entity_history">状态变化</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_history_since">第 %1$d 篇起 · 当前有效</string>
     <string name="kg_history_at">第 %1$d 篇</string>
     <string name="kg_history_range">第 %1$d–%2$d 篇</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_history_flashback">第 %1$d 篇 · 倒叙</string>
 
     <!-- 资料页：批量抽取与合集设置 -->
@@ -19,13 +23,14 @@
     <string name="kgc_batch_pending_desc">已抽取的 %1$d 篇保持不变</string>
     <string name="kgc_batch_all">全部重新抽取 %1$d 篇</string>
     <string name="kgc_batch_all_desc">覆盖旧图谱，完成前保留旧图谱</string>
-    <string name="kgc_batch_estimate">%1$s · 预计约 %2$s 次调用</string>
+    <string name="kgc_estimate_calls_seg">预计约 %1$s 次调用</string>
     <string name="kgc_batch_estimating">正在估算用量…</string>
     <string name="kgc_batch_failed">估算失败：%1$s</string>
     <string name="kgc_batch_no_model">未选择图谱模型，在知识图谱设置中选择</string>
     <string name="kgc_batch_empty">没有可抽取的文档</string>
     <string name="kgc_batch_start">开始抽取</string>
     <string name="kgc_batch_started">已加入抽取队列：%1$d 篇</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="kgc_settings_title">合集 · %1$s</string>
     <string name="kgc_type_header">合集类型</string>
     <string name="kgc_order_header">篇目顺序</string>
@@ -40,8 +45,11 @@
     <string name="kgc_merge_none">没有待判定的候选</string>
     <string name="kgc_merge_check">检查合并</string>
     <string name="kgc_merge_checking">检查中…</string>
-    <string name="kgc_merge_estimate">%1$s · %2$d 组候选 · 约 %3$d 次调用</string>
-    <string name="kgc_merge_result">已判定 %1$d 组 · 合并 %2$d · 不确定 %3$d</string>
+    <string name="kgc_merge_pairs_seg">%1$d 组候选</string>
+    <string name="kgc_merge_calls_seg">约 %1$d 次调用</string>
+    <string name="kgc_merge_decided_seg">已判定 %1$d 组</string>
+    <string name="kgc_merge_merged_seg">合并 %1$d</string>
+    <string name="kgc_merge_uncertain_seg">不确定 %1$d</string>
     <string name="kgc_merge_pair">%1$s / %2$s</string>
     <string name="kgc_merge_same">是同一个</string>
     <string name="kgc_merge_different">不合并</string>
@@ -53,6 +61,7 @@
     <string name="kgc_merge_revoke">撤销</string>
     <string name="kgc_failed">操作失败：%1$s</string>
     <string name="kgc_doc_collection_row">所属合集</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kgc_doc_collection_value">%1$s · 第 %2$d 篇</string>
     <plurals name="kgc_merge_candidates">
         <item quantity="other">发现 %1$d 组可能是同一实体的名字</item>

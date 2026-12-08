@@ -60,6 +60,7 @@ import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityTextField
 import androidx.compose.material3.LocalTextStyle
 import com.promenar.infinity.ui.theme.forInput
@@ -253,23 +254,32 @@ private fun LongTermMemoryRow(item: LongTermMemoryListItem, nowMs: Long, isNew: 
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         androidx.compose.foundation.layout.Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Small),
         ) {
-            Text(
-                item.memory.title,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+            InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                Text(
+                    item.memory.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             if (isNew) {
                 androidx.compose.material3.Badge(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) { Text(stringResource(R.string.library_badge_new)) }
+                ) {
+                    Text(
+                        stringResource(R.string.library_badge_new),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
+        // 正文摘要保持 T4 多行阅读，顶部标题与底部元信息行严格单行不参差。
         Text(
             item.memory.content,
             style = MaterialTheme.typography.bodyMedium,
@@ -277,11 +287,14 @@ private fun LongTermMemoryRow(item: LongTermMemoryListItem, nowMs: Long, isNew: 
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        InfinityMetaLine(
-            listOfNotNull(item.agentName, relativeDay(item.memory.updatedAt, nowMs)),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
+        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+            InfinityMetaLine(
+                listOfNotNull(item.agentName, relativeDay(item.memory.updatedAt, nowMs)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+            )
+        }
     }
 }
 

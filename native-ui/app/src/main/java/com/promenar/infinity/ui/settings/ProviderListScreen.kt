@@ -73,6 +73,7 @@ import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.tailnet.TailnetEndpoints
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.ui.common.BettboxListGroup
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
@@ -222,8 +223,11 @@ internal fun ProviderListScreenContent(
                     val enabledModelTotal = remember(state.modelCounts) {
                         state.modelCounts.values.sumOf { it.enabled }
                     }
-                    Text(
-                        text = stringResource(R.string.provider_list_models_summary, summary.total, enabledModelTotal),
+                    InfinityMetaLine(
+                        segments = listOf(
+                            stringResource(R.string.provider_list_providers_count, summary.total),
+                            stringResource(R.string.provider_list_enabled_models_count, enabledModelTotal),
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

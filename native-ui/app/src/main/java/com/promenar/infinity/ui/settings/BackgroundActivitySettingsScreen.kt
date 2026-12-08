@@ -66,6 +66,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinityTypographicFootnote
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
 import com.promenar.infinity.ui.common.ProvideGroupedPress
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import kotlinx.coroutines.CoroutineDispatcher
@@ -252,73 +253,72 @@ internal fun BackgroundActivitySettingsContent(
     ) {
         item(key = "conditions", contentType = "conditions") {
             InfinitySettingsSection(stringResource(R.string.settings_background_conditions)) {
-                // 渠道能力不可更改，只读展示；Play 版用行尾限制标签说明差异，不再在副标题重复展开。
-                InfinitySettingsRowLayout(
-                    icon = Icons.Rounded.WorkHistory,
-                    title = stringResource(R.string.settings_background_keep_alive),
-                    subtitle = if (conditions.keepAliveAvailable) {
-                        stringResource(R.string.settings_background_keep_alive_on)
-                    } else {
-                        null
-                    },
-                    subtitleMaxLines = 2,
-                    trailingContent = if (conditions.keepAliveAvailable) null else {
-                        {
-                            ChannelLimitChip(
-                                label = stringResource(R.string.agent_jobs_limit_label),
-                                title = stringResource(R.string.agent_jobs_limit_title),
-                                body = null,
-                                icon = Icons.Rounded.Visibility,
-                            )
-                        }
-                    },
-                )
-                if (conditions.exactAlarmAvailable) {
-                    InfinitySettingsItem(
-                        icon = Icons.Rounded.Alarm,
-                        title = stringResource(R.string.settings_background_exact),
-                        subtitle = stringResource(
-                            if (conditions.exactAlarmGranted) R.string.settings_background_exact_granted else R.string.settings_background_exact_denied,
-                        ),
-                        onClick = actions.onGrantExact,
-                        showChevron = true,
-                        subtitleMaxLines = 2,
-                    )
-                } else {
+                // 锁定双行 64dp 等高：Play 与 Sideload 渠道四项高度严格一致。
+                ProvideUniformRowHeight(twoLine = true) {
+                    // 渠道能力不可更改，只读展示；Play 版用行尾限制标签说明差异，不再在副标题重复展开。
                     InfinitySettingsRowLayout(
-                        icon = Icons.Rounded.Alarm,
-                        title = stringResource(R.string.settings_background_exact),
-                        subtitle = null,
-                        trailingContent = {
-                            ChannelLimitChip(
-                                label = stringResource(R.string.agent_schedules_limit_label),
-                                title = stringResource(R.string.agent_schedules_limit_title),
-                                body = stringResource(R.string.agent_schedules_limit_body),
-                                icon = Icons.Rounded.Schedule,
-                            )
+                        icon = Icons.Rounded.WorkHistory,
+                        title = stringResource(R.string.settings_background_keep_alive),
+                        subtitle = if (conditions.keepAliveAvailable) {
+                            stringResource(R.string.settings_background_keep_alive_on)
+                        } else {
+                            null
+                        },
+                        trailingContent = if (conditions.keepAliveAvailable) null else {
+                            {
+                                ChannelLimitChip(
+                                    label = stringResource(R.string.agent_jobs_limit_label),
+                                    title = stringResource(R.string.agent_jobs_limit_title),
+                                    body = null,
+                                    icon = Icons.Rounded.Visibility,
+                                )
+                            }
                         },
                     )
+                    if (conditions.exactAlarmAvailable) {
+                        InfinitySettingsItem(
+                            icon = Icons.Rounded.Alarm,
+                            title = stringResource(R.string.settings_background_exact),
+                            subtitle = stringResource(
+                                if (conditions.exactAlarmGranted) R.string.settings_background_exact_granted else R.string.settings_background_exact_denied,
+                            ),
+                            onClick = actions.onGrantExact,
+                            showChevron = true,
+                        )
+                    } else {
+                        InfinitySettingsRowLayout(
+                            icon = Icons.Rounded.Alarm,
+                            title = stringResource(R.string.settings_background_exact),
+                            subtitle = null,
+                            trailingContent = {
+                                ChannelLimitChip(
+                                    label = stringResource(R.string.agent_schedules_limit_label),
+                                    title = stringResource(R.string.agent_schedules_limit_title),
+                                    body = stringResource(R.string.agent_schedules_limit_body),
+                                    icon = Icons.Rounded.Schedule,
+                                )
+                            },
+                        )
+                    }
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.BatterySaver,
+                        title = stringResource(R.string.settings_background_battery),
+                        subtitle = stringResource(
+                            if (conditions.batteryUnrestricted) R.string.settings_background_battery_unrestricted else R.string.settings_background_battery_restricted,
+                        ),
+                        onClick = actions.onOpenBattery,
+                        showChevron = true,
+                    )
+                    InfinitySettingsItem(
+                        icon = Icons.Rounded.Notifications,
+                        title = stringResource(R.string.settings_background_notifications),
+                        subtitle = stringResource(
+                            if (conditions.notificationsAllowed) R.string.settings_background_notifications_on else R.string.settings_background_notifications_off,
+                        ),
+                        onClick = actions.onOpenNotifications,
+                        showChevron = true,
+                    )
                 }
-                InfinitySettingsItem(
-                    icon = Icons.Rounded.BatterySaver,
-                    title = stringResource(R.string.settings_background_battery),
-                    subtitle = stringResource(
-                        if (conditions.batteryUnrestricted) R.string.settings_background_battery_unrestricted else R.string.settings_background_battery_restricted,
-                    ),
-                    onClick = actions.onOpenBattery,
-                    showChevron = true,
-                    subtitleMaxLines = 2,
-                )
-                InfinitySettingsItem(
-                    icon = Icons.Rounded.Notifications,
-                    title = stringResource(R.string.settings_background_notifications),
-                    subtitle = stringResource(
-                        if (conditions.notificationsAllowed) R.string.settings_background_notifications_on else R.string.settings_background_notifications_off,
-                    ),
-                    onClick = actions.onOpenNotifications,
-                    showChevron = true,
-                    subtitleMaxLines = 2,
-                )
             }
         }
 

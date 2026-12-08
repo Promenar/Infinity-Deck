@@ -8,7 +8,9 @@
     <string name="tailscale_path_lan">Local network</string>
     <string name="tailscale_path_wan">Internet</string>
     <string name="tailscale_latency_ms">%1$s ms</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="tailscale_path_direct_desc">%1$s · Direct P2P</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="tailscale_path_derp_desc">Relay · %1$s</string>
     <string name="tailscale_path_peer_relay_desc">Relayed by a tailnet device</string>
     <string name="tailscale_path_idle_desc">No recent traffic. Ping to check.</string>

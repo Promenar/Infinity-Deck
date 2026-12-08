@@ -2,10 +2,13 @@
 <resources>
     <string name="canvas_card_more_actions">More artifact actions</string>
     <string name="canvas_card_newer">v%1$d available</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="canvas_card_version_path">v%1$d · %2$s</string>
     <string name="canvas_card_open_latest">Open latest version</string>
     <string name="canvas_card_reveal">Show in workspace</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="canvas_card_not_synced_version">v%1$d · not in workspace</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="canvas_card_inline_version">Artifact · v%1$d</string>
     <string name="canvas_turn_artifacts">From this turn</string>
 </resources>

@@ -5,14 +5,18 @@ import org.junit.Test
 
 class RunDockClockTest {
     @Test
-    fun `用时不到 1 小时为分秒，以上为时分秒`() {
+    fun `用时覆盖负值、分秒、时分秒与 24h+ 安全上限`() {
+        assertThat(runDockElapsedText(-3)).isEqualTo("0:00")
         assertThat(runDockElapsedText(0)).isEqualTo("0:00")
         assertThat(runDockElapsedText(59)).isEqualTo("0:59")
         assertThat(runDockElapsedText(60)).isEqualTo("1:00")
-        assertThat(runDockElapsedText(59 * 60 + 59)).isEqualTo("59:59")
-        assertThat(runDockElapsedText(3600)).isEqualTo("1:00:00")
+        assertThat(runDockElapsedText(3_599)).isEqualTo("59:59")
+        assertThat(runDockElapsedText(3_600)).isEqualTo("1:00:00")
+        assertThat(runDockElapsedText(3_725)).isEqualTo("1:02:05")
         assertThat(runDockElapsedText(10 * 3600 + 5 * 60 + 7)).isEqualTo("10:05:07")
-        assertThat(runDockElapsedText(-3)).isEqualTo("0:00")
+        assertThat(runDockElapsedText(86_399)).isEqualTo("23:59:59")
+        assertThat(runDockElapsedText(86_400)).isEqualTo("24h+")
+        assertThat(runDockElapsedText(Long.MAX_VALUE)).isEqualTo("24h+")
     }
 
     @Test

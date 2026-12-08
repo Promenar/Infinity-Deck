@@ -17,6 +17,7 @@
     <string name="workspace_picker_linux_not_ready">Install or repair the Linux environment first</string>
     <string name="workspace_tag_not_backed_up">Not backed up</string>
     <string name="workspace_tag_cleared_on_reset">Cleared when Linux is reset</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="workspace_picker_linux_home_desc">%1$s · Shared by all Linux chats</string>
     <string name="workspace_picker_linux_builtin_session">Unavailable in built-in mode</string>
 </resources>

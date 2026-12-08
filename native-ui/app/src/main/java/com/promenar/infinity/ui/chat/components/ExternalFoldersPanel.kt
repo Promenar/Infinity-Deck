@@ -1020,7 +1020,7 @@ internal fun ExternalMountFormContent(
                 subtitle = pickedFolder?.location
                     ?: stringResource(if (isSaf) R.string.mount_pick_saf_desc else R.string.mount_pick_real_path_desc),
                 subtitleIsIdentifier = pickedFolder?.location != null,
-                subtitleMaxLines = 6,
+                subtitleMaxLines = 6, // wrap-check: allow T4-外部目录授权完整路径确认
                 onClick = onPickFolder,
                 enabled = pickEnabled,
                 showChevron = true,

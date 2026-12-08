@@ -1779,7 +1779,6 @@ internal fun RecordingEditorContent(
                     description = stringResource(R.string.recording_hotword_enabled_count, enabledHotwordCount),
                     checked = useLibrary,
                     onCheckedChange = onUseLibrary,
-                    descriptionMaxLines = 2,
                 )
             }
             SettingsInput(draft, onDraft, label = stringResource(R.string.recording_organized), singleLine = false, maxLines = 8)

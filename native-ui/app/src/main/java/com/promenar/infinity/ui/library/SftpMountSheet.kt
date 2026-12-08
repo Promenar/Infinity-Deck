@@ -78,6 +78,7 @@ import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
@@ -625,34 +626,38 @@ private fun SshHostOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
+            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.RowTwoLineVertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
         Icon(Icons.Rounded.Dns, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = host.alias,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = host.alias,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 ProductionStatusChip(
                     text = stringResource(if (pinned) R.string.sftp_mount_host_pinned else R.string.sftp_mount_host_tofu),
                     tone = if (pinned) ProductionTone.INFO else ProductionTone.NEUTRAL,
                 )
             }
-            Text(
-                text = "${host.username}@${host.hostname}:${host.port}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "${host.username}@${host.hostname}:${host.port}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = InfinityMonospace),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         RadioButton(selected = selected, onClick = null, enabled = enabled)
     }
@@ -671,8 +676,9 @@ private fun PermissionModeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = 10.dp),
+            .padding(horizontal = InfinitySpacing.RowHorizontal, vertical = InfinitySpacing.RowTwoLineVertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
     ) {
@@ -682,9 +688,25 @@ private fun PermissionModeRow(
             tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap)) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         RadioButton(selected = selected, onClick = null, enabled = enabled)
     }

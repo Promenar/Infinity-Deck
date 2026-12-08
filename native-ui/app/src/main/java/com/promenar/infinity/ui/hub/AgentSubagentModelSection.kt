@@ -81,7 +81,6 @@ internal fun AgentSubagentModelSection(
         InfinitySettingsItem(
             title = stringResource(R.string.subagent_model_fixed),
             subtitle = fixed?.let { modelLabel(it, it in availableIds, displayName) } ?: stringResource(R.string.subagent_model_fixed_desc),
-            subtitleMaxLines = if (fixed != null) 1 else 2,
             role = Role.RadioButton,
             selected = fixed != null,
             leadingContent = { RadioButton(selected = fixed != null, onClick = null) },
@@ -92,7 +91,6 @@ internal fun AgentSubagentModelSection(
         SettingsToggle(
             title = stringResource(R.string.subagent_model_allow_per_task),
             description = stringResource(R.string.subagent_model_allow_per_task_desc),
-            descriptionMaxLines = 2,
             icon = Icons.Rounded.SwapHoriz,
             checked = policy.allowPerTaskModel,
             onCheckedChange = { allow -> onPolicyChange { it.copy(allowPerTaskModel = allow) } },

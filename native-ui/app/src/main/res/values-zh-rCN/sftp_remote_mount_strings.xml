@@ -13,8 +13,11 @@
     <string name="library_remote_offline">离线</string>
     <string name="library_remote_host_missing">SSH 主机缺失</string>
     <string name="library_location_shared_storage">手机存储</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_kb_subtitle_ready">%1$d 篇已索引 · 全部就绪</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_kb_subtitle_pending">%1$d 篇已索引 · %2$d 项待处理</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_sessions_subtitle_retained">活跃会话 · 含 %1$d 个保留目录</string>
     <string name="library_sessions_subtitle_active">活跃会话文件</string>
     <string name="library_overview_remote_title">远程传输与存储</string>
@@ -27,9 +30,7 @@
     <string name="library_transfers_idle_summary">当前无活跃传输</string>
     <string name="library_transfers_more_queued">另 %1$d 项排队</string>
     <string name="library_compact_memory_subtitle">%1$d 条记忆</string>
-    <string name="library_compact_memory_subtitle_new">%1$d 条记忆 · 新增 %2$d 条</string>
     <string name="library_compact_fragments_subtitle">%1$d 条可检索片段</string>
-    <string name="library_compact_graph_subtitle">%1$d 实体 · %2$d 关系</string>
 
     <!-- 添加 / 编辑 SFTP 远程挂载面板 -->
     <string name="sftp_mount_sheet_add_title">添加远程目录（SFTP）</string>
@@ -56,6 +57,7 @@
     <string name="sftp_mount_testing">探测中…</string>
     <string name="sftp_mount_save">保存挂载</string>
     <string name="sftp_mount_saving">保存中…</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="sftp_mount_probe_ok">远端目录可用 · 延迟 %1$d ms</string>
     <string name="sftp_mount_probe_caps_writable">目录可写</string>
     <string name="sftp_mount_probe_caps_readonly">仅可读</string>
@@ -93,6 +95,7 @@
     <string name="sftp_remote_action_view_transfer">查看传输进度</string>
     <string name="sftp_remote_props_title">远端属性</string>
     <string name="sftp_remote_prop_host">远端主机</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="sftp_remote_prop_host_value">%1$s（SFTP · 已验证）</string>
     <string name="sftp_remote_prop_remote_path">远端路径</string>
     <string name="sftp_remote_prop_virtual_path">会话虚拟路径</string>
@@ -100,7 +103,6 @@
     <string name="sftp_remote_sha256_tap">点击校验</string>
     <string name="sftp_remote_sha256_checking">校验中…</string>
     <string name="sftp_remote_sha256_failed">校验失败，点击重试</string>
-    <string name="sftp_remote_cache_bar_title">远程预览缓存 · %1$s / %2$s</string>
     <string name="sftp_remote_cache_clear">一键清理</string>
     <string name="sftp_remote_download_pick_title">选择下载目标工作区</string>
     <string name="sftp_remote_download_no_targets">暂无可写的本机工作区目录</string>
@@ -158,6 +160,7 @@
     <string name="mount_sftp_chip_ro">SFTP · 只读</string>
     <string name="mount_sftp_files_and_archive_only">仅文件与归档工具可见</string>
     <string name="mount_sftp_security_footer">SFTP 仅限文件与归档工具使用，凭据不对模型暴露。</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_mounts_attach_sftp_desc">SFTP · %1$s · %2$s</string>
     <string name="remote_mount_approval_kind">远程挂载</string>
     <string name="remote_mount_approval_title_archive">远程归档上传</string>

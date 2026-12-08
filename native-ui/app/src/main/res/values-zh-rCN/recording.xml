@@ -59,7 +59,6 @@
     <string name="recording_save">保存</string>
     <string name="recording_save_library">保存到资料</string>
     <string name="recording_update_library">更新资料文档</string>
-    <string name="recording_library_path">资料库 · %1$s</string>
     <string name="recording_reorganize">重新整理全文</string>
     <string name="recording_reorganize_detail">使用当前整理方式重写整理稿。逐字稿可随时查看。</string>
     <string name="recording_permission_denied">开始录音需要麦克风权限</string>
@@ -70,15 +69,16 @@
     <string name="recording_play_failed">无法播放这段录音</string>
     <string name="recording_model_pin">固定此版本</string>
     <string name="recording_model_unpin">解除固定</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="recording_model_revision">校验值 · %1$s</string>
     <string name="recording_model_pinned">已固定</string>
     <string name="recording_model_pin_failed">无法固定模型版本</string>
     <string name="recording_model_import_failed">无法导入本地模型</string>
     <string name="recording_model_locked">请先解除已固定的对话模型版本，或重新导入匹配文件</string>
     <string name="recording_model_download">下载端侧整理模型</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_model_download_details">%1$s · %2$s · %3$s</string>
     <string name="recording_model_cancel_download">取消模型下载</string>
-    <string name="recording_model_download_progress">下载中 · %1$d%%</string>
     <string name="recording_model_download_failed">模型下载或摘要校验失败</string>
     <string name="recording_local_document">录音文档仅保存于本机，不自动加入索引。</string>
     <string name="recording_opening">正在准备麦克风与听写模型…</string>

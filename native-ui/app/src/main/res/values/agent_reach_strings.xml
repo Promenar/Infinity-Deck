@@ -9,6 +9,7 @@
     <string name="agent_reach_run_mode_builtin">Built-in mode</string>
     <string name="agent_reach_permission_workspace">Approve by risk</string>
     <string name="agent_reach_permission_full_access">No approvals</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="agent_reach_workspace_storage">%1$s · %2$s</string>
     <string name="agent_reach_workspace_unavailable">The workspace is unavailable</string>
 

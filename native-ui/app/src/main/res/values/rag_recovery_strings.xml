@@ -3,5 +3,6 @@
     <string name="rag_duplicate_file_name">%1$s - Copy</string>
     <string name="rag_import_unknown_file">Unknown file</string>
     <string name="rag_import_unknown_error">Unknown error</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="doc_editor_word_char_stats">%1$d words · %2$d chars</string>
 </resources>

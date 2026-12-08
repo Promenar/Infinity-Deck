@@ -88,6 +88,7 @@ import com.promenar.infinity.data.rag.KgSessionTurn
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityRetryButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.bettboxListGroup
 import com.promenar.infinity.ui.rag.canvas.KgEntityKind
 import com.promenar.infinity.ui.rag.canvas.kgEntityPalette
@@ -265,15 +266,18 @@ internal fun KnowledgeGraphTurnStrip(
                     .heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (selected == null) {
-                        stringResource(R.string.kg_turns_all)
-                    } else {
-                        stringResource(R.string.kg_turn_selected, selected.turnNumber, selected.nodeIds.size)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
-                )
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    Text(
+                        text = if (selected == null) {
+                            stringResource(R.string.kg_turns_all)
+                        } else {
+                            stringResource(R.string.kg_turn_selected, selected.turnNumber, selected.nodeIds.size)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 if (selected != null) {
                     InfinityPillButton(
                         text = stringResource(R.string.kg_turn_show_all),
@@ -403,11 +407,15 @@ internal fun KnowledgeGraphEntityPanel(
                         .padding(horizontal = InfinitySpacing.Medium),
                 ) {
                     Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        stringResource(R.string.kg_entity_meta, stringResource(kind.label), relationCount),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.kg_entity_meta, stringResource(kind.label), relationCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 InfinityIconButton(
                     icon = Icons.Rounded.Close,
@@ -483,7 +491,7 @@ private fun KgHistoryRow(line: KgEntityHistoryLine) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = textColor,
             )
-            Text(range, style = MaterialTheme.typography.labelSmall, color = colors.outline)
+            Text(range, style = MaterialTheme.typography.labelSmall, color = colors.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -548,12 +556,16 @@ private fun KgPanelSectionLabel(label: Int) {
 private fun KgEntitySourceRows(sources: KgEntitySources, onOpenSession: (String) -> Unit) {
     sources.documents.forEach { document ->
         Row(
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.RowSingleLineHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
             Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(document.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(document.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
+            }
         }
     }
     // 同一会话的多轮合并成一行，轮次升序列出。
@@ -562,18 +574,21 @@ private fun KgEntitySourceRows(sources: KgEntitySources, onOpenSession: (String)
         val title = refs.first().sessionTitle.ifBlank { untitled }
         val turnList = refs.map { it.turnNumber }.distinct().sorted().joinToString("、")
         Row(
-            modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InfinitySpacing.RowSingleLineHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
         ) {
             Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                stringResource(R.string.kg_entity_session_turns, title, turnList),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.kg_entity_session_turns, title, turnList),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             InfinityIconButton(
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = stringResource(R.string.kg_entity_open_conversation),
@@ -655,12 +670,25 @@ internal fun KnowledgeGraphSearchResults(
                     items(results, key = { it.id }) { entity ->
                         val kind = KgEntityKind.of(entity.type)
                         ListItem(
-                            modifier = Modifier.clickable(role = Role.Button) { onPick(entity.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sizeIn(minHeight = InfinitySpacing.RowSingleLineHeight)
+                                .clickable(role = Role.Button) { onPick(entity.id) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { KgEntityAvatar(kind, 32.dp) },
-                            headlineContent = { Text(entity.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            headlineContent = {
+                                InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                    Text(entity.name, maxLines = 1, softWrap = false)
+                                }
+                            },
                             trailingContent = {
-                                Text(stringResource(kind.label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    stringResource(kind.label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             },
                         )
                     }
@@ -749,7 +777,7 @@ internal fun KnowledgeGraphCollectionOptionsContent(
                     ListItem(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .sizeIn(minHeight = InfinitySpacing.MinimumTouchTarget)
+                            .sizeIn(minHeight = InfinitySpacing.RowTwoLineHeight)
                             .selectable(
                                 selected = option.id == selectedCollectionId,
                                 role = Role.RadioButton,
@@ -758,10 +786,18 @@ internal fun KnowledgeGraphCollectionOptionsContent(
                             .testTag(UiTags.kgCollectionOption(option.id)),
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = {
-                            Text(kgCollectionTitle(option, sharedTitle), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(kgCollectionTitle(option, sharedTitle), maxLines = 1, softWrap = false)
+                            }
                         },
                         supportingContent = {
-                            Text(stringResource(R.string.ks_graph_page_option_meta, option.documentCount, option.nodeCount))
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    stringResource(R.string.ks_graph_page_option_meta, option.documentCount, option.nodeCount),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         },
                         trailingContent = if (option.id == selectedCollectionId) {
                             { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
@@ -827,7 +863,7 @@ internal fun KnowledgeGraphSessionOptionsContent(
                     ListItem(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .sizeIn(minHeight = InfinitySpacing.MinimumTouchTarget)
+                            .sizeIn(minHeight = InfinitySpacing.RowTwoLineHeight)
                             .selectable(
                                 selected = option.sessionId == selectedSessionId,
                                 role = Role.RadioButton,
@@ -835,8 +871,20 @@ internal fun KnowledgeGraphSessionOptionsContent(
                             )
                             .testTag(UiTags.kgSessionOption(option.sessionId)),
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text(option.title.ifBlank { untitled }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(stringResource(R.string.kg_session_option_meta, option.turnCount, option.entityCount)) },
+                        headlineContent = {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(option.title.ifBlank { untitled }, maxLines = 1, softWrap = false)
+                            }
+                        },
+                        supportingContent = {
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    stringResource(R.string.kg_session_option_meta, option.turnCount, option.entityCount),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        },
                     )
                 }
             }

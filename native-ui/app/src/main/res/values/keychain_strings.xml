@@ -88,7 +88,7 @@
     <string name="keychain_delete_title">Delete “%s”?</string>
     <string name="keychain_delete_message">This can’t be undone</string>
     <string name="keychain_deleted">Deleted “%s”</string>
-    <string name="keychain_delete_in_use">In use by %s · switch those hosts to another key first</string>
+    <string name="keychain_delete_in_use">In use by %s; switch those hosts to another key first</string>
     <string name="keychain_delete_failed">Couldn’t delete</string>
     <string name="keychain_link_ssh">SSH hosts</string>
     <string name="keychain_link_providers">Providers</string>

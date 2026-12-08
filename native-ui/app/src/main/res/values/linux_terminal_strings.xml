@@ -5,6 +5,7 @@
     <string name="linux_terminal_subtitle_workspace">Workspace: %1$s</string>
     <string name="linux_terminal_workspace_untitled">Untitled chat</string>
     <string name="linux_terminal_tab">Terminal %1$d</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="linux_terminal_tab_exited">Terminal %1$d · exited</string>
     <string name="linux_terminal_job_tab">Job #%1$d</string>
     <string name="linux_terminal_new">New terminal</string>
@@ -53,6 +54,7 @@
     <string name="linux_output_runtime_termux">Termux</string>
     <string name="linux_output_runtime_ssh">SSH</string>
     <string name="linux_output_runtime_python">Built-in Python</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="linux_output_sizes">Out %1$s · Err %2$s</string>
     <string name="linux_output_size_log">Log %1$s</string>
     <string name="linux_output_size_log_name">Log</string>
@@ -67,7 +69,9 @@
     <string name="linux_output_truncated_tail">%1$s: last %2$s of %3$s characters kept</string>
     <string name="linux_output_truncated_summary">%1$s: last %2$s of %3$s chars</string>
     <string name="linux_output_truncated_log">Showing the last %1$s characters of the log</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_truncated_log_path">Showing the last %1$s characters · Full log: %2$s</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_output_footer_complete">— Full output · %1$s bytes —</string>
     <string name="linux_output_footer_partial">— Only the retained tail is shown above —</string>
     <string name="linux_output_empty">(no output)</string>

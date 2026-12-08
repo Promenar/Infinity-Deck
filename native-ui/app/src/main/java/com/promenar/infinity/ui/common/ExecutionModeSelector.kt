@@ -57,18 +57,18 @@ private fun ExecutionModeCopyPreview() {
                 title = stringResource(R.string.agent_reach_section_approval),
                 footer = stringResource(R.string.agent_reach_approval_footer),
             ) {
-                InfinitySettingsRowLayout(
-                    title = stringResource(R.string.common_mode_workspace),
-                    subtitle = stringResource(R.string.common_mode_workspace_desc),
-                    icon = Icons.Rounded.VerifiedUser,
-                    subtitleMaxLines = 3,
-                )
-                InfinitySettingsRowLayout(
-                    title = stringResource(R.string.common_mode_full_access),
-                    subtitle = stringResource(R.string.common_mode_full_access_desc),
-                    icon = Icons.Rounded.VerifiedUser,
-                    subtitleMaxLines = 3,
-                )
+                ProvideUniformRowHeight(twoLine = true) {
+                    InfinitySettingsRowLayout(
+                        title = stringResource(R.string.common_mode_workspace),
+                        subtitle = stringResource(R.string.common_mode_workspace_desc),
+                        icon = Icons.Rounded.VerifiedUser,
+                    )
+                    InfinitySettingsRowLayout(
+                        title = stringResource(R.string.common_mode_full_access),
+                        subtitle = stringResource(R.string.common_mode_full_access_desc),
+                        icon = Icons.Rounded.VerifiedUser,
+                    )
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.common_mode_workspace), style = InfinityTypography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -87,6 +87,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
@@ -531,44 +532,52 @@ fun InlineAudioPlayerCard(
                             .semantics { contentDescription = audioDescription },
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = displayTitle,
-                            style = InfinityTypography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = scheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = displayTitle,
+                                style = InfinityTypography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         if (player != null) {
                             val metaColor = if (playing) scheme.primary else scheme.onSurfaceVariant
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = activePrefix,
-                                    style = InfinityTypography.labelSmall,
-                                    color = metaColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "·",
-                                    style = InfinityTypography.labelSmall,
-                                    color = metaColor,
-                                )
-                                CompositionLocalProvider(LocalContentColor provides metaColor) {
-                                    ProvideTextStyle(InfinityTypography.labelSmall) {
-                                        MediaPositionText(player)
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = activePrefix,
+                                        style = InfinityTypography.labelSmall,
+                                        color = metaColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Text(
+                                        text = "·",
+                                        style = InfinityTypography.labelSmall,
+                                        color = metaColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    CompositionLocalProvider(LocalContentColor provides metaColor) {
+                                        ProvideTextStyle(InfinityTypography.labelSmall) {
+                                            MediaPositionText(player)
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            InfinityMetaLine(
-                                segments = idleMetaSegments,
-                                style = InfinityTypography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                InfinityMetaLine(
+                                    segments = idleMetaSegments,
+                                    style = InfinityTypography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                     if (!compactActions && trailingActions != null) {
@@ -702,19 +711,23 @@ fun WorkspaceFileCard(
                             .padding(horizontal = InfinitySpacing.Medium, vertical = 6.dp)
                             .semantics { contentDescription = description },
                     ) {
-                        Text(
-                            text = name,
-                            style = InfinityTypography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        InfinityMetaLine(
-                            segments = listOfNotNull(mediaTypeLabel(ref), formatMediaSize(ref.sizeBytes)),
-                            style = InfinityTypography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                        )
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = name,
+                                style = InfinityTypography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                            InfinityMetaLine(
+                                segments = listOfNotNull(mediaTypeLabel(ref), formatMediaSize(ref.sizeBytes)),
+                                style = InfinityTypography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     if (!compact) MediaActionButtons(available = available, runner = runner)
                 }

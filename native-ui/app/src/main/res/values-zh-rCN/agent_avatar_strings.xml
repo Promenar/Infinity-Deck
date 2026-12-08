@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agent_avatar_row_title">头像</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="agent_avatar_summary_symbol">符号 · %1$s</string>
     <string name="agent_avatar_summary_generated">生成 · 渐变首字</string>
     <string name="agent_avatar_summary_photo">照片</string>

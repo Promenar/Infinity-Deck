@@ -51,10 +51,12 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.forReading
@@ -197,28 +199,28 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
     val selected = if (onlyPending) choices.pending else choices.all
     Column(Modifier.fillMaxWidth()) {
         if (choices.offersChoice) {
-            InfinitySettingsItem(
-                horizontalPadding = 0.dp,
-                title = stringResource(R.string.kgc_batch_pending, choices.pending.documentCount),
-                subtitle = stringResource(R.string.kgc_batch_pending_desc, choices.pending.skippedCount),
-                subtitleMaxLines = 2,
-                role = Role.RadioButton,
-                selected = onlyPending,
-                onClick = { onSelect(true) },
-                modifier = Modifier.testTag("kg_batch_only_pending"),
-                trailingContent = if (onlyPending) { { SelectedMark() } } else null,
-            )
-            InfinitySettingsItem(
-                horizontalPadding = 0.dp,
-                title = stringResource(R.string.kgc_batch_all, choices.all.documentCount),
-                subtitle = stringResource(R.string.kgc_batch_all_desc),
-                subtitleMaxLines = 2,
-                role = Role.RadioButton,
-                selected = !onlyPending,
-                onClick = { onSelect(false) },
-                modifier = Modifier.testTag("kg_batch_all"),
-                trailingContent = if (!onlyPending) { { SelectedMark() } } else null,
-            )
+            ProvideUniformRowHeight(twoLine = true) {
+                InfinitySettingsItem(
+                    horizontalPadding = 0.dp,
+                    title = stringResource(R.string.kgc_batch_pending, choices.pending.documentCount),
+                    subtitle = stringResource(R.string.kgc_batch_pending_desc, choices.pending.skippedCount),
+                    role = Role.RadioButton,
+                    selected = onlyPending,
+                    onClick = { onSelect(true) },
+                    modifier = Modifier.testTag("kg_batch_only_pending"),
+                    trailingContent = if (onlyPending) { { SelectedMark() } } else null,
+                )
+                InfinitySettingsItem(
+                    horizontalPadding = 0.dp,
+                    title = stringResource(R.string.kgc_batch_all, choices.all.documentCount),
+                    subtitle = stringResource(R.string.kgc_batch_all_desc),
+                    role = Role.RadioButton,
+                    selected = !onlyPending,
+                    onClick = { onSelect(false) },
+                    modifier = Modifier.testTag("kg_batch_all"),
+                    trailingContent = if (!onlyPending) { { SelectedMark() } } else null,
+                )
+            }
         } else if (choices.all.documentCount > 0) {
             val title = if (choices.pending.documentCount > 0) stringResource(R.string.kgc_batch_pending, choices.pending.documentCount)
                 else stringResource(R.string.kgc_batch_all, choices.all.documentCount)
@@ -229,11 +231,10 @@ private fun BatchChoicesContent(choices: KgBatchChoices, onlyPending: Boolean, m
             modelLabel == null -> SheetNote(stringResource(R.string.kgc_batch_no_model), error = true)
             else -> {
                 val number = NumberFormat.getIntegerInstance()
-                SheetNote(
-                    stringResource(
-                        R.string.kgc_batch_estimate,
+                SheetMetaNote(
+                    listOf(
                         modelLabel,
-                        number.format(selected.calls),
+                        stringResource(R.string.kgc_estimate_calls_seg, number.format(selected.calls)),
                     ),
                 )
             }
@@ -343,19 +344,20 @@ internal fun KgCollectionSettingsHost(
             current.folderMode?.let { mode ->
                 SectionHeader(R.string.kgc_type_header)
                 SheetNote(stringResource(R.string.ks_folder_desc))
-                FolderGraphMode.entries.forEach { option ->
-                    InfinitySettingsItem(
-                        horizontalPadding = 0.dp,
-                        title = stringResource(option.label),
-                        subtitle = stringResource(option.description),
-                        subtitleMaxLines = 2,
-                        role = Role.RadioButton,
-                        selected = option == mode,
-                        enabled = !busy,
-                        onClick = { if (option != mode) mutate { repository.setFolderSetting(requireNotNull(folderId), option.toSetting()) } },
-                        modifier = Modifier.testTag("folder_graph_mode_${option.name.lowercase()}"),
-                        trailingContent = if (option == mode) { { SelectedMark() } } else null,
-                    )
+                ProvideUniformRowHeight(twoLine = true) {
+                    FolderGraphMode.entries.forEach { option ->
+                        InfinitySettingsItem(
+                            horizontalPadding = 0.dp,
+                            title = stringResource(option.label),
+                            subtitle = stringResource(option.description),
+                            role = Role.RadioButton,
+                            selected = option == mode,
+                            enabled = !busy,
+                            onClick = { if (option != mode) mutate { repository.setFolderSetting(requireNotNull(folderId), option.toSetting()) } },
+                            modifier = Modifier.testTag("folder_graph_mode_${option.name.lowercase()}"),
+                            trailingContent = if (option == mode) { { SelectedMark() } } else null,
+                        )
+                    }
                 }
             }
             ArticleOrderSection(current.articles, busy,
@@ -488,11 +490,17 @@ private fun EntityMergeSection(
                 val estimate = remember(candidates.size, maxOutputTokens) {
                     com.promenar.infinity.data.rag.KgEntityResolution.estimate(candidates.size, maxOutputTokens)
                 }
-                SheetNote(
-                    if (modelLabel == null) stringResource(R.string.kgc_batch_no_model)
-                    else stringResource(R.string.kgc_merge_estimate, modelLabel, estimate.candidateCount, estimate.calls),
-                    error = modelLabel == null,
-                )
+                if (modelLabel == null) {
+                    SheetNote(stringResource(R.string.kgc_batch_no_model), error = true)
+                } else {
+                    SheetMetaNote(
+                        listOf(
+                            modelLabel,
+                            stringResource(R.string.kgc_merge_pairs_seg, estimate.candidateCount),
+                            stringResource(R.string.kgc_merge_calls_seg, estimate.calls),
+                        ),
+                    )
+                }
             }
         }
         if (candidates.isNotEmpty()) {
@@ -515,7 +523,15 @@ private fun EntityMergeSection(
         }
     }
     AnimatedVisibility(visible = lastRun != null, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
-        lastRun?.let { run -> SheetNote(stringResource(R.string.kgc_merge_result, run.decided, run.merged, run.uncertain)) }
+        lastRun?.let { run ->
+            SheetMetaNote(
+                listOf(
+                    stringResource(R.string.kgc_merge_decided_seg, run.decided),
+                    stringResource(R.string.kgc_merge_merged_seg, run.merged),
+                    stringResource(R.string.kgc_merge_uncertain_seg, run.uncertain),
+                ),
+            )
+        }
     }
     candidates.take(CANDIDATE_ROWS).forEach { pair ->
         // 候选名与两个裁决按钮同一行，与下方“已合并”行的名称 + 撤销结构一致。
@@ -604,6 +620,16 @@ internal fun SheetNote(text: String, error: Boolean = false) {
         text.keepCjkTailTogether(),
         // 多句说明按阅读段落断行；界面平衡断行会把整段压成窄列。
         style = MaterialTheme.typography.bodySmall.forReading(),
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = InfinitySpacing.XSmall),
+    )
+}
+
+@Composable
+internal fun SheetMetaNote(segments: List<String>, error: Boolean = false) {
+    InfinityMetaLine(
+        segments = segments,
+        style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = InfinitySpacing.XSmall),
     )

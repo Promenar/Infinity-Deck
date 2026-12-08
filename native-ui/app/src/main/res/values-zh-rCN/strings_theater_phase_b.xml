@@ -5,17 +5,19 @@
     <string name="theater_header_external_badge">资料 %1$d</string>
 
     <!-- Dynamic budget summary with external allocation -->
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_rag_ext">当前模型窗口 %1$s · 世界书 %2$s（语义 %3$s）· 外部资料 %4$s；超预算按优先级裁剪不丢包。</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_no_rag_ext">当前模型窗口 %1$s · 世界书 %2$s（关键词与常驻）· 外部资料 %3$s；超预算按优先级裁剪不丢包。</string>
 
     <!-- Settings section: External Knowledge -->
     <string name="theater_ext_section_title">外部资料库与原著挂载</string>
     <string name="theater_ext_readonly_badge">只读不写库</string>
     <string name="theater_ext_toggle_enable_title">启用外部资料只读参考</string>
-    <string name="theater_ext_toggle_enable_desc">默认关闭；开启后从已挂载的资料库合集或文档按切入点检索参考</string>
-    <string name="theater_ext_toggle_enable_saved_desc">已保留 %1$d 处挂载配置；关闭期间停止检索并隐藏所有外部资料指示器</string>
+    <string name="theater_ext_toggle_enable_desc">按切入点检索挂载合集与文档</string>
+    <string name="theater_ext_toggle_enable_saved_desc">保留 %1$d 处挂载，关闭期间暂停检索</string>
     <string name="theater_ext_toggle_graph_title">外部知识图谱参考</string>
-    <string name="theater_ext_toggle_graph_desc">默认关闭；额外查询原著合集截至切入点的人物与关系时间线</string>
+    <string name="theater_ext_toggle_graph_desc">同步查询原著人物与关系时间线</string>
     <string name="theater_ext_kind_work">作品合集</string>
     <string name="theater_ext_kind_work_short">作品</string>
     <string name="theater_ext_kind_shared">通用合集</string>
@@ -26,6 +28,7 @@
     <string name="theater_ext_meta_vector_ready">向量就绪</string>
     <string name="theater_ext_meta_lexical_only">仅词法可用</string>
     <string name="theater_ext_meta_entities">%1$d 实体</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_set">截止至：第 %1$d 篇 · %2$s</string>
     <string name="theater_ext_cutoff_unset">未设切入点（整部合集）</string>
     <string name="theater_ext_cutoff_desc_range">包含所选整篇；第 %1$d–%2$d 篇按防剧透策略隔离</string>
@@ -51,7 +54,7 @@
 
     <!-- Mount source picker dialog -->
     <string name="theater_ext_picker_title">挂载资料库来源（只读）</string>
-    <string name="theater_ext_picker_subtitle">可多选作品合集、知识合集、文件夹或单篇文档</string>
+    <string name="theater_ext_picker_subtitle">多选合集、文件夹或单篇文档</string>
     <string name="theater_ext_picker_tab_collections">作品与知识合集</string>
     <string name="theater_ext_picker_tab_files">文件夹与文档</string>
     <string name="theater_ext_picker_empty_collections">资料库暂无可用合集，请先在「资料」页导入小说或文档。</string>
@@ -65,6 +68,7 @@
     <string name="theater_ext_cutoff_dialog_subtitle">包含所选整篇；你将从下一篇起开启全新分支</string>
     <string name="theater_ext_cutoff_none_option">不限章节（整部合集）</string>
     <string name="theater_ext_cutoff_none_desc">不设防剧透截止点，全部篇目均可参与检索</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_chapter_label">第 %1$d 篇 · %2$s</string>
     <string name="theater_ext_cutoff_empty">该合集暂无可选篇目</string>
 
@@ -78,11 +82,12 @@
     <string name="theater_trace_external_cutoff_invalid">切入章节已失效，请在设置中重选</string>
     <string name="theater_trace_external_stale">房间配置或分支已变更，本轮跳过旧外部结果</string>
     <string name="theater_trace_row_backstage">原著惯性</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_trace_backstage_detail">仅导演可见 · 幕后参考 %1$d 条后续线索</string>
 
     <!-- Novel / Library What-If Wizard -->
     <string name="theater_novel_wizard_title">从小说 / 资料库开局</string>
-    <string name="theater_novel_wizard_subtitle">只读挂载原著并设定切入章节，零改动资料库原文与图谱</string>
+    <string name="theater_novel_wizard_subtitle">只读挂载原著设切入点，不改原库</string>
     <string name="theater_novel_wizard_fast_badge">本地零等待提取</string>
     <string name="theater_novel_wizard_step1">1. 选择原著作品合集</string>
     <string name="theater_novel_wizard_change_collection">更换合集</string>
@@ -102,6 +107,7 @@
     <string name="theater_novel_wizard_gm_name">原著主持人（GM）</string>
     <string name="theater_novel_wizard_gm_desc">按原著世界观与当前分支动态控场，绝不强行拉回原著</string>
     <string name="theater_novel_wizard_gm_badge">默认席位</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_novel_wizard_npc_evidence">截至切入点出现 %1$d 次 · 原著角色</string>
     <string name="theater_novel_wizard_no_chars">当前切入点尚无已抽取图谱人物，将直接以原著主持 GM 开局，也可输入原创身份自由开演。</string>
     <string name="theater_novel_wizard_empty_library_title">资料库暂无可用作品合集</string>

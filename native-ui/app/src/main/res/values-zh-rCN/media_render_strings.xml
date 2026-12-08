@@ -29,6 +29,7 @@
     <string name="media_unavailable_unreadable">无法读取</string>
     <string name="media_unavailable_directory">是文件夹</string>
     <string name="media_unavailable_no_session">未关联会话</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="media_unavailable_detail">%1$s · %2$s</string>
     <string name="media_loading">正在加载媒体</string>
     <string name="media_saved_to">已保存到 %1$s</string>

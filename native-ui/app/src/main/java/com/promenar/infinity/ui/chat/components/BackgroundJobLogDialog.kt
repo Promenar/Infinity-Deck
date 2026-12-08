@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -41,7 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
@@ -60,10 +59,12 @@ import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityShapes
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
@@ -132,6 +133,7 @@ fun BackgroundJobLogDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
+                .clip(InfinityShapes.extraLarge)
                 .border(
                     1.dp,
                     if (dark) InfinityPureWhite.copy(alpha = 0.13f) else MaterialTheme.colorScheme.outlineVariant,
@@ -146,25 +148,27 @@ fun BackgroundJobLogDialog(
                 modifier = Modifier
                     .obsidianTopGlint(
                         color = if (dark) InfinityPureWhite.copy(alpha = 0.14f) else Color.Transparent,
-                        cornerRadius = 28.dp,
+                        cornerRadius = 24.dp,
                     )
                     .fillMaxWidth()
                     .padding(InfinitySpacing.XLarge),
                 verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.Medium),
                 ) {
-                    Text(
-                        text = name?.let { stringResource(R.string.job_log_title_named, it) }
-                            ?: stringResource(R.string.agent_jobs_log_title),
-                        style = InfinityTypography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    InfinityScrollingLine(Modifier.weight(1f)) {
+                        Text(
+                            text = name?.let { stringResource(R.string.job_log_title_named, it) }
+                                ?: stringResource(R.string.agent_jobs_log_title),
+                            style = InfinityTypography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     resolveJobLogStatus(job)?.let { JobLogStatusPill(it) }
                 }
                 JobLogMetaLine(readState, nowMillis)
@@ -225,7 +229,7 @@ private fun JobLogStatusPill(status: JobLogStatus) {
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
-            .background(container, RoundedCornerShape(50))
+            .background(container, InfinityShapeTokens.Capsule)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
@@ -245,11 +249,14 @@ private fun JobLogMetaLine(state: JobLogReadState, nowMillis: Long) {
     }
     val segments = listOfNotNull(scope, updated)
     if (segments.isEmpty()) return
-    InfinityMetaLine(
-        segments = segments,
-        style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+        InfinityMetaLine(
+            segments = segments,
+            style = InfinityTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
 }
 
 private fun Long.toIntClamped(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -263,7 +270,7 @@ private fun JobLogBody(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(InfinitySpacing.Small)
+    val shape = InfinityShapeTokens.Medium
     val areaModifier = Modifier
         .fillMaxWidth()
         .background(MaterialTheme.colorScheme.surfaceContainerLowest, shape)

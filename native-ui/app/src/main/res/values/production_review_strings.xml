@@ -16,6 +16,7 @@
     <string name="production_review_approved_queued">Approved · Queued</string>
     <string name="production_review_rejected_queued">Rejected · Queued</string>
     <string name="production_review_already_queued">Previous round queued</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <plurals name="production_review_queued_round">
         <item quantity="one">Queued · Round %1$d · %2$d item</item>
         <item quantity="other">Queued · Round %1$d · %2$d items</item>
@@ -23,12 +24,14 @@
     <string name="production_review_reason">Reason</string>
     <string name="production_review_reject_reason">Rejection reason</string>
     <string name="production_review_pending_suggestion">Pending suggestion</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="production_review_card_title">%1$s · Review</string>
     <string name="production_review_content">Suggestion</string>
     <string name="production_review_actions">Review</string>
     <string name="production_review_busy">Session unavailable · Not sent</string>
     <string name="production_review_busy_importing">Importing document · Not sent</string>
     <string name="production_review_busy_approval">Session has pending approvals · Not sent</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <plurals name="production_review_sent">
         <item quantity="one">Sent · Round %1$d · %2$d item</item>
         <item quantity="other">Sent · Round %1$d · %2$d items</item>
@@ -65,6 +68,7 @@
     <string name="comfy_template_approval_nodes">Nodes</string>
     <string name="comfy_template_approval_added">Added %1$s</string>
     <string name="comfy_template_approval_removed">Removed %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="comfy_template_approval_model">Model · %1$s</string>
 
     <string name="production_review_entry">Review</string>

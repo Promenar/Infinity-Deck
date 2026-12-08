@@ -9,6 +9,7 @@
     <string name="recording_asr_section">离线识别模型</string>
     <string name="recording_asr_title">听写模型</string>
     <string name="recording_asr_missing">尚未安装听写模型</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_asr_size">中英 · 约 %1$d MB</string>
     <string name="recording_asr_audio_only">可以先录音，安装模型后再生成逐字稿。</string>
     <string name="recording_asr_audio_only_live">正在录制音频</string>
@@ -17,6 +18,7 @@
     <string name="recording_asr_installing">正在校验并安装</string>
     <string name="recording_asr_installed">已安装</string>
     <string name="recording_refine_title">转写精修模型</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_refine_size">约 %1$d MB · 可选增强</string>
     <string name="recording_refine_description">自动校准漏词、标点与中英混读</string>
     <string name="recording_refine_downloading">正在下载二遍精修模型</string>
@@ -39,9 +41,11 @@
     <string name="recording_refine_degraded_notice">连续精修耗时偏高，本场已自动降级为停顿精修</string>
     <string name="recording_refine_section_footer">流式模型负责实时出字；SenseVoice 精修模型在句末与停顿后自动复核，校准漏词、标点与中英混读。</string>
     <string name="recording_setup_entry_subtitle">查看全部模型状态与一键补齐</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_progress_label">%1$s · %2$d%%</string>
     <string name="recording_hotword_library">热词库</string>
     <string name="recording_hotword_search">搜索热词</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_hotword_count">启用 %1$d 条 · 共 %2$d 条</string>
     <string name="recording_hotword_enabled_count">%1$d 条已启用</string>
     <string name="recording_hotword_empty">可以添加常用的人名或专业术语。</string>
@@ -59,6 +63,7 @@
     <string name="recording_hotword_delete_detail">从热词库中移除 %1$s。</string>
     <string name="recording_hotword_import">导入热词</string>
     <string name="recording_hotword_import_format">每行一条：写法或写法=读法</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="recording_hotword_import_count">新增 %1$d 条 · 重复 %2$d 条 · 无效 %3$d 条</string>
     <string name="recording_hotword_session">本录音热词</string>
     <string name="recording_hotword_use_library">使用热词库</string>

@@ -34,9 +34,11 @@
     <string name="prototype_fit">适应</string>
     <string name="prototype_play">演示</string>
     <string name="prototype_back_to_board">返回画板</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="prototype_screen_position">%1$d / %2$d · %3$s</string>
     <string name="prototype_previous_screen">上一屏</string>
     <string name="prototype_next_screen">下一屏</string>
     <string name="prototype_open_screen">打开第 %1$d 屏 %2$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="prototype_board_subtitle">v%1$d · %2$s</string>
 </resources>

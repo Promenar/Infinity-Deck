@@ -2,6 +2,7 @@
 <!-- 问资料（语义检索与资料里的答案）、文档定位与引用记录。 -->
 <resources>
     <string name="library_ask_answer_title">Answer from your library</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="library_ask_answer_model">Quick model · %1$s</string>
     <string name="library_ask_answer_model_plain">Quick model</string>
     <string name="library_ask_retrieving">Searching your library…</string>
@@ -41,6 +42,7 @@
     <string name="library_ask_kind_memory">Memory</string>
     <string name="library_ask_kind_entity">Graph entity</string>
 
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <plurals name="library_doc_locate_count">
         <item quantity="one">%1$d match from Ask</item>
         <item quantity="other">%1$d matches from Ask · #%2$d</item>

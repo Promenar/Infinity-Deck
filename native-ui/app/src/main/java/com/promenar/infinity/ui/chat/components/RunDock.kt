@@ -47,10 +47,12 @@ import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.ui.chat.ComposerLightsPainter
 import com.promenar.infinity.ui.chat.ComposerTextInset
+import com.promenar.infinity.ui.chat.LIVE_CLOCK_MAX_SECONDS
 import com.promenar.infinity.ui.chat.LocalComposerGlow
 import com.promenar.infinity.ui.chat.ScopeScreenSpec
 import com.promenar.infinity.ui.chat.drawScopeFrame
 import com.promenar.infinity.ui.chat.drawScopeGrid
+import com.promenar.infinity.ui.chat.liveClockText
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
 import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
@@ -321,20 +323,13 @@ internal fun runDockMetaText(state: RunDockUiState, elapsedSeconds: Long?): Stri
     elapsedSeconds?.let { add(runDockElapsedText(it)) }
 }.joinToString(" · ")  // wrap-check: allow 运行坞单行省略；触控锁中作为一段短计时
 
-/** 本轮用时：不到 1 小时为 m:ss，以上为 h:mm:ss；显示时配等宽数字，逐秒变化不跳动。 */
-internal fun runDockElapsedText(seconds: Long): String {
-    val s = seconds.coerceAtLeast(0)
-    val hours = s / 3600
-    val minutes = s % 3600 / 60
-    val secs = s % 60
-    fun twoDigits(value: Long) = if (value < 10) "0$value" else "$value"
-    return if (hours > 0) "$hours:${twoDigits(minutes)}:${twoDigits(secs)}" else "$minutes:${twoDigits(secs)}"
-}
+/** 本轮用时：与 [liveClockText] 同格式——不到 1 小时为 m:ss，1 小时至 23:59:59 为 h:mm:ss，达到 24 小时固定为 `24h+`。 */
+internal fun runDockElapsedText(seconds: Long): String = liveClockText(seconds)
 
 /** 运行坞用时的刷新间隔（毫秒）。 */
 internal const val RunDockClockTickMillis = 1_000L
 
-/** 从 [startedAt]（毫秒）起算的整秒数，每秒刷新一次并对齐到整秒边界；[startedAt] 为 null 时为 null。 */
+/** 从 [startedAt]（毫秒）起算的整秒数，每秒刷新一次并对齐到整秒边界；达到 24 小时上限后停止刷新，[startedAt] 为 null 时为 null。 */
 @Composable
 internal fun rememberRunElapsedSeconds(startedAt: Long?): State<Long?> {
     val elapsed = remember { mutableStateOf<Long?>(null) }
@@ -344,8 +339,10 @@ internal fun rememberRunElapsedSeconds(startedAt: Long?): State<Long?> {
             return@LaunchedEffect
         }
         while (true) {
-            val passed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0)
-            elapsed.value = passed / 1000
+            val passed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            val seconds = passed / 1_000L
+            elapsed.value = seconds
+            if (seconds >= LIVE_CLOCK_MAX_SECONDS) break
             delay(RunDockClockTickMillis - passed % RunDockClockTickMillis)
         }
     }

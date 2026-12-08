@@ -41,6 +41,7 @@
         <item quantity="one">Closes %d chat and deletes the agent. This can\'t be undone</item>
         <item quantity="other">Closes %d chats and deletes the agent. This can\'t be undone</item>
     </plurals>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="knowledge_search_query_line">Agent search · Query: %1$s</string>
     <string name="knowledge_search_path_unmounted">Knowledge base not mounted</string>
     <string name="knowledge_search_path_snippet_only">Snippet only</string>

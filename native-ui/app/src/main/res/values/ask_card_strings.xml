@@ -1,17 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ask_card_title">Needs your answer</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <plurals name="ask_card_title_many">
         <item quantity="one">Needs your answer · %d question</item>
         <item quantity="other">Needs your answer · %d questions</item>
     </plurals>
     <string name="ask_card_tab_done">Answered</string>
-    <string name="ask_card_single_hint">Pick one</string>
-    <string name="ask_card_multi_hint">Pick any</string>
+    <string name="ask_card_single_hint">Pick one (or write a custom reply)</string>
+    <string name="ask_card_multi_hint">Pick any (or add a custom note)</string>
+    <string name="ask_card_custom_single_label">Other (custom answer)</string>
+    <string name="ask_card_custom_single_desc">Write a custom reply for this question</string>
+    <string name="ask_card_custom_multi_label">Other (extra note)</string>
+    <string name="ask_card_custom_multi_desc">Submitted alongside selected options</string>
+    <string name="ask_card_custom_single_placeholder">Write your answer for this question…</string>
+    <string name="ask_card_custom_multi_placeholder">Add an extra note…</string>
+    <string name="ask_card_custom_too_long">Character limit exceeded (%1$d/%2$d)</string>
     <string name="ask_card_skip">Skip</string>
     <string name="ask_card_next">Next</string>
     <string name="ask_card_submit">Submit</string>
     <string name="ask_card_answer_separator">, </string>
+    <string name="ask_card_answered_with_custom">%1$s; Note: %2$s</string>
     <string name="ask_card_answered_title">Your answer</string>
     <string name="ask_card_answered_title_skipped">Not answered</string>
     <string name="ask_card_answered_other">Your reply</string>

@@ -555,7 +555,7 @@ fun AgentEditScreen(
                         icon = Icons.Rounded.Psychology,
                         title = stringResource(R.string.agent_edit_prompt_label),
                         subtitle = systemPromptPreview(systemPrompt) ?: stringResource(R.string.agent_edit_prompt_not_set),
-                        subtitleMaxLines = 2,
+                        subtitleMaxLines = 2, // wrap-check: allow T4-系统提示词多行预览
                         modifier = Modifier
                             .background(agentRefreshHighlight(com.promenar.infinity.domain.model.AgentField.SYSTEM_PROMPT in refreshedFields))
                             .testTag("agent_edit_prompt"),

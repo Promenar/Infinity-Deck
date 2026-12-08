@@ -50,7 +50,8 @@ RAW_STYLE = re.compile(r"(?<![A-Za-z_.])TextStyle\(")
 DOT_JOIN = re.compile(r'" [·•] "|[·•] \$|\$\{?[A-Za-z_][\w.]*\}? [·•] ')
 STRING_ENTRY = re.compile(r'<string\s+name="([^"]+)"[^>]*>([^<]*)</string>')
 PLURALS_ENTRY = re.compile(r'<plurals\s+name="([^"]+)"[^>]*>(.*?)</plurals>', re.S)
-MULTILINE_ROW_ARG = re.compile(r"\b(subtitleMaxLines|descriptionMaxLines|metaMaxLines)\s*=\s*([^\s,)\n]+)")
+MULTILINE_ROW_ARG = re.compile(r"\b(subtitleMaxLines|descriptionMaxLines|metaMaxLines)\s*=(?!=)\s*([^\s,)\n]+)")
+XML_DOT_ALLOW_RE = re.compile(r"<!--\s*wrap-check:\s*allow\s+(non-ui|title|single-line|sentence)\s*:\s*\S.+?-->")
 MULTILINE_DEFAULT_PARAM = re.compile(
     r"\b(subtitleMaxLines|descriptionMaxLines|metaMaxLines|titleMaxLines)\s*:\s*Int\s*=\s*([2-9]|\d{2,})\b"
 )
@@ -230,9 +231,21 @@ def check_kotlin(path: Path, relative: str) -> tuple[list[str], list[tuple[int, 
     return problems, multiline_hits
 
 
+def _has_xml_dot_allow(lines: list[str], line_num: int) -> bool:
+    """检查 XML 条目所在行或紧邻上一行是否带有带分类与原因的 wrap-check 豁免注释。"""
+    current = lines[line_num - 1] if 1 <= line_num <= len(lines) else ""
+    if XML_DOT_ALLOW_RE.search(current):
+        return True
+    prev_idx = line_num - 2
+    while prev_idx >= 0 and not lines[prev_idx].strip():
+        prev_idx -= 1
+    return prev_idx >= 0 and XML_DOT_ALLOW_RE.search(lines[prev_idx]) is not None
+
+
 def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]], list[tuple[str, int, str, int]]]:
     """返回 (dot_format_hits, zh_budget_hits)。"""
     text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     dot_hits: list[tuple[str, int, str]] = []
     budget_hits: list[tuple[str, int, str, int]] = []
     is_zh = "/values-zh-rCN/" in f"/{relative}"
@@ -240,7 +253,7 @@ def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]],
     for match in STRING_ENTRY.finditer(text):
         name, value = match.groups()
         line = line_of(text, match.start())
-        if "·" in value and "%" in value and name not in FORMAT_STRING_ALLOWLIST:
+        if "·" in value and "%" in value and name not in FORMAT_STRING_ALLOWLIST and not _has_xml_dot_allow(lines, line):
             dot_hits.append((f"{relative}:{name}", line, name))
         if is_zh and LIST_SLOT_NAME_RE.search(name) and not LIST_SLOT_EXCLUDE_RE.search(name):
             clean = PLACEHOLDER_OR_WS_RE.sub("", value)
@@ -250,7 +263,7 @@ def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]],
     for match in PLURALS_ENTRY.finditer(text):
         name, body = match.groups()
         line = line_of(text, match.start())
-        if "·" in body and "%" in body and name not in FORMAT_STRING_ALLOWLIST:
+        if "·" in body and "%" in body and name not in FORMAT_STRING_ALLOWLIST and not _has_xml_dot_allow(lines, line):
             dot_hits.append((f"{relative}:plurals:{name}", line, f"plurals:{name}"))
 
     return dot_hits, budget_hits

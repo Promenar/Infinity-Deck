@@ -4,10 +4,14 @@
     <string name="chat_approval_risk_agent_config">Config change</string>
     <string name="agent_config_where">Agents and chats</string>
     <string name="agent_config_title_generic">Change an agent or chat</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_create_agent">New agent · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_update_agent">Edit agent · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_create_session">New chat · in %1$s</string>
     <string name="agent_config_title_update_current_session">Edit chat · this chat</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_update_session">Edit chat · %1$s</string>
     <string name="agent_config_prompt_diff">Prompt changes</string>
     <string name="agent_config_session_prompt_diff">Chat prompt changes</string>

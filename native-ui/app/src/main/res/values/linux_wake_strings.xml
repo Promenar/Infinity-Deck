@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="system_trigger_script_wake">Script wake</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="system_trigger_script_wake_titled">Script wake · %1$s</string>
 </resources>

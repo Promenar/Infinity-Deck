@@ -9,6 +9,7 @@
     <string name="lrc_kind_shared">通用知识</string>
     <string name="lrc_extracted">已抽取 %1$d/%2$d</string>
     <string name="lrc_assign_action">设置合集</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <plurals name="lrc_assign_title_multi">
         <item quantity="other">合集归属 · %1$d 篇</item>
     </plurals>

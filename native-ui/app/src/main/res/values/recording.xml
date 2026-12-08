@@ -59,7 +59,6 @@
     <string name="recording_save">Save</string>
     <string name="recording_save_library">Save to library</string>
     <string name="recording_update_library">Update library document</string>
-    <string name="recording_library_path">Library · %1$s</string>
     <string name="recording_reorganize">Reprocess transcript</string>
     <string name="recording_reorganize_detail">Reprocess the cleaned-up text using the current model. The transcript remains available.</string>
     <string name="recording_permission_denied">Allow microphone access to start recording</string>
@@ -70,15 +69,16 @@
     <string name="recording_play_failed">Could not play this recording</string>
     <string name="recording_model_pin">Pin this version</string>
     <string name="recording_model_unpin">Unpin version</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="recording_model_revision">Checksum · %1$s</string>
     <string name="recording_model_pinned">Pinned</string>
     <string name="recording_model_pin_failed">Could not pin model version</string>
     <string name="recording_model_import_failed">Couldn\'t import model</string>
     <string name="recording_model_locked">Unpin the current chat model or import a matching file</string>
     <string name="recording_model_download">Download a local cleanup model</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_model_download_details">%1$s · %2$s · %3$s</string>
     <string name="recording_model_cancel_download">Cancel model download</string>
-    <string name="recording_model_download_progress">Downloading · %1$d%%</string>
     <string name="recording_model_download_failed">Model download or verification failed</string>
     <string name="recording_local_document">Saved locally; excluded from auto-indexing.</string>
     <string name="recording_opening">Preparing microphone and speech recognition…</string>

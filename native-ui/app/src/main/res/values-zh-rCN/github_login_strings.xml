@@ -10,6 +10,7 @@
     <string name="github_login_waiting_note">代码剩余 %1$s</string>
     <string name="github_login_reopen">重新打开浏览器</string>
     <string name="github_login_success_title">已登录 GitHub</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="github_login_success_detail">用户 %1$s · 令牌已加密保存在本机</string>
     <string name="github_login_done">完成</string>
     <string name="github_login_retry">重试</string>

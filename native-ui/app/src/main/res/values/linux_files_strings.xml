@@ -85,6 +85,7 @@
     <string name="linux_file_reload">Reload</string>
     <string name="linux_file_run">Run in terminal</string>
     <string name="linux_file_edit">Edit</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_file_truncated">Read-only · first %1$s of %2$s</string>
     <string name="linux_file_binary">Binary file</string>
     <string name="linux_file_empty">Empty file</string>

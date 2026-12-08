@@ -6,6 +6,7 @@
     <string name="workspace_picker_title">选择工作区</string>
     <string name="workspace_picker_root">工作区</string>
     <string name="workspace_picker_shared_volume">内部存储</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="workspace_picker_shared_volume_named">存储卷 · %1$s</string>
     <string name="workspace_picker_shared_permission_title">允许访问设备文件</string>
     <string name="workspace_picker_grant">授权</string>
@@ -66,6 +67,7 @@
     <string name="workspace_tag_gone_on_uninstall">卸载应用时删除</string>
     <string name="workspace_tag_kept_on_uninstall">卸载后保留</string>
     <string name="workspace_picker_private_desc">只有这个会话能用</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="workspace_picker_private_desc_linux">只有这个会话能用 · Linux 中为 %1$s</string>
     <string name="workspace_picker_shared_folder">共享文件夹</string>
     <string name="workspace_picker_shared_folder_desc">所有会话都能用</string>

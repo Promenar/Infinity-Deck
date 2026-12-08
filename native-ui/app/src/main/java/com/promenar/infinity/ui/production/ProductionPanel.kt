@@ -567,7 +567,6 @@ fun ProductionPanelEmpty(
                             title = item.title,
                             icon = Icons.Rounded.FolderOpen,
                             subtitleSegments = listOf(meta, item.manifestPath),
-                            subtitleMaxLines = 2,
                             chevron = false,
                             enabled = !busy && onAttach != null,
                             trailing = {

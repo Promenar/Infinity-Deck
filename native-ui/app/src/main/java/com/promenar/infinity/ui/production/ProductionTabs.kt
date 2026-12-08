@@ -114,6 +114,7 @@ import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityPanePresentation
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.LocalFrostedChromeMaterial
@@ -1369,20 +1370,21 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
                     }
                 }
             }
-            Text(
-                asset.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                Text(
+                    asset.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             val subtitle = if (asset.kind == AssetKind.SOUND) {
                 val soundParts = soundMeta + listOfNotNull(
                     versionNumber?.takeIf { asset.versions.size > 1 }?.let { stringResource(R.string.production_panel_version, it) },
                     usageCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.production_panel_asset_usage, it, it) },
                 )
-                if (soundParts.isNotEmpty()) soundParts.joinToString(" · ") // wrap-check: allow 声音资产卡片底栏时长与格式固定单行省略
+                if (soundParts.isNotEmpty()) soundParts.joinToString(" · ") // wrap-check: allow 声音资产卡片底栏时长与格式固定单行横滑
                 else asset.kind.label()
             } else {
                 val metaParts = listOfNotNull(
@@ -1390,18 +1392,19 @@ private fun AssetCard(asset: Asset, production: Production, usageCount: Int = 0,
                     stringResource(R.string.p2_views_count, asset.referenceViews.size).takeIf { versionNumber == null && asset.referenceViews.isNotEmpty() },
                     usageCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.production_panel_asset_usage, it, it) },
                 )
-                if (metaParts.isNotEmpty()) metaParts.joinToString(" · ") // wrap-check: allow 资产卡片底栏版本号与引用数固定单行省略
-                else if (asset.kind == AssetKind.CHARACTER && asset.looks.isNotEmpty()) asset.looks.joinToString(" · ") { it.name } // wrap-check: allow 素材网格说明固定单行省略，右侧为状态
+                if (metaParts.isNotEmpty()) metaParts.joinToString(" · ") // wrap-check: allow 资产卡片底栏版本号与引用数固定单行横滑
+                else if (asset.kind == AssetKind.CHARACTER && asset.looks.isNotEmpty()) asset.looks.joinToString(" · ") { it.name } // wrap-check: allow 素材网格说明固定单行横滑，右侧为状态
                 else asset.kind.label()
             }
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-            )
+            InfinityScrollingLine(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

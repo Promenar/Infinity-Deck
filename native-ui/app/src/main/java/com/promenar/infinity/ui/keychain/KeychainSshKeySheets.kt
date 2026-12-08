@@ -656,7 +656,7 @@ private fun SshDeployProgress(run: SshDeployRun, onFinish: () -> Unit) {
                 DeployStage.COMPLETED -> stringResource(R.string.keychain_ssh_stage_completed)
                 DeployStage.FAILED -> sshErrorText(host.errorCode ?: "DEPLOY_FAILED")
             },
-            subtitleMaxLines = 2,
+            subtitleMaxLines = 2, // wrap-check: allow T4-SSH公钥部署错误详情
             horizontalPadding = 0.dp,
             leadingContent = {
                 when (host.stage) {

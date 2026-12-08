@@ -1,7 +1,9 @@
 <resources>
     <string name="jobs_channel">Background jobs</string>
     <string name="jobs_finished_title">Background job finished</string>
+    <!-- wrap-check: allow non-ui: 后台命令结束系统通知文案 -->
     <string name="jobs_finished_text">%1$s · Result: %2$s · %3$d seconds</string>
     <string name="jobs_running_title">%1$d background jobs running</string>
+    <!-- wrap-check: allow non-ui: 后台命令执行前台服务通知标题 -->
     <string name="jobs_mixed_running_title">%1$d background jobs · %2$d commands running</string>
 </resources>

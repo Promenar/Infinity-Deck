@@ -20,6 +20,7 @@
     <string name="turn_graph_retry">重新抽取</string>
     <string name="turn_graph_open_graph">在图谱中查看</string>
     <string name="session_graph_queue_title">后台抽取</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_graph_queue_summary">待处理 %1$d · 失败 %2$d</string>
     <string name="turn_graph_sheet_done">新增 %1$s、%2$s</string>
     <string name="turn_graph_sheet_partial">新增 %1$s，抽取未完成</string>

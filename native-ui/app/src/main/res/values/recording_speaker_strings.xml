@@ -52,5 +52,6 @@
     <string name="recording_voice_sample_failed">Voiceprint could not be saved. Use a clear voice sample and try again.</string>
     <string name="recording_speaker_recognition_settings">Hotwords &amp; speakers</string>
     <string name="recording_voice_begin">Start</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_speaker_model_size">Chinese · ~%1$d MB</string>
 </resources>

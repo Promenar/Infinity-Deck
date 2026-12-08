@@ -3,6 +3,7 @@
 <resources>
     <string name="doc_viewer_close">Close</string>
     <string name="doc_viewer_external_file">External file</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="doc_viewer_meta">%1$s · %2$s</string>
     <string name="doc_viewer_storage">Storage</string>
     <string name="doc_viewer_save_as">Save as</string>

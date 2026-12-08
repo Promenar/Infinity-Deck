@@ -14,6 +14,7 @@
     <string name="branch_mode_differs_stricter">与主会话不同：高危命令与删除需批准</string>
     <string name="branch_mode_differs_looser">比主会话宽松：命令将免批准执行。</string>
     <string name="branch_option_toggle">切换</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="branch_worktree_line">基于 %1$s · %2$s</string>
     <string name="branch_worktree_reason">建议理由：%1$s%2$s</string>
     <string name="branch_worktree_approve_note">批准后将创建独立分支目录。</string>
@@ -36,12 +37,14 @@
     <string name="branch_activity_idle">未开始</string>
     <string name="branch_activity_round_done">第 %1$d 轮完成</string>
     <string name="branch_auto_wake_paused">连续自动处理 %1$d 条后已暂停，发消息继续</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="branch_origin_from">由「%1$s」派发 · 工作方案</string>
     <string name="branch_origin_parent_deleted">原主会话已删除 · 工作方案</string>
     <string name="session_message_sent_to">已发给「%1$s」</string>
     <string name="session_message_from_parent">来自主会话</string>
     <string name="session_message_from_branch">来自分支「%1$s」</string>
     <string name="session_message_from_subagent">来自子代理「%1$s」</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_message_source_line">%1$s · %2$s</string>
     <string name="session_message_open_parent">打开主会话</string>
     <string name="session_message_open_branch">打开分支</string>

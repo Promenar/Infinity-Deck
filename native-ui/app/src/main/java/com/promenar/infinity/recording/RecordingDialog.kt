@@ -384,14 +384,12 @@ internal fun RecordingDialogRow(
             onCheckedChange = { onClick() },
             icon = icon,
             enabled = enabled,
-            descriptionMaxLines = 2,
         )
     } else {
         InfinitySettingsItem(
             icon = icon,
             title = title,
             subtitle = subtitle,
-            subtitleMaxLines = 2,
             titleColor = if (destructive) scheme.error else null,
             onClick = onClick,
             enabled = enabled,

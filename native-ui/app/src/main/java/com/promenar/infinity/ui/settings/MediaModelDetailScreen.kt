@@ -151,7 +151,14 @@ internal fun MediaCapabilitiesSection(group: MediaGroup, caps: MediaCapabilities
     InfinitySettingsSection(title = stringResource(R.string.media_settings_capabilities)) {
         MediaValue(stringResource(R.string.media_settings_type), mediaGroupLabel(group))
         MediaValue(stringResource(R.string.media_settings_modes), caps.modes.sortedBy { it.ordinal }.map { generationModeLabel(it) })
-        MediaValue(stringResource(R.string.media_settings_limits), stringResource(R.string.media_settings_limits_value, caps.maxImages, caps.maxVideos, caps.maxAudio))
+        MediaValue(
+            stringResource(R.string.media_settings_limits),
+            listOf(
+                stringResource(R.string.media_settings_limit_images, caps.maxImages),
+                stringResource(R.string.media_settings_limit_videos, caps.maxVideos),
+                stringResource(R.string.media_settings_limit_audio, caps.maxAudio),
+            ),
+        )
         MediaValue(stringResource(R.string.media_settings_native_audio), stringResource(if (caps.nativeAudio) R.string.media_settings_supported else R.string.media_settings_unsupported))
         val specs = caps.resolutions + if (caps.minDurationSeconds != null || caps.maxDurationSeconds != null) {
             listOf(stringResource(R.string.media_settings_duration, caps.minDurationSeconds?.toString() ?: "—", caps.maxDurationSeconds?.toString() ?: "—"))
@@ -172,7 +179,13 @@ private fun MediaTariffValues(tariff: MediaTariff?) {
     } else {
         MediaValue(stringResource(R.string.media_settings_currency), tariff.currency)
         tariff.rates.forEach { rate ->
-            MediaValue(billingUnitLabel(rate.unit), stringResource(R.string.media_settings_rate_value, rate.amount, rate.perUnits.toString(), rate.freeUnits.toString()))
+            MediaValue(
+                billingUnitLabel(rate.unit),
+                listOf(
+                    stringResource(R.string.media_settings_rate_unit_price, rate.amount, rate.perUnits.toString()),
+                    stringResource(R.string.media_settings_rate_free_units, rate.freeUnits.toString()),
+                ),
+            )
         }
     }
 }

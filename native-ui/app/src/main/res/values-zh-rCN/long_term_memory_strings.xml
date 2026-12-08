@@ -9,6 +9,7 @@
     <string name="ltm_switch_footer">隔离会话的记忆只属于该会话</string>
     <string name="ltm_empty">还没有记忆</string>
     <string name="ltm_search_empty">没有匹配的记忆</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="ltm_group_title">%1$s · %2$d</string>
     <plurals name="ltm_count">
         <item quantity="other">共 %1$d 条，上限 %2$d</item>

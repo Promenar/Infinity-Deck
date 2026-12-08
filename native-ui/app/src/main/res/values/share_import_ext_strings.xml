@@ -6,6 +6,7 @@
     <string name="share_import_ext_parseable">Parseable · indexed</string>
     <string name="share_import_ext_raw">Not parsed by the app · saved as-is</string>
     <string name="share_import_ext_target_current">Current chat · Chat folder</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="share_import_ext_target_current_sub">%1$s · The agent sees it at %2$s</string>
     <string name="share_import_ext_target_other">Another chat…</string>
     <string name="share_import_ext_target_other_sub">Pick from the chat list; files go to its chat folder</string>

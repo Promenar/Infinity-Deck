@@ -4,10 +4,14 @@
     <string name="chat_approval_risk_agent_config">配置变更</string>
     <string name="agent_config_where">智能体与会话</string>
     <string name="agent_config_title_generic">修改智能体或会话</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_create_agent">新建智能体 · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_update_agent">修改智能体 · %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_create_session">新建会话 · 归属 %1$s</string>
     <string name="agent_config_title_update_current_session">修改会话 · 本会话</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="agent_config_title_update_session">修改会话 · %1$s</string>
     <string name="agent_config_prompt_diff">提示词差异</string>
     <string name="agent_config_session_prompt_diff">会话提示词差异</string>

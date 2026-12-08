@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ask_card_title">需要你回答</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <plurals name="ask_card_title_many">
         <item quantity="other">需要你回答 · %d 个问题</item>
     </plurals>
     <string name="ask_card_tab_done">已回答</string>
-    <string name="ask_card_single_hint">单选</string>
-    <string name="ask_card_multi_hint">可多选</string>
+    <string name="ask_card_single_hint">单选（可选择“其他”手写具体意见）</string>
+    <string name="ask_card_multi_hint">多选（可同时补充自定义说明）</string>
+    <string name="ask_card_custom_single_label">其他（自定义回答）</string>
+    <string name="ask_card_custom_single_desc">手写本题要求，不影响其他题目</string>
+    <string name="ask_card_custom_multi_label">其他（补充说明）</string>
+    <string name="ask_card_custom_multi_desc">可与上方勾选的预设项一并提交</string>
+    <string name="ask_card_custom_single_placeholder">输入本题的具体想法…</string>
+    <string name="ask_card_custom_multi_placeholder">补充额外说明…</string>
+    <string name="ask_card_custom_too_long">已超出字数上限（%1$d/%2$d）</string>
     <string name="ask_card_skip">跳过提问</string>
     <string name="ask_card_next">下一题</string>
     <string name="ask_card_submit">提交回答</string>
     <string name="ask_card_answer_separator">、</string>
+    <string name="ask_card_answered_with_custom">%1$s；补充：%2$s</string>
     <string name="ask_card_answered_title">你的回答</string>
     <string name="ask_card_answered_title_skipped">未回答</string>
     <string name="ask_card_answered_other">其他回答</string>

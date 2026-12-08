@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.domain.ask.AskUserAnswer
 import com.promenar.infinity.domain.ask.AskUserOption
@@ -72,5 +74,64 @@ class AskUserCardTest {
         assertThat(skipped).isEqualTo(1)
     }
 
+    @Test
+    fun singleCustomAndMultiCoexist_submitBuildsStructuredAnswer() {
+        val submitted = mutableListOf<AskUserAnswer>()
+        rule.setContent {
+            InfinityTheme { AskUserCard(request = request, onSubmit = { submitted += it }, onSkip = {}) }
+        }
+
+        // 第一题选「其他（自定义回答）」不自动跳题，空白输入不可继续，填写有效内容后点下一题。
+        rule.onNodeWithTag(customOption(0)).performClick()
+        rule.onNodeWithTag(UiTags.CHAT_ASK_TAB_PREFIX + 0).assertIsSelected()
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsNotEnabled()
+        rule.onNodeWithTag(customInput(0)).performTextInput("   ")
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsNotEnabled()
+        rule.onNodeWithTag(customInput(0)).performTextReplacement("只改核心模块")
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsEnabled().performClick()
+        rule.onNodeWithTag(UiTags.CHAT_ASK_TAB_PREFIX + 1).assertIsSelected()
+
+        // 第二题多选：预设项与「其他（补充说明）」共存提交。
+        rule.onNodeWithTag(option(1, 0)).performClick()
+        rule.onNodeWithTag(customOption(1)).performClick()
+        rule.onNodeWithTag(customInput(1)).performTextInput("上线前复核旧会话")
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsEnabled().performClick()
+
+        assertThat(submitted).containsExactly(
+            AskUserAnswer(
+                answers = mapOf("处理范围" to listOf("写失败用例")),
+                customAnswers = mapOf(
+                    "测试框架" to "只改核心模块",
+                    "处理范围" to "上线前复核旧会话",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun customOverLimitBlocksSubmit_andUncheckingMultiIgnoresCustomText() {
+        val submitted = mutableListOf<AskUserAnswer>()
+        rule.setContent {
+            InfinityTheme { AskUserCard(request = request, onSubmit = { submitted += it }, onSkip = {}) }
+        }
+
+        rule.onNodeWithTag(option(0, 0)).performClick()
+        rule.onNodeWithTag(option(1, 0)).performClick()
+        rule.onNodeWithTag(customOption(1)).performClick()
+        rule.onNodeWithTag(customInput(1)).performTextInput("a".repeat(1_001))
+        rule.onNodeWithTag("${UiTags.CHAT_ASK_CUSTOM_ERROR_PREFIX}1").assertExists()
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsNotEnabled()
+
+        // 取消勾选「其他」后忽略未勾选的超长文本，恢复可提交。
+        rule.onNodeWithTag(customOption(1)).performClick()
+        rule.onNodeWithTag(UiTags.CHAT_ASK_SUBMIT).assertIsEnabled().performClick()
+
+        assertThat(submitted).containsExactly(
+            AskUserAnswer(answers = mapOf("测试框架" to listOf("JUnit 5"), "处理范围" to listOf("写失败用例"))),
+        )
+    }
+
     private fun option(question: Int, index: Int) = "${UiTags.CHAT_ASK_OPTION_PREFIX}${question}_$index"
+    private fun customOption(question: Int) = "${UiTags.CHAT_ASK_CUSTOM_OPTION_PREFIX}$question"
+    private fun customInput(question: Int) = "${UiTags.CHAT_ASK_CUSTOM_INPUT_PREFIX}$question"
 }

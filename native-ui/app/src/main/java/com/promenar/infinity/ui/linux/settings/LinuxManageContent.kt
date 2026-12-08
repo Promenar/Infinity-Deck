@@ -86,11 +86,11 @@ internal fun LinuxManageContent(
         LinuxStorageSection(state.usage, busy = state.busy, onClearCache = actions.onClearCache)
         InfinitySettingsSection(
             title = stringResource(R.string.linux_section_maintenance),
-            footer = stringResource(R.string.linux_phantom_procs_subtitle),
+            footer = stringResource(R.string.linux_phantom_procs_footer),
         ) {
             InfinitySettingsRowLayout(
                 title = stringResource(R.string.linux_paths_title),
-                subtitle = stringResource(R.string.linux_paths_subtitle),
+                subtitle = stringResource(R.string.linux_paths_mapping),
                 subtitleIsIdentifier = true,
                 subtitleMaxLines = 1,
             )

@@ -62,6 +62,7 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -234,7 +235,6 @@ fun DeveloperScreen(
                         icon = Icons.Rounded.Science,
                         title = stringResource(R.string.lab_title),
                         subtitle = stringResource(R.string.lab_entry_desc),
-                        subtitleMaxLines = 2,
                         onClick = onOpenVisualLab,
                         showChevron = true,
                         modifier = Modifier.testTag("developer_visual_lab"),
@@ -246,7 +246,6 @@ fun DeveloperScreen(
                         icon = Icons.Rounded.Timeline,
                         title = stringResource(R.string.devmode_trace_title),
                         subtitleSegments = traceSummarySegments,
-                        subtitleMaxLines = 2,
                         enabled = !exporting && traceSessions.isNotEmpty(),
                         onClick = {
                             onRefreshTraceSessions()
@@ -266,7 +265,6 @@ fun DeveloperScreen(
                             stringResource(R.string.devmode_diag_pack_seg_size),
                             stringResource(R.string.devmode_diag_pack_seg_scope),
                         ),
-                        subtitleMaxLines = 2,
                         enabled = !exporting,
                         onClick = onExportGlobalDiagnostics,
                         trailingContent = {
@@ -285,7 +283,6 @@ fun DeveloperScreen(
                         checked = adbBridgeEnabled,
                         onCheckedChange = onAdbBridgeToggle,
                         icon = Icons.Rounded.Terminal,
-                        descriptionMaxLines = 3,
                         modifier = Modifier.testTag("developer_adb_bridge_toggle"),
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -315,7 +312,6 @@ fun DeveloperScreen(
                         checked = true,
                         onCheckedChange = { if (!it) onDisable() },
                         icon = Icons.Rounded.DeveloperMode,
-                        descriptionMaxLines = 3,
                         modifier = Modifier.testTag("developer_mode_toggle"),
                     )
                 }
@@ -382,7 +378,7 @@ internal fun TraceSessionPickerContent(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
                             .clip(InfinityShapeTokens.Medium)
                             .semantics { this.selected = selected }
                             .clickable(role = Role.RadioButton) { onSelect(summary.sessionId) },
@@ -390,20 +386,29 @@ internal fun TraceSessionPickerContent(
                         color = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(InfinitySpacing.RowTwoLineGap, Alignment.CenterVertically),
                         ) {
-                            Text(
-                                text = summary.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            InfinityMetaLine(
-                                segments = segments,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = summary.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                InfinityMetaLine(
+                                    segments = segments,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                     if (index < sessions.lastIndex && !selected) {

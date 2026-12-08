@@ -18,6 +18,7 @@
     <string name="recording_speaker_matched">声纹 %1$d%%</string>
     <string name="recording_speaker_assigned">声纹已指定</string>
     <string name="recording_speaker_this_segment">此段 %1$s</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="recording_speaker_all_segments">%1$s · 全部 %2$d 段</string>
     <string name="recording_speaker_new">新说话人</string>
     <string name="recording_speaker_rename">改名</string>
@@ -50,5 +51,6 @@
     <string name="recording_voice_sample_failed">声纹保存失败，请使用清晰的语音样本重试。</string>
     <string name="recording_speaker_recognition_settings">热词与说话人</string>
     <string name="recording_voice_begin">开始</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_speaker_model_size">中文 · 约 %1$d MB</string>
 </resources>

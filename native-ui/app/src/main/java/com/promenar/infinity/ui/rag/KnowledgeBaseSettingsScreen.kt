@@ -35,7 +35,9 @@ import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.rag.RagConfiguration
 import com.promenar.infinity.data.rag.RetrievalDepth
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsSection
@@ -271,25 +273,34 @@ private fun RetrievalDepthControl(config: RagConfiguration, onSelect: (Retrieval
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
             modifier = Modifier.testTag("kb_depth_control"),
         )
-        Text(
-            text = if (selectedChoice == RetrievalDepthChoice.Custom) {
-                stringResource(
-                    R.string.settings_ia_depth_values,
-                    config.memoryLimit, config.docLimit, config.rerankTopK, config.rerankFinalK,
-                )
-            } else {
-                stringResource(
+        val depthStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+        val depthModifier = Modifier
+            .padding(horizontal = InfinitySpacing.RowHorizontal)
+            .padding(bottom = InfinitySpacing.Medium)
+            .testTag("kb_depth_values")
+        if (selectedChoice == RetrievalDepthChoice.Custom) {
+            InfinityMetaLine(
+                segments = listOf(
+                    stringResource(R.string.settings_ia_depth_memory_seg, config.memoryLimit),
+                    stringResource(R.string.settings_ia_depth_doc_seg, config.docLimit),
+                    stringResource(R.string.settings_ia_depth_candidates_seg, config.rerankTopK),
+                    stringResource(R.string.settings_ia_depth_final_seg, config.rerankFinalK),
+                ),
+                style = depthStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = depthModifier,
+            )
+        } else {
+            Text(
+                text = stringResource(
                     R.string.settings_retrieval_depth_summary,
                     config.memoryLimit, config.docLimit,
-                )
-            },
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(horizontal = InfinitySpacing.RowHorizontal)
-                .padding(bottom = InfinitySpacing.Medium)
-                .testTag("kb_depth_values"),
-        )
+                ),
+                style = depthStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = depthModifier,
+            )
+        }
     }
 }
 

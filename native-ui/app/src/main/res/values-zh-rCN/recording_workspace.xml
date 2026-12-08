@@ -100,10 +100,10 @@
     <string name="recording_dialog_capture_options">录制选项</string>
     <string name="recording_dialog_apply_language">应用语言</string>
     <string name="recording_dialog_language_support">日文等输出语言需要整理模型支持。</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_dialog_append_position">原音位置 · %1$s</string>
     <string name="recording_dialog_keep_editing">继续编辑</string>
     <string name="recording_dialog_cloud_audio">原始音频和声纹保留在此设备。</string>
-    <string name="recording_dialog_output_note">输出语言 · %1$s</string>
     <string name="recording_dialog_start_recognition">开始识别</string>
     <string name="recording_dialog_recognize_keep">保留原整理稿</string>
     <string name="recording_dialog_recognize_replace">生成成功后替换当前整理稿</string>
@@ -193,6 +193,7 @@
     <string name="recording_rich_preview_empty">暂无可预览内容</string>
     <string name="recording_export_action">导出录音文档</string>
     <string name="recording_export_sheet_title">导出录音文档</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_export_subtitle">%1$s · %2$s · %3$d 段转写</string>
     <string name="recording_export_section_scope">导出内容</string>
     <string name="recording_export_scope_organized">仅整理稿</string>

@@ -40,6 +40,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.theme.InfinitySpacing
 
 /**
@@ -62,11 +63,15 @@ internal fun DirectorySelectionBar(
 ) = Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large, modifier = modifier.fillMaxWidth()) {
     Column(Modifier.padding(vertical = InfinitySpacing.XSmall)) {
         Row(Modifier.fillMaxWidth().padding(start = InfinitySpacing.Large, end = InfinitySpacing.XSmall), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                pluralStringResource(R.plurals.directory_selected_count, count, count),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            InfinityScrollingLine(Modifier.weight(1f)) {
+                Text(
+                    pluralStringResource(R.plurals.directory_selected_count, count, count),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             topActions()
             InfinityIconButton(
                 onClick = onClear,
@@ -91,7 +96,7 @@ internal fun DirectorySelectionBar(
     }
 }
 
-/** 选择栏中的一项操作：各项等宽，长标签最多两行。 */
+/** 选择栏中的一项操作：各项等宽，单行标签不参差折行。 */
 @Composable
 internal fun RowScope.DirectorySelectionAction(
     icon: ImageVector,
@@ -115,7 +120,7 @@ internal fun RowScope.DirectorySelectionAction(
                 stringResource(label),
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -105,10 +105,10 @@
     <string name="recording_dialog_capture_options">Recording options</string>
     <string name="recording_dialog_apply_language">Apply language</string>
     <string name="recording_dialog_language_support">For Japanese or other output languages, choose a cleanup model that supports the language.</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_dialog_append_position">Current end · %1$s</string>
     <string name="recording_dialog_keep_editing">Keep editing</string>
     <string name="recording_dialog_cloud_audio">Audio and voiceprints stay on this device.</string>
-    <string name="recording_dialog_output_note">Output language · %1$s</string>
     <string name="recording_dialog_start_recognition">Start recognition</string>
     <string name="recording_dialog_recognize_keep">Keep the existing summary</string>
     <string name="recording_dialog_recognize_replace">Replace the summary after successful cleanup</string>
@@ -198,6 +198,7 @@
     <string name="recording_rich_preview_empty">Nothing to preview</string>
     <string name="recording_export_action">Export document</string>
     <string name="recording_export_sheet_title">Export recording</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="recording_export_subtitle">%1$s · %2$s · %3$d segments</string>
     <string name="recording_export_section_scope">Content</string>
     <string name="recording_export_scope_organized">Summary only</string>

@@ -29,6 +29,7 @@ import com.promenar.infinity.data.rag.KgDocumentSetting
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
+import com.promenar.infinity.ui.common.ProvideUniformRowHeight
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.utils.InfinityLogger
@@ -159,46 +160,47 @@ internal fun DocumentCollectionAssignmentSheet(
             val common = commonAssignment(current.current)
             val mode = common?.first
             val target = common?.second
-            AssignmentOption(
-                title = stringResource(R.string.kda_mode_follow),
-                subtitle = if (multiple) stringResource(R.string.lrc_follow_multi_desc)
-                    else stringResource(R.string.kda_follow_desc, current.current.first().folderCollectionTitle),
-                selected = mode == KgDocumentSetting.FOLLOW_FOLDER,
-                enabled = !busy,
-                tag = "follow",
-                onClick = { choose(KgDocumentSetting.FOLLOW_FOLDER) },
-            )
-            AssignmentOption(
-                title = stringResource(R.string.kda_mode_standalone),
-                subtitle = stringResource(if (multiple) R.string.lrc_standalone_multi_desc else R.string.kda_standalone_desc),
-                selected = mode == KgDocumentSetting.STANDALONE,
-                enabled = !busy,
-                tag = "standalone",
-                onClick = { choose(KgDocumentSetting.STANDALONE) },
-            )
-            AssignmentOption(
-                title = stringResource(R.string.kda_mode_shared),
-                subtitle = stringResource(R.string.kda_shared_desc),
-                selected = mode == KgDocumentSetting.SHARED,
-                enabled = !busy,
-                tag = "shared",
-                onClick = { choose(KgDocumentSetting.SHARED) },
-            )
-            SectionHeader(R.string.kda_join_header)
-            val joinable = joinableCollections(current.collections, current.current, target)
-            if (joinable.isEmpty()) {
-                SheetNote(stringResource(R.string.kda_join_empty))
-            }
-            joinable.forEach { collection ->
+            ProvideUniformRowHeight(twoLine = true) {
                 AssignmentOption(
-                    title = collection.title,
-                    subtitle = pluralStringResource(R.plurals.kda_collection_docs, collection.documentCount, collection.documentCount),
-                    selected = mode == KgDocumentSetting.COLLECTION && target == collection.id,
+                    title = stringResource(R.string.kda_mode_follow),
+                    subtitle = if (multiple) stringResource(R.string.lrc_follow_multi_desc)
+                        else stringResource(R.string.kda_follow_desc, current.current.first().folderCollectionTitle),
+                    selected = mode == KgDocumentSetting.FOLLOW_FOLDER,
                     enabled = !busy,
-                    tag = "join_${collection.id}",
-                    subtitleMaxLines = 1,
-                    onClick = { choose(KgDocumentSetting.COLLECTION, collection.id) },
+                    tag = "follow",
+                    onClick = { choose(KgDocumentSetting.FOLLOW_FOLDER) },
                 )
+                AssignmentOption(
+                    title = stringResource(R.string.kda_mode_standalone),
+                    subtitle = stringResource(if (multiple) R.string.lrc_standalone_multi_desc else R.string.kda_standalone_desc),
+                    selected = mode == KgDocumentSetting.STANDALONE,
+                    enabled = !busy,
+                    tag = "standalone",
+                    onClick = { choose(KgDocumentSetting.STANDALONE) },
+                )
+                AssignmentOption(
+                    title = stringResource(R.string.kda_mode_shared),
+                    subtitle = stringResource(R.string.kda_shared_desc),
+                    selected = mode == KgDocumentSetting.SHARED,
+                    enabled = !busy,
+                    tag = "shared",
+                    onClick = { choose(KgDocumentSetting.SHARED) },
+                )
+                SectionHeader(R.string.kda_join_header)
+                val joinable = joinableCollections(current.collections, current.current, target)
+                if (joinable.isEmpty()) {
+                    SheetNote(stringResource(R.string.kda_join_empty))
+                }
+                joinable.forEach { collection ->
+                    AssignmentOption(
+                        title = collection.title,
+                        subtitle = pluralStringResource(R.plurals.kda_collection_docs, collection.documentCount, collection.documentCount),
+                        selected = mode == KgDocumentSetting.COLLECTION && target == collection.id,
+                        enabled = !busy,
+                        tag = "join_${collection.id}",
+                        onClick = { choose(KgDocumentSetting.COLLECTION, collection.id) },
+                    )
+                }
             }
         }
     }
@@ -211,7 +213,6 @@ private fun AssignmentOption(
     selected: Boolean,
     enabled: Boolean,
     tag: String,
-    subtitleMaxLines: Int = 2,
     onClick: () -> Unit,
 ) {
     InfinitySettingsItem(
@@ -219,7 +220,6 @@ private fun AssignmentOption(
         title = title,
         subtitle = subtitle,
         singleLineTitle = true,
-        subtitleMaxLines = subtitleMaxLines,
         role = Role.RadioButton,
         selected = selected,
         enabled = enabled,

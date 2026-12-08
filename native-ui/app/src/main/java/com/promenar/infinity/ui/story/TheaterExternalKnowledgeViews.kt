@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +109,7 @@ import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -201,40 +203,18 @@ internal fun TheaterExternalMountsSection(
 
         val savedCount = externalConfig.totalMountCount()
         BettboxListGroup {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.theater_ext_toggle_enable_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (!externalConfig.enabled && savedCount > 0) {
-                            stringResource(R.string.theater_ext_toggle_enable_saved_desc, savedCount)
-                        } else {
-                            stringResource(R.string.theater_ext_toggle_enable_desc)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                InfinitySwitch(
-                    checked = externalConfig.enabled,
-                    onCheckedChange = { nextEnabled ->
-                        onUpdateExternal(externalConfig.copy(enabled = nextEnabled))
-                    },
-                )
-            }
+            TheaterExternalSwitchRow(
+                title = stringResource(R.string.theater_ext_toggle_enable_title),
+                subtitle = if (!externalConfig.enabled && savedCount > 0) {
+                    stringResource(R.string.theater_ext_toggle_enable_saved_desc, savedCount)
+                } else {
+                    stringResource(R.string.theater_ext_toggle_enable_desc)
+                },
+                checked = externalConfig.enabled,
+                onCheckedChange = { nextEnabled ->
+                    onUpdateExternal(externalConfig.copy(enabled = nextEnabled))
+                },
+            )
             AnimatedVisibility(
                 visible = externalConfig.enabled,
                 enter = InfinityMotion.expandIn,
@@ -242,36 +222,14 @@ internal fun TheaterExternalMountsSection(
             ) {
                 Column {
                     InfinityGroupDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.theater_ext_toggle_graph_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(R.string.theater_ext_toggle_graph_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        InfinitySwitch(
-                            checked = externalConfig.graphEnabled,
-                            onCheckedChange = { nextGraph ->
-                                onUpdateExternal(externalConfig.copy(graphEnabled = nextGraph))
-                            },
-                        )
-                    }
+                    TheaterExternalSwitchRow(
+                        title = stringResource(R.string.theater_ext_toggle_graph_title),
+                        subtitle = stringResource(R.string.theater_ext_toggle_graph_desc),
+                        checked = externalConfig.graphEnabled,
+                        onCheckedChange = { nextGraph ->
+                            onUpdateExternal(externalConfig.copy(graphEnabled = nextGraph))
+                        },
+                    )
                 }
             }
         }
@@ -1051,32 +1009,47 @@ internal fun TheaterChapterCutoffPickerDialog(
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
                     } else {
+                        // 选项 0（双行）与所有章节行（单行）统一按双行最小高度对齐，随大字号同步伸缩不裁切。
+                        val typography = MaterialTheme.typography
+                        val cutoffRowMinHeight = with(LocalDensity.current) {
+                            maxOf(
+                                InfinitySpacing.RowTwoLineHeight,
+                                InfinitySpacing.RowTwoLineVertical * 2 +
+                                    typography.titleSmall.lineHeight.toDp() +
+                                    InfinitySpacing.RowTwoLineGap +
+                                    typography.labelSmall.lineHeight.toDp(),
+                            )
+                        }
                         BettboxListGroup {
                             // 选项 0：不限章节
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp)
+                                    .heightIn(min = cutoffRowMinHeight)
                                     .clickable { onSelect(null) }
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.theater_ext_cutoff_none_option),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.theater_ext_cutoff_none_desc),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.theater_ext_cutoff_none_option),
+                                            style = typography.titleSmall,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.theater_ext_cutoff_none_desc),
+                                            style = typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                                 if (selectedDocId == null) {
                                     Icon(
@@ -1093,25 +1066,26 @@ internal fun TheaterChapterCutoffPickerDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(54.dp)
+                                        .heightIn(min = cutoffRowMinHeight)
                                         .clickable { onSelect(chapter) }
-                                        .padding(horizontal = 12.dp),
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.theater_ext_cutoff_chapter_label,
-                                            chapter.ordinal,
-                                            chapter.title,
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (chosen) scheme.primary else scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    InfinityScrollingLine(Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.theater_ext_cutoff_chapter_label,
+                                                chapter.ordinal,
+                                                chapter.title,
+                                            ),
+                                            style = typography.bodyMedium,
+                                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (chosen) scheme.primary else scheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                     if (chosen) {
                                         Icon(
                                             Icons.Rounded.Check,
@@ -1631,8 +1605,8 @@ internal fun TheaterNovelWhatIfWizardScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp)
-                                    .padding(horizontal = 14.dp),
+                                    .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -1643,20 +1617,24 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.theater_novel_wizard_gm_name),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.theater_novel_wizard_gm_desc),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.theater_novel_wizard_gm_name),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                    InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.theater_novel_wizard_gm_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                                 TheaterTagBadge(
                                     text = stringResource(R.string.theater_novel_wizard_gm_badge),
@@ -1669,8 +1647,8 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(60.dp)
-                                        .padding(horizontal = 14.dp),
+                                        .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -1681,20 +1659,24 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = entity.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.theater_novel_wizard_npc_evidence, entity.evidenceCount),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = scheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = entity.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = stringResource(R.string.theater_novel_wizard_npc_evidence, entity.evidenceCount),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
                                     }
                                     InfinitySwitch(
                                         checked = checked,
@@ -1873,5 +1855,46 @@ internal fun TheaterNovelWhatIfWizardScreen(
                 )
             }
         }
+    }
+}
+
+/** 剧场外部资料双行开关行：64dp 下限等高，标题与副标题均采用单行渐隐横滑。 */
+@Composable
+private fun TheaterExternalSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = InfinitySpacing.RowTwoLineHeight)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        InfinitySwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -4,6 +4,7 @@
     <string name="bg_subagent_notification_title">Working in the background</string>
     <string name="bg_subagent_notification_starting">Preparing background subagents</string>
     <string name="bg_subagent_notification_stop_generations">Stop conversation generation</string>
+    <!-- wrap-check: allow non-ui: 后台生成前台服务通知文案 -->
     <string name="bg_subagent_notification_with_generations">%1$d subagents · %2$d conversations generating</string>
     <plurals name="bg_subagent_notification_running">
         <item quantity="one">%d subagent active</item>

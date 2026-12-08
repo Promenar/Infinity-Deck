@@ -28,10 +28,6 @@
     <string name="provider_connection_never_tested">Not tested yet</string>
 
     <!-- 提供商列表 -->
-    <plurals name="provider_list_summary">
-        <item quantity="one">%1$d provider · %2$d enabled</item>
-        <item quantity="other">%1$d providers · %2$d enabled</item>
-    </plurals>
     <plurals name="provider_list_model_count">
         <item quantity="one">%1$d/%2$d model</item>
         <item quantity="other">%1$d/%2$d models</item>
@@ -40,7 +36,8 @@
     <string name="provider_list_proxy_tag">Proxy</string>
     <string name="provider_list_missing_key_tag">No key</string>
     <string name="provider_list_add_short">Add</string>
-    <string name="provider_list_models_summary">%1$d providers · %2$d enabled models</string>
+    <string name="provider_list_providers_count">%1$d providers</string>
+    <string name="provider_list_enabled_models_count">%1$d enabled models</string>
     <string name="provider_list_unsupported_hint">Open to migrate or delete</string>
     <string name="provider_list_empty_title">No providers yet</string>
 
@@ -64,6 +61,7 @@
     <string name="provider_models_filter_type_count">%1$s %2$d</string>
     <string name="provider_models_filter_empty">No models in this filter</string>
     <string name="provider_models_add_auto_name">Auto-use %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="provider_models_add_catalog_matched">Matched spec library · %1$s</string>
     <string name="provider_models_add_catalog_ctx">%1$s ctx</string>
     <string name="provider_models_add_catalog_out">%1$s out</string>

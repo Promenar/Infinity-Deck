@@ -5,17 +5,19 @@
     <string name="theater_header_external_badge">Sources %1$d</string>
 
     <!-- Dynamic budget summary with external allocation -->
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_rag_ext">Model window %1$s · Worldbook %2$s (semantic %3$s) · External %4$s; graceful priority trim on overflow.</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_budget_summary_no_rag_ext">Model window %1$s · Worldbook %2$s (keyword &amp; constant) · External %3$s; graceful priority trim on overflow.</string>
 
     <!-- Settings section: External Knowledge -->
     <string name="theater_ext_section_title">External Library &amp; Canon Mounts</string>
     <string name="theater_ext_readonly_badge">Read-Only</string>
     <string name="theater_ext_toggle_enable_title">Enable External Read-Only Reference</string>
-    <string name="theater_ext_toggle_enable_desc">Off by default; retrieves mounted library collections or docs up to the chosen cutoff</string>
-    <string name="theater_ext_toggle_enable_saved_desc">%1$d saved mount(s) preserved; external retrieval and indicators stay hidden while off</string>
+    <string name="theater_ext_toggle_enable_desc">Search mounted collections up to cutoff</string>
+    <string name="theater_ext_toggle_enable_saved_desc">%1$d mounts kept; retrieval paused while off</string>
     <string name="theater_ext_toggle_graph_title">External Knowledge Graph Reference</string>
-    <string name="theater_ext_toggle_graph_desc">Off by default; queries canon character and relation timelines up to the cutoff chapter</string>
+    <string name="theater_ext_toggle_graph_desc">Query canon characters and relation timeline</string>
     <string name="theater_ext_kind_work">Work</string>
     <string name="theater_ext_kind_work_short">Work</string>
     <string name="theater_ext_kind_shared">Shared</string>
@@ -26,6 +28,7 @@
     <string name="theater_ext_meta_vector_ready">Vectors ready</string>
     <string name="theater_ext_meta_lexical_only">Lexical only</string>
     <string name="theater_ext_meta_entities">%1$d entities</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_set">Up to #%1$d · %2$s</string>
     <string name="theater_ext_cutoff_unset">No cutoff (full collection)</string>
     <string name="theater_ext_cutoff_desc_range">Includes selected chapter; #%1$d–%2$d isolated by spoiler policy</string>
@@ -51,7 +54,7 @@
 
     <!-- Mount source picker dialog -->
     <string name="theater_ext_picker_title">Mount Library Sources (Read-Only)</string>
-    <string name="theater_ext_picker_subtitle">Select work collections, shared knowledge, folders, or individual docs</string>
+    <string name="theater_ext_picker_subtitle">Pick collections, folders, or documents</string>
     <string name="theater_ext_picker_tab_collections">Collections</string>
     <string name="theater_ext_picker_tab_files">Folders &amp; Docs</string>
     <string name="theater_ext_picker_empty_collections">No collections available yet. Import a novel or setting docs in Library first.</string>
@@ -65,6 +68,7 @@
     <string name="theater_ext_cutoff_dialog_subtitle">Includes the selected chapter; your branch diverges right after</string>
     <string name="theater_ext_cutoff_none_option">Full Collection (No Cutoff)</string>
     <string name="theater_ext_cutoff_none_desc">Allow retrieval across every chapter in this collection</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="theater_ext_cutoff_chapter_label">#%1$d · %2$s</string>
     <string name="theater_ext_cutoff_empty">No chapters found in this collection</string>
 
@@ -78,11 +82,12 @@
     <string name="theater_trace_external_cutoff_invalid">Entry cutoff invalid; reselect in room settings</string>
     <string name="theater_trace_external_stale">Room config or branch changed; skipped stale external results</string>
     <string name="theater_trace_row_backstage">Canon Inertia</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_trace_backstage_detail">Director only · %1$d backstage future clues</string>
 
     <!-- Novel / Library What-If Wizard -->
     <string name="theater_novel_wizard_title">Start from Novel / Library</string>
-    <string name="theater_novel_wizard_subtitle">Mount canon read-only and pick a cutoff chapter without editing library data</string>
+    <string name="theater_novel_wizard_subtitle">Mount canon read-only at a cutoff chapter</string>
     <string name="theater_novel_wizard_fast_badge">Instant Local Setup</string>
     <string name="theater_novel_wizard_step1">1. Choose Canon Collection</string>
     <string name="theater_novel_wizard_change_collection">Change</string>
@@ -102,6 +107,7 @@
     <string name="theater_novel_wizard_gm_name">Canon Host (GM)</string>
     <string name="theater_novel_wizard_gm_desc">Runs the world dynamically without forcing the plot back onto canon</string>
     <string name="theater_novel_wizard_gm_badge">Default</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_novel_wizard_npc_evidence">%1$d mentions up to cutoff · Canon NPC</string>
     <string name="theater_novel_wizard_no_chars">No graph characters extracted up to this cutoff yet. You can start directly with the Canon GM and your own identity.</string>
     <string name="theater_novel_wizard_empty_library_title">No Library Collections Available</string>

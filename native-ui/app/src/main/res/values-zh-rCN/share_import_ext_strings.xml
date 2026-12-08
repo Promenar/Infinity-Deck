@@ -6,6 +6,7 @@
     <string name="share_import_ext_parseable">可解析、可建索引</string>
     <string name="share_import_ext_raw">应用不解析，原样保存</string>
     <string name="share_import_ext_target_current">当前会话 · 本会话文件夹</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="share_import_ext_target_current_sub">%1$s · 智能体在 %2$s 能看到</string>
     <string name="share_import_ext_target_other">其他会话…</string>
     <string name="share_import_ext_target_other_sub">从会话列表里选，导入到它的本会话文件夹</string>

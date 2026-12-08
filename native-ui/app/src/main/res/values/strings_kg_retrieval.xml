@@ -18,6 +18,7 @@
     <string name="kg_budget_partial_hint">Processed parts are kept when the budget runs out.</string>
     <string name="kg_source_persistent">Saved graph</string>
     <string name="kg_source_jit">Extracted now</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="kg_hit_summary">%1$d entities · %2$d paths</string>
     <string name="kg_trimmed_summary">%1$d low-relevance paths omitted</string>
 </resources>

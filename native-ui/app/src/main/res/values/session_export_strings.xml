@@ -2,6 +2,7 @@
 <resources>
     <!-- 会话导出面板：从会话菜单或不带参数的 /export 打开 -->
     <string name="session_export_title">Export chat</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="session_export_subtitle">%1$s · %2$s</string>
     <plurals name="session_export_message_count">
         <item quantity="one">%d message</item>

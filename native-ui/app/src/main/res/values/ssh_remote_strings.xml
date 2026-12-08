@@ -1,6 +1,7 @@
 <resources>
     <string name="ssh_remote_runner">SSH</string>
     <string name="ssh_remote_connected_title">SSH connected to %1$d hosts</string>
+    <!-- wrap-check: allow non-ui: SSH 连接前台服务系统通知行 -->
     <string name="ssh_remote_connection_row">%1$s · %2$s</string>
     <string name="ssh_remote_kind_terminal">Terminal</string>
     <string name="ssh_remote_kind_forward">Forward</string>

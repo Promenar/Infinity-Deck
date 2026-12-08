@@ -4,6 +4,7 @@
     <string name="subagent_approval_channel_description">Alerts when a subagent needs your approval</string>
     <string name="subagent_approval_notification_title">A subagent needs approval</string>
     <string name="subagent_approval_notification_text">Requests %1$s. It stops if not handled within 10 minutes.</string>
+    <!-- wrap-check: allow title: 标题/分组头/页签单行短语 -->
     <string name="subagent_approval_title">From subagent · %1$s</string>
     <string name="subagent_approval_allow">Allow</string>
     <string name="subagent_approval_deny">Deny</string>
@@ -13,9 +14,13 @@
     <string name="subagent_group_single">Subagent</string>
     <plurals name="subagent_group_parallel"><item quantity="one">%1$d subagent</item><item quantity="other">%1$d subagents</item></plurals>
     <string name="subagent_status_starting">Starting</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_thinking">Thinking · step %1$d/%2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_tool">Using %1$s · step %2$d/%3$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_waiting">Waiting for approval · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_done">Done · %1$s</string>
     <string name="subagent_status_failed">Failed: %1$s</string>
     <string name="subagent_status_cancelled">Stopped</string>
@@ -43,6 +48,7 @@
     <string name="skill_agent_task_desc">Hand up to 8 subtasks to parallel subagents, using extra model calls</string>
     <string name="subagent_approval_session_label">Session</string>
     <string name="subagent_approval_task_label">Task</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_failed_elapsed">Failed · %1$s</string>
     <string name="subagent_event_waiting_approval">Waiting for your approval</string>
     <string name="subagent_event_needed_approval">Needed approval</string>
@@ -51,10 +57,15 @@
     <string name="subagent_approval_deny_a11y">Reject %1$s, risk %2$s</string>
     <string name="subagent_status_queued">Queued</string>
     <string name="subagent_status_wrapping_up">Wrapping up</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_thinking_open">Thinking · step %1$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_tool_open">Calling %1$s · step %2$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_wrapping_up_step">Wrapping up · step %1$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_status_stopped">Stopped · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_wait_remaining">Waiting · %1$s</string>
     <string name="subagent_running_background">Running in background</string>
     <string name="subagent_detach">Background</string>
@@ -62,13 +73,21 @@
     <string name="subagent_stop_cd">Stop %1$s</string>
     <string name="subagent_viewer_stop">Stop</string>
     <string name="subagent_viewer_unlimited">Unlimited</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_parent_message">From main session · New instruction · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_wrap_up">From main session · Wrap up · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_resume">From main session · Continue · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_user">Moved to background · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_timeout">Wait timed out · main session continued · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_detach_parent">Main session turn ended · subagent continues · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_stop_user">You stopped the subagent · %1$s</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="subagent_event_stop_parent">Main session stopped the subagent · %1$s</string>
     <string name="subagent_retry">%1$s, retry %3$d in %2$d seconds</string>
     <string name="subagent_retry_rate_limit">Rate limited</string>

@@ -12,6 +12,7 @@
     <string name="local_models_assignment">Model assignment</string>
     <string name="local_models_import">Import model</string>
     <string name="local_models_download">Download</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="local_models_downloading">%1$s · Downloading</string>
     <string name="local_models_progress">%1$d%%</string>
     <string name="local_models_downloaded">Downloaded</string>
@@ -29,14 +30,12 @@
     <string name="local_models_assign_rerank_description">Reorder search results</string>
     <string name="local_models_available_models">Available models</string>
     <string name="local_models_slot_actions">Slot actions</string>
-    <string name="local_models_saved_idle">%1$s · Saved</string>
     <string name="local_models_saved_status">Saved</string>
     <string name="local_models_assignment_footer">Assigned model slots are saved locally and restored automatically on app launch or when re-enabling local inference.</string>
     <string name="local_models_assignment_footer_manual">Assigned model slots are saved locally without auto-loading on startup. Tap a slot above to load on demand.</string>
     <string name="local_models_engine_disabled">Enable local inference to load models.</string>
     <string name="local_models_no_compatible">No compatible models in the library.</string>
     <string name="local_models_show_library">View model library</string>
-    <string name="local_models_active_assignment">%1$s · Loaded</string>
     <string name="local_models_unload">Unload model</string>
     <string name="local_models_load_failed">Could not load the model.</string>
 </resources>

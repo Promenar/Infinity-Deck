@@ -10,11 +10,13 @@
     <string name="motion_empty_led_morph">LED morph</string>
     <string name="motion_empty_led_morph_desc">Tap to switch shape; drag to rotate</string>
     <!-- 设置首页：关于 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_about_version">%1$s (%2$d) · %3$s</string>
     <string name="settings_about_commit">Commit %1$s</string>
     <!-- Model management: spec library (model spec catalog; "sync" only means pulling the provider's model list) -->
     <string name="model_spec_update">Update spec library</string>
     <string name="model_spec_updating">Updating spec library…</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <plurals name="model_spec_version">
         <item quantity="one">Version %1$s · %2$s record</item>
         <item quantity="other">Version %1$s · %2$s records</item>

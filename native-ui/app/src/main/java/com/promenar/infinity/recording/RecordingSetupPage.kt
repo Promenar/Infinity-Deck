@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -32,6 +31,7 @@ import com.promenar.infinity.data.local.inference.RecordingModelPackage
 import com.promenar.infinity.ui.common.InfinityPageLayout
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityPillTone
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import androidx.compose.ui.draw.alpha
 import com.promenar.infinity.ui.theme.InfinityMotion
@@ -139,7 +139,6 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
         failed || started -> R.string.recording_setup_retry
         else -> null
     }
-    val subtitleMaxLines = if (LocalDensity.current.fontScale > 1f) 2 else 1
     BackHandler(enabled = firstRun, onBack = onFinish)
     InfinityPageLayout(
         title = stringResource(if (firstRun) R.string.recording_setup_heading else R.string.recording_setup_title),
@@ -189,13 +188,14 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(InfinitySpacing.XSmall + 2.dp),
                                         ) {
-                                            Text(
-                                                text = stringResource(model.title),
-                                                style = InfinityTypography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
+                                            InfinityScrollingLine(Modifier.weight(1f, fill = false)) {
+                                                Text(
+                                                    text = stringResource(model.title),
+                                                    style = InfinityTypography.titleSmall,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
                                             if (model.recommended) {
                                                 Surface(
                                                     shape = RoundedCornerShape(999.dp),
@@ -205,18 +205,22 @@ internal fun RecordingSetupPage(onFinish: () -> Unit, firstRun: Boolean = true) 
                                                         text = stringResource(R.string.recording_setup_recommended),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                     )
                                                 }
                                             }
                                         }
-                                        Text(
-                                            text = stringResource(model.detail),
-                                            style = InfinityTypography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = subtitleMaxLines,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = stringResource(model.detail),
+                                                style = InfinityTypography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = if (model.installed) stringResource(R.string.recording_setup_ready)

@@ -51,7 +51,6 @@ fun ColumnScope.InfinitySettingsExpandableRow(
         title = title,
         subtitle = subtitle,
         icon = icon,
-        subtitleMaxLines = 2,
         modifier = modifier
             .semantics { stateDescription = stateLabel }
             .toggleable(value = expanded, role = Role.Button, onValueChange = onExpandedChange),

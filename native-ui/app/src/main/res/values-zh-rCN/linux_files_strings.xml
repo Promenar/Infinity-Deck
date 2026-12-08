@@ -81,6 +81,7 @@
     <string name="linux_file_reload">重新加载</string>
     <string name="linux_file_run">在终端运行</string>
     <string name="linux_file_edit">编辑</string>
+    <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="linux_file_truncated">只读 · 显示前 %1$s，共 %2$s</string>
     <string name="linux_file_binary">二进制文件</string>
     <string name="linux_file_empty">空文件</string>

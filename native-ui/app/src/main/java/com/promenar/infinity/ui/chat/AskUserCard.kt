@@ -1,11 +1,14 @@
 package com.promenar.infinity.ui.chat
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,63 +45,183 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.ask.AskUserAnswer
 import com.promenar.infinity.domain.ask.AskUserLimits
 import com.promenar.infinity.domain.ask.AskUserQuestion
 import com.promenar.infinity.domain.ask.AskUserRequest
-import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.chat.manager.AskUserValidation
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityPillButton
-import com.promenar.infinity.ui.common.InfinitySegment
-import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinityPillRow
 import com.promenar.infinity.ui.common.InfinityPillTone
 import com.promenar.infinity.ui.common.InfinityScrollingLine
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
+import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
 
-// ── 选择逻辑（纯函数，界面与测试共用）──
+// ── 选择与逐题自定义回答逻辑（纯函数，界面与测试共用）──
 
-/** 点选第 [index] 个选项后的选择：单选替换，多选切换。 */
-internal fun askUserToggle(question: AskUserQuestion, current: Set<Int>, index: Int): Set<Int> = when {
-    !question.multiSelect -> setOf(index)
-    index in current -> current - index
-    else -> current + index
+/**
+ * 单道题目的作答草稿：
+ * - [selected] 为已勾选的预设选项索引集合；
+ * - [customSelected] 表示是否选中「其他（自定义回答 / 补充说明）」；
+ * - [customText] 为该题对应的自定义输入原文（未选中或空白时不进入提交结果）。
+ */
+internal data class AskUserQuestionDraft(
+    val selected: Set<Int> = emptySet(),
+    val customSelected: Boolean = false,
+    val customText: String = "",
+)
+
+/** 计算自定义回答的 Unicode 码点数，与 [AskUserValidation] 保持一致。 */
+internal fun askUserCustomCodePoints(text: String): Int = text.codePointCount(0, text.length)
+
+/** 当前题目的自定义回答是否超出 [AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS] 上限。 */
+internal fun AskUserQuestionDraft.isCustomOverLimit(): Boolean =
+    customSelected && askUserCustomCodePoints(customText) > AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS
+
+/** 点选第 [index] 个预设选项：单选替换为该项并取消自定义选中；多选独立切换，保留自定义选中态。 */
+internal fun askUserTogglePreset(
+    question: AskUserQuestion,
+    current: AskUserQuestionDraft,
+    index: Int,
+): AskUserQuestionDraft = if (!question.multiSelect) {
+    current.copy(selected = setOf(index), customSelected = false)
+} else {
+    val nextSelected = if (index in current.selected) current.selected - index else current.selected + index
+    current.copy(selected = nextSelected)
 }
 
-/** 每个问题都至少选了一项才能提交。 */
-internal fun askUserIsComplete(request: AskUserRequest, selections: List<Set<Int>>): Boolean =
-    request.questions.indices.all { selections.getOrNull(it).orEmpty().isNotEmpty() }
+/** 点选「其他」卡：单选清空预设并选中自定义；多选独立切换自定义选中态，不影响预设勾选。 */
+internal fun askUserToggleCustom(
+    question: AskUserQuestion,
+    current: AskUserQuestionDraft,
+): AskUserQuestionDraft = if (!question.multiSelect) {
+    current.copy(selected = emptySet(), customSelected = true)
+} else {
+    current.copy(customSelected = !current.customSelected)
+}
 
-/** 单选题选定后跳到的下一题：当前题之后第一道未答的题，其次是之前未答的题；都答完时为 null。 */
-internal fun askUserNextUnanswered(request: AskUserRequest, selections: List<Set<Int>>, current: Int): Int? {
+/** 更新该题的自定义回答原文（完整保留空格与换行）。 */
+internal fun askUserUpdateCustomText(
+    current: AskUserQuestionDraft,
+    text: String,
+): AskUserQuestionDraft = current.copy(customText = text)
+
+/**
+ * 单题是否已有效作答：预设已选非空，或选中「其他」且输入非空白；
+ * 只要选中「其他」且超过码点上限，该题即视为未通过校验，阻止提交。
+ */
+internal fun askUserQuestionAnswered(draft: AskUserQuestionDraft): Boolean {
+    if (draft.isCustomOverLimit()) return false
+    return draft.selected.isNotEmpty() || (draft.customSelected && draft.customText.isNotBlank())
+}
+
+/** 每道题均有效作答且通过 [AskUserValidation.answer] 校验时才允许提交。 */
+internal fun askUserIsComplete(request: AskUserRequest, drafts: List<AskUserQuestionDraft>): Boolean {
+    if (drafts.size < request.questions.size) return false
+    if (!request.questions.indices.all { askUserQuestionAnswered(drafts[it]) }) return false
+    return AskUserValidation.answer(request, askUserAnswerOf(request, drafts)) == null
+}
+
+/** 单选题选定预设后跳到的下一题：当前题之后第一道未答的题，其次是之前未答的题；都答完时为 null。 */
+internal fun askUserNextUnanswered(request: AskUserRequest, drafts: List<AskUserQuestionDraft>, current: Int): Int? {
     val order = (current + 1 until request.questions.size) + (0 until current)
-    return order.firstOrNull { selections.getOrNull(it).isNullOrEmpty() }
+    return order.firstOrNull { index ->
+        val draft = drafts.getOrNull(index) ?: return@firstOrNull true
+        !askUserQuestionAnswered(draft)
+    }
 }
 
-/** 选择转成交回 Agent 的回答：以问题的 header 为键，选项 label 按原顺序列出。 */
-internal fun askUserAnswerOf(request: AskUserRequest, selections: List<Set<Int>>): AskUserAnswer =
-    AskUserAnswer(
-        answers = request.questions.mapIndexedNotNull { index, question ->
-            val picked = selections.getOrNull(index).orEmpty()
-            if (picked.isEmpty()) null
-            else question.header to question.options.indices.filter { it in picked }.map { question.options[it].label }
-        }.toMap(),
-    )
+/**
+ * 草稿转成交回 Agent 的回答：
+ * - [AskUserAnswer.answers] 收集各题非空预设 label（按原选项顺序）；
+ * - [AskUserAnswer.customAnswers] 收集各题勾选且非空白的自定义原文（保留空格与换行）。
+ */
+internal fun askUserAnswerOf(request: AskUserRequest, drafts: List<AskUserQuestionDraft>): AskUserAnswer {
+    val answers = linkedMapOf<String, List<String>>()
+    val customAnswers = linkedMapOf<String, String>()
+    request.questions.forEachIndexed { index, question ->
+        val draft = drafts.getOrNull(index) ?: return@forEachIndexed
+        val hasCustom = draft.customSelected && draft.customText.isNotBlank()
+        // 单选题预设与自定义互斥；多选题允许同题共存。
+        if (question.multiSelect || !hasCustom) {
+            val labels = question.options.indices
+                .filter { it in draft.selected }
+                .map { question.options[it].label }
+            if (labels.isNotEmpty()) {
+                answers[question.header] = labels
+            }
+        }
+        if (hasCustom) {
+            customAnswers[question.header] = draft.customText
+        }
+    }
+    return AskUserAnswer(answers = answers, customAnswers = customAnswers)
+}
 
-/** 已答提问的摘要行：header 与所选项（顿号连接）；自由回答与跳过由界面另行措辞。 */
+/** 组合单题已答摘要文字：仅有预设或仅有自定义时直接展示，两者共存时交由 [combine] 格式化。 */
+internal fun askUserAnsweredValue(
+    presetLabels: List<String>?,
+    customText: String?,
+    separator: String,
+    combine: (preset: String, custom: String) -> String,
+): String? {
+    val preset = presetLabels?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() }?.joinToString(separator)
+    val custom = customText?.takeIf(String::isNotBlank)
+    return when {
+        preset != null && custom != null -> combine(preset, custom)
+        preset != null -> preset
+        custom != null -> custom
+        else -> null
+    }
+}
+
+internal fun encodeAskUserDrafts(drafts: List<AskUserQuestionDraft>): ArrayList<String> =
+    ArrayList<String>(drafts.size * 3).apply {
+        drafts.forEach { draft ->
+            add(draft.selected.sorted().joinToString(","))
+            add(if (draft.customSelected) "1" else "0")
+            add(draft.customText)
+        }
+    }
+
+internal fun decodeAskUserDrafts(saved: List<String>): List<AskUserQuestionDraft> =
+    saved.chunked(3).map { chunk ->
+        val selected = chunk.getOrNull(0)
+            ?.takeIf { it.isNotEmpty() }
+            ?.split(",")
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.toSet()
+            .orEmpty()
+        AskUserQuestionDraft(
+            selected = selected,
+            customSelected = chunk.getOrNull(1) == "1",
+            customText = chunk.getOrNull(2).orEmpty(),
+        )
+    }
+
+/** 已答提问的摘要数据：关联原始问题列表与用户回答。 */
 internal data class AskUserAnswered(val request: AskUserRequest, val answer: AskUserAnswer)
 
 private val askJson = Json { ignoreUnknownKeys = true }
@@ -113,7 +237,12 @@ internal fun askUserAnswered(invocation: ToolInvocationPresentation): AskUserAns
         if (hasAskUserStatusField(content)) return@firstNotNullOfOrNull null
         runCatching { askJson.decodeFromString(AskUserAnswer.serializer(), content) }
             .getOrNull()
-            ?.takeIf { it.answers.isNotEmpty() || !it.other.isNullOrBlank() || it.skipped }
+            ?.takeIf {
+                it.answers.isNotEmpty() ||
+                    it.customAnswers.values.any(String::isNotBlank) ||
+                    !it.other.isNullOrBlank() ||
+                    it.skipped
+            }
     } ?: return null
     return AskUserAnswered(request, answer)
 }
@@ -178,8 +307,9 @@ internal fun askUserSteps(steps: List<com.promenar.infinity.data.model.Execution
 // ── 待回答提问卡 ──
 
 /**
- * 待回答的提问卡：多题时以页签切换，单选题选定后自动跳到下一道未答题；“都不合适”时用户在输入栏写自由回答。
- * [onSubmit] 交回各题所选，[onSkip] 跳过整次提问。
+ * 待回答的提问卡：多题时以页签切换，单选题选定预设后自动跳到下一道未答题；
+ * 每题末尾提供内联「其他（自定义回答 / 补充说明）」卡，单选与预设互斥、多选与预设共存。
+ * [onSubmit] 交回各题预设与自定义回答，[onSkip] 跳过整次提问。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -189,24 +319,35 @@ internal fun AskUserCard(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /** 区分不同提问的键（工具调用 ID），换题时选择状态重置。 */
+    /** 区分不同提问的键（工具调用 ID），换题时作答草稿重置。 */
     stateKey: String = "",
     isAsync: Boolean = false,
     agentRunning: Boolean = false,
 ) {
     val haptics = LocalInfinityHaptics.current
+    val animationsEnabled = rememberAnimationsEnabled()
     val warning = MaterialTheme.infinityDomainColors.warning
     val count = request.questions.size
+    if (count == 0) return
     var tab by rememberSaveable(stateKey) { mutableIntStateOf(0) }
-    var selections by rememberSaveable(stateKey, saver = SelectionsSaver) { mutableStateOf(List(count) { emptySet<Int>() }) }
-    val complete = askUserIsComplete(request, selections)
-    val question = request.questions.getOrNull(tab) ?: return
-    val last = tab == count - 1
+    var drafts by rememberSaveable(stateKey, saver = DraftsSaver) {
+        mutableStateOf(List(count) { AskUserQuestionDraft() })
+    }
+    val safeTab = tab.coerceIn(0, count - 1)
+    fun draftAt(index: Int): AskUserQuestionDraft = drafts.getOrElse(index) { AskUserQuestionDraft() }
+    fun updateDraft(index: Int, transform: (AskUserQuestionDraft) -> AskUserQuestionDraft): List<AskUserQuestionDraft> =
+        List(count) { i ->
+            val base = draftAt(i)
+            if (i == index) transform(base) else base
+        }
+
+    val normalizedDrafts = List(count) { draftAt(it) }
+    val complete = askUserIsComplete(request, normalizedDrafts)
+    val last = safeTab == count - 1
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
-            .animateContentSize()
             .testTag(UiTags.CHAT_ASK_CARD),
         shape = InfinityShapeTokens.ListGroup,
         color = chatCardContainerColor(),
@@ -242,7 +383,7 @@ internal fun AskUserCard(
                 val doneLabel = stringResource(R.string.ask_card_tab_done)
                 InfinitySegmentedControl(
                     segments = request.questions.mapIndexed { index, item ->
-                        val done = selections.getOrNull(index).orEmpty().isNotEmpty()
+                        val done = askUserQuestionAnswered(draftAt(index))
                         InfinitySegment(
                             value = index,
                             label = "${index + 1} ${item.header}",
@@ -253,52 +394,57 @@ internal fun AskUserCard(
                             } else null,
                         )
                     },
-                    selected = tab,
+                    selected = safeTab,
                     onSelect = { tab = it },
                     compact = true,
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
             AnimatedContent(
-                targetState = tab,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                targetState = safeTab,
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    } else {
+                        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                    }
+                },
                 label = "ask_card_question",
             ) { shown ->
                 val current = request.questions[shown]
+                val draft = draftAt(shown)
                 Column(Modifier.padding(top = 14.dp)) {
                     Text(current.question, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium))
                     Text(
                         text = stringResource(if (current.multiSelect) R.string.ask_card_multi_hint else R.string.ask_card_single_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                     val scheme = MaterialTheme.colorScheme
-                    val hasAnyDescription = current.options.any { it.description.isNotBlank() }
                     val optionTitleStyle = MaterialTheme.typography.titleSmall
                     val optionDescStyle = MaterialTheme.typography.bodySmall
-                    // 同题任一选项带说明时，全部选项统一按双行卡最小高度垂直居中，避免有无说明高低参差。
+                    // 每题末尾固定提供带副标的「其他」卡，全题选项统一按双行卡最小高度垂直居中，确保等高齐整。
                     val optionMinHeight = with(LocalDensity.current) {
-                        if (hasAnyDescription) {
-                            maxOf(
-                                InfinitySpacing.RowTwoLineHeight,
-                                optionTitleStyle.lineHeight.toDp() + 3.dp + optionDescStyle.lineHeight.toDp() + 20.dp,
-                            )
-                        } else {
-                            InfinitySpacing.RowSingleLineHeight
-                        }
+                        maxOf(
+                            InfinitySpacing.RowTwoLineHeight,
+                            optionTitleStyle.lineHeight.toDp() + 3.dp + optionDescStyle.lineHeight.toDp() + 20.dp,
+                        )
                     }
                     Column(
-                        modifier = Modifier.padding(top = 10.dp).selectableGroup(),
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .then(if (!current.multiSelect) Modifier.selectableGroup() else Modifier),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         current.options.forEachIndexed { index, option ->
-                            val checked = index in selections.getOrNull(shown).orEmpty()
+                            val checked = index in draft.selected
                             val pick = {
                                 haptics.perform(InfinityHapticEvent.SELECTION)
-                                val next = askUserToggle(current, selections[shown], index)
-                                val updated = selections.toMutableList().also { it[shown] = next }
-                                selections = updated
+                                val updated = updateDraft(shown) { askUserTogglePreset(current, it, index) }
+                                drafts = updated
                                 if (!current.multiSelect) askUserNextUnanswered(request, updated, shown)?.let { tab = it }
                             }
                             val rowModifier = if (current.multiSelect) {
@@ -359,11 +505,146 @@ internal fun AskUserCard(
                                 }
                             }
                         }
+
+                        // 逐题「其他（自定义回答 / 补充说明）」卡：与预设选项卡同尺寸同外观，选中后展开内联输入框。
+                        val customSelected = draft.customSelected
+                        val customCodePoints = askUserCustomCodePoints(draft.customText)
+                        val customOverLimit = draft.isCustomOverLimit()
+                        val customLabel = stringResource(
+                            if (current.multiSelect) R.string.ask_card_custom_multi_label else R.string.ask_card_custom_single_label,
+                        )
+                        val customDesc = stringResource(
+                            if (current.multiSelect) R.string.ask_card_custom_multi_desc else R.string.ask_card_custom_single_desc,
+                        )
+                        val customPlaceholder = stringResource(
+                            if (current.multiSelect) R.string.ask_card_custom_multi_placeholder else R.string.ask_card_custom_single_placeholder,
+                        )
+                        val pickCustom = {
+                            haptics.perform(InfinityHapticEvent.SELECTION)
+                            drafts = updateDraft(shown) { askUserToggleCustom(current, it) }
+                        }
+                        val customRowModifier = if (current.multiSelect) {
+                            Modifier.toggleable(value = customSelected, enabled = enabled, role = Role.Checkbox, onValueChange = { pickCustom() })
+                        } else {
+                            Modifier.selectable(selected = customSelected, enabled = enabled, role = Role.RadioButton, onClick = pickCustom)
+                        }
+                        Surface(
+                            shape = InfinityShapeTokens.Medium,
+                            color = if (customSelected) scheme.primaryContainer.copy(alpha = 0.28f) else chatCardWellColor(),
+                            border = BorderStroke(
+                                width = if (customSelected) 1.dp else 0.5.dp,
+                                color = if (customSelected) scheme.primary else chatCardBorderColor(),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(customRowModifier)
+                                        .heightIn(min = optionMinHeight)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("${UiTags.CHAT_ASK_CUSTOM_OPTION_PREFIX}$shown"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = null,
+                                                tint = if (customSelected) scheme.primary else scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            InfinityScrollingLine(Modifier.weight(1f)) {
+                                                Text(
+                                                    text = customLabel,
+                                                    style = optionTitleStyle,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                        InfinityScrollingLine(Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = customDesc,
+                                                style = optionDescStyle,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                        if (current.multiSelect) Checkbox(checked = customSelected, onCheckedChange = null, enabled = enabled)
+                                        else RadioButton(selected = customSelected, onClick = null, enabled = enabled)
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = customSelected,
+                                    enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                                    exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        InfinityTextField(
+                                            value = draft.customText,
+                                            onValueChange = { text ->
+                                                drafts = updateDraft(shown) { askUserUpdateCustomText(it, text) }
+                                            },
+                                            enabled = enabled,
+                                            isError = customOverLimit,
+                                            placeholder = {
+                                                Text(
+                                                    text = customPlaceholder,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                            maxLines = 3,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("${UiTags.CHAT_ASK_CUSTOM_INPUT_PREFIX}$shown"),
+                                        )
+                                        AnimatedVisibility(
+                                            visible = customOverLimit,
+                                            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                                            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.ask_card_custom_too_long,
+                                                    customCodePoints,
+                                                    AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.error,
+                                                modifier = Modifier
+                                                    .padding(start = 2.dp)
+                                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                                    .testTag("${UiTags.CHAT_ASK_CUSTOM_ERROR_PREFIX}$shown"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-            // 未到最后一题时主按钮是“下一题”；到最后一题时提交，所有题都答了才可用。
-            val primaryEnabled = enabled && if (last) complete else selections[tab].isNotEmpty()
+            // 未到最后一题时主按钮是“下一题”；到最后一题时提交，所有题均有效作答且通过校验才可用。
+            val primaryEnabled = enabled && if (last) complete else askUserQuestionAnswered(draftAt(safeTab))
             InfinityPillRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), spacing = 8.dp) {
                 InfinityPillButton(
                     text = stringResource(R.string.ask_card_skip),
@@ -375,10 +656,13 @@ internal fun AskUserCard(
                     text = stringResource(if (last) R.string.ask_card_submit else R.string.ask_card_next),
                     onClick = {
                         if (last) {
-                            haptics.perform(InfinityHapticEvent.CONFIRM)
-                            onSubmit(askUserAnswerOf(request, selections))
+                            val answer = askUserAnswerOf(request, normalizedDrafts)
+                            if (AskUserValidation.answer(request, answer) == null) {
+                                haptics.perform(InfinityHapticEvent.CONFIRM)
+                                onSubmit(answer)
+                            }
                         } else {
-                            tab += 1
+                            tab = safeTab + 1
                         }
                     },
                     tone = InfinityPillTone.PRIMARY,
@@ -390,24 +674,39 @@ internal fun AskUserCard(
     }
 }
 
-private val SelectionsSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<List<Set<Int>>>, ArrayList<IntArray>>(
-    save = { state -> ArrayList(state.value.map { it.toIntArray() }) },
-    restore = { saved -> mutableStateOf(saved.map { it.toSet() }) },
+private val DraftsSaver = androidx.compose.runtime.saveable.Saver<
+    androidx.compose.runtime.MutableState<List<AskUserQuestionDraft>>,
+    ArrayList<String>,
+>(
+    save = { state -> encodeAskUserDrafts(state.value) },
+    restore = { saved -> mutableStateOf(decodeAskUserDrafts(saved)) },
 )
 
 // ── 已答提问摘要 ──
 
-/** 回合中已答的提问：每题一行“header：所选项”，自由回答与跳过各占一行。 */
+/** 回合中已答的提问：按原题顺序回显每题的预设选项与逐题自定义原文，旧整单补充与跳过各自保留展示。 */
 @Composable
 internal fun AskUserAnsweredCard(answered: AskUserAnswered, modifier: Modifier = Modifier) {
     val answer = answered.answer
+    val separator = stringResource(R.string.ask_card_answer_separator)
     val rows: List<Pair<String, String>> = when {
         answer.skipped -> listOf(stringResource(R.string.ask_card_answered_skipped_head) to stringResource(R.string.ask_card_answered_skipped))
         else -> buildList {
             answered.request.questions.forEach { question ->
-                answer.answers[question.header]?.takeIf { it.isNotEmpty() }?.let {
-                    add(question.header to it.joinToString(stringResource(R.string.ask_card_answer_separator)))
+                val cleanPreset = answer.answers[question.header]?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() }
+                val cleanCustom = answer.customAnswers[question.header]?.takeIf(String::isNotBlank)
+                val combined = if (cleanPreset != null && cleanCustom != null) {
+                    stringResource(R.string.ask_card_answered_with_custom, cleanPreset.joinToString(separator), cleanCustom)
+                } else {
+                    null
                 }
+                val value = askUserAnsweredValue(
+                    presetLabels = cleanPreset,
+                    customText = cleanCustom,
+                    separator = separator,
+                    combine = { _, _ -> combined.orEmpty() },
+                )
+                if (value != null) add(question.header to value)
             }
             answer.other?.takeIf(String::isNotBlank)?.let { add(stringResource(R.string.ask_card_answered_other) to it) }
         }

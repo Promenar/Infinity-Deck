@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="resource_explorer_directory_badge">%1$s · %2$s</string>
     <string name="resource_explorer_unavailable_title">工作区不可用</string>
     <string name="resource_explorer_unavailable_help">检查目录与授权，或重新选择工作区</string>
 </resources>

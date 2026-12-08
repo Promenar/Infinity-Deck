@@ -86,6 +86,7 @@ import com.promenar.infinity.domain.secret.SecretSource
 import com.promenar.infinity.domain.secret.SshSecretField
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.testing.UiTags
@@ -732,13 +733,20 @@ private fun SecretTargetList(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                    .heightIn(min = InfinitySpacing.RowTwoLineHeight)
                     .selectable(selected = target.id == selected, enabled = enabled, role = Role.RadioButton) { onSelect(target.id) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = target.id == selected, onClick = null, enabled = enabled)
                 Spacer(Modifier.width(12.dp))
-                Text(target.label, style = MaterialTheme.typography.bodyLarge)
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    Text(
+                        text = target.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

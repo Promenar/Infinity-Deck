@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_scene_shots_duration">%1$d shots · %2$s seconds</string>
     <string name="p2_choose_character">Choose character</string>
     <string name="p2_tab_storyboard">Board</string>
@@ -12,7 +13,6 @@
     <string name="p2_experimental_strip">Experimental project · Scene approval check bypassed</string>
     <string name="p2_review_shots">Review %1$d shots</string>
     <string name="p2_redo_shots">%1$d shots rejected</string>
-    <string name="p2_scene_waiting">Scene %1$d · Pending</string>
     <string name="p2_reference_review">Reference review</string>
     <string name="p2_change_request">Content change request</string>
     <string name="p2_change_diff">%1$s: %2$s → %3$s</string>
@@ -56,6 +56,7 @@
     <string name="p2_filter_locked">Approved</string>
     <string name="p2_filter_todo">Ungenerated</string>
     <string name="p2_no_output">No shots</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_candidates_channel">%1$d takes · %2$s</string>
     <string name="p2_cut_preview">Animatic</string>
     <string name="p2_cut_selected">Approved takes</string>
@@ -156,14 +157,13 @@
     <string name="p2_gaps_placeholder">None (placeholders)</string>
     <string name="p2_lock_then_output">Approve to generate</string>
     <string name="p2_logline">Logline</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_media_counts">%1$d img · %2$d vid · %3$d aud</string>
     <string name="p2_no_shots_split">Not split into shots</string>
     <string name="p2_outline">Outline</string>
     <string name="p2_progress_compact">%1$d/%2$d</string>
-    <string name="p2_reference_pending_detail">Reference pack to review · used by %1$d shots</string>
     <string name="p2_scene_locked_count">Approved %1$d</string>
     <string name="p2_scene_pending">Pending</string>
-    <string name="p2_scene_pending_detail">%1$s · board and plan pending</string>
     <string name="p2_scenes">Scenes</string>
     <string name="p2_stage_animatic">Animatic %1$d/%2$d shots</string>
     <string name="p2_stage_assets">%1$d/%2$d</string>
@@ -172,6 +172,7 @@
     <string name="p2_stage_episodes">%1$d/%2$d</string>
     <string name="p2_stage_scenes">%1$d/%2$d</string>
     <string name="p2_stage_shots">%1$d/%2$d shots approved</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_sound">Dialogue %1$d · Sound %2$d</string>
     <string name="p2_task_kind_audio">Audio</string>
     <string name="p2_task_kind_image">Keyframe</string>
@@ -201,15 +202,20 @@
     <string name="p2_project_progress">Project progress</string>
     <string name="p2_optional_stage">Optional</string>
     <string name="p2_skip">Skip</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_animatic_optional">%1$d/%2$d shots · Optional</string>
     <string name="p2_stage_unlock_after_board">Unlocks after storyboard approval</string>
     <string name="p2_stage_no_visual_assets">No visual assets</string>
     <string name="p2_stage_no_cuts">No rough cuts</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_sound_summary">%1$d lines · %2$d sound assets</string>
     <string name="p2_stage_pending_fill">Missing</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_count_pending">%1$d/%2$d · %3$d todo</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_count_redo">%1$d/%2$d · %3$d redo</string>
     <string name="p2_stage_scenes_pending">%1$d pending</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_workflow_storyboard_summary">%1$d scenes · %2$d shots · %3$ss</string>
     <string name="p2_stage_shots_compact">%1$d/%2$d</string>
     <string name="p2_review_action">Review</string>
@@ -348,7 +354,9 @@
     <string name="p2_empty_create_prompt_queued">Queued request to set up a production.</string>
     <string name="p2_empty_create_prompt_unavailable">Unable to send setup request in this session.</string>
     <string name="p2_empty_create_prompt_text">Please create and link a production in the Production panel for our current video task (or attach an existing production.json in the workspace), and register the script/plan, visual assets, and storyboard.</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_empty_film_shots">Film · %1$d shots</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_empty_series_episodes">Series · %1$d eps</string>
     <string name="p2_experimental_menu_subtitle">Skip scene lock to generate</string>
     <string name="p2_unbind_project">Unlink project</string>
@@ -358,6 +366,7 @@
     <string name="p2_tab_post_process">Post</string>
     <string name="p2_stage_post_process">Post-process</string>
     <string name="p2_stage_post_process_optional">%1$d/%2$d done</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_stage_post_process_optional_review">%1$d/%2$d done · %3$d review</string>
     <string name="p2_post_filter_all">All</string>
     <string name="p2_post_filter_pending">Pending</string>
@@ -393,6 +402,7 @@
     <string name="p2_anchor_count">%1$d lock frame(s)</string>
     <string name="p2_anchor_frame_seconds">Frame %1$d (%2$s s)</string>
     <string name="p2_chain_readonly_title">Chain runs</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="p2_chain_readonly_meta">%1$d segs · %2$d frames</string>
     <string name="p2_chain_managed_by_agent">Orchestrated by agent</string>
     <string name="p2_chain_readonly_empty">No segments yet</string>

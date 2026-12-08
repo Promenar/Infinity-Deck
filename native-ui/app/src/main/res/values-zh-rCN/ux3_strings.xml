@@ -10,11 +10,13 @@
     <string name="motion_empty_led_morph">灯珠变形</string>
     <string name="motion_empty_led_morph_desc">点按切换形态，拖动旋转</string>
     <!-- 设置首页：关于 -->
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="settings_about_version">%1$s（%2$d）· %3$s</string>
     <string name="settings_about_commit">提交 %1$s</string>
     <!-- 模型管理：规格库（模型规格目录；“同步”只指从服务商拉模型列表） -->
     <string name="model_spec_update">更新规格库</string>
     <string name="model_spec_updating">正在更新规格库…</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <plurals name="model_spec_version">
         <item quantity="other">当前 %1$s 版 · %2$s 条</item>
     </plurals>

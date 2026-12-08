@@ -111,7 +111,6 @@ internal fun SessionGraphBindingSection(
                 title = current.title,
                 subtitle = graphSubtitle(current),
                 icon = Icons.Rounded.Hub,
-                subtitleMaxLines = 2,
                 singleLineTitle = true,
                 modifier = Modifier.testTag("session_graph_binding_current"),
                 trailingContent = {
@@ -136,7 +135,6 @@ internal fun SessionGraphBindingSection(
                 title = stringResource(R.string.ks_graph_retract),
                 subtitle = if (binding.contribution == null) stringResource(R.string.ks_graph_retract_none)
                 else stringResource(R.string.ks_graph_retract_count, entities, relations),
-                subtitleMaxLines = 2,
                 enabled = binding.contribution != null,
                 showChevron = true,
                 onClick = { confirmRetract = true },
@@ -148,7 +146,6 @@ internal fun SessionGraphBindingSection(
                 title = stringResource(R.string.session_graph_queue_title),
                 subtitle = stringResource(R.string.session_graph_queue_summary, graphQueue.pending, graphQueue.failed),
                 modifier = Modifier.testTag("session_graph_queue"),
-                subtitleMaxLines = 2,
             )
         }
     }
@@ -243,7 +240,6 @@ internal fun GraphRebindSheet(
                         horizontalPadding = 0.dp,
                         title = choice.title,
                         subtitle = choice.lock?.let { stringResource(lockLabel(it)) } ?: graphSubtitle(choice),
-                        subtitleMaxLines = 2,
                         role = Role.RadioButton,
                         selected = choice.id == pendingId,
                         enabled = !locked,

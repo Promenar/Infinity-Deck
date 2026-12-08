@@ -121,25 +121,25 @@ class LiveStepTest {
     }
 
     @Test
-    fun `等待批准时卡片上方显示等待审批，计时从这条消息最后的动静起算`() {
+    fun `等待批准时卡片上方显示纯静态等待审批，不启动计时`() {
         val live = resolveLiveStep(
             listOf(sayThenRun),
             signals(GenerationPhase.WAITING_APPROVAL, isGenerating = false, awaitingApproval = true, approvalMessageId = "a1"),
         )!!
         assertThat(live.kind).isEqualTo(LiveStepKind.APPROVAL)
         assertThat(live.motionPhase).isEqualTo(GenerationMotionPhase.APPROVAL)
-        assertThat(live.startedAt).isEqualTo(5_000)
+        assertThat(live.startedAt).isNull()
         assertThat(live.targetId).isEqualTo("a1")
         assertThat(live.labelRes).isEqualTo(R.string.live_step_waiting_approval)
-        // 状态行与流末尾同格式：名称加计时，不带标签。
-        val line = live.statusLine(live.startedAt!! + 120_000)
+        // 静默等待只显示文案与动画，不带计时与标签。
+        val line = live.statusLine(120_000)
         assertThat(line.labelRes).isEqualTo(R.string.live_step_waiting_approval)
-        assertThat(line.clockSeconds).isEqualTo(120)
+        assertThat(line.clockSeconds).isNull()
         assertThat(line.badge).isNull()
     }
 
     @Test
-    fun `等待回答提问时卡片上方显示等待回答，未完成的提问不当成运行中的工具`() {
+    fun `等待回答提问时卡片上方显示纯静态等待回答，不启动计时且不当成运行中的工具`() {
         val ask = Message(
             "a1", MessageRole.ASSISTANT, "", createdAt = 1_000,
             executionSteps = listOf(call("c-ask", "ask_user", "q1", 3_000)),
@@ -150,8 +150,13 @@ class LiveStepTest {
         )!!
         assertThat(live.kind).isEqualTo(LiveStepKind.QUESTION)
         assertThat(live.motionPhase).isEqualTo(GenerationMotionPhase.APPROVAL)
-        assertThat(live.startedAt).isEqualTo(3_000)
+        assertThat(live.startedAt).isNull()
+        assertThat(live.targetId).isEqualTo("a1")
         assertThat(live.labelRes).isEqualTo(R.string.live_step_waiting_answer)
+        val line = live.statusLine(120_000)
+        assertThat(line.labelRes).isEqualTo(R.string.live_step_waiting_answer)
+        assertThat(line.clockSeconds).isNull()
+        assertThat(line.badge).isNull()
         // 即使阶段仍是工具执行，未回答的提问也不会被挂上工具动画。
         assertThat(resolveLiveStep(listOf(ask), signals(GenerationPhase.EXECUTING_TOOLS))!!.kind).isEqualTo(LiveStepKind.WAITING_MODEL)
     }
@@ -310,10 +315,18 @@ class LiveStepTest {
     }
 
     @Test
-    fun `计时文字为分加两位秒`() {
+    fun `计时文字覆盖负值、分秒、时分秒与 24h+ 安全上限`() {
+        assertThat(liveClockText(-3)).isEqualTo("0:00")
         assertThat(liveClockText(0)).isEqualTo("0:00")
         assertThat(liveClockText(9)).isEqualTo("0:09")
+        assertThat(liveClockText(59)).isEqualTo("0:59")
+        assertThat(liveClockText(60)).isEqualTo("1:00")
         assertThat(liveClockText(75)).isEqualTo("1:15")
-        assertThat(liveClockText(3_725)).isEqualTo("62:05")
+        assertThat(liveClockText(3_599)).isEqualTo("59:59")
+        assertThat(liveClockText(3_600)).isEqualTo("1:00:00")
+        assertThat(liveClockText(3_725)).isEqualTo("1:02:05")
+        assertThat(liveClockText(86_399)).isEqualTo("23:59:59")
+        assertThat(liveClockText(86_400)).isEqualTo("24h+")
+        assertThat(liveClockText(Long.MAX_VALUE)).isEqualTo("24h+")
     }
 }

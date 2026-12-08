@@ -9,7 +9,9 @@
     <string name="canvas_empty_title">No artifacts yet</string>
     <string name="canvas_copy_source">Copy HTML source</string>
     <string name="canvas_close">Close artifact</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="canvas_follow_latest">Latest · v%1$d</string>
+    <!-- wrap-check: allow single-line: 单行设置槽/状态胶囊/紧凑步骤摘要 -->
     <string name="canvas_history_version">v%1$d · Read-only</string>
     <string name="canvas_history_notice">History is read-only</string>
     <string name="canvas_loading">Loading artifact…</string>

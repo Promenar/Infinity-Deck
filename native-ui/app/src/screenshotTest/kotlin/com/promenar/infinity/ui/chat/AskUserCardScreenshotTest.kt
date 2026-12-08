@@ -91,3 +91,21 @@ fun askUserAnsweredLightPreview() = AskFrame(dark = false) {
 fun askUserCardEnglishLargeFontPreview() = AskFrame {
     AskUserCard(EnglishQuestion, onSubmit = {}, onSkip = {}, stateKey = "preview-en")
 }
+
+@PreviewTest
+@Preview(name = "提问卡 逐题自定义与共存已答摘要 深中411", widthDp = 411, heightDp = 320, locale = "zh-rCN")
+@Composable
+fun askUserAnsweredCustomDarkPreview() = AskFrame(dark = true) {
+    AskUserAnsweredCard(
+        AskUserAnswered(
+            TwoQuestions,
+            AskUserAnswer(
+                answers = mapOf("处理范围" to listOf("写失败用例并注明原因", "在 tests/ 下加临时桩")),
+                customAnswers = mapOf(
+                    "测试框架" to "优先 JUnit 5，老模块暂不动",
+                    "处理范围" to "上线前先核对旧记录还原",
+                ),
+            ),
+        ),
+    )
+}

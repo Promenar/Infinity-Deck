@@ -31,12 +31,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.R
 import com.promenar.infinity.domain.linux.LinuxFileEntry
 import com.promenar.infinity.domain.linux.LinuxFileErrorCode
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinityMonospace
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -134,12 +136,15 @@ internal fun LinuxChmodDialog(
         confirmButtonModifier = Modifier.testTag(UiTags.LINUX_FILES_CHMOD_APPLY),
     ) {
         LinuxPermissionGrid(mode = mode, onToggle = { group, permission -> mode = toggleLinuxPermission(mode, group, permission) })
-        Text(
-            "${formatLinuxPermissions(entry.type, mode)} (${formatLinuxOctalMode(mode)})",
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = InfinitySpacing.Medium),
-        )
+        InfinityScrollingLine(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Medium)) {
+            Text(
+                "${formatLinuxPermissions(entry.type, mode)} (${formatLinuxOctalMode(mode)})",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InfinityMonospace),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         if (error != null) {
             Text(
                 linuxErrorText(error),
@@ -166,18 +171,29 @@ private fun LinuxPermissionGrid(mode: Int, onToggle: (group: Int, permission: In
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.width(56.dp),
                 )
             }
         }
         groups.forEachIndexed { group, groupLabel ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = InfinitySpacing.MinimumTouchTarget)) {
-                Text(
-                    groupLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = InfinitySpacing.RowSingleLineHeight),
+            ) {
+                InfinityScrollingLine(Modifier.weight(1f)) {
+                    Text(
+                        groupLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 permissions.forEachIndexed { permission, permissionLabel ->
                     Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
                         Checkbox(
