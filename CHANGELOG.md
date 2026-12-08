@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.102.2-beta] - 2026-12-08
+
+- **修复提问卡内联自定义输入框不随软键盘上移与跨卡片残留上一轮自定义回答（[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[AskUserCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/AskUserCard.kt)、[SecretInputCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SecretInputCard.kt)、[AskUserCardStateIsolationTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/chat/AskUserCardStateIsolationTest.kt)）**：
+  - **随键盘抬升与卡片展开自动保持可见**：聊天尾部自动跟随目标 `resolveChatFollowTargetIndex` 完整纳入可见提问卡、保密输入卡、分支方案卡与提交中状态卡（修正 `resolveChatTrailingItemIndices` 与真实可见项对齐并计入 `hasSubmission`）；在 `AskUserCard` 与 `SecretInputCard` 内联输入框聚焦或展开时优先锚定对应卡片并恢复追踪，同时将尾部几何观察由 `collectLatest` 改为 `.conflate().collect`，软键盘逐帧抬升或输入区增高时平滑将输入框与提交按钮推至悬浮输入浮岛上方。
+  - **跨提问卡草稿严格隔离**：修复 `LazyColumn` 使用固定项键 `"ask_question"` / `"secret_input"` 且内部 `rememberSaveable` 未做位置作用域隔离导致的 `LazySaveableStateHolder` 旧状态串入问题——改用绑定 `(sessionId, assistantMessageId, toolCallId)` 的组合唯一键，同时在 `LazyColumn` 项键（`askUserListItemKey` / `secretInputListItemKey` / `branch_plan:<id>`）与组合内部 `key(stateKey)` 双层隔离保存槽位，同一卡片滑出视口或配置变化仍保留草稿，提交后新问题卡片彻底归零不带入旧文本。
+
 ## [0.102.1-beta] - 2026-12-08
 
 - **待回答提问后台提醒拆分为独立静默低打扰通知渠道并对齐 24 小时自动清除（[AskUserNotifications.kt](native-ui/app/src/main/java/com/promenar/infinity/background/generation/AskUserNotifications.kt)、[ask_user_strings.xml](native-ui/app/src/main/res/values-zh-rCN/ask_user_strings.xml)、[AskUserNotificationsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/background/generation/AskUserNotificationsTest.kt)）**：
