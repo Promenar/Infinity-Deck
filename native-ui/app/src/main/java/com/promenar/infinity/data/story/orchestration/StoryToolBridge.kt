@@ -377,7 +377,9 @@ class StoryToolBridge(
     private val planTool = tool("propose_next_speakers", "安排 GM 发言后的角色接力。私聊须列出发言席位及所有授权主体。",
         """{"steps":{"type":"array","items":{"type":"object","properties":{"participant_id":{"type":"string"},"audience":{"enum":["PUBLIC","PRIVATE","WHISPER"]},"visible_to":{"type":"array","items":{"type":"string"}}},"required":["participant_id","audience"],"additionalProperties":false}}}""", "steps")
 
-    private val presenceTool = tool("set_actor_presence", "设置角色暂离或回归，可提供公开去向。",
+    private val presenceTool = tool("set_actor_presence",
+        "设置角色首次入场、暂离或回归（PRESENT / ABSENT），暂离时可提供公开去向。" +
+            "已开放 propose_next_speakers 时，设为 PRESENT 后可在同回合调用该工具安排其发言。",
         """{"participant_id":{"type":"string"},"presence":{"type":"string","enum":["PRESENT","ABSENT"]},"note":{"type":"string","maxLength":160}}""",
         "participant_id", "presence",
     )

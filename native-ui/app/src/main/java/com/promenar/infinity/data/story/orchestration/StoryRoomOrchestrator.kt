@@ -401,7 +401,14 @@ class StoryRoomOrchestrator(
                             put("note", it.snapshot().absenceNote)
                         }
                     })
-                    "$instruction\n剧情需要角色暂离或回归时，调用 set_actor_presence。角色席位：$roster"
+                    buildString {
+                        appendLine(instruction)
+                        append("剧情需要角色首次入场、暂离或回归时，调用 set_actor_presence。")
+                        if (toolContext.canPropose) {
+                            append("将未入场角色设为 PRESENT 后，可在同回合调用 propose_next_speakers 安排其发言。")
+                        }
+                        append("角色席位：$roster")
+                    }
                 } else instruction
                 val modelId = actor.modelId?.takeIf(String::isNotBlank) ?: roomModelId
                 PreparedActor(actor, scope, toolContext, StoryToolBuffer(store.boardFor(scope)),

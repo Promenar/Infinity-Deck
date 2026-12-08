@@ -129,6 +129,17 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(run("admin", patch.replace(id, locked), approved = true).content).contains("防剧透锁定")
     }
 
+    @Test fun `筹建工具说明房内 GM 席位的原生能力`() {
+        val description = skills().single { it.name == "theater_room" }.description
+        for (entry in listOf(
+            "kind=\"GM\"", "原生", "set_actor_presence", "propose_next_speakers",
+            "state_define", "state_update", "state_get", "state_remove", "roll_dice",
+            "propose_player_choices", "set_expression",
+        )) {
+            assertThat(description).contains(entry)
+        }
+    }
+
     @Test fun `剧场工具创建与修改初始状态并声明实际情绪枚举`() = runBlocking<Unit> {
         val definitions = skills().associateBy { it.name }
         val roomTool = definitions.getValue("theater_room")
