@@ -54,6 +54,20 @@ internal class RichSessionTrace(
         session: SessionEntity, row: MessageEntity, entries: List<ToolExecutionLedgerEntity>, deadline: AdbTraceDeadline,
     ): LegacyTracePrivacy = Snapshot(session, deadline, emptyMap()).legacyPrivacy(row, entries)
 
+    internal fun publicTheaterRows(
+        sessionId: String, page: TracePage?, deadline: AdbTraceDeadline,
+    ): List<MessageEntity>? {
+        val store = RichTraceStore(db, deadline, sessionId)
+        val cursor = page?.beforeMessageId
+        val before = cursor?.let { refOrId ->
+            if (DiagnosticRedactor.isReference(refOrId)) store.messageIds(sessionId).find { ref(it) == refOrId }
+            else store.message(sessionId, refOrId)?.id
+        }
+        if (cursor != null && before == null) return null
+        val rows = store.page(sessionId, before, page?.let { it.limit + 1 } ?: Int.MAX_VALUE)
+        return if (page == null) rows.asReversed() else rows
+    }
+
     suspend fun export(
         requestedSession: String,
         target: RichTraceTarget,
@@ -305,6 +319,9 @@ internal class RichSessionTrace(
             val turn = traceRecord("trace.turn") {
                 put("messageId", ref(row.id))
                 put("role", row.role.takeIf { it in ROLES })
+                if (session.isTheaterTrace()) row.storyAuthorKind?.takeIf {
+                    it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM")
+                }?.let { put("storyAuthorKind", it) }
                 put("createdAt", row.createdAt)
                 put("modelId", row.modelId?.let(DiagnosticRedactor::safeLabel))
                 put("isError", row.isError != 0)
@@ -598,7 +615,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
             val timestamp = (row["createdAt"] as? JsonPrimitive)?.longOrNull?.let { Instant.ofEpochMilli(it).toString() }
             when (row.text("event")) {
                 "trace.header" -> append("会话 ${row.text("sessionId")} · ${row.text("title").orEmpty()}")
-                "trace.turn" -> append("[$timestamp] ${row.text("role")} · ${row.text("messageId")}")
+                "trace.turn" -> {
+                    append("[$timestamp] ${row.text("storyAuthorKind") ?: row.text("role")} · ${row.text("messageId")}")
+                }
                 "trace.tool_call", "trace.call_candidate" -> {
                     val toolName = row.text("toolName")
                     val callId = row.text("callId")

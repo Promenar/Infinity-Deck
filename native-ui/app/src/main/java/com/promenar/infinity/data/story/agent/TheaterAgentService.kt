@@ -167,12 +167,22 @@ internal class TheaterAgentService(
                 modelId = args.nonBlank("model_id"),
                 inlinePlayerPersona = inline,
                 initialState = args.initialState(),
-                roomConfig = StoryRoomConfig(
-                    args.budgetPreset() ?: StoryContextBudgetPreset.AUTO,
-                    args.flag("rag_enabled") ?: true, args.flag("graph_enabled") ?: false,
-                    args.flag("quick_choices_enabled") ?: true, args.flag("presence_isolation_enabled") ?: true,
-                    args.externalKnowledge() ?: StoryExternalKnowledgeConfig(),
-                ),
+                roomConfig = StoryRoomConfig().let { defaults ->
+                    defaults.copy(
+                        contextBudgetPreset = args.budgetPreset() ?: defaults.contextBudgetPreset,
+                        ragEnabled = args.flag("rag_enabled") ?: defaults.ragEnabled,
+                        graphEnabled = args.flag("graph_enabled") ?: defaults.graphEnabled,
+                        quickChoicesEnabled = args.flag("quick_choices_enabled") ?: defaults.quickChoicesEnabled,
+                        presenceIsolationEnabled = args.flag("presence_isolation_enabled") ?: defaults.presenceIsolationEnabled,
+                        externalKnowledge = args.externalKnowledge() ?: defaults.externalKnowledge,
+                        ragTopK = args.integer("rag_top_k") ?: defaults.ragTopK,
+                        autoCompactionThreshold = args.number("auto_compaction_threshold") ?: defaults.autoCompactionThreshold,
+                        keepRecentMessages = args.integer("keep_recent_messages") ?: defaults.keepRecentMessages,
+                        characterWordTarget = args.integer("character_word_target") ?: defaults.characterWordTarget,
+                        narratorWordTarget = args.integer("narrator_word_target") ?: defaults.narratorWordTarget,
+                        narratorModelId = args.text("narrator_model_id"),
+                    )
+                },
                 scenario = args.roomScenario(),
             ))
             return@withTransaction receipt(action, room.sessionId)
@@ -241,7 +251,7 @@ internal class TheaterAgentService(
         if (external != null && external != previousConfig && !room.canChangeExternalKnowledge(director)) {
             theaterFailure("防剧透锁定时玩家不能修改外部资料挂载", TheaterError.ACCESS_DENIED)
         }
-        args.nonBlank("title")?.let { db.sessionDao().updateTitle(id, it, clock()) }
+        args.text("title")?.let { manager.renameRoom(id, it) }
         manager.updateSettings(id, args.scheduling(), args.integer("max_auto_replies"),
             args.flag("allow_backstage_actions"), args.flag("allow_self_state_write"))
         if (args.has("model_id")) manager.updateRoomModel(id, args.nonBlank("model_id"))
@@ -254,10 +264,16 @@ internal class TheaterAgentService(
         }
         args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
         if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
-        if (args.has("budget_preset", "rag_enabled", "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge")) {
-            manager.updateRoomConfig(id, args.budgetPreset(), args.flag("rag_enabled"), args.flag("graph_enabled"),
-                args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"), external, director)
-        }
+        manager.updateRoomConfig(id, args.budgetPreset(), args.flag("rag_enabled"), args.flag("graph_enabled"),
+            args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"), external, director,
+            ragTopK = args.integer("rag_top_k"),
+            autoCompactionThreshold = args.number("auto_compaction_threshold"),
+            keepRecentMessages = args.integer("keep_recent_messages"),
+            characterWordTarget = args.integer("character_word_target"),
+            narratorWordTarget = args.integer("narrator_word_target"),
+            narratorModelId = args.text("narrator_model_id"),
+            clearNarratorModel = args.json["narrator_model_id"] == JsonNull,
+        )
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario
         args.roomScenario(previousScenario)?.let {

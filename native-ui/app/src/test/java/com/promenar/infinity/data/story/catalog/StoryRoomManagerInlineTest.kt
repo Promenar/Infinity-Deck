@@ -13,6 +13,32 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryRoomManagerInlineTest : StoryTestRoom() {
+    @Test fun `旧配置兼容 裁剪新参数并事务重命名`() = runBlocking<Unit> {
+        val legacy = storySnapshotJson.decodeFromString<StoryPlayerSnapshot>(
+            """{"roomConfig":{"contextBudgetPreset":"DEEP","ragEnabled":false}}""",
+        ).roomConfig
+        assertThat(legacy).isEqualTo(StoryRoomConfig(contextBudgetPreset = StoryContextBudgetPreset.DEEP, ragEnabled = false))
+        val room = manager.createRoom(StoryRoomDraft("原名", listOf(actor("向导")), roomConfig = legacy))
+        val id = room.sessionId
+        val config = manager.updateRoomConfig(id, ragTopK = 81, autoCompactionThreshold = Double.NaN,
+            keepRecentMessages = 1, characterWordTarget = -3, narratorWordTarget = 9000,
+            narratorModelId = "  narration  ").playerSnapshot().roomConfig
+        assertThat(config.ragTopK).isEqualTo(20)
+        assertThat(config.autoCompactionThreshold).isEqualTo(0.80)
+        assertThat(config.keepRecentMessages).isEqualTo(6)
+        assertThat(config.characterWordTarget).isEqualTo(0)
+        assertThat(config.narratorWordTarget).isEqualTo(3000)
+        assertThat(config.narratorModelId).isEqualTo("narration")
+        assertThat(manager.updateRoomConfig(id, narratorModelId = "  ").playerSnapshot().roomConfig.narratorModelId).isNull()
+        manager.renameRoom(id, "  新房间  ")
+        val renamed = db.storyRoomDao().getSession(id)!!
+        assertThat(renamed.title).isEqualTo("新房间")
+        for (invalid in listOf("  ", "长".repeat(121))) {
+            assertThat(runCatching { manager.renameRoom(id, invalid) }.isFailure).isTrue()
+            assertThat(db.storyRoomDao().getSession(id)).isEqualTo(renamed)
+        }
+    }
+
     @Test fun `房间独立人设和入库人设可同时保有各自快照`() = runBlocking<Unit> {
         val draft = StoryRoomDraft("房间", listOf(actor("演员")),
             inlinePlayerPersona = StoryInlinePlayerDraft("旅人", "公开简介", "秘密"))

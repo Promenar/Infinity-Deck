@@ -2,6 +2,7 @@ package com.promenar.infinity.data.story.orchestration
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.dao.SINGLE_VECTOR_DOMAIN
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.external.StoryExternalLibrary
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
@@ -21,7 +22,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
     suspend fun roomRows(sessionId: String, externalMounts: StoryExternalKnowledgeConfig?): String =
         Digest().apply {
             rows(
-                """SELECT id, parent_message_id, story_author_kind, story_participant_id, visible_to_json, content, created_at
+                """SELECT id, parent_message_id, role, story_author_kind, story_participant_id, visible_to_json, content, created_at
                     FROM messages WHERE session_id = ? ORDER BY id""",
                 listOf(sessionId),
             )
@@ -39,7 +40,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             rows(
                 """SELECT id, anchor_message_id, kind, scope_key, item_key, visible_to_json, payload_json, created_at
                     FROM story_artifacts WHERE session_id = ?
-                    AND kind IN ('SUMMARY', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT')
+                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT')
                     ORDER BY id""",
                 listOf(sessionId),
             )
@@ -47,7 +48,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             rows(
                 """SELECT s.artifact_id, s.session_id, s.message_id, s.ordinal
                     FROM story_artifacts a JOIN story_artifact_sources s ON s.artifact_id = a.id
-                    WHERE a.session_id = ? AND a.kind IN ('SUMMARY', 'GRAPH') ORDER BY s.artifact_id, s.ordinal""",
+                    WHERE a.session_id = ? AND a.kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH') ORDER BY s.artifact_id, s.ordinal""",
                 listOf(sessionId),
             )
             if (externalMounts != null) addMountDependencies(externalMounts)
@@ -79,6 +80,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
 
     private suspend fun Digest.addMountDependencies(config: StoryExternalKnowledgeConfig) {
         // 使用挂载诊断的相同资料范围，涵盖未持久化的篇序成员、回收站、资料库根和章节标题。
+        val evidenceDocs = linkedSetOf<String>()
         val collections = library.collections(config.collections.map { it.collectionId }).sortedBy { it.id }
         for (collection in collections) {
             add("合集")
@@ -88,6 +90,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             for (chapter in library.chapters(collection.id)) {
                 add("章节")
                 add(chapter.docId)
+                evidenceDocs += chapter.docId
                 add(chapter.title)
             }
             add(null)
@@ -97,12 +100,24 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
         val files = library.files(documents + folders).filter {
             if (it.isDirectory) it.uuid in folders else it.uuid in documents
         }.sortedBy { it.uuid }
+        evidenceDocs += documents
+        evidenceDocs += library.descendantDocuments(config.folderIds)
         for (file in files) {
             add("挂载文件")
             add(file.uuid)
             add(file.name)
             add(file.isDirectory.toString())
         }
+        // 只指纹化已挂载资料，避免其它会话的检索写入导致重新组装。
+        for (ids in evidenceDocs.sorted().chunked(STORY_WINDOW_QUERY_BATCH_SIZE)) {
+            rows(
+                """SELECT id, doc_id, file_uuid, version, content, metadata FROM vectors
+                    WHERE doc_id IN (${markers(ids.size)}) AND stale = 0 AND $SINGLE_VECTOR_DOMAIN
+                    ORDER BY id""",
+                ids,
+            )
+        }
+        add(library.evidenceFingerprint(evidenceDocs, emptySet(), config.graphEnabled))
     }
 
     private fun markers(count: Int) = List(count) { "?" }.joinToString(", ")

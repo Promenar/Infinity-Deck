@@ -13,15 +13,18 @@ class StoryStateProjection(private val db: InfinityDatabase) {
     private val access = StoryAccessPolicy(db)
     private val artifacts = db.storyArtifactDao()
 
-    suspend fun format(scope: StoryScope, toolsAvailable: Boolean = false): String = db.withTransaction {
+    suspend fun format(
+        scope: StoryScope, toolsAvailable: Boolean = false, boardOverride: StoryStateBoardEnvelope? = null,
+        offeredStateTools: Set<String>? = null,
+    ): String = db.withTransaction {
         access.requireCurrent(scope)
-        val version = scope.activeChain.asReversed().asSequence().filter { scope.allows(it.visibleToJson) }
+        val version = if (boardOverride != null) null else scope.activeChain.asReversed().asSequence().filter { scope.allows(it.visibleToJson) }
             .firstNotNullOfOrNull { message ->
                 val stored = artifacts.getStateVersion(scope.sessionId, message.id) ?: return@firstNotNullOfOrNull null
                 val live = db.storyRoomDao().getMessage(scope.sessionId, message.id)
                 stored.takeIf { live != null && scope.allows(live.visibleToJson) }
             }
-        val board = if (version == null) {
+        val board = boardOverride ?: if (version == null) {
             if (!toolsAvailable) return@withTransaction ""
             StoryStateBoardEnvelope(cards = scope.participants.values
                 .filter { it.presence == "PRESENT" && !it.snapshot().retired }
@@ -53,7 +56,7 @@ class StoryStateProjection(private val db: InfinityDatabase) {
         val phase = if (scope.outputAudience == null) StoryStatePhase.PUBLIC else StoryStatePhase.PRIVATE
         StoryStateBoardProjector.formatForPrompt(
             StoryStateBoardProjector.projectForViewer(board.copy(shared = shared, cards = cards), StoryStateViewer.DIRECTOR),
-            toolsAvailable, phase,
+            toolsAvailable, phase, offeredStateTools,
         )
     }
 

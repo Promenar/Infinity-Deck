@@ -260,8 +260,9 @@ object DiagnosticRedactor {
 
     private val theaterMessageOperations = setOf(
         "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
+        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG",
     )
-    private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED")
+    private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "INSUFFICIENT_MESSAGES")
 
     private fun validNumber(key: String, value: Long): Boolean = when (key) {
         "httpStatus" -> value in 100..599

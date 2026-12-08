@@ -106,7 +106,7 @@ internal class StoryRunStore(
     }
 
     private suspend fun isVisible(scope: StoryScope, message: MessageEntity): Boolean =
-        scope.access.isVisibleToReader(message.visibleToJson, scope.viewer) &&
+        (message.storyAuthorKind != "GM" || message.content.isNotBlank()) && scope.access.isVisibleToReader(message.visibleToJson, scope.viewer) &&
             scopeAtMessage(scope, message).knows(message, scope.viewer)
 
     suspend fun projectRun(run: StoryRunEntity, viewer: StoryReader): StoryRunEntity = db.withTransaction {
@@ -228,7 +228,7 @@ internal class StoryRunStore(
         retrievalTrace?.let {
             saveTurnArtifact(message, StoryArtifactKind.RETRIEVAL_TRACE, Json.encodeToString(it))
         }
-        if (message.storyAuthorKind == "GM" && message.visibleToJson == null &&
+        if (actor?.kind == "GM" && message.visibleToJson == null &&
             room.playerSnapshot().roomConfig.quickChoicesEnabled && !buffer?.quickChoices.isNullOrEmpty()
         ) {
             saveTurnArtifact(message, StoryArtifactKind.QUICK_CHOICES, Json.encodeToString(buffer!!.quickChoices))
@@ -236,7 +236,8 @@ internal class StoryRunStore(
         // v40 的模型身份固定在消息行，语音模型、音色与步骤身份固定在关联提交行。
         artifacts.insertTurnCommit(StoryTurnCommitEntity(
             message.id, message.sessionId, lease.id, persisted.committedSteps,
-            actor?.speechModelId, actor?.voiceId, message.createdAt,
+            actor?.speechModelId.takeIf { actor?.id == message.storyParticipantId },
+            actor?.voiceId.takeIf { actor?.id == message.storyParticipantId }, message.createdAt,
         ))
         buffer?.expressionMood?.let { mood ->
             val participantId = requireNotNull(actor?.id)
@@ -250,8 +251,8 @@ internal class StoryRunStore(
         }
         buffer?.dice.orEmpty().forEach { die ->
             artifacts.insertDiceRoll(StoryDiceRollEntity(
-                storyId(), message.sessionId, message.id, die.callKey, requireNotNull(message.storyAuthorKind),
-                message.storyParticipantId, die.inputJson, die.resultJson, die.visibleToJson, message.createdAt,
+                storyId(), message.sessionId, message.id, die.callKey, actor?.kind ?: requireNotNull(message.storyAuthorKind),
+                actor?.id ?: message.storyParticipantId, die.inputJson, die.resultJson, die.visibleToJson, message.createdAt,
             ))
         }
         if (buffer != null && (replacement != null || buffer.board != buffer.initialBoard)) {
@@ -325,7 +326,7 @@ internal class StoryRunStore(
         val exchange = branch.activeChain.subList(start, end)
         val origin = exchange.first().id
         require(artifacts.getArtifacts(sessionId, WORLD_SETTLEMENT_KIND).none { row ->
-            if (row.itemKey != origin && replyRunId != null) false else {
+            if (row.anchorMessageId !in branch.activeAncestorIds || (row.itemKey != origin && replyRunId != null)) false else {
                 val sources = artifacts.getArtifactSources(sessionId, row.id).map { it.messageId }
                 when {
                     replyRunId == null -> row.itemKey == origin || source.id in sources
@@ -339,7 +340,7 @@ internal class StoryRunStore(
     }
 
     private suspend fun saveSettlement(message: MessageEntity, settlement: StoryWorldSettlement) {
-        check(message.storyAuthorKind == "GM" && message.visibleToJson == null)
+        check(message.storyAuthorKind == "NARRATOR" && message.role == "assistant" && message.visibleToJson == null)
         val id = storyId()
         artifacts.insertArtifact(StoryArtifactEntity(
             id, message.sessionId, message.id, WORLD_SETTLEMENT_KIND, "INTERNAL",
@@ -361,8 +362,9 @@ internal class StoryRunStore(
         message: MessageEntity, actor: SessionParticipantEntity?, changes: List<StoryPendingPresenceChange>,
     ) {
         val cast = rooms.getParticipants(message.sessionId)
-        check(message.visibleToJson == null && message.storyAuthorKind == "GM" &&
-            actor != null && presentGm(cast)?.id == actor.id && message.storyParticipantId == actor.id) {
+        check(message.visibleToJson == null && actor != null && presentGm(cast)?.id == actor.id &&
+            (message.storyAuthorKind == "GM" && message.storyParticipantId == actor.id ||
+                message.storyAuthorKind == "NARRATOR" && message.role == "assistant" && message.storyParticipantId == null)) {
             "只有在场主持人可以在公开阶段更新席位"
         }
         val byId = cast.associateBy { it.id }
@@ -388,7 +390,9 @@ internal class StoryRunStore(
             val event = StoryPresenceEvent(seat.id, seat.displayName, change.present, note, actor.storyDisplayName)
             artifacts.insertArtifact(StoryArtifactEntity(
                 id = eventId, sessionId = message.sessionId, anchorMessageId = message.id,
-                kind = "PRESENCE_EVENT", scopeKey = "PUBLIC", itemKey = "presence:${seat.id}",
+                kind = "PRESENCE_EVENT",
+                scopeKey = if (message.storyAuthorKind == "NARRATOR") STORY_SETTLEMENT_PRESENCE else "PUBLIC",
+                itemKey = "presence:${seat.id}",
                 payloadJson = event.encodeForBranch(old.presenceRevision), createdAt = message.createdAt,
             ))
         }

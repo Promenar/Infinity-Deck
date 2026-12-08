@@ -117,6 +117,10 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
         (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
     }
 
+    fun number(key: String): Double? = read(key, JsonPrimitive(0.8)) {
+        (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull?.takeIf(Double::isFinite)
+    }
+
     fun obj(key: String): TheaterArgs? = read(key, JsonObject(emptyMap())) {
         (it as? JsonObject)?.let { TheaterArgs(it, pointer(key)) }
     }

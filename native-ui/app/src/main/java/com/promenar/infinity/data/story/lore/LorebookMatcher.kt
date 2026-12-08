@@ -30,6 +30,7 @@ data class LorebookMatch(
     val trimmedCount: Int = 0,
     val availableTokens: Int = 0,
     val degraded: Boolean = trimmedCount > 0,
+    internal val semanticCandidates: List<LorebookHit> = emptyList(),
 )
 
 object LorebookMatcher {
@@ -59,6 +60,23 @@ object LorebookMatcher {
         semanticScore: (LorebookEntry) -> Double?,
         budget: LorebookBudget,
         estimateTokens: (String) -> Int,
+    ): LorebookMatch = match(visibleEntries, visibleRecentMessages, semanticScore, budget, estimateTokens, false)
+
+    internal fun matchForSharedRecall(
+        visibleEntries: List<LorebookEntry>,
+        visibleRecentMessages: List<String>,
+        semanticScore: (LorebookEntry) -> Double?,
+        budget: LorebookBudget,
+        estimateTokens: (String) -> Int,
+    ): LorebookMatch = match(visibleEntries, visibleRecentMessages, semanticScore, budget, estimateTokens, true)
+
+    private fun match(
+        visibleEntries: List<LorebookEntry>,
+        visibleRecentMessages: List<String>,
+        semanticScore: (LorebookEntry) -> Double?,
+        budget: LorebookBudget,
+        estimateTokens: (String) -> Int,
+        deferSemantic: Boolean,
     ): LorebookMatch {
         val entries = visibleEntries.filter { it.enabled }.sortedWith(order).distinctBy { it.bindingKey }
         val depth = entries.asSequence().filter { !it.constant }
@@ -102,8 +120,8 @@ object LorebookMatcher {
             order.compare(a.first, b.first)
         })
         var semanticLeft = minOf(budget.semanticTokenBudget, budget.availableTokens - used)
-        for ((entry, score) in semantic) {
-            val candidate = hit(entry, LoreHitReason.SEMANTIC, score)
+        val candidates = semantic.map { (entry, score) -> hit(entry, LoreHitReason.SEMANTIC, score) }
+        for (candidate in if (deferSemantic) emptyList() else candidates) {
             if (candidate.tokens > semanticLeft) {
                 trimmed++
                 continue
@@ -117,7 +135,7 @@ object LorebookMatcher {
             LoreBudgetOverflow(required, budget.availableTokens).takeIf { required > budget.availableTokens },
             mandatory.size + semantic.size, hits.count { it.reason == LoreHitReason.CONSTANT },
             hits.count { it.reason == LoreHitReason.KEYWORD }, hits.count { it.reason == LoreHitReason.SEMANTIC },
-            trimmed, budget.availableTokens,
+            trimmed, budget.availableTokens, semanticCandidates = candidates.takeIf { deferSemantic }.orEmpty(),
         )
     }
 

@@ -33,6 +33,28 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root),
     )
 
+    @Test fun `工具创建和查询新配置并以 null 清除旁白模型`() = runBlocking<Unit> {
+        val theatre = service()
+        suspend fun call(tool: String, body: String) = theatre.execute(tool, json(body), "普通会话")
+        val id = call("theater_room", """{"action":"create","title":"测试","participants":[{"name":"向导"}],
+            "rag_top_k":99,"auto_compaction_threshold":0.68,"keep_recent_messages":10,
+            "character_word_target":100,"narrator_word_target":300,"narrator_model_id":" narration "}""")
+            .getValue("id").jsonPrimitive.content
+        suspend fun query() = call("theater_query", """{"action":"get_room","room_id":"$id"}""")
+        val before = query()
+        assertThat(before["rag_top_k"]).isEqualTo(JsonPrimitive(20))
+        assertThat(before["auto_compaction_threshold"]).isEqualTo(JsonPrimitive(0.68))
+        assertThat(before["keep_recent_messages"]).isEqualTo(JsonPrimitive(10))
+        assertThat(before["character_word_target"]).isEqualTo(JsonPrimitive(100))
+        assertThat(before["narrator_word_target"]).isEqualTo(JsonPrimitive(300))
+        assertThat(before["narrator_model_id"]).isEqualTo(JsonPrimitive("narration"))
+        call("theater_room", """{"action":"update_draft","room_id":"$id","title":"  新标题  ","narrator_model_id":null}""")
+        val after = query()
+        assertThat(after["title"]).isEqualTo(JsonPrimitive("新标题"))
+        assertThat(after["narrator_model_id"]).isEqualTo(JsonNull)
+        assertThat(after["rag_top_k"]).isEqualTo(JsonPrimitive(20))
+    }
+
     @Test fun `主持人工具拒绝角色资料与立绘并接受四项技术配置`() = runBlocking<Unit> {
         val service = service()
         suspend fun call(tool: String, input: String) = service.execute("theater_$tool", json(input), "普通会话")

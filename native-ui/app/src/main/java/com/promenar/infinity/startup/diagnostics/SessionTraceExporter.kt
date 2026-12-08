@@ -78,7 +78,8 @@ internal class SessionTraceExporter(
         val needsToolEvents = page == null || snapshot.turns.any { it.ledger.isNotEmpty() || !it.message.toolCalls.isNullOrBlank() }
         val events = (if (needsToolEvents) diagnostics(session.id) else emptyList()).filter {
             it.fieldText("sessionId") == safeSessionId &&
-                (it.event.startsWith("llm.") || it.event.startsWith("tool.") || it.event.startsWith("linux."))
+                (it.event.startsWith("llm.") || it.event.startsWith("tool.") || it.event.startsWith("linux.") ||
+                    session.isTheaterTrace() && it.event == "theater.message_operation")
         }
         val toolEvents = events.asSequence().filter { it.event == "tool.approval" || it.event == "tool.end" }
             .groupBy { it.fieldText("messageId").orEmpty() to it.fieldText("callId").orEmpty() }
@@ -130,22 +131,39 @@ internal class SessionTraceExporter(
         return sessions.getAll().asSequence().filterNot(::isSystemSession).take(limit).toList()
     }
 
-    private suspend fun resolveSession(sessionId: String): SessionEntity? = when {
-        sessionId == "latest" -> recentSessions(1).firstOrNull()
-        DiagnosticRedactor.isReference(sessionId) ->
-            sessions.getAll().firstOrNull { DiagnosticRedactor.correlationId(it.id) == sessionId }
-        else -> sessions.getById(sessionId)
-    }?.takeUnless(::isSystemSession)
+    private suspend fun resolveSession(sessionId: String): SessionEntity? {
+        val single = when {
+            sessionId == "latest" -> recentSessions(1).firstOrNull()
+            DiagnosticRedactor.isReference(sessionId) ->
+                sessions.getAll().firstOrNull { DiagnosticRedactor.correlationId(it.id) == sessionId }
+            else -> sessions.getById(sessionId)
+        }?.takeUnless(::isSystemSession)
+        if (mode != DiagnosticTraceMode.ADB_LOCAL || (single != null && sessionId != "latest")) return single
+        val rooms = sessions.getTheaterSessions()
+        val theater = when {
+            sessionId == "latest" -> rooms.firstOrNull()
+            DiagnosticRedactor.isReference(sessionId) ->
+                rooms.firstOrNull { DiagnosticRedactor.correlationId(it.id) == sessionId }
+            else -> rooms.firstOrNull { it.id == sessionId }
+        }
+        return if (theater != null && (single == null || theater.updatedAt > single.updatedAt)) theater else single
+    }
 
     private suspend fun loadSnapshot(sessionId: String, page: TracePage?): TraceSnapshot? {
         val session = resolveSession(sessionId) ?: return null
         val adb = mode == DiagnosticTraceMode.ADB_LOCAL
         val locked = adb && adbPolicy.spoilerLocked(session)
-        val rows = if (page == null) {
-            messages.getBySession(session.id)
-        } else {
-            val before = page.beforeMessageId?.let { findMessageCursor(session.id, it) ?: return null }
-            messages.historyBefore(session.id, before, page.limit + 1, emptyList()).take(page.limit + 1)
+        val rows = when {
+            session.isTheaterTrace() -> {
+                // 历史 JSONL 与富轨迹共享当前分支的公开消息投影。
+                if (rich == null || adbDeadline == null) emptyList()
+                else rich.publicTheaterRows(session.id, page, adbDeadline) ?: return null
+            }
+            page == null -> messages.getBySession(session.id)
+            else -> {
+                val before = page.beforeMessageId?.let { findMessageCursor(session.id, it) ?: return null }
+                messages.historyBefore(session.id, before, page.limit + 1, emptyList()).take(page.limit + 1)
+            }
         }
         val hasOlder = page != null && rows.size > page.limit
         val selected = if (page == null) rows else rows.take(page.limit).asReversed()
@@ -190,6 +208,8 @@ internal class SessionTraceExporter(
     private fun turnLine(message: MessageEntity, locked: Boolean, receiptOmission: String?): String = traceLine("trace.turn") {
         put("messageId", DiagnosticRedactor.correlationId(message.id))
         put("role", message.role.takeIf { it in setOf("user", "assistant", "tool", "system", "function", "developer") })
+        message.storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }
+            ?.let { put("storyAuthorKind", it) }
         put("modelId", message.modelId?.let(DiagnosticRedactor::safeLabel))
         put("createdAt", message.createdAt)
         put("contentLength", message.content.length)

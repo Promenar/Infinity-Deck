@@ -156,14 +156,14 @@ internal class RichTraceStore(
     private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(
         """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, ${if (theaterSessionId == null) bounded("reasoning") else "NULL"},
             ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, $parentMessageId,
-            m.name, m.is_error, m.created_at FROM $messageTable m WHERE $where""",
+            m.name, m.is_error, m.created_at, m.story_author_kind FROM $messageTable m WHERE $where""",
         *args,
     ) {
         MessageEntity(
             id = getString(0), sessionId = getString(1), role = getString(2), content = getString(3),
             modelId = getString(4), reasoning = getString(5), executionSteps = getString(6), toolCalls = getString(7),
             toolCallId = getString(8), parentMessageId = getString(9), name = getString(10), isError = getInt(11),
-            createdAt = getLong(12),
+            createdAt = getLong(12), storyAuthorKind = getString(13),
         )
     }
 
@@ -201,6 +201,6 @@ private const val THEATER_MESSAGES = """
         WHERE m.session_id = ? AND m.parent_message_id IS NOT NULL
     ), trace_messages AS (
         SELECT m.rowid AS rowid, m.* FROM messages m JOIN active_story a ON a.id = m.id
-        WHERE m.session_id = ? AND m.visible_to_json IS NULL
+        WHERE m.session_id = ? AND m.visible_to_json IS NULL AND trim(m.content) != ''
     )
 """

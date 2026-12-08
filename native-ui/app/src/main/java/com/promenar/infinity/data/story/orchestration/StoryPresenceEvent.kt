@@ -41,14 +41,20 @@ private fun StoryArtifactEntity.decodeBranchPresenceEvent(): Pair<StoryPresenceE
     storySnapshotJson.decodeFromString<StoryPresenceEvent>(payloadJson) to revision
 }.getOrNull()
 
+internal const val STORY_SETTLEMENT_PRESENCE = "GM_SETTLEMENT"
+
+internal fun StoryArtifactEntity.isPublicHostPresence(anchor: MessageEntity?): Boolean =
+    anchor != null && anchor.visibleToJson == null && visibleToJson == null && when (anchor.storyAuthorKind) {
+        "GM" -> scopeKey == "PUBLIC"
+        "NARRATOR" -> anchor.role == "assistant" && anchor.storyParticipantId == null && scopeKey == STORY_SETTLEMENT_PRESENCE
+        else -> false
+    }
+
 internal class StoryPresenceHistory(chain: List<MessageEntity>, artifacts: List<StoryArtifactEntity>) {
     private val order = chain.mapIndexed { index, message -> message.id to index }.toMap()
-    private val publicGmIds = chain.filter { it.storyAuthorKind == "GM" && it.visibleToJson == null }
-        .mapTo(hashSetOf()) { it.id }
+    private val messages = chain.associateBy { it.id }
     private val changesBySeat = artifacts.mapNotNull { artifact ->
-        if (artifact.anchorMessageId !in publicGmIds || artifact.visibleToJson != null || artifact.scopeKey != "PUBLIC") {
-            return@mapNotNull null
-        }
+        if (!artifact.isPublicHostPresence(messages[artifact.anchorMessageId])) return@mapNotNull null
         val (event, revision) = artifact.decodeBranchPresenceEvent() ?: return@mapNotNull null
         if (artifact.itemKey != "presence:${event.participantId}") return@mapNotNull null
         Change(artifact.id, order.getValue(artifact.anchorMessageId), event, revision)

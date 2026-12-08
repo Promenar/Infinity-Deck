@@ -86,7 +86,27 @@ data class StoryRoomConfig(
     val quickChoicesEnabled: Boolean = true,
     val presenceIsolationEnabled: Boolean = true,
     val externalKnowledge: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig(),
-)
+    val ragTopK: Int = 8,
+    val autoCompactionThreshold: Double = DEFAULT_AUTO_COMPACTION_THRESHOLD,
+    val keepRecentMessages: Int = 12,
+    val characterWordTarget: Int = 0,
+    val narratorWordTarget: Int = 0,
+    val narratorModelId: String? = null,
+) {
+    internal fun normalized() = copy(
+        ragTopK = ragTopK.coerceIn(0, 20),
+        autoCompactionThreshold = if (autoCompactionThreshold.isNaN()) DEFAULT_AUTO_COMPACTION_THRESHOLD
+            else autoCompactionThreshold.coerceIn(0.50, 0.95),
+        keepRecentMessages = keepRecentMessages.coerceIn(6, 30),
+        characterWordTarget = characterWordTarget.coerceIn(0, 2000),
+        narratorWordTarget = narratorWordTarget.coerceIn(0, 3000),
+        narratorModelId = narratorModelId?.trim()?.takeIf(String::isNotEmpty),
+    )
+
+    companion object {
+        private const val DEFAULT_AUTO_COMPACTION_THRESHOLD = 0.80
+    }
+}
 
 @Serializable
 data class StoryRoomScenario(
@@ -197,7 +217,10 @@ internal data class StoryPlayerSnapshot(
     val scenario: StoryRoomScenario = StoryRoomScenario(),
 )
 
-internal val storySnapshotJson = Json { ignoreUnknownKeys = true }
+internal val storySnapshotJson = Json {
+    ignoreUnknownKeys = true
+    allowSpecialFloatingPointValues = true
+}
 
 internal fun StoryParticipantDraft.snapshot() =
     StoryActorSnapshot(description, personality, scenario, messageExamples, postHistoryInstructions, prompt, avatarIcon, avatarColor,
@@ -219,7 +242,9 @@ internal fun SessionParticipantEntity.withoutHostProfile(): SessionParticipantEn
 }
 
 internal fun StoryRoomEntity.playerSnapshot(): StoryPlayerSnapshot =
-    storySnapshotJson.decodeFromString(playerSnapshotJson)
+    storySnapshotJson.decodeFromString<StoryPlayerSnapshot>(playerSnapshotJson).let {
+        it.copy(roomConfig = it.roomConfig.normalized())
+    }
 
 internal data class StoryParticipantProfile(
     val description: String,

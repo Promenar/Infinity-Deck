@@ -102,7 +102,7 @@ class StoryLoreEmbeddingService(
     private suspend fun index(sessionId: String) {
         val owner = coroutineContext[Job]
         val bindings = db.withTransaction {
-            if (rooms.getRoom(sessionId)?.playerSnapshot()?.roomConfig?.ragEnabled != true) return@withTransaction emptyList()
+            if (rooms.getRoom(sessionId)?.playerSnapshot()?.roomConfig?.let { it.ragEnabled && it.ragTopK > 0 } != true) return@withTransaction emptyList()
             rooms.getLorebookBindings(sessionId)
         }
         fun publish(bindingId: String, value: StoryLoreIndexStatus) {
@@ -153,7 +153,7 @@ class StoryLoreEmbeddingService(
                         coroutineContext.ensureActive()
                         val current = rooms.getRoom(sessionId)
                         val currentBinding = rooms.getLorebookBindings(sessionId).firstOrNull { it.id == binding.id }
-                        if (current?.playerSnapshot()?.roomConfig?.ragEnabled != true ||
+                        if (current?.playerSnapshot()?.roomConfig?.let { it.ragEnabled && it.ragTopK > 0 } != true ||
                             currentBinding?.bindingRevision != binding.bindingRevision ||
                             currentBinding.bookSnapshotJson != binding.bookSnapshotJson ||
                             !model.isCurrent()

@@ -38,8 +38,14 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
         "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
-            "开演后主持人在公开叙事中原生可用 set_actor_presence 安排首次入场、暂离或回归（随分支回滚），GM_LED 模式下同回合可用 propose_next_speakers 安排角色发言。" +
-            "主持人可用 state_define、state_update、state_get、state_remove 和 roll_dice。开启快捷行动时可用 propose_player_choices。",
+            "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
+            "幕后结算用 state_define、state_update、state_remove 维护状态，可用 set_actor_presence 和 propose_player_choices。" +
+            "主持人只在定向私聊简短回应，可用 state_get 查询、写入本私聊授权的状态并用 get_actor_presence 查看在场。" +
+            "角色只扮演自身台词、神态和动作。NARRATOR 是公开旁白步骤，专写环境与外在因果，不占席位及受众。" +
+            "rag_top_k=0 关闭动态召回，常驻与关键词世界书仍生效。预算跟随实际模型窗口，budget_preset 仅用于旧数据兼容。" +
+            "rag_top_k 范围 0～20（默认 8），auto_compaction_threshold 范围 0.50～0.95（默认 0.80），" +
+            "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 表示不设目标。" +
+            "narrator_model_id 传 null 或留空字符串可清除覆盖并跟随房间模型。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence"),
         roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
             "present" to boolean,
@@ -56,7 +62,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
                 "left", "top", "right", "bottom"),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
-        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。",
+        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id 传 null 或空白可清除旁白模型覆盖。",
         ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),
@@ -138,6 +144,12 @@ private val characterFields = fields("name", "description", "personality", "scen
 private val roomContextFields get() = mapOf(
     "budget_preset" to enumSchema("COMPACT", "AUTO", "DEEP"),
     "rag_enabled" to boolean,
+    "rag_top_k" to integer,
+    "auto_compaction_threshold" to number,
+    "keep_recent_messages" to integer,
+    "character_word_target" to integer,
+    "narrator_word_target" to integer,
+    "narrator_model_id" to buildJsonObject { put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null")))) },
     "graph_enabled" to boolean,
     "quick_choices_enabled" to boolean,
     "presence_isolation_enabled" to boolean,

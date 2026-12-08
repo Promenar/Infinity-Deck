@@ -91,6 +91,12 @@ internal class TheaterAgentQueries(
         val config = snapshot.roomConfig
         put("budget_preset", config.contextBudgetPreset.name)
         put("rag_enabled", config.ragEnabled)
+        put("rag_top_k", config.ragTopK)
+        put("auto_compaction_threshold", config.autoCompactionThreshold)
+        put("keep_recent_messages", config.keepRecentMessages)
+        put("character_word_target", config.characterWordTarget)
+        put("narrator_word_target", config.narratorWordTarget)
+        put("narrator_model_id", config.narratorModelId)
         put("graph_enabled", config.graphEnabled)
         put("quick_choices_enabled", config.quickChoicesEnabled)
         put("presence_isolation_enabled", config.presenceIsolationEnabled)

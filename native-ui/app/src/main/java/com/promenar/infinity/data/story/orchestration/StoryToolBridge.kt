@@ -11,12 +11,15 @@ import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.dice.StoryDiceMode
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.lore.StoryJson
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.*
+
+internal enum class StoryHostStage { PLANNING, SETTLEMENT }
 
 internal data class StoryToolContext(
     val actor: SessionParticipantEntity,
@@ -28,6 +31,8 @@ internal data class StoryToolContext(
     val remainingReplies: Int = 0,
     val quickChoicesEnabled: Boolean = true,
     val worldSettlement: StoryWorldSettlement? = null,
+    val hostStage: StoryHostStage? = null,
+    val backstagePlanning: Boolean = false,
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
         else actor.effectivePortraitManifest().configuredExpressionMoods()
@@ -73,6 +78,7 @@ internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     val dice = mutableListOf<StoryPendingDice>()
     var plan: List<StorySpeakerStep> = emptyList()
     var planRejected = false
+    var unsafeSettlementOutput = false
     var expressionMood: String? = null
     var quickChoices: List<String> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
@@ -80,7 +86,12 @@ internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     fun effectiveCast(cast: List<SessionParticipantEntity>): List<SessionParticipantEntity> {
         val changes = presenceChanges.associateBy { it.participantId }
         return cast.map { seat ->
-            changes[seat.id]?.let { seat.copy(presence = if (it.present) "PRESENT" else "ABSENT") } ?: seat
+            changes[seat.id]?.let { change ->
+                seat.copy(
+                    presence = if (change.present) "PRESENT" else "ABSENT",
+                    characterSnapshotJson = storySnapshotJson.encodeToString(seat.snapshot().copy(absenceNote = change.note)),
+                )
+            } ?: seat
         }
     }
 }
@@ -94,11 +105,22 @@ class StoryToolBridge(
 ) {
     internal fun tools(context: StoryToolContext): List<ProtocolTool> =
         if (!context.present) emptyList() else (commonTools + listOfNotNull(
-            choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled },
+            choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled &&
+                context.hostStage != StoryHostStage.PLANNING },
             planTool.takeIf { context.canPropose },
             presenceTool.takeIf { context.canManagePresence },
+            readPresenceTool.takeIf { context.isGm && context.audience != null },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
-        )).filter { context.worldSettlement == null || it.function.name in settlementTools }
+        )).filter { tool ->
+            val name = tool.function.name
+            when {
+                context.worldSettlement != null -> name in worldSettlementTools
+                context.hostStage == StoryHostStage.PLANNING -> name in planningTools
+                context.hostStage == StoryHostStage.SETTLEMENT -> name in settlementTools
+                !context.isGm && context.hasGm && !context.allowSelfStateWrite -> name !in stateWriteTools
+                else -> true
+            }
+        }
 
     internal fun execute(
         context: StoryToolContext, buffer: StoryToolBuffer, call: ProtocolToolCall, callKey: String = call.id,
@@ -114,6 +136,7 @@ class StoryToolBridge(
                 }
             } else Json.parseToJsonElement(call.arguments).jsonObject
             if (context.worldSettlement != null && args.containsPrivateText(context.worldSettlement)) {
+                buffer.unsafeSettlementOutput = true
                 return rejected("世界结算工具参数须为可公开的外在效果")
             }
             when (call.name) {
@@ -121,6 +144,7 @@ class StoryToolBridge(
                 "roll_dice" -> roll(context, buffer, callKey, args)
                 "propose_next_speakers" -> plan(context, buffer, args)
                 "set_actor_presence" -> presence(context, buffer, args)
+                "get_actor_presence" -> readPresence(context, args)
                 "set_expression" -> expression(context, buffer, args)
                 else -> state(context, buffer, call.name, args)
             }
@@ -160,8 +184,9 @@ class StoryToolBridge(
         args.allowOnly("expression", "mode", "dc", "skill_value", "secret")
         val expression = args.requiredString("expression")
         val mode = StoryDiceMode.valueOf(args.string("mode")?.uppercase() ?: "NORMAL")
-        val secret = args["secret"]?.let { it.jsonPrimitive.takeUnless(JsonPrimitive::isString)?.booleanOrNull ?: invalid() } ?: false
-        require(!secret || (ctx.isGm && ctx.audience == listOf("GM")))
+        val secret = args["secret"]?.let { it.jsonPrimitive.takeUnless(JsonPrimitive::isString)?.booleanOrNull ?: invalid() } ?: (ctx.hostStage == StoryHostStage.PLANNING)
+        require(!secret || (ctx.isGm && (ctx.audience == listOf("GM") || ctx.hostStage == StoryHostStage.PLANNING)))
+        require(ctx.hostStage != StoryHostStage.PLANNING || secret)
         val roll = dice.roll(expression, mode, args.integer("dc"), args.integer("skill_value"), secret, ctx.hasGm)
         val result = buildJsonObject {
             put("expression", roll.expression)
@@ -210,6 +235,15 @@ class StoryToolBridge(
         return success(buildJsonObject { put("accepted_steps", buffer.plan.size) })
     }
 
+    private fun readPresence(ctx: StoryToolContext, args: JsonObject): StoryToolReceipt {
+        args.allowOnly("name")
+        val name = args.requiredString("name")
+        val seat = requireNotNull(ctx.cast.singleOrNull {
+            it.displayName == name && it.kind == "CHARACTER" && !it.snapshot().retired
+        })
+        return success(buildJsonObject { put("present", seat.isAvailable()) })
+    }
+
     private fun presence(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
         args.allowOnly("participant_id", "presence", "note")
         val id = args.requiredString("participant_id")
@@ -219,7 +253,7 @@ class StoryToolBridge(
         val providedNote = args.string("note").orEmpty()
         require(providedNote.length <= 160)
         val present = presence == "PRESENT"
-        val note = if (present) "" else providedNote.trim()
+        val note = if (present || ctx.backstagePlanning) "" else providedNote.trim()
         buffer.presenceChanges.removeAll { it.participantId == id }
         buffer.presenceChanges += StoryPendingPresenceChange(id, target.displayName, present, note)
         return success(buildJsonObject {
@@ -379,8 +413,11 @@ class StoryToolBridge(
     private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。每项使用单行简短文字。",
         """{"choices":{"type":"array","items":{"type":"string","maxLength":40},"minItems":2,"maxItems":4}}""", "choices")
 
-    private val planTool = tool("propose_next_speakers", "安排 GM 发言后的角色接力。私聊须列出发言席位及所有授权主体。",
+    private val planTool = tool("propose_next_speakers", "按顺序安排角色和公开旁白。旁白使用 NARRATOR 且不能作为受众。私聊须列出发言席位及所有授权主体。",
         """{"steps":{"type":"array","items":{"type":"object","properties":{"participant_id":{"type":"string"},"audience":{"enum":["PUBLIC","PRIVATE","WHISPER"]},"visible_to":{"type":"array","items":{"type":"string"}}},"required":["participant_id","audience"],"additionalProperties":false}}}""", "steps")
+
+    private val readPresenceTool = tool("get_actor_presence", "查看已知角色席位的在场状态。",
+        """{"name":{"type":"string"}}""", "name")
 
     private val presenceTool = tool("set_actor_presence",
         "设置角色首次入场、暂离或回归（PRESENT / ABSENT），暂离时可提供公开去向。" +
@@ -437,12 +474,13 @@ internal fun filterBoardForStage(
     )
 }
 
-private val settlementTools = setOf(
-    "state_define", "state_update", "state_remove", "roll_dice", "set_actor_presence", "propose_next_speakers",
-)
+private val stateWriteTools = setOf("state_define", "state_update", "state_remove")
+private val planningTools = setOf("roll_dice", "set_actor_presence", "propose_next_speakers")
+private val worldSettlementTools = stateWriteTools + "set_actor_presence"
+private val settlementTools = worldSettlementTools + "propose_player_choices"
 
 private fun JsonElement.containsPrivateText(settlement: StoryWorldSettlement): Boolean = when (this) {
     is JsonObject -> any { (key, value) -> settlement.repeatsPrivateText(key) || value.containsPrivateText(settlement) }
     is JsonArray -> any { it.containsPrivateText(settlement) }
-    is JsonPrimitive -> isString && settlement.repeatsPrivateText(content)
+    is JsonPrimitive -> this != JsonNull && settlement.repeatsPrivateText(content)
 }

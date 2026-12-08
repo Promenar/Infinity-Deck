@@ -12,6 +12,8 @@ import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.context.StoryContextOptions
 import com.promenar.infinity.data.story.context.StoryExternalContext
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
+import com.promenar.infinity.data.story.lore.Lorebook
+import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingFailure
 import com.promenar.infinity.data.story.lore.classifyStoryLoreEmbeddingFailure
 import com.promenar.infinity.data.story.orchestration.*
@@ -42,6 +44,35 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
     private val service by lazy { StoryExternalKnowledgeService(db) }
     private val rooms get() = db.storyRoomDao()
     private val access by lazy { StoryAccessPolicy(db) }
+
+    @Test fun `零召回保留常驻关键词且不发起语义检索或外部资料调用`() = runBlocking<Unit> {
+        fixtures.seed()
+        fixtures.chunk(fixtures.first, "anchor 外部资料")
+        val book = catalog.saveLorebook(Lorebook(name = "本地设定", entries = listOf(
+            LorebookEntry("constant", content = "固定设定", constant = true),
+            LorebookEntry("keyword", content = "关键词世界书", primaryKeys = listOf("anchor")),
+        )))
+        val room = manager.createRoom(StoryRoomDraft("零召回", listOf(actor("向导")), opening = "anchor",
+            lorebookIds = listOf(book.id), roomConfig = StoryRoomConfig(ragTopK = 0, externalKnowledge = config())))
+        val id = room.sessionId
+        val duplicate = mockk<StoryExternalKnowledgeService>()
+        var embeddings = 0
+        val model = gateway { request ->
+            val prompt = request.messages.joinToString { it.content }
+            assertTrue("固定设定" in prompt && "关键词世界书" in prompt)
+            assertFalse("anchor 外部资料" in prompt)
+            emit(StoryLlmEvent.TextDelta("向导点头"))
+            emit(StoryLlmEvent.Completed)
+        }
+        val engine = StoryRoomOrchestrator(db, model, queryEmbed = { embeddings++; null }, externalKnowledgeService = duplicate)
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, rooms.getParticipants(id).single().id).status)
+        assertEquals(0, embeddings)
+        confirmVerified(duplicate)
+        val usage = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!.contextUsage
+        assertEquals(0, usage.ragTopK)
+        assertTrue(usage.categories.first().children.single { it.id == "lorebook" }.tokens > 0)
+        assertEquals(0, usage.categories.last().children.single { it.id == "external_knowledge" }.tokens)
+    }
 
     @Test fun `真实剧场只读外部资料且重叠挂载无法带入未来章`() = runBlocking<Unit> {
         fixtures.seed()
@@ -207,7 +238,9 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         val gm = lines(StoryReader.Gm)
         assertTrue(player.none { "future_secret" in it.content || it.retrievalTrace?.backstageHitCount != null })
         assertTrue(player.any { it.retrievalTrace?.externalHitCount == 1 && it.retrievalTrace?.externalGraphHitCount == 1 })
-        assertTrue(gm.any { it.retrievalTrace?.backstageHitCount == 2 && it.content == "主持人私密判定" })
+        assertTrue(gm.none { it.authorKind == "GM" })
+        assertTrue(player.any { it.authorKind == "NARRATOR" && it.content == "公开叙事" })
+        assertEquals(1, db.storyArtifactDao().getAllDiceRolls(id).count { it.visibleToJson == """["GM"]""" })
         assertTrue(gm.none { "future_secret" in it.content })
         val traceViews = db.storyArtifactDao().getArtifacts(id, "RETRIEVAL_TRACE").map {
             Json.decodeFromString<StoryRetrievalTraceViews>(it.payloadJson)
@@ -271,8 +304,8 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         val queries = mutableListOf<String>()
         val delayed = mockk<StoryExternalKnowledgeService>()
         coEvery { delayed.sourcesAreCurrent(any(), any()) } coAnswers { service.sourcesAreCurrent(arg(0), arg(1)) }
-        coEvery { delayed.retrieve(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
-            val retrieved = service.retrieve(arg(0), arg(1), arg(2), arg(3), arg(4), arg(5), arg(6), arg(7), arg(8), arg(9))
+        coEvery { delayed.retrieve(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val retrieved = service.retrieve(arg(0), arg(1), arg(2), arg(3), arg(4), arg(5), arg(6), arg(7), arg(8), arg(9), arg(10))
             queries += arg<String>(2)
             if (hold) { enter.complete(Unit); release.await() }
             retrieved
@@ -292,7 +325,7 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         orchestrator.injectNarration(id, "descendant")
         assertEquals("COMPLETED", orchestrator.rerollMessage(id, prior, StoryReader.Player).status)
         val rerolled = rooms.getRoom(id)!!.activeHeadMessageId!!
-        assertEquals(listOf("anchor", "anchor", "anchor"), queries)
+        assertEquals(listOf("anchor", "anchor", "anchor", "anchor"), queries)
         assertFalse(observed.last().contains("descendant"))
         assertTrue(observed.last().contains("外部参考资料"))
         val snapshots = StoryRoomSnapshotService(db)
@@ -365,7 +398,8 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         val orchestration = StoryRoomOrchestrator(db, gateway { request ->
             assertTrue(request.messages.any { "旧正文" in it.content })
             if (request.messages.none { it.role == "tool" }) {
-                emit(StoryLlmEvent.ToolCall(ProtocolToolCall("roll", "roll_dice", """{"expression":"1d6"}""")))
+                emit(StoryLlmEvent.ToolCall(ProtocolToolCall("state", "state_define",
+                    """{"target":"shared","title":"现场","fields":[{"key":"flag","label":"旗帜","type":"text","value":"倒下"}]}""")))
             } else {
                 fixtures.chunk(fixtures.first, "anchor 已换正文", session = room.sessionId)
                 requestSeen.complete(Unit)
@@ -379,6 +413,7 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         assertEquals(room.activeHeadMessageId, rooms.getRoom(room.sessionId)!!.activeHeadMessageId)
         assertTrue(db.storyArtifactDao().getArtifacts(room.sessionId, "RETRIEVAL_TRACE").isEmpty())
         assertTrue(db.storyArtifactDao().getAllDiceRolls(room.sessionId).isEmpty())
+        assertTrue(db.storyArtifactDao().getStateVersions(room.sessionId).none { it.source == "TURN" })
     }
 
     @Test fun `按最终引文格式约束公开图谱和幕后区块预算`() = runBlocking<Unit> {

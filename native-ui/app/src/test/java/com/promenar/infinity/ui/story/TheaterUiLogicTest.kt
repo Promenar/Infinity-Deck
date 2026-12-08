@@ -426,7 +426,7 @@ class TheaterUiLogicTest {
         val gateway = object : StoryLlmGateway {
             override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> {
                 val n = ++callIndex
-                val text = if (request.messages.any { it.content.contains("世界结算") }) {
+                val text = if (request.messages.any { it.content.contains("玩家授权世界结算") || it.content.contains("已核准的公开外在后果") }) {
                     "站台灯管闪了一下，地面震动片刻。"
                 } else {
                     "第 $n 次回复"
@@ -465,7 +465,7 @@ class TheaterUiLogicTest {
         }
         assertThat(privateReady.privateTargetIds).contains(systemSeat.id)
 
-        // 发送带世界结算的私聊：应提交玩家私聊 + NPC 私聊回复 + 主持人公开外在后果
+        // 发送带世界结算的私聊：应提交玩家私聊 + NPC 私聊回复 + 旁白公开外在后果
         vm.setDraftText("请帮我扫描周围能量波动")
         var sendErr: String? = null
         vm.send { sendErr = it }
@@ -473,21 +473,21 @@ class TheaterUiLogicTest {
             vm.uiState.first { s ->
                 s.snapshot?.timeline.orEmpty()
                     .filterIsInstance<StoryTimelineItem.Visible>()
-                    .any { it.authorKind == "GM" && it.content.contains("地面震动") }
+                    .any { it.authorKind == "NARRATOR" && it.content.contains("地面震动") }
             }
         }
         assertThat(sendErr).isNull()
         val visibleAfterSettle = afterPrivateSettle.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
         val playerMsg = visibleAfterSettle.first { it.authorKind == "PLAYER" }
-        val hostMsg = visibleAfterSettle.last { it.authorKind == "GM" }
+        val narratorMsg = visibleAfterSettle.last { it.authorKind == "NARRATOR" }
         assertThat(playerMsg.canEdit).isTrue()
         assertThat(playerMsg.canDelete).isTrue()
         assertThat(playerMsg.canRegenerate).isTrue()
         assertThat(playerMsg.canSettleWorldEffects).isTrue()
 
-        // 2. 编辑主持人回复形成同父分支（branchCount == 2）
+        // 2. 编辑旁白形成同父分支（branchCount == 2）
         val editedDone = CompletableDeferred<Unit>()
-        vm.editMessage(hostMsg.messageId, "站台顶灯彻底熄灭，空气里浮起静电。", onSuccess = { editedDone.complete(Unit) }, onError = {})
+        vm.editMessage(narratorMsg.messageId, "站台顶灯彻底熄灭，空气里浮起静电。", onSuccess = { editedDone.complete(Unit) }, onError = {})
         withTimeout(5_000) { editedDone.await() }
         val afterEdit = withTimeout(5_000) {
             vm.uiState.first { s ->
@@ -496,9 +496,9 @@ class TheaterUiLogicTest {
                     .any { it.content.contains("顶灯彻底熄灭") && it.branchCount == 2 }
             }
         }
-        val editedHostMsg = afterEdit.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+        val editedNarratorMsg = afterEdit.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
             .last { it.content.contains("顶灯彻底熄灭") }
-        assertThat(editedHostMsg.branchCount).isEqualTo(2)
+        assertThat(editedNarratorMsg.branchCount).isEqualTo(2)
 
         // 3. 删除玩家消息：级联清理后续私聊与结算，活跃头回退至开场锚点
         val deletedDone = CompletableDeferred<Unit>()

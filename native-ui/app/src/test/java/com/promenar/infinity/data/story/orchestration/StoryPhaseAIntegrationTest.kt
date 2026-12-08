@@ -37,7 +37,7 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
     private val graph by lazy { StoryGraphService(db) }
     private val builder by lazy { StoryTurnContextBuilder(db, retrieval, graph) }
 
-    @Test fun `重说的工具与检索只读取父分支且各分支投影可往返`() = runBlocking<Unit> {
+    @Test fun `公开分支的结算与检索只读取父分支且各分支投影可往返`() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("城门剧场", listOf(actor("主持", true)),
             opening = "城门", roomConfig = StoryRoomConfig(graphEnabled = true)))
         val id = room.sessionId
@@ -47,7 +47,8 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
         gateway.respond = { request ->
             val prompt = request.messages.joinToString("\n") { it.content }
             if (branch == "乙线") assertFalse(prompt.contains("甲线"))
-            if (request.messages.none { it.role == "tool" }) {
+            if (request.tools.isEmpty()) finish("城门 ${branch}旁白")
+            else if (request.messages.none { it.role == "tool" }) {
                 emit(StoryLlmEvent.ToolCall(ProtocolToolCall("state", "state_define",
                     """{"target":"shared","title":"${branch}看板","fields":[{"key":"flag","label":"旗帜","type":"text","value":"${branch}旗帜"}]}""")))
                 emit(StoryLlmEvent.ToolCall(ProtocolToolCall("choices", "propose_player_choices",
@@ -88,7 +89,8 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
         val descendant = rooms.getRoom(id)!!.activeHeadMessageId!!
         graph.record(gmScope(), listOf(descendant), listOf(StoryGraphFact("城门", "发现", "甲线后续图谱")))
         branch = "乙线"
-        assertEquals("COMPLETED", orchestrator.rerollMessage(id, old, StoryReader.Player).status)
+        orchestrator.switchBranchHead(id, room.activeHeadMessageId!!)
+        assertEquals("COMPLETED", orchestrator.triggerNarratorAdvance(id).status)
         val replacement = snapshot().room.activeHeadMessageId!!
         assertNotEquals(old, replacement)
         assertEquals(room.activeHeadMessageId, rooms.getMessage(id, replacement)!!.parentMessageId)
@@ -119,7 +121,7 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
         assertEquals("COMPLETED", orchestrator.triggerActorTurn(id, traveler.id).status)
         val spoken = rooms.getRoom(id)!!.activeHeadMessageId!!
         gateway.respond = { request ->
-            if (request.messages.any { it.role == "tool" }) finish("旅人已离场") else {
+            if (request.tools.isEmpty() || request.messages.any { it.role == "tool" }) finish("旅人已离场") else {
                 emit(StoryLlmEvent.ToolCall(ProtocolToolCall("presence", "set_actor_presence",
                     """{"participant_id":"${traveler.id}","presence":"ABSENT","note":"旅人已离场"}""")))
                 emit(StoryLlmEvent.Completed)
@@ -351,8 +353,11 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
             when (request.maxOutputTokens) {
                 768 -> finish("""{"facts":[{"source":"城门","relation":"通向","target":"港口"}],"nodes":[{"name":"港口"}]}""")
                 512 -> finish("前情摘要：城门通往港口")
-                else -> if (request.messages.any { it.role == "tool" }) finish("城门通往港口") else {
+                else -> if (request.tools.isEmpty() || request.messages.any { it.role == "tool" }) finish("城门通往港口")
+                else if (request.tools.any { it.function.name == "roll_dice" }) {
                     emit(StoryLlmEvent.ToolCall(ProtocolToolCall("dice", "roll_dice", """{"expression":"1d20"}""")))
+                    emit(StoryLlmEvent.Completed)
+                } else {
                     emit(StoryLlmEvent.ToolCall(ProtocolToolCall("state", "state_define",
                         """{"target":"shared","title":"城门","fields":[{"key":"clue","label":"线索","type":"text","value":"港口"}]}""")))
                     emit(StoryLlmEvent.ToolCall(ProtocolToolCall("choices", "propose_player_choices", """{"choices":["去港口","守城门"]}""")))
@@ -361,13 +366,15 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
             }
         }
         repeat(12) { orchestrator.injectNarration(id, "城门场景 ${it + 1}") }
+        assertEquals("COMPLETED", orchestrator.triggerActorTurn(id, sharedSeat.id).status)
         assertEquals("COMPLETED", orchestrator.triggerActorTurn(id, gm.id).status)
         coroutineContext.job.children.toList().joinAll()
+        assertTrue(orchestrator.compactContextNow(id, StoryReader.Player))
         val scope = access.openScope(id, StoryReader.Player, StoryReader.Player)
         val summary = retrieval.findSummary(scope)!!
-        assertEquals(8, summary.coveredMessageIds.size)
+        assertEquals(3, summary.coveredMessageIds.size)
         assertEquals(scope.activeHeadMessageId, artifacts.getArtifacts(id, "SUMMARY").single().anchorMessageId)
-        assertEquals(6, builder.build(scope).messages.count { it.role == "user" })
+        assertEquals(12, builder.build(scope).messages.count { it.role == "user" })
         assertEquals("港口", graph.query(scope, "城门").edges.single().target)
         assertTrue(id in graph.cachedSessions())
         for (kind in listOf("MEMORY", "GRAPH", "SUMMARY", "RETRIEVAL_TRACE", "QUICK_CHOICES", "PRESENCE_SNAPSHOT")) {
@@ -487,14 +494,16 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
     }
 
     @Test fun `便携备份二十二往返扩展房间配置和同锚产物`() = runBlocking<Unit> {
-        val config = StoryRoomConfig(StoryContextBudgetPreset.DEEP, ragEnabled = false, graphEnabled = true)
+        val config = StoryRoomConfig(StoryContextBudgetPreset.DEEP, ragEnabled = false, graphEnabled = true,
+            ragTopK = 9, autoCompactionThreshold = 0.65, keepRecentMessages = 8, characterWordTarget = 300,
+            narratorWordTarget = 500, narratorModelId = "旁白模型")
         val scenario = StoryRoomScenario("第二幕", "调查城门", "大雨", "隐藏来源", "幕后时间轴", "保留原线索")
         val room = manager.createRoom(StoryRoomDraft("便携房间", listOf(actor("主持", true)),
             opening = "城门", roomConfig = config, scenario = scenario))
         val id = room.sessionId
         val gateway = Gateway()
         gateway.respond = { request ->
-            if (request.messages.any { it.role == "tool" }) finish("选择下一步") else {
+            if (request.tools.isEmpty() || request.messages.any { it.role == "tool" }) finish("选择下一步") else {
                 emit(StoryLlmEvent.ToolCall(ProtocolToolCall("choices", "propose_player_choices",
                     """{"choices":["前往城门","等待天明"]}""")))
                 emit(StoryLlmEvent.Completed)

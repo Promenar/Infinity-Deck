@@ -22,7 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-data class StoryExternalSnippet(val documentId: String, val content: String, internal val vectorId: String? = null)
+data class StoryExternalSnippet(
+    val documentId: String,
+    val content: String,
+    internal val vectorId: String? = null,
+    val score: Double = 0.50,
+)
 
 data class StoryExternalResult(
     val status: StoryExternalStatus,
@@ -174,6 +179,7 @@ class StoryExternalKnowledgeService(
         allowBackstageInertia: Boolean,
         externalTokenBudget: Int,
         estimateTokens: (String) -> Int,
+        rankForSharedBudget: Boolean = false,
     ): StoryExternalResult {
         if (!config.enabled || externalTokenBudget <= 0 || config.isEmpty()) return StoryExternalResult(StoryExternalStatus.EMPTY)
         return read {
@@ -196,10 +202,11 @@ class StoryExternalKnowledgeService(
             ) {
                 val backstageBudget = (externalTokenBudget * 0.40).toInt()
                 references(sessionId, config, query, queryEmbedding, embeddingModelKey, future, mounts,
-                    backstageBudget, backstageBudget / 4, estimateTokens, backstage = true)
+                    backstageBudget, backstageBudget / 4, estimateTokens, backstage = true, candidatesOnly = rankForSharedBudget)
             } else null
             val public = references(sessionId, config, query, queryEmbedding, embeddingModelKey, visible, mounts,
-                externalTokenBudget, externalTokenBudget / 4, estimateTokens, backstage = false, reservedBackstage = backstage)
+                externalTokenBudget, externalTokenBudget / 4, estimateTokens, backstage = false,
+                reservedBackstage = backstage, candidatesOnly = rankForSharedBudget)
             val privatePaths = backstage?.paths.orEmpty()
             val result = StoryExternalResult(if (public.lexicalOnly) StoryExternalStatus.LEXICAL_ONLY else StoryExternalStatus.READY,
                 public.snippets, public.paths.map { it.path }, backstage?.snippets.orEmpty(), privatePaths.map { it.path },
@@ -244,6 +251,7 @@ class StoryExternalKnowledgeService(
         sessionId: String, config: StoryExternalKnowledgeConfig, query: String, embedding: FloatArray?,
         modelKey: String?, docs: Set<String>, mounts: List<Mount>, budget: Int, graphBudget: Int,
         estimate: (String) -> Int, backstage: Boolean, reservedBackstage: References? = null,
+        candidatesOnly: Boolean = false,
     ): References {
         if (budget <= 0 || query.isBlank()) return References(emptyList(), emptyList(), false)
         val reservedSnippets = reservedBackstage?.snippets.orEmpty()
@@ -256,7 +264,7 @@ class StoryExternalKnowledgeService(
             db.vectorDao().documentRows(reach).mapNotNull { row ->
                 val id = row.fileUuid ?: row.docId ?: return@mapNotNull null
                 if (id !in docs || row.docId !in docs || vectorSpaceFromMetadata(row.metadata) != modelKey) return@mapNotNull null
-                val score = storyCosine(embedding, row.embedding) ?: return@mapNotNull null
+                val score = storyCosine(embedding, row.embedding)?.takeIf { !candidatesOnly || it > 0 } ?: return@mapNotNull null
                 Fragment(row.id, id, row.content, documentChunkIndexFromVectorMetadata(row.metadata), score)
             }
         }
@@ -269,6 +277,10 @@ class StoryExternalKnowledgeService(
         fun rank(rows: List<Fragment>) = rows.sortedWith(compareByDescending<Fragment> { it.score }.thenBy { it.id })
         fun reciprocalRanks(rows: List<Fragment>) = rank(rows).distinctBy(::fragmentKey).take(100)
             .mapIndexed { index, fragment -> fragment.copy(score = 1.0 / (61 + index)) }
+        val semanticScores = rank(semantic).distinctBy(::fragmentKey).associate { fragmentKey(it) to it.score }
+        val lexicalScores = rank(lexical).distinctBy(::fragmentKey).mapIndexed { index, fragment ->
+            fragmentKey(fragment) to (0.50 * 61 / (61 + index))
+        }.toMap()
         val ranked = rank((reciprocalRanks(semantic) + reciprocalRanks(lexical)).groupBy(::fragmentKey).values.map { group ->
             group.first().copy(score = group.sumOf { it.score })
         })
@@ -288,18 +300,21 @@ class StoryExternalKnowledgeService(
                     .map { SourcedPath(it, mount.collection.id) }
             }.sortedByDescending { it.path.score }.distinctBy {
                 Triple(it.path.edges, it.path.reasoning, it.path.narrativeEventDocId)
-            }.forEach {
+            }.take(100).forEach {
                 val selected = paths + it
                 val graphText = (selected + reservedPaths).joinToString("") { path -> graphData(path.path) + "\n" }
-                if (estimate(graphText) <= graphBudget && fits(emptyList(), selected)) paths += it
+                if (candidatesOnly || (estimate(graphText) <= graphBudget && fits(emptyList(), selected))) paths += it
             }
         }
         val snippets = mutableListOf<StoryExternalSnippet>()
         ranked.forEach {
             val text = it.content.take(12_000).completeCodePoint()
-            val candidate = StoryExternalSnippet(it.documentId, text, it.id)
+            val key = fragmentKey(it)
+            val score = maxOf(semanticScores[key] ?: 0.0, lexicalScores[key] ?: 0.0)
+            val candidate = StoryExternalSnippet(it.documentId, text, it.id, score)
             if (text.isNotBlank()) {
-                fitSnippet(candidate) { part -> fits(snippets + part, paths) }?.let(snippets::add)
+                if (candidatesOnly) snippets += candidate
+                else fitSnippet(candidate) { part -> fits(snippets + part, paths) }?.let(snippets::add)
             }
         }
         return References(snippets, paths, semantic.isEmpty())

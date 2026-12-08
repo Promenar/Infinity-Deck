@@ -201,10 +201,12 @@ class RichSessionTraceExporterTest {
             MessageEntity("hidden-id", session.id, "user", "私聊内容", parentMessageId = "root",
                 visibleToJson = """["GM"]""", createdAt = 2),
             MessageEntity("public-id", session.id, "assistant", "公开外在现象", parentMessageId = "hidden-id",
-                reasoning = "历史主持人设定", createdAt = 3),
+                reasoning = "历史主持人设定", storyAuthorKind = "NARRATOR", createdAt = 3),
+            MessageEntity("silent-host", session.id, "assistant", "", parentMessageId = "public-id",
+                reasoning = "静默主持草稿", storyAuthorKind = "GM", createdAt = 4),
             MessageEntity("other-branch", session.id, "user", "未选分支正文", parentMessageId = "root", createdAt = 4),
         )) db.messageDao().insert(row)
-        rooms.updateRoom(room.copy(activeHeadMessageId = "public-id"))
+        rooms.updateRoom(room.copy(activeHeadMessageId = "silent-host"))
 
         val timeline = records("--trace", session.id, "--format", "rich-jsonl")
         assertThat(timeline.filter { it.field("event") == "trace.turn" }.map { it.field("content") })
@@ -212,8 +214,13 @@ class RichSessionTraceExporterTest {
         for (private in listOf("私聊内容", "hidden-id", "未选分支正文", "other-branch", "历史主持人设定")) {
             assertThat(timeline.toString()).doesNotContain(private)
         }
+        assertThat(timeline.single { it.field("content") == "公开外在现象" }.field("storyAuthorKind")).isEqualTo("NARRATOR")
+        val legacy = records("--trace", session.id, "--format", "jsonl")
+        assertThat(legacy.filter { it.field("event") == "trace.turn" }.map { it.field("messageId") }).containsExactly(
+            DiagnosticRedactor.correlationId("root"), DiagnosticRedactor.correlationId("public-id"),
+        )
         val missing = records("--message", session.id, "missing")
-        for (hidden in listOf("hidden-id", DiagnosticRedactor.correlationId("hidden-id"), "other-branch")) {
+        for (hidden in listOf("hidden-id", DiagnosticRedactor.correlationId("hidden-id"), "other-branch", "silent-host")) {
             assertThat(records("--message", session.id, hidden)).isEqualTo(missing)
         }
     }
@@ -221,8 +228,8 @@ class RichSessionTraceExporterTest {
     @Test fun `剧场消息事件只保留会话哈希、固定枚举和头修订`() {
         val event = "theater.message_operation"
         val fields = mapOf(
-            "sessionId" to JsonPrimitive("story-session"), "operation" to JsonPrimitive("DELETE_MESSAGE"),
-            "status" to JsonPrimitive("COMPLETED"), "headRevision" to JsonPrimitive(7L),
+            "sessionId" to JsonPrimitive("story-session"), "operation" to JsonPrimitive("COMPACT_CONTEXT"),
+            "status" to JsonPrimitive("INSUFFICIENT_MESSAGES"), "headRevision" to JsonPrimitive(7L),
             "content" to JsonPrimitive("私聊内容"), "messageId" to JsonPrimitive("隐藏子树标识"),
         )
         val projected = DiagnosticRedactor.projectStructuredFields(event, fields)
@@ -264,7 +271,8 @@ class RichSessionTraceExporterTest {
     private fun dump(allowText: Boolean = true) = DiagnosticDump(
         debug = true, developerModeEnabled = { true }, exporter = {
             SessionTraceExporter(db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
-                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText))
+                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText),
+                adbDeadline = AdbTraceDeadline(System.nanoTime() + 30_000_000_000L))
         },
     )
 

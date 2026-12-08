@@ -30,6 +30,7 @@ import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
@@ -47,6 +48,7 @@ import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.domain.chat.DEFAULT_HISTORY_WINDOW_SIZE
 import com.promenar.infinity.domain.chat.HISTORY_WINDOW_PAGE_STEP
 import com.promenar.infinity.domain.chat.HistoryWindowState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +90,7 @@ internal data class TheaterRoomUiState(
     val dailyAgents: List<AgentEntity> = emptyList(),
     val historyWindow: HistoryWindowState = HistoryWindowState(),
 ) {
+    val isCompressing: Boolean get() = liveState.stage == StoryLiveStage.COMPACTION
     val isDirectorView: Boolean get() = viewer == StoryReader.Director
     val isSpoilerLocked: Boolean get() = snapshot?.room?.let { it.spoilerLocked && !it.allowsDirector() } == true
 }
@@ -174,7 +177,7 @@ internal class TheaterRoomViewModel(
                 linkedSetOf()
             }
         }
-        val filteredCue = composer.cue?.takeIf { it in validIds }
+        val filteredCue = composer.cue?.takeIf { id -> presentSeats.any { it.id == id && it.kind == "CHARACTER" } }
         TheaterRoomUiState(
             loading = projection.limit == null,
             viewer = projection.viewer,
@@ -271,9 +274,9 @@ internal class TheaterRoomViewModel(
 
     fun send(onError: (String) -> Unit) {
         val state = uiState.value
-        val content = state.draftText.trim()
-        if (content.isEmpty()) return
         val mode = state.composerMode
+        val content = if (mode == TheaterComposerMode.NARRATOR) state.draftText else state.draftText.trim()
+        if (content.isBlank()) return
         val targets = state.privateTargetIds.toList()
         val explicitTarget = state.cueParticipantId
         if (mode == TheaterComposerMode.PRIVATE && targets.isEmpty()) {
@@ -298,10 +301,9 @@ internal class TheaterRoomViewModel(
                         explicitTargetParticipantId = targets.singleOrNull(),
                         settleWorldEffects = state.settleWorldEffects,
                     )
-                    TheaterComposerMode.NARRATOR -> orchestrator.injectNarration(
+                    TheaterComposerMode.NARRATOR -> orchestrator.sendNarratorMessage(
                         sessionId = sessionId,
                         content = content,
-                        triggerRelay = false,
                     )
                 }
             }.onFailure { err ->
@@ -330,6 +332,34 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    val isCompressing: StateFlow<Boolean> = snapshotFlow.map { it.live.stage == StoryLiveStage.COMPACTION }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+
+    fun renameRoom(title: String, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { roomManager.renameRoom(sessionId, title) } }
+                .onFailure { if (it is CancellationException) throw it else onError(it.message ?: "房间重命名失败") }
+        }
+    }
+
+    fun triggerNarratorAdvance(onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                check(orchestrator.triggerNarratorAdvance(sessionId).status == "COMPLETED") { "旁白推进失败" }
+            }.onFailure { if (it is CancellationException) throw it else onError(it.message ?: "旁白推进失败") }
+        }
+    }
+
+    fun compactContextNow(onResult: (String) -> Unit, onError: (String) -> Unit) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                check(orchestrator.compactContextNow(sessionId, viewer)) { "上下文压缩失败" }
+            }.onSuccess { onResult("已压缩前情") }
+                .onFailure { if (it is CancellationException) throw it else onError(it.message ?: "上下文压缩失败") }
+        }
+    }
+
     fun updateRoomConfig(
         budgetPreset: StoryContextBudgetPreset? = null,
         ragEnabled: Boolean? = null,
@@ -337,6 +367,13 @@ internal class TheaterRoomViewModel(
         quickChoicesEnabled: Boolean? = null,
         presenceIsolationEnabled: Boolean? = null,
         onError: (String) -> Unit = {},
+        ragTopK: Int? = null,
+        autoCompactionThreshold: Double? = null,
+        keepRecentMessages: Int? = null,
+        characterWordTarget: Int? = null,
+        narratorWordTarget: Int? = null,
+        narratorModelId: String? = null,
+        clearNarratorModel: Boolean = false,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -348,6 +385,13 @@ internal class TheaterRoomViewModel(
                         graphEnabled = graphEnabled,
                         quickChoicesEnabled = quickChoicesEnabled,
                         presenceIsolationEnabled = presenceIsolationEnabled,
+                        ragTopK = ragTopK,
+                        autoCompactionThreshold = autoCompactionThreshold,
+                        keepRecentMessages = keepRecentMessages,
+                        characterWordTarget = characterWordTarget,
+                        narratorWordTarget = narratorWordTarget,
+                        narratorModelId = narratorModelId,
+                        clearNarratorModel = clearNarratorModel,
                     )
                 }
             }.onFailure { err ->

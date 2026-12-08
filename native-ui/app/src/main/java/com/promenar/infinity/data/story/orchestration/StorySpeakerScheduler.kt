@@ -9,6 +9,8 @@ import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal const val NARRATOR_STEP = "NARRATOR"
+
 data class StorySpeakerStep(val participantId: String, val audience: List<String>? = null)
 
 class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
@@ -70,16 +72,27 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
     ): List<StorySpeakerStep> {
         val characters = ordered(cast).filter { it.kind == "CHARACTER" }.associateBy { it.id }
         val valid = characters.keys + "PLAYER" + listOfNotNull(presentGm(cast)?.let { "GM" })
-        return steps.map { step ->
+        val validated = steps.map { step ->
+            if (step.participantId == NARRATOR_STEP) {
+                require(step.audience == null) { "旁白只能公开发言" }
+                return@map step
+            }
             val actor = requireNotNull(characters[step.participantId]) { "接力席位须为在场角色" }
             val audience = step.audience?.let {
                 require(allowBackstageActions) { "房间未开启自动私聊" }
-                require(it.all(valid::contains) && actor.id in it) { "私聊受众须包含发言席位及有效在场主体" }
+                require(NARRATOR_STEP !in it && it.all(valid::contains) && actor.id in it) { "私聊受众须包含发言席位及有效在场主体" }
                 StoryVisibilityCodec.encode(it, characters.keys)
                 it.distinct().sorted()
             }
             step.copy(audience = audience)
-        }.distinct().take(remaining.coerceAtLeast(0))
+        }
+        val seenInSegment = hashSetOf<StorySpeakerStep>()
+        return validated.asSequence().filter { step ->
+            if (step.participantId == NARRATOR_STEP) {
+                seenInSegment.clear()
+                true
+            } else seenInSegment.add(step)
+        }.take(remaining.coerceAtLeast(0)).toList()
     }
 
     private fun ordered(cast: List<SessionParticipantEntity>) =

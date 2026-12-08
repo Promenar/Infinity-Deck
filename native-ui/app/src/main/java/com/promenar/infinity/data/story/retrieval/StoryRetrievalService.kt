@@ -61,7 +61,7 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
             artifacts.read<String>(scope, StoryArtifactKind.SUBJECTIVE_MEMORY)).mapNotNull { artifact ->
             val lexical = if (terms.isEmpty()) 0.0 else {
                 val text = normalize(artifact.payload)
-                terms.count { it in text }.toDouble() / terms.size
+                0.50 * terms.count { it in text }.toDouble() / terms.size
             }
             val semantic = if (useVectors && embeddingModelKey != null && artifact.row.embeddingModelKey == embeddingModelKey) {
                 storyCosine(queryEmbedding, artifact.row.embedding) ?: 0.0
@@ -114,7 +114,8 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
         val branchHead = requireNotNull(scope.activeHeadMessageId)
         // 分支头仅作身份校验，正文的来源及指纹仍只包含阶段可见消息。
         val historyKey = storyFingerprint(branchHead, *history.map { it.fingerprint }.toTypedArray())
-        val sources = if (anchorAtHead) (coveredMessageIds + branchHead).distinct() else coveredMessageIds
+        val anchor = scope.activeChain.lastOrNull { scope.allows(it.visibleToJson) && scope.knows(it) }?.id
+        val sources = if (anchorAtHead && anchor != null) (coveredMessageIds + anchor).distinct() else coveredMessageIds
         artifacts.save(
             scope, StoryArtifactKind.SUMMARY, summaryKey(scope), historyKey, sources,
             SummaryPayload(text, branchHead, history, coveredMessageIds.size),

@@ -10,11 +10,11 @@ import com.promenar.infinity.data.story.graph.StoryGraphService
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.retrieval.StorySummary
+import com.promenar.infinity.data.story.context.StoryContextUsageEstimator
 import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.json.*
 
 data class StoryTurnEmbedding(val modelKey: String, val values: FloatArray)
 
@@ -31,12 +31,13 @@ class StoryPostTurnProcessor(
     private val graph: StoryGraphService,
     private val embed: (suspend (String) -> StoryTurnEmbedding?)? = null,
     private val extract: (suspend (List<Pair<String, String>>) -> StoryPostTurnExtraction)? = null,
-    gateway: StoryLlmGateway? = null,
+    private val gateway: StoryLlmGateway? = null,
     private val summaryModelId: () -> String? = { null },
     private val lore: StoryLoreEmbeddingService? = null,
 ) {
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
     private val extractor = gateway?.let(::StoryBackgroundExtractor)
+    private val usage = StoryContextUsageEstimator(db, access)
     private val jobs = mutableMapOf<String, MutableSet<Job>>()
     private val deletingSessions = hashSetOf<String>()
     private val background = lore?.background ?: StoryBackgroundStatusStore()
@@ -170,7 +171,7 @@ class StoryPostTurnProcessor(
             }
         }
 
-        if (config.ragEnabled) runStage(Stage.MEMORY, "剧情记忆向量化失败") {
+        if (config.ragEnabled && config.ragTopK > 0) runStage(Stage.MEMORY, "剧情记忆向量化失败") {
             var failure: Exception? = null
             val vector = try {
                 embed?.invoke(message.content)?.also {
@@ -184,7 +185,7 @@ class StoryPostTurnProcessor(
             }
             val saved = db.withTransaction {
                 val current = validScope() ?: return@withTransaction false
-                val currentRag = current.room.playerSnapshot().roomConfig.ragEnabled
+                val currentRag = current.room.playerSnapshot().roomConfig.let { it.ragEnabled && it.ragTopK > 0 }
                 val currentVector = vector.takeIf { currentRag }
                 retrieval.storeMemory(current, message.id, listOf(message.id), message.content,
                     embedding = currentVector?.values, embeddingModelKey = currentVector?.modelKey)
@@ -216,31 +217,22 @@ class StoryPostTurnProcessor(
             }
         } else publish(Stage.GRAPH, StoryBackgroundStageStatus())
 
-        if (extractor == null) return
-        val (visible, previous) = db.withTransaction {
+        val summaryGateway = gateway ?: return
+        val (summaryScope, compaction) = db.withTransaction {
             val current = validScope() ?: return@withTransaction null
-            current.stageMessages() to retrieval.findSummary(current)
+            val candidate = StoryCompaction.prepare(current, retrieval) ?: return@withTransaction null
+            val roomModel = store.rooms.getSession(id)?.modelId
+            if (!usage.estimate(current, roomModel, summaryGateway).shouldCompact) return@withTransaction null
+            current to candidate
         } ?: return
-        val covered = previous?.coveredMessageIds.orEmpty().size
-        if (visible.size - covered < 14) return
-        val prefix = visible.dropLast(6)
         runStage(Stage.SUMMARY, "前情摘要生成失败") {
-            val input = buildJsonObject {
-                put("previousSummary", previous?.text)
-                putJsonArray("messages") {
-                    prefix.drop(covered).forEach { message ->
-                        add(buildJsonObject {
-                            put("author", scope.authorDisplayName(message))
-                            put("content", message.content.take(4_000))
-                        })
-                    }
-                }
-            }
-            val summary = extractor.summary(id, model, input.toString())
+            val summary = compaction.generate(summaryScope, summaryGateway, model)
             db.withTransaction {
                 val latest = validScope() ?: return@withTransaction IDLE
-                if (latest.stageMessages() != visible) return@withTransaction IDLE
-                retrieval.storeSummary(latest, prefix.map { it.id }, summary, anchorAtHead = true)
+                if (latest.policyRevision != summaryScope.policyRevision || latest.stageMessages() != compaction.visible ||
+                    retrieval.findSummary(latest) != compaction.previous
+                ) return@withTransaction IDLE
+                retrieval.storeSummary(latest, compaction.coveredMessageIds, summary, anchorAtHead = true)
                 SUCCESS
             }
         }

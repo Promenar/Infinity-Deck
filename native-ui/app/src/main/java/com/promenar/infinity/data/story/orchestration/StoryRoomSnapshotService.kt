@@ -10,6 +10,8 @@ import com.promenar.infinity.data.story.access.*
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
 import com.promenar.infinity.data.story.context.StoryContextBudgetSummary
+import com.promenar.infinity.data.story.context.StoryContextUsageEstimator
+import com.promenar.infinity.data.story.context.StoryContextUsageSummary
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingService
 import com.promenar.infinity.data.story.lore.StoryLoreIndexStatus
@@ -121,6 +123,10 @@ data class StoryRoomSnapshot(
     val externalMountDiagnostics: List<StoryExternalMountDiagnostic> = emptyList(),
     val totalTimelineCount: Int = timeline.size,
     val hasOlderTimeline: Boolean = false,
+    val contextUsage: StoryContextUsageSummary = StoryContextUsageSummary(
+        0, contextBudget.modelContextLength, roomConfig.autoCompactionThreshold,
+        roomConfig.keepRecentMessages, roomConfig.ragTopK, false, emptyList(),
+    ),
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -142,6 +148,7 @@ class StoryRoomSnapshotService(
     private val artifacts = db.storyArtifactDao()
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
     private val retrieval = StoryRetrievalService(db)
+    private val contextUsage = StoryContextUsageEstimator(db, access)
     private val fingerprint = StoryRoomSnapshotFingerprint(db)
     private val indexStatus = loreIndex?.status ?: flowOf(emptyMap())
     private val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
@@ -204,6 +211,7 @@ class StoryRoomSnapshotService(
             "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
             "story_turn_commits", "story_dice_rolls", "story_state_board_versions", "story_artifacts", "story_artifact_sources",
             "workspace_files", "kg_collections", "kg_collection_members", "kg_folder_settings",
+            "vectors", "kg_evidence", "kg_edge_mentions", "kg_nodes", "kg_edges",
         )
         combine(
             signals,
@@ -211,7 +219,7 @@ class StoryRoomSnapshotService(
             modelChanges.onEach { loreIndex?.ensureIndexed(sessionId) },
             indexStatus.map { it[sessionId].orEmpty() }.distinctUntilChanged(),
             timelineLimit.map { it.coerceAtLeast(0) }.distinctUntilChanged(),
-        ) { _, defaults, _, indexes, limit -> SnapshotInputs(defaults, indexes, limit) }
+        ) { _, defaults, modelRevision, indexes, limit -> SnapshotInputs(defaults, indexes, limit, modelRevision) }
             .collect { inputs ->
                 previous = db.withTransaction {
                     val room = rooms.getRoom(sessionId) ?: return@withTransaction null
@@ -223,7 +231,8 @@ class StoryRoomSnapshotService(
                     val rawExternal = room.playerSnapshot().roomConfig.externalKnowledge
                     val mounts = rawExternal.takeIf { it.enabled && (viewer == StoryReader.Director || !room.spoilerLocked) }
                     val key = SnapshotKey(
-                        room, session, cast, viewer, inputs, contextLength, fingerprint.roomRows(sessionId, mounts),
+                        room, session, cast, viewer, inputs, contextLength,
+                        fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled }),
                     )
                     val cached = previous
                     if (cached != null && cached.key == key &&
@@ -231,7 +240,10 @@ class StoryRoomSnapshotService(
                     ) return@withTransaction cached
 
                     val scope = access.openScope(sessionId, viewer, StoryReader.Player)
-                    val (snapshot, anchors) = projectSnapshot(scope, session, inputs, contextLength, mounts)
+                    val cachedUsage = cached?.snapshot?.contextUsage?.takeIf {
+                        cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == key
+                    }
+                    val (snapshot, anchors) = projectSnapshot(scope, session, inputs, contextLength, mounts, cachedUsage)
                     CachedSnapshot(key, fingerprint.windowRows(sessionId, anchors), anchors, snapshot)
                 }
                 emit(StoryRoomSnapshotWindow(inputs.limit, previous?.snapshot))
@@ -244,13 +256,15 @@ class StoryRoomSnapshotService(
         inputs: SnapshotInputs,
         contextLength: Int?,
         mounts: StoryExternalKnowledgeConfig?,
+        cachedUsage: StoryContextUsageSummary?,
     ): Pair<StoryRoomSnapshot, StoryRoomWindowAnchors> {
         val sessionId = scope.sessionId
         val viewer = scope.viewer
         val all = rooms.getMessages(sessionId)
         val initialAnchors = artifacts.getStateVersions(sessionId)
             .filter { it.source == "INITIAL" }.mapTo(hashSetOf()) { it.anchorMessageId }
-        val visibleIds = all.filter { scope.knows(it, viewer) && scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+        val visibleIds = all.filter { it.content.isNotBlank() && scope.knows(it, viewer) &&
+            scope.access.isVisibleToReader(it.visibleToJson, viewer) }
             .mapTo(hashSetOf()) { it.id }
         val rowsById = all.associateBy { it.id }
         val visibleParents = mutableMapOf<String, String?>()
@@ -271,9 +285,25 @@ class StoryRoomSnapshotService(
         val siblings = all.filter { it.id in visibleIds }.groupBy(::visibleParent)
         val candidates = scope.activeChain.filter { scope.isTimelineCandidate(it, it.id in visibleIds) }
         val window = candidates.takeLast(inputs.limit)
-        val anchors = StoryRoomWindowAnchors(window.map { it.id }, window.mapNotNull { it.id.takeIf(visibleIds::contains) })
+        val effectTargets = mutableMapOf<String, String>()
+        val windowSet = window.mapTo(hashSetOf()) { it.id }
+        val pendingEffects = mutableListOf<String>()
+        var lastPublic: String? = null
+        for (message in scope.activeChain) {
+            if (message.visibleToJson != null) continue
+            if (message.content.isBlank() && message.storyAuthorKind == "GM") pendingEffects += message.id
+            if (message.id in visibleIds) {
+                if (message.id in windowSet) pendingEffects.forEach { effectTargets[it] = message.id }
+                pendingEffects.clear()
+                lastPublic = message.id
+            }
+        }
+        lastPublic?.takeIf { it in windowSet }?.let { target -> pendingEffects.forEach { effectTargets[it] = target } }
+        val anchors = StoryRoomWindowAnchors(window.map { it.id } + effectTargets.keys, window.mapNotNull { it.id.takeIf(visibleIds::contains) })
         val rolls = anchors.timeline.chunked(STORY_WINDOW_QUERY_BATCH_SIZE)
-            .flatMap { artifacts.getWindowDiceRolls(sessionId, it) }.groupBy { it.anchorMessageId }
+            .flatMap { artifacts.getWindowDiceRolls(sessionId, it) }
+            .filterNot { viewer == StoryReader.Player && it.visibleToJson != null && it.anchorMessageId in effectTargets }
+            .groupBy { effectTargets[it.anchorMessageId] ?: it.anchorMessageId }
         val commits = anchors.visible.chunked(STORY_WINDOW_QUERY_BATCH_SIZE)
             .flatMap { artifacts.getWindowTurnCommits(sessionId, it) }.associateBy { it.messageId }
         val traceByMessage = anchors.visible.chunked(STORY_WINDOW_QUERY_BATCH_SIZE)
@@ -287,12 +317,9 @@ class StoryRoomSnapshotService(
         val presenceArtifacts = artifacts.getArtifacts(sessionId, "PRESENCE_EVENT")
         val presenceHistory = StoryPresenceHistory(scope.activeChain, presenceArtifacts)
         val presenceEvents = presenceArtifacts.filter {
-            it.anchorMessageId in windowIds && scope.access.isVisibleToReader(it.visibleToJson, viewer)
-        }.groupBy({ it.anchorMessageId }, { row ->
-            row.decodePresenceEvent()?.let { event ->
-                if (rowsById[row.anchorMessageId]?.storyAuthorKind == "GM") event.copy(operatorName = STORY_HOST_DISPLAY_NAME)
-                else event
-            }
+            it.anchorMessageId in windowIds && it.isPublicHostPresence(rowsById[it.anchorMessageId])
+        }.groupBy({ effectTargets[it.anchorMessageId] ?: it.anchorMessageId }, { row ->
+            row.decodePresenceEvent()?.copy(operatorName = STORY_HOST_DISPLAY_NAME)
         })
         val expressionHistory = StoryExpressionHistory(scope.activeChain,
             artifacts.getArtifacts(sessionId, EXPRESSION_EVENT_KIND), scope.access, viewer)
@@ -317,16 +344,24 @@ class StoryRoomSnapshotService(
         }
         val scenario = if (director) player.scenario else player.scenario.publicView()
         val presentedRoom = if (director) scope.room else scope.room.copy(
-            activeHeadMessageId = scope.room.activeHeadMessageId?.takeIf(visibleIds::contains),
+            activeHeadMessageId = scope.activeChain.lastOrNull()?.let {
+                when {
+                    it.id in visibleIds -> it.id
+                    it.storyAuthorKind == "GM" && it.visibleToJson == null && it.content.isBlank() -> visibleParent(it)
+                    else -> null
+                }
+            },
             playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
         )
         // 当前可见的玩家子分支仍存在时视为已使用，删除该子分支后自然恢复。
-        val choices = if (config.quickChoicesEnabled &&
-            siblings[scope.activeHeadMessageId].orEmpty().none { it.storyAuthorKind == "PLAYER" }
+        val head = scope.activeChain.lastOrNull()
+        val visibleHead = head?.let { if (it.id in visibleIds) it.id else visibleParent(it) }
+        val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null &&
+            siblings[visibleHead].orEmpty().none { it.storyAuthorKind == "PLAYER" }
         ) {
             artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
-                it.anchorMessageId == scope.activeHeadMessageId && it.anchorMessageId in visibleIds && it.visibleToJson == null &&
-                    scope.activeChain.lastOrNull()?.let { head -> head.storyAuthorKind == "GM" && head.visibleToJson == null } == true
+                it.anchorMessageId == head.id && it.visibleToJson == null &&
+                    head.storyAuthorKind in setOf("GM", "NARRATOR") && scope.knows(head, viewer)
             }?.let { row -> runCatching { Json.decodeFromString<List<String>>(row.payloadJson) }.getOrNull() }.orEmpty()
         } else emptyList()
         val activeSummary = runCatching { retrieval.findSummary(scope) }.getOrNull()
@@ -343,7 +378,7 @@ class StoryRoomSnapshotService(
             roomConfig = config,
             scenario = scenario,
             contextBudget = StoryContextBudgetResolver.resolve(contextLength,
-                config.contextBudgetPreset, config.ragEnabled, rawExternal.enabled),
+                config.contextBudgetPreset, config.ragEnabled && config.ragTopK > 0, rawExternal.enabled && config.ragTopK > 0),
             quickChoices = choices,
             activeSummary = activeSummary,
             externalMountDiagnostics = mounts?.let {
@@ -351,6 +386,9 @@ class StoryRoomSnapshotService(
             }.orEmpty(),
             totalTimelineCount = candidates.size,
             hasOlderTimeline = candidates.size > window.size,
+            contextUsage = cachedUsage ?: contextUsage.estimate(
+                access.withSpeaker(scope, StoryReader.Player, null), session.modelId, gateway,
+            ),
         )
         return snapshot to anchors
     }
@@ -359,6 +397,7 @@ class StoryRoomSnapshotService(
         val defaults: StoryDefaultModels,
         val indexes: Map<String, StoryLoreIndexStatus>,
         val limit: Int,
+        val modelRevision: Long,
     )
 
     private data class SnapshotKey(
@@ -399,6 +438,7 @@ class StoryRoomSnapshotService(
                 } else {
                     projected.copy(
                         activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
+                        stage = null,
                     )
                 }
             }
@@ -461,8 +501,11 @@ class StoryRoomSnapshotService(
         val orderedBranches = siblings.asSequence().filter { it.id in visibleIds && it.content.isNotBlank() }
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
             .map { it.id }.toList()
-        val canReroll = actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId)
         val canModify = message.parentMessageId != null && !initialAnchor
+        val canReroll = if (message.storyAuthorKind == "NARRATOR") {
+            canModify && message.role == "assistant" && message.visibleToJson == null
+        } else actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId) &&
+            (actor.kind != "GM" || message.visibleToJson != null || canModify)
         return StoryTimelineItem.Visible(
             message.id, visibleParentId, requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
@@ -481,7 +524,7 @@ class StoryRoomSnapshotService(
             canEdit = canModify && message.storyAuthorKind in editableStoryAuthors,
             canRegenerate = message.storyAuthorKind == "PLAYER" || canReroll,
             canSettleWorldEffects = message.visibleToJson != null &&
-                message.storyAuthorKind in setOf("PLAYER", "CHARACTER") && scope.gmSeat != null &&
+                message.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") && scope.gmSeat != null &&
                 scope.access.isVisibleToReader(message.visibleToJson, StoryReader.Player),
         )
     }

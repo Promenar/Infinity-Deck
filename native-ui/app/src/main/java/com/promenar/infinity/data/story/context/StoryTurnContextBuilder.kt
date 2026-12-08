@@ -1,6 +1,10 @@
 package com.promenar.infinity.data.story.context
 
 import androidx.room.withTransaction
+import com.promenar.infinity.data.generation.ApproximateTokenEstimator
+import com.promenar.infinity.data.generation.ContextPromptSection
+import com.promenar.infinity.data.remote.protocol.ProtocolTool
+import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.*
 import com.promenar.infinity.data.story.catalog.storyDisplayName
@@ -23,12 +27,17 @@ data class StoryContextOptions(
     val query: String? = null,
     val queryEmbedding: FloatArray? = null,
     val embeddingModelKey: String? = null,
-    val memoryTopK: Int = 5,
+    val memoryTopK: Int? = null,
     val loreBudget: LorebookBudget? = null,
     val stateToolsAvailable: Boolean = false,
-    val estimateTokens: (String) -> Int = { (it.length + 2) / 3 },
+    val estimateTokens: (String) -> Int = ApproximateTokenEstimator::estimate,
     val includeGraph: Boolean = true,
     val externalResult: StoryExternalContext? = null,
+    val instruction: String = "",
+    val tools: List<ProtocolTool> = emptyList(),
+    val boardOverride: StoryStateBoardEnvelope? = null,
+    val localExternalSearch: Boolean = false,
+    val publicPlanningHistory: Boolean = false,
 )
 
 class StoryExternalContext internal constructor(
@@ -57,6 +66,8 @@ data class StoryTurnContext(
     val publicGraph: StoryGraphProjection = graph,
     val publicMemory: List<StoryMemoryHit> = memory.filter { it.playerVisible },
     val external: StoryExternalResult? = null,
+    internal val externalEvidence: StoryExternalResult? = null,
+    internal val usageParts: List<ContextPromptSection> = emptyList(),
 )
 
 class StoryTurnContextBuilder(
@@ -70,54 +81,53 @@ class StoryTurnContextBuilder(
     private val state = StoryStateProjection(db)
     private val projector = StoryMessageProjector(db)
 
+    internal suspend fun summaryCoverage(scope: StoryScope): Int = retrieval.findSummary(scope)?.coveredMessageIds.orEmpty().size
+
     suspend fun build(scope: StoryScope, options: StoryContextOptions = StoryContextOptions()): StoryTurnContext =
         db.withTransaction {
             access.requireCurrent(scope, verifyHistory = true)
-            val history = projector.attributed(scope)
-            val historyText = scope.stageMessages().map { it.content }
-            val query = options.query ?: historyText.lastOrNull().orEmpty()
-            val player = scope.room.playerSnapshot()
-            val config = player.roomConfig
-            val external = options.externalResult?.resolve(scope, config.externalKnowledge, query)
-                ?.takeIf { config.externalKnowledge.enabled }?.let {
-                    if (!externalKnowledgeService.sourcesAreCurrent(config.externalKnowledge, it)) {
-                        return@let StoryExternalResult(StoryExternalStatus.STALE_CONTEXT)
-                    }
-                    if (scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
-                        scope.room.allowBackstageActions &&
-                        config.externalKnowledge.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA
-                    ) it else if (it.hasBackstage) StoryExternalResult(StoryExternalStatus.STALE_CONTEXT) else it
-                }
-            val effective = options.copy(
-                queryEmbedding = options.queryEmbedding.takeIf { config.ragEnabled },
-                embeddingModelKey = options.embeddingModelKey.takeIf { config.ragEnabled },
-                loreBudget = options.loreBudget ?: StoryContextBudgetResolver.resolve(null, config.contextBudgetPreset,
-                    config.ragEnabled).toLorebookBudget(),
-            )
-            val memory = retrieval.searchMemory(scope, query, effective.memoryTopK, effective.queryEmbedding,
-                effective.embeddingModelKey)
-            val stateMemory = retrieval.latestState(scope)
-            val summary = retrieval.findSummary(scope)
-            val graphEnabled = config.graphEnabled && effective.includeGraph
-            val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
-            val relations = if (graphEnabled) graph.query(scope, query) else emptyGraph
-            val stateText = state.format(scope, effective.stateToolsAvailable)
-            val lore = matchLore(scope, historyText, effective)
             val publicScope = if (scope.outputAudience == null) scope else StoryScope(
                 scope.room, scope.activeChain, scope.participants.values.toList(),
                 StoryReader.Player, scope.speaker, null, scope.access, presenceByMessage = scope.presenceByMessage,
             )
-            val publicHistory = publicScope.stageMessages().map { it.content }
-            val publicQuery = publicHistory.lastOrNull().orEmpty()
-            val publicLore = if (publicScope === scope) lore else matchLore(publicScope,
-                publicHistory, effective.copy(queryEmbedding = null))
-            val publicMemory = if (publicScope === scope) memory.filter { it.playerVisible }
-                else retrieval.searchMemory(publicScope, publicQuery, effective.memoryTopK)
-            val publicGraph = when {
-                publicScope === scope -> relations
-                graphEnabled -> graph.query(publicScope, publicQuery)
-                else -> emptyGraph
+            val historyScope = if (options.publicPlanningHistory) publicScope else scope
+            val history = projector.attributed(historyScope)
+            val historyText = historyScope.stageMessages().map { it.content }
+            val query = options.query ?: historyText.lastOrNull().orEmpty()
+            val player = scope.room.playerSnapshot()
+            val config = player.roomConfig
+            val topK = minOf(options.memoryTopK ?: config.ragTopK, config.ragTopK).coerceAtLeast(0)
+            val externalCandidates = if (topK == 0 || !config.externalKnowledge.enabled) null else {
+                val result = options.externalResult?.resolve(scope, config.externalKnowledge, query)
+                    ?: if (options.localExternalSearch) externalKnowledgeService.retrieve(
+                        scope.sessionId, config.externalKnowledge, query, null, null,
+                        scope.speaker, scope.outputAudience, false, options.loreBudget?.availableTokens ?: 96_000,
+                        options.estimateTokens, rankForSharedBudget = true,
+                    ) else null
+                result?.let {
+                    val allowsBackstage = scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
+                        scope.room.allowBackstageActions &&
+                        config.externalKnowledge.spoilerPolicy == StoryCanonSpoilerPolicy.GM_BACKSTAGE_INERTIA
+                    if ((!allowsBackstage && it.hasBackstage) ||
+                        !externalKnowledgeService.sourcesAreCurrent(config.externalKnowledge, it)
+                    ) StoryExternalResult(StoryExternalStatus.STALE_CONTEXT) else it
+                }
             }
+            val effective = options.copy(
+                queryEmbedding = options.queryEmbedding.takeIf { config.ragEnabled && topK > 0 },
+                embeddingModelKey = options.embeddingModelKey.takeIf { config.ragEnabled && topK > 0 },
+                loreBudget = options.loreBudget ?: StoryContextBudgetResolver.resolve(null, config.contextBudgetPreset,
+                    config.ragEnabled && topK > 0).toLorebookBudget(),
+            )
+            val stateMemory = retrieval.latestState(historyScope)
+            val summary = retrieval.findSummary(historyScope)
+            val covered = summary?.coveredMessageIds.orEmpty().toHashSet()
+            val dialogue = history.filterNot { it.first in covered }.map { it.second }
+            val graphEnabled = config.graphEnabled && effective.includeGraph
+            val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
+            val relations = if (graphEnabled) graph.query(historyScope, query) else emptyGraph
+            val offeredStateTools = options.tools.mapTo(hashSetOf()) { it.function.name }.takeIf { options.tools.isNotEmpty() }
+            val stateText = state.format(historyScope, effective.stateToolsAvailable, options.boardOverride, offeredStateTools)
             val seat = when (val speaker = scope.speaker) {
                 StoryReader.Gm -> scope.gmSeat
                 is StoryReader.Character -> scope.participants[speaker.participantId]
@@ -127,68 +137,115 @@ class StoryTurnContextBuilder(
             val actorName = seat?.storyDisplayName ?: player.name
 
             fun expand(value: String) = StoryMacroExpander.expand(value, actorName, player.name)
-            fun loreText(position: LoreInsertionPosition) =
-                lore.byPosition[position].orEmpty().joinToString("\n") { expand(it.entry.content) }
-
-            val system = buildList {
-                add(loreText(LoreInsertionPosition.BEFORE_CHAR))
+            val scenario = player.scenario
+            val castText = formatCast(scope)
+            val base = listOf(options.instruction, castText)
+            val character = buildList {
                 if (scope.speaker == StoryReader.Gm) {
-                    add("你是戏外客观主持人，负责推进世界环境与因果、维护规则和状态板，以及调度角色出场。" +
-                        "剧中的「系统」或「GM」由对应的 CHARACTER 席位扮演。保持戏外视角，禁止用剧中角色或 NPC 的口吻发言。")
+                    add("你是戏外客观主持人，负责幕后调度、规则和状态结算。剧中的系统或 GM 由角色席位扮演。")
                 }
                 if (actor != null && seat != null) {
                     add(expand(seat.promptOverride ?: actor.systemPrompt))
                     addAll(listOf(actor.description, actor.personality, actor.scenario, actor.messageExamples).map(::expand))
-                    val ownerAcl = scope.access.encode(listOf(scope.speaker.key))
-                    if (scope.outputAudience != null && scope.allows(ownerAcl)) {
+                    if (scope.outputAudience != null && scope.allows(scope.access.encode(listOf(scope.speaker.key)))) {
                         add(expand(seat.secretNotes))
                     }
                 }
                 add(expand(player.description))
-                val scenario = player.scenario
                 if (listOf(scenario.premise, scenario.currentAct, scenario.publicObjective).any(String::isNotBlank)) {
                     add(listOf("## 剧本公开设定", scenario.premise, scenario.currentAct, scenario.publicObjective)
                         .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
                 }
-                // 仅幕后通道把私有原文交给主持模型，避免公开生成直接回显这些字段。
                 if (scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
                     listOf(scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective).any(String::isNotBlank)
                 ) {
                     add(listOf("## 主持人幕后设定",
-                        "世界时间轴和原著事件仅在玩家未干预时按惯性推进。玩家改变关键事件后，一律以当前分支已发生剧情为准，禁止强行拉回原定路线。幕后设定只能用于主持判断，公开回复只呈现玩家已获知的信息。",
+                        "时间轴仅在玩家未干预时按惯性推进。以当前分支已发生剧情为准，禁止强行拉回原定路线。幕后设定仅用于内部判断。",
                         scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective)
                         .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
                 }
                 if (scope.speaker == StoryReader.Player && scope.allows(scope.access.encode(listOf("PLAYER")))) {
                     add(expand(player.secretNotes))
                 }
-                add(loreText(LoreInsertionPosition.AFTER_CHAR))
-                add(formatCast(scope))
-                add(stateText)
-                if (memory.isNotEmpty()) add("## 剧场记忆\n" + memory.joinToString("\n") { it.text })
-                if (stateMemory.isNotEmpty()) add("## 状态记忆\n" + stateMemory.joinToString("\n") {
-                    "${it.subjectId} · ${it.attribute} = ${it.value}"
-                })
-                if (relations.edges.isNotEmpty()) add("## 剧情关系\n" + relations.paths.joinToString("\n") { path ->
+            }.filter(String::isNotBlank)
+            val actorAfter = expand(actor?.postHistoryInstructions.orEmpty())
+            val stateParts = listOf(stateText, if (stateMemory.isEmpty()) "" else
+                "## 状态记忆\n" + stateMemory.joinToString("\n") { "${it.subjectId} · ${it.attribute} = ${it.value}" })
+            val graphText = if (relations.edges.isEmpty()) "" else "## 剧情关系\n" +
+                relations.paths.joinToString("\n") { path ->
                     path.joinToString(" / ") { "${it.source} → ${it.relation} → ${it.target}" }
-                })
-                if (summary != null) add("## 前情摘要\n${summary.text}")
-                add(loreText(LoreInsertionPosition.BEFORE_HISTORY))
-                if (external != null) {
-                    add(referenceBlock(external.snippets, external.graphPaths, backstage = false))
-                    add(referenceBlock(external.backstageSnippets, external.backstageGraphPaths, backstage = true))
                 }
-            }.filter(String::isNotBlank).joinToString("\n\n")
-            val afterHistory = listOf(loreText(LoreInsertionPosition.AFTER_HISTORY), expand(actor?.postHistoryInstructions.orEmpty()))
+            val summaryText = summary?.let { "## 前情摘要\n${it.text}" }.orEmpty()
+            val fixedParts = usageParts(base, character + actorAfter, stateParts, summaryText, graphText, dialogue)
+            val fixedTokens = fixedParts.filter { it.content.isNotBlank() }.sumOf {
+                effective.estimateTokens(it.content + "\n\n").toLong()
+            } + (dialogue.size + 3) * 4L + estimateStoryTools(options.tools).toLong()
+            val budget = requireNotNull(effective.loreBudget)
+            val remaining = (budget.availableTokens - fixedTokens).coerceAtLeast(0).toInt()
+
+            val mandatory = matchLore(scope, historyText, effective.copy(loreBudget = budget.copy(availableTokens = remaining)), ::expand)
+            val memories = retrieval.searchMemory(historyScope, query, topK, effective.queryEmbedding, effective.embeddingModelKey)
+            val selected = selectStoryRecall(topK, remaining - mandatory.usedTokens, mandatory.semanticCandidates,
+                memories, externalCandidates, effective.estimateTokens)
+            val loreHits = mandatory.hits + selected.lore
+            val lore = mandatory.copy(
+                hits = loreHits,
+                byPosition = loreHits.groupBy { it.entry.insertionPosition },
+                usedTokens = loreHits.sumOf { it.tokens },
+                semanticHitCount = selected.lore.size,
+                semanticCandidates = emptyList(),
+            )
+            val memory = selected.memory
+            val external = selected.external
+            val publicHistory = if (publicScope === scope) historyText else publicScope.stageMessages().map { it.content }
+            val publicQuery = publicHistory.lastOrNull().orEmpty()
+            val publicLore = if (publicScope === scope) lore else matchLore(publicScope,
+                publicHistory, effective.copy(queryEmbedding = null), ::expand)
+            val publicMemory = if (publicScope === scope) memory.filter { it.playerVisible }
+                else retrieval.searchMemory(publicScope, publicQuery, topK)
+            val publicGraph = when {
+                publicScope === scope -> relations
+                graphEnabled -> graph.query(publicScope, publicQuery)
+                else -> emptyGraph
+            }
+
+            fun loreText(position: LoreInsertionPosition) =
+                lore.byPosition[position].orEmpty().joinToString("\n") { expand(it.entry.content) }
+
+            val memoryText = if (memory.isEmpty()) "" else "## 剧场记忆\n" + memory.joinToString("\n") { it.text }
+            val externalText = listOfNotNull(
+                external?.let { referenceBlock(it.snippets, it.graphPaths, backstage = false) },
+                external?.let { referenceBlock(it.backstageSnippets, it.backstageGraphPaths, backstage = true) },
+            )
+            val system = (listOf(loreText(LoreInsertionPosition.BEFORE_CHAR)) + character +
+                listOf(loreText(LoreInsertionPosition.AFTER_CHAR), castText) + stateParts +
+                listOf(memoryText, graphText, summaryText, loreText(LoreInsertionPosition.BEFORE_HISTORY)) + externalText)
+                .filter(String::isNotBlank).joinToString("\n\n")
+            val afterHistory = listOf(loreText(LoreInsertionPosition.AFTER_HISTORY), actorAfter)
                 .filter(String::isNotBlank).joinToString("\n\n")
             val messages = buildList {
+                if (options.instruction.isNotBlank()) add(StoryPromptMessage("system", options.instruction))
                 if (system.isNotBlank()) add(StoryPromptMessage("system", system))
-                val covered = summary?.coveredMessageIds.orEmpty().toSet()
-                history.filterNot { it.first in covered }.forEach { add(it.second) }
+                addAll(dialogue)
                 if (afterHistory.isNotBlank()) add(StoryPromptMessage("system", afterHistory))
             }
-            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary, publicLore, publicGraph, publicMemory, external)
+            val parts = fixedParts +
+                lore.hits.map { ContextPromptSection(if (it.reason == LoreHitReason.SEMANTIC) "rag_lore" else "lorebook", expand(it.entry.content)) } +
+                ContextPromptSection("rag_history", memoryText) +
+                externalText.map { ContextPromptSection("external_knowledge", it) }
+            StoryTurnContext(messages, memory, stateMemory, stateText, lore, relations, summary, publicLore, publicGraph, publicMemory,
+                external, externalCandidates, parts)
         }
+
+    private fun usageParts(
+        base: List<String>, character: List<String>, state: List<String>, summary: String,
+        graph: String, dialogue: List<StoryPromptMessage>,
+    ) = base.map { ContextPromptSection("stage_instructions", it) } +
+        character.map { ContextPromptSection("character_scenario", it) } +
+        state.map { ContextPromptSection("state_board", it) } +
+        ContextPromptSection("history_summary", summary) +
+        ContextPromptSection("story_graph", graph) +
+        dialogue.map { ContextPromptSection("uncompressed_dialogue", it.content) }
 
     private fun formatCast(scope: StoryScope): String {
         val seats = scope.participants.values.sortedWith(compareBy({ it.sortIndex }, { it.displayName }))
@@ -216,7 +273,9 @@ class StoryTurnContextBuilder(
         }
     }
 
-    private suspend fun matchLore(scope: StoryScope, history: List<String>, options: StoryContextOptions): LorebookMatch {
+    private suspend fun matchLore(
+        scope: StoryScope, history: List<String>, options: StoryContextOptions, expand: (String) -> String,
+    ): LorebookMatch {
         val visible = mutableListOf<LorebookEntry>()
         val semantic = mutableMapOf<Pair<Int, String>, Double>()
         for ((index, binding) in rooms.getLorebookBindings(scope.sessionId).withIndex()) {
@@ -239,6 +298,7 @@ class StoryTurnContextBuilder(
                 semantic[index to row.entryId] = score
             }
         }
-        return LorebookMatcher.match(visible, history, { semantic[it.bindOrder to it.id] }, requireNotNull(options.loreBudget), options.estimateTokens)
+        return LorebookMatcher.matchForSharedRecall(visible, history, { semantic[it.bindOrder to it.id] }, requireNotNull(options.loreBudget),
+            { options.estimateTokens(expand(it) + "\n\n") })
     }
 }

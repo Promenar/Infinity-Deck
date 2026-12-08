@@ -12,6 +12,8 @@ import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
+import com.promenar.infinity.data.story.orchestration.recordMessageOperation
+import com.promenar.infinity.data.story.orchestration.operationFailure
 import com.promenar.infinity.data.story.state.StoryActorStateCard
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.NonCancellable
@@ -39,7 +41,7 @@ class StoryRoomManager(
         if (draft.lorebookIds.distinct().size != draft.lorebookIds.size) {
             throw StoryRoomValidationException("/lorebook_ids", "房间世界书不能重复绑定")
         }
-        val requestedConfig = draft.roomConfig ?: StoryRoomConfig()
+        val requestedConfig = (draft.roomConfig ?: StoryRoomConfig()).normalized()
         val roomConfig = requestedConfig.copy(externalKnowledge = externalKnowledgeService.validate(requestedConfig.externalKnowledge))
         val id = storyId()
         val now = clock()
@@ -415,6 +417,26 @@ class StoryRoomManager(
         )
     }
 
+    suspend fun renameRoom(sessionId: String, title: String) {
+        val nested = db.inTransaction()
+        try {
+            val revision = db.withTransaction {
+                val room = requireRoom(sessionId)
+                val trimmed = title.trim()
+                if (trimmed.codePointCount(0, trimmed.length) !in 1..120) {
+                    throw StoryRoomValidationException("/title", "房间名称须为 1～120 字", JsonPrimitive("剧场房间"))
+                }
+                checkNotNull(rooms.getSession(sessionId)) { "剧场房间不存在" }
+                db.sessionDao().updateTitle(sessionId, trimmed, clock())
+                room.headRevision
+            }
+            if (!nested) recordMessageOperation(sessionId, "RENAME_ROOM", "COMPLETED", revision)
+        } catch (failure: Exception) {
+            if (!nested) recordMessageOperation(sessionId, "RENAME_ROOM", operationFailure(failure), null)
+            throw failure
+        }
+    }
+
     suspend fun updateRoomModel(sessionId: String, modelId: String?): StoryRoomEntity = db.withTransaction {
         val room = requireRoom(sessionId)
         val now = clock()
@@ -481,31 +503,54 @@ class StoryRoomManager(
         presenceIsolationEnabled: Boolean? = null,
         externalKnowledge: StoryExternalKnowledgeConfig? = null,
         isDirectorView: Boolean = false,
+        ragTopK: Int? = null,
+        autoCompactionThreshold: Double? = null,
+        keepRecentMessages: Int? = null,
+        characterWordTarget: Int? = null,
+        narratorWordTarget: Int? = null,
+        narratorModelId: String? = null,
+        clearNarratorModel: Boolean = false,
     ): StoryRoomEntity {
-        val (room, ragChanged) = db.withTransaction {
-            val room = requireRoom(sessionId)
-            val snapshot = room.playerSnapshot()
-            val old = snapshot.roomConfig
-            val external = if (externalKnowledge == null || externalKnowledge == old.externalKnowledge) old.externalKnowledge else {
-                require(room.canChangeExternalKnowledge(isDirectorView)) {
-                    "防剧透锁定时玩家不能修改外部资料挂载"
+        val nested = db.inTransaction()
+        val (room, ragChanged, changed) = try {
+            db.withTransaction {
+                val room = requireRoom(sessionId)
+                val snapshot = room.playerSnapshot()
+                val old = snapshot.roomConfig
+                val external = if (externalKnowledge == null || externalKnowledge == old.externalKnowledge) old.externalKnowledge else {
+                    require(room.canChangeExternalKnowledge(isDirectorView)) {
+                        "防剧透锁定时玩家不能修改外部资料挂载"
+                    }
+                    externalKnowledgeService.validate(externalKnowledge, old.externalKnowledge)
                 }
-                externalKnowledgeService.validate(externalKnowledge, old.externalKnowledge)
+                val config = old.copy(
+                    contextBudgetPreset = budgetPreset ?: old.contextBudgetPreset,
+                    ragEnabled = ragEnabled ?: old.ragEnabled,
+                    graphEnabled = graphEnabled ?: old.graphEnabled,
+                    quickChoicesEnabled = quickChoicesEnabled ?: old.quickChoicesEnabled,
+                    presenceIsolationEnabled = presenceIsolationEnabled ?: old.presenceIsolationEnabled,
+                    externalKnowledge = external,
+                    ragTopK = ragTopK ?: old.ragTopK,
+                    autoCompactionThreshold = autoCompactionThreshold ?: old.autoCompactionThreshold,
+                    keepRecentMessages = keepRecentMessages ?: old.keepRecentMessages,
+                    characterWordTarget = characterWordTarget ?: old.characterWordTarget,
+                    narratorWordTarget = narratorWordTarget ?: old.narratorWordTarget,
+                    narratorModelId = if (clearNarratorModel) null else narratorModelId ?: old.narratorModelId,
+                ).normalized()
+                if (config == old) Triple(room, false, false) else {
+                    val updated = savePolicyChange(
+                        room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config))), clock(),
+                    )
+                    Triple(updated, (config.ragEnabled && config.ragTopK > 0) != (old.ragEnabled && old.ragTopK > 0), true)
+                }
             }
-            val config = old.copy(
-                contextBudgetPreset = budgetPreset ?: old.contextBudgetPreset,
-                ragEnabled = ragEnabled ?: old.ragEnabled,
-                graphEnabled = graphEnabled ?: old.graphEnabled,
-                quickChoicesEnabled = quickChoicesEnabled ?: old.quickChoicesEnabled,
-                presenceIsolationEnabled = presenceIsolationEnabled ?: old.presenceIsolationEnabled,
-                externalKnowledge = external,
-            )
-            if (config == old) room to false else
-                savePolicyChange(room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config))),
-                    clock()) to (config.ragEnabled != old.ragEnabled)
+        } catch (failure: Exception) {
+            if (!nested) recordMessageOperation(sessionId, "UPDATE_ROOM_CONFIG", operationFailure(failure), null)
+            throw failure
         }
+        if (!nested && changed) recordMessageOperation(sessionId, "UPDATE_ROOM_CONFIG", "COMPLETED", room.headRevision)
         if (ragChanged) {
-            if (room.playerSnapshot().roomConfig.ragEnabled) catalog.loreIndex?.ensureIndexed(sessionId, restart = true)
+            if (room.playerSnapshot().roomConfig.let { it.ragEnabled && it.ragTopK > 0 }) catalog.loreIndex?.ensureIndexed(sessionId, restart = true)
             else catalog.loreIndex?.cancelSession(sessionId)
         }
         return room

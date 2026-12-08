@@ -345,10 +345,12 @@ class StoryRoomSnapshotWindowTest {
 
     @Test fun `模型上下文实际长度变化即刷新预算`() = runBlocking<Unit> {
         val room = createRoom()
+        val actor = db.storyRoomDao().getParticipants(room.sessionId).single { it.kind == "CHARACTER" }
+        db.storyRoomDao().saveParticipant(actor.copy(modelId = "actor-model"))
         val changes = MutableStateFlow(0L)
         val length = AtomicInteger(32_000)
         val gateway = object : StoryLlmGateway {
-            override fun modelContextLength(modelId: String?) = length.get()
+            override fun modelContextLength(modelId: String?) = if (modelId == "actor-model") length.get() else 128_000
             override suspend fun stream(request: StoryLlmRequest) = flowOf(StoryLlmEvent.Completed)
             override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
         }
@@ -358,7 +360,11 @@ class StoryRoomSnapshotWindowTest {
             service.observeRoomSnapshot(room.sessionId, StoryReader.Player).collect { states.send(it) }
         }
         try {
-            suspend fun budget() = checkNotNull(withTimeout(10_000) { states.receive() }).contextBudget.modelContextLength
+            suspend fun budget(): Int {
+                val snapshot = checkNotNull(withTimeout(10_000) { states.receive() })
+                assertEquals(128_000, snapshot.contextBudget.modelContextLength)
+                return snapshot.contextUsage.maxTokens
+            }
             assertEquals(32_000, budget())
             length.set(64_000)
             changes.value++
