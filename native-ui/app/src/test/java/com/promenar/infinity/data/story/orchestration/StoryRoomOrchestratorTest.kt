@@ -62,6 +62,32 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals("房间模型", rooms.getMessages(id).last().modelId)
     }
 
+    @Test fun `公开 GM 首次入场提示只在接力工具挂载时引导同回合接力`() = runBlocking<Unit> {
+        for (mode in listOf(StoryScheduling.GM_LED, StoryScheduling.MANUAL)) {
+            val id = manager.createRoom(StoryRoomDraft("入场", listOf(
+                actor("主神", true), actor("甲").copy(present = false),
+            ), scheduling = mode, maxAutoReplies = 2, allowBackstageActions = false)).sessionId
+            val gm = rooms.getParticipants(id).single { it.kind == "GM" }
+            val model = FakeGateway()
+            val run = StoryRoomOrchestrator(db, model)
+                .sendPlayerMessage(id, "继续", explicitTargetParticipantId = gm.id)
+
+            assertEquals("COMPLETED", run.status)
+            val request = model.requests.single()
+            val guidance = request.messages.first { it.role == "system" }.content
+            val toolNames = request.tools.map { it.function.name }
+            assertTrue("$mode 应包含首次入场引导", "首次入场" in guidance)
+            assertTrue("set_actor_presence" in guidance)
+            assertTrue("set_actor_presence" in toolNames)
+            val hasRelay = mode == StoryScheduling.GM_LED
+            assertEquals(hasRelay, "propose_next_speakers" in toolNames)
+            assertEquals(hasRelay, "propose_next_speakers" in guidance)
+            if (hasRelay) {
+                assertTrue("PRESENT 后，可在同回合调用 propose_next_speakers" in guidance)
+            }
+        }
+    }
+
     @Test fun gmPresenceCommitsAtomicallyAndItsBannerFollowsTheBranch() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("控场", listOf(
             actor("主持", true), actor("甲"), actor("乙").copy(secretNotes = "乙的隐藏设定"),

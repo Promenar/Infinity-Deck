@@ -80,6 +80,24 @@ class StoryToolBridgeTest {
         assertEquals(listOf(StorySpeakerStep(a.id)), returned.plan)
     }
 
+    @Test fun `初始缺席的角色首次入场后可在同一回合接力`() {
+        val ctx = context(gm).copy(cast = listOf(a.copy(presence = "ABSENT"), b, gm),
+            gmRelay = true, remainingReplies = 2)
+        val pending = StoryToolBuffer(initial)
+        val plan = ProtocolToolCall("plan", "propose_next_speakers",
+            """{"steps":[{"participant_id":"${a.id}","audience":"PUBLIC"}]}""")
+
+        assertFalse(bridge.execute(ctx, StoryToolBuffer(initial), plan).ok)
+        assertTrue(bridge.execute(ctx, pending, ProtocolToolCall("entry", "set_actor_presence",
+            """{"participant_id":"${a.id}","presence":"PRESENT"}""")).ok)
+        assertTrue(bridge.execute(ctx, pending, plan).ok)
+        assertEquals(listOf(StorySpeakerStep(a.id)), pending.plan)
+
+        val description = bridge.tools(ctx).single { it.function.name == "set_actor_presence" }.function.description
+        assertTrue("首次入场" in description)
+        assertTrue("同回合" in description && "propose_next_speakers" in description)
+    }
+
     @Test fun secretDiceRequiresGmOnlyStageAndCannotBeAuthorizedByArguments() {
         val pending = StoryToolBuffer(initial)
         val args = """{"expression":"1d20","dc":5}"""

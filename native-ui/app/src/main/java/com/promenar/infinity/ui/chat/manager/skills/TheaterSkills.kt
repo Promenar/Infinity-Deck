@@ -36,7 +36,10 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。",
+        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
+            "开演后，kind=\"GM\" 的席位（名称不限）在公开叙事中原生可用 set_actor_presence 按剧情安排首次入场、暂离或回归（随剧情分支回滚），GM_LED 接力阶段可同回合用 propose_next_speakers 安排新入场角色发言。" +
+            "该席位还可使用 state_define、state_update、state_get、state_remove 和 roll_dice，开启快捷行动时可用 propose_player_choices，有可用情绪立绘时可用 set_expression。" +
+            "在 GM 设定中保留该席位直接处理剧情在场切换的能力，避免要求用户或外部工具代为切换。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence"),
         roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
             "present" to boolean,
