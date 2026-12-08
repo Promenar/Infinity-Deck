@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.102.3-beta] - 2026-12-08
+
+- **补齐提问卡与保密输入卡在保持焦点下重开软键盘的抬升恢复（[AskUserCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/AskUserCard.kt)、[SecretInputCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SecretInputCard.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[ChatApprovalScrollLogicTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/chat/ChatApprovalScrollLogicTest.kt)）**：
+  - 针对 Android 按返回键收起软键盘后输入框仍保留焦点、用户手动上滑翻阅后再次轻点同一输入框不触发 `onFocusChanged` 的边界，在卡片内联输入框增加 `PointerEventPass.Initial` 轻点监听并在 `ChatScreen` 监听聚焦态 IME 高度抬升（`shouldRevealInlineInputOnImeChange`），重开键盘时立即恢复自动跟随并将输入框与提交按钮推至悬浮输入浮岛上方，同时不干扰键盘稳态下用户主动上滑看上下文。
+
 ## [0.102.2-beta] - 2026-12-08
 
 - **修复提问卡内联自定义输入框不随软键盘上移与跨卡片残留上一轮自定义回答（[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[AskUserCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/AskUserCard.kt)、[SecretInputCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SecretInputCard.kt)、[AskUserCardStateIsolationTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/chat/AskUserCardStateIsolationTest.kt)）**：
