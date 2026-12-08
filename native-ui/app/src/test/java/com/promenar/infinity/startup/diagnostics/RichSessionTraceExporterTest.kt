@@ -1,0 +1,247 @@
+package com.promenar.infinity.startup.diagnostics
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
+import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.model.ToolCall
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31], manifest = Config.NONE)
+class RichSessionTraceExporterTest {
+    private lateinit var db: InfinityDatabase
+
+    @Before fun setup() = runBlocking {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), InfinityDatabase::class.java)
+            .allowMainThreadQueries().build()
+        db.sessionDao().insert(SessionEntity("chat", "agent", createdAt = 1, updatedAt = 2))
+    }
+
+    @After fun close() = db.close()
+
+    @Test fun `分页与单条查询共享深层参数 预检步骤和真实回执`() = runBlocking {
+        val arguments = """{"initial_state":{"shared_fields":[{"value":{"current":"100","item":[{"count":100}]}}]}}"""
+        insertAssistant("first", "repeat", arguments, 10)
+        insertAssistant("second", "repeat", """{"attempt":2}""", 30)
+        insertReceipt("receipt-1", "first", "repeat", 40, "预检失败：数值类型不匹配")
+        insertReceipt("receipt-2", "second", "repeat", 41, "第二次回执")
+        val candidates = records("--call", "chat", "repeat")
+        assertThat(candidates.filter { it.field("event") == "trace.call_candidate" }.map { it.field("attempt") })
+            .containsExactly("1", "2").inOrder()
+        val detail = records("--call", "chat", "repeat", "--attempt", "1")
+        val tool = detail.single { it.field("event") == "trace.tool_call" }
+        assertThat(tool.field("result")).isEqualTo("预检失败：数值类型不匹配")
+        assertThat(tool.field("resultAssociation")).isEqualTo("matched")
+        assertThat(tool.toString()).contains("预检步骤摘要")
+        val deep = tool.getValue("arguments").toString()
+        assertThat(deep).isEqualTo(arguments)
+        assertThat(detail.joinToString()).doesNotContain("第二次回执")
+
+        val page = records("--trace", "latest", "--limit", "4", "--format", "rich-jsonl", "--include",
+            "content,reasoning,arguments,results,steps")
+        assertThat(page.first().field("sessionId")).isEqualTo("chat")
+        assertThat(page.first().field("formatVersion")).isEqualTo("2")
+        assertThat(page.first().field("snapshotUpperMessageId")).isEqualTo("receipt-2")
+        assertThat(page.single { it.field("messageId") == "first" && it.field("event") == "trace.turn" }
+            .field("reasoning")).isEqualTo("持久化思考")
+        assertThat(page.single { it.field("messageId") == "first" && it.field("event") == "trace.tool_call" }
+            .getValue("arguments")).isEqualTo(tool.getValue("arguments"))
+        assertThat(records("--message", "chat", "receipt-1").joinToString()).contains("预检失败：数值类型不匹配")
+        val text = dump().lines(arrayOf("--message", "chat", "first", "--format", "text")).joinToString()
+        assertThat(text).contains("预检失败：数值类型不匹配")
+        assertThat(text).contains("入参")
+        assertThat(text).contains("assistant")
+    }
+
+    @Test fun `不唯一的旧回执只给关联状态`() = runBlocking {
+        insertAssistant("first", "one", "{}", 10)
+        insertReceipt("orphan-1", null, "one", 11, "无法确认的内容甲")
+        insertReceipt("orphan-2", null, "one", 12, "无法确认的内容乙")
+        val detail = records("--call", "chat", "one").joinToString()
+        assertThat(detail).contains("ambiguous")
+        assertThat(detail).doesNotContain("无法确认的内容")
+        val message = records("--message", "chat", "orphan-1").joinToString()
+        assertThat(message).doesNotContain("无法确认的内容")
+    }
+
+    @Test fun `无父链接的重复 ID 和无效账本引用均不认领旧回执`() = runBlocking {
+        insertAssistant("old", "repeat", "{}", 10)
+        insertAssistant("new", "repeat", "{}", 20)
+        insertReceipt("late", null, "repeat", 21, "晚到的旧回执")
+        val retry = records("--call", "chat", "repeat", "--attempt", "2").joinToString()
+        assertThat(retry).contains("ambiguous")
+        assertThat(retry).doesNotContain("晚到的旧回执")
+
+        db.messageDao().insert(MessageEntity("escaped-owner", "chat", "assistant", "",
+            toolCalls = """[{"id":"\u0065ncoded","name":"write_state","arguments":"{}"}]""", createdAt = 23))
+        insertAssistant("plain-owner", "encoded", "{}", 24)
+        insertReceipt("escaped-receipt", null, "encoded", 25, "转义 ID 的潜在旧回执")
+        val encoded = records("--call", "chat", "encoded", "--attempt", "2").joinToString()
+        assertThat(encoded).contains("ambiguous")
+        assertThat(encoded).doesNotContain("转义 ID 的潜在旧回执")
+
+        insertReceipt("early", null, "ordered", 30, "同毫秒但更早的回执")
+        insertAssistant("owner", "ordered", "{}", 30, resultMessageId = "early")
+        insertReceipt("fallback", "owner", "ordered", 31, "不可认领的备选回执")
+        val explicit = records("--call", "chat", "ordered").joinToString()
+        assertThat(explicit).contains("invalid_reference")
+        assertThat(explicit).doesNotContain("同毫秒但更早的回执")
+        assertThat(explicit).doesNotContain("不可认领的备选回执")
+
+        db.messageDao().insert(MessageEntity("empty-id", "chat", "assistant", "",
+            toolCalls = """[{"id":""}]""", createdAt = 32))
+        insertAssistant("unverified-owner", "maybe", "{}", 33)
+        insertReceipt("unverified-result", null, "maybe", 34, "不能确认的回执")
+        val unverified = records("--message", "chat", "unverified-owner").joinToString()
+        assertThat(unverified).contains("ambiguous")
+        assertThat(unverified).doesNotContain("不能确认的回执")
+    }
+
+    @Test fun `所有步骤中的捕获标记限制整个工具且旧 function 回执省略`() = runBlocking {
+        val steps = diagnosticJson.encodeToString(listOf(
+            mapOf("type" to "tool_call", "toolCallId" to "capture", "toolArgs" to "{}"),
+            mapOf("type" to "tool_error", "toolCallId" to "capture", "toolArgs" to """{"capture_secret":{"slot":"TEST"}}""",
+                "content" to "后续保密步骤"),
+        ))
+        insertAssistant("owner", "capture", """{"value":"调用保密入参"}""", 10, steps = steps)
+        insertReceipt("captured", "owner", "capture", 11, "调用保密回执")
+        db.messageDao().insert(MessageEntity("historical", "chat", "function", "旧保密回执",
+            name = "show_secret", reasoning = "旧保密思考", createdAt = 12))
+        db.messageDao().insert(MessageEntity("legacy-function", "chat", "function", "无名称标记的旧回执",
+            name = "write_state", toolCallId = "capture", parentMessageId = "owner", createdAt = 13))
+        val result = records("--message", "chat", "owner").joinToString() +
+            records("--message", "chat", "historical").joinToString() +
+            records("--message", "chat", "legacy-function").joinToString()
+        assertThat(result).contains("[omitted:secret_tool]")
+        assertThat(result).contains("[omitted:unverified_receipt]")
+        listOf("后续保密步骤", "调用保密入参", "调用保密回执", "旧保密回执", "旧保密思考", "无名称标记的旧回执").forEach {
+            assertThat(result).doesNotContain(it)
+        }
+    }
+
+    @Test fun `保密来源整段省略且普通持久化文本清洗凭据`() = runBlocking {
+        insertAssistant("first", "secure", """{"value":"无格式的保密入参"}""", 10, name = "request_secret")
+        insertAssistant("second", "show", """{"value":"无格式的保密输出"}""", 20, name = "show_secret")
+        insertReceipt("receipt-1", "first", "secure", 11, "无格式的保密回执")
+        insertReceipt("receipt-2", "second", "show", 21, "无格式的保密回执")
+        val plain = "正常正文\nAPI Key: fake-api-value\nAuthorization: Bearer fake-bearer-value\nCookie: fake-cookie-value"
+        insertAssistant("third", "normal", "{}", 30, reasoning = plain)
+        insertReceipt("receipt-3", "third", "normal", 31, plain)
+        val output = records("--trace", "chat", "--format", "rich-jsonl", "--include",
+            "content,reasoning,arguments,results,steps").joinToString()
+        assertThat(output).contains("[omitted:secret_tool]")
+        assertThat(output).contains("正常正文")
+        listOf("无格式的保密", "fake-api-value", "fake-bearer-value", "fake-cookie-value").forEach {
+            assertThat(output).doesNotContain(it)
+        }
+    }
+
+    @Test fun `剧场房间锁与 Play 策略适用于所有富入口`() = runBlocking {
+        val room = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, title = "剧透标题", createdAt = 1, updatedAt = 2,
+            sessionMode = THEATER_SESSION_MODE)
+        db.storyRoomDao().createRoom(room, StoryRoomEntity("room", playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "ROUND_ROBIN", spoilerLocked = true, createdAt = 1, updatedAt = 2))
+        insertAssistant("backstage", "actor", """{"value":"幕后安排"}""", 10, session = "room")
+        insertReceipt("backstage-receipt", "backstage", "actor", 11, "幕后回执", session = "room")
+        val spoiler = records("--message", "room", "backstage").joinToString()
+        assertThat(spoiler).contains("[omitted:spoiler_locked]")
+        listOf("剧透标题", "幕后安排", "幕后回执", "持久化思考", "回复正文").forEach {
+            assertThat(spoiler).doesNotContain(it)
+        }
+
+        val step = diagnosticJson.encodeToString(listOf(mapOf(
+            "type" to "tool_call", "toolCallId" to "observe", "toolName" to "theater_query",
+            "toolArgs" to """{"room_id":"room"}""",
+        )))
+        insertAssistant("linked-room", "observe", "{}", 15, name = "theater_query", steps = step)
+        val linked = records("--message", "chat", "linked-room").joinToString()
+        assertThat(linked).contains("[omitted:spoiler_locked]")
+        assertThat(linked).doesNotContain("持久化思考")
+
+        insertAssistant("open", "actor", """{"current":"100","note":"只可保留参数摘要"}""", 10)
+        insertReceipt("open-receipt", "open", "actor", 11, "正文回执")
+        val play = records("--message", "chat", "open", allowText = false).joinToString()
+        assertThat(play).contains("[omitted:distribution_policy]")
+        listOf("回复正文", "持久化思考", "正文回执", "预检步骤摘要", "只可保留参数摘要").forEach {
+            assertThat(play).doesNotContain(it)
+        }
+    }
+
+    @Test fun `截止时间保留完整记录并从实际输出的最老消息接续`() = runBlocking {
+        repeat(20) { index ->
+            db.messageDao().insert(MessageEntity("msg-$index", "chat", "user", "正文 $index", createdAt = index.toLong()))
+        }
+        var checks = 0
+        val deadline = AdbTraceDeadline(1) { if (++checks > 40) 1 else 0 }
+        val page = dump().lines(arrayOf("--trace", "latest", "--format", "rich-jsonl"), deadline)
+            .map { diagnosticJson.parseToJsonElement(it).jsonObject }
+        val turns = page.filter { it.field("event") == "trace.turn" }
+        assertThat(turns).isNotEmpty()
+        assertThat(turns.size).isLessThan(20)
+        assertThat(page.last().field("truncatedReason")).isEqualTo("deadline")
+        assertThat(page.last().field("nextBeforeMessageId")).isEqualTo(turns.first().field("messageId"))
+        val older = records("--trace", "chat", "--format", "rich-jsonl", "--before", turns.first().field("messageId")!!)
+        val ids = (older.filter { it.field("event") == "trace.turn" } + turns).map { it.field("messageId") }
+        assertThat(ids).containsExactlyElementsIn((0..19).map { "msg-$it" }).inOrder()
+    }
+
+    @Test fun `单条入参裁剪时保留字符串和数字类型`() = runBlocking {
+        val arguments = """{"operations":[{"value":"${"字".repeat(20_000)}"},{"value":100}]}"""
+        insertAssistant("large", "large-call", arguments, 10)
+        val tool = records("--call", "chat", "large-call").single { it.field("event") == "trace.tool_call" }
+        assertThat(tool.field("truncatedReason")).contains("output_limit")
+        assertThat(tool.getValue("arguments").toString()).contains("\"\$type\":\"string\"")
+        assertThat(tool.getValue("arguments").toString()).contains("\"value\":100")
+        assertThat(tool.getValue("arguments").toString().toByteArray().size).isAtMost(48 * 1024)
+    }
+
+    private fun dump(allowText: Boolean = true) = DiagnosticDump(
+        debug = true, developerModeEnabled = { true }, exporter = {
+            SessionTraceExporter(db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
+                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText))
+        },
+    )
+
+    private suspend fun records(vararg args: String, allowText: Boolean = true): List<JsonObject> =
+        dump(allowText).lines(args).map { diagnosticJson.parseToJsonElement(it).jsonObject }
+
+    private suspend fun insertAssistant(
+        id: String, call: String, arguments: String, time: Long, name: String = "write_state",
+        session: String = "chat", reasoning: String = "持久化思考",
+        resultMessageId: String? = null, steps: String? = null,
+    ) {
+        db.messageDao().insert(MessageEntity(id, session, "assistant", "回复正文", reasoning = reasoning,
+            toolCalls = diagnosticJson.encodeToString(listOf(ToolCall(call, name, arguments))),
+            executionSteps = steps ?: """[{"type":"error","toolCallId":"$call","toolName":"$name","content":"预检步骤摘要"}]""",
+            createdAt = time))
+        db.toolExecutionLedgerDao().insert(ToolExecutionLedgerEntity(session, id, call, name, name, "", "",
+            false, ToolLedgerStatus.FAILED, resultMessageId = resultMessageId, error = "工具执行失败",
+            createdAt = time, updatedAt = time + 1))
+    }
+
+    private suspend fun insertReceipt(id: String, parent: String?, call: String, time: Long, body: String, session: String = "chat") {
+        db.messageDao().insert(MessageEntity(id, session, "tool", body, parentMessageId = parent, toolCallId = call,
+            isError = 1, createdAt = time))
+    }
+
+    private fun JsonObject.field(key: String): String? = this[key]?.jsonPrimitive?.content
+}

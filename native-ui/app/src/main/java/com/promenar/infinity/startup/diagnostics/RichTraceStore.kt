@@ -1,0 +1,175 @@
+package com.promenar.infinity.startup.diagnostics
+
+import android.database.Cursor
+import android.os.OperationCanceledException
+import androidx.sqlite.db.SimpleSQLiteQuery
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
+import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** 仅在导出快照事务内调用。SQL 先限制单列大小，避免把巨型字段复制到 CursorWindow。 */
+internal class RichTraceStore(private val db: InfinityDatabase, private val deadline: AdbTraceDeadline) {
+    fun upperBound(session: String): Pair<String, Long>? = query(
+        "SELECT id, created_at FROM messages WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        session,
+    ) { getString(0) to getLong(1) }.singleOrNull()
+
+    fun page(session: String, before: String?, limit: Int): List<MessageEntity> = read(
+        """m.session_id = ? AND (? IS NULL OR (m.created_at, m.rowid) <
+            (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?))
+            ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?""",
+        session, before, session, before, limit,
+    )
+
+    fun message(session: String, id: String): MessageEntity? =
+        read("m.session_id = ? AND m.id = ?", session, id).singleOrNull()
+
+    // 定向调用按会话原始顺序扫描助手索引，索引既包括消息声明，也包括仅写入账本的尝试。
+    fun assistantBatch(session: String, after: String?, limit: Int): List<MessageEntity> = read(
+        """m.session_id = ? AND m.role = 'assistant' AND
+            (m.tool_calls IS NOT NULL OR m.execution_steps IS NOT NULL OR EXISTS (
+                SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id AND l.assistant_message_id = m.id
+            )) AND (? IS NULL OR (m.created_at, m.rowid) >
+            (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?))
+            ORDER BY m.created_at, m.rowid LIMIT ?""",
+        session, after, session, after, limit,
+    )
+
+    fun ledger(session: String, assistant: String): List<ToolExecutionLedgerEntity> = query(
+        """SELECT tool_call_id, tool_name, runtime_tool_id, arguments_digest, definition_digest, requires_approval,
+            status, result_message_id, ${bounded("error", "l")}, created_at, updated_at
+            FROM tool_execution_ledger l WHERE session_id = ? AND assistant_message_id = ?
+            ORDER BY created_at, tool_call_id""",
+        session, assistant,
+    ) {
+        ToolExecutionLedgerEntity(
+            sessionId = session, assistantMessageId = assistant, toolCallId = getString(0), toolName = getString(1),
+            runtimeToolId = getString(2), argumentsDigest = getString(3), definitionDigest = getString(4),
+            requiresApproval = getInt(5) != 0, status = ToolLedgerStatus.valueOf(getString(6)),
+            resultMessageId = getString(7), error = getString(8), createdAt = getLong(9), updatedAt = getLong(10),
+        )
+    }
+
+    fun storyRoomLock(session: String): Boolean? = query(
+        """SELECT r.spoiler_locked FROM story_rooms r JOIN sessions s ON s.id = r.session_id
+            WHERE r.session_id = ? AND s.session_mode = 'theater' AND s.agent_id = '__theater__'""",
+        session,
+    ) { getInt(0) != 0 }.singleOrNull()
+
+    fun explicitReceipt(session: String, owner: String, call: String, id: String): MessageEntity? = read(
+        """m.session_id = ? AND m.id = ? AND m.role = 'tool' AND m.tool_call_id = ?
+            AND (m.parent_message_id IS NULL OR m.parent_message_id = ?)
+            AND (m.created_at, m.rowid) >
+                (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)""",
+        session, id, call, owner, owner,
+    ).singleOrNull()
+
+    fun hasOtherPossibleOwner(session: String, receipt: String, owner: String, call: String): Boolean = withCursor(
+        """SELECT ${bounded("tool_calls")}, ${bounded("execution_steps")}, EXISTS (
+                SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id
+                    AND l.assistant_message_id = m.id AND l.tool_call_id = ?
+            ) AS ledger_match
+            FROM messages m WHERE m.session_id = ? AND m.role = 'assistant' AND m.id != ?
+            AND (m.created_at, m.rowid) < (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)
+            AND (m.tool_calls IS NOT NULL OR m.execution_steps IS NOT NULL OR ledger_match)""",
+        arrayOf(call, session, owner, receipt),
+    ) { cursor ->
+        while (cursor.moveToNext()) {
+            deadline.check()
+            if (cursor.getInt(2) != 0 || mayDeclare(cursor.getString(0), "id", call) ||
+                mayDeclare(cursor.getString(1), "toolCallId", call)
+            ) return@withCursor true
+        }
+        false
+    }
+
+    private fun mayDeclare(source: String?, key: String, call: String): Boolean {
+        if (source.isNullOrBlank()) return false
+        val entries = traceJson(source, deadline) as? JsonArray ?: return true
+        return entries.any { element ->
+            val row = element as? JsonObject ?: return true
+            val id = row[key]
+            when {
+                id is JsonPrimitive && id.isString -> id.content.isBlank() || id.content == call
+                // 步骤可不对应调用。调用声明缺少 ID 时无法证明它与回执无关。
+                (id == null || id === JsonNull) && key == "toolCallId" -> false
+                else -> true
+            }
+        }
+    }
+
+    fun receiptOwners(session: String, receipt: MessageEntity): List<String> = query(
+        """SELECT assistant_message_id FROM tool_execution_ledger
+            WHERE session_id = ? AND tool_call_id = ? AND result_message_id = ? LIMIT 2""",
+        session, receipt.toolCallId, receipt.id,
+    ) { getString(0) }
+
+    fun precedingAssistant(session: String, receipt: String): String? = query(
+        """SELECT CASE WHEN role = 'assistant' THEN id END FROM messages WHERE session_id = ? AND role != 'tool' AND
+            (created_at, rowid) < (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?)
+            ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+        session, session, receipt,
+    ) { getString(0) }.singleOrNull()
+
+    fun receipts(session: String, owner: String, call: String, parentLinked: Boolean): List<MessageEntity> {
+        val relation = if (parentLinked) {
+            "m.parent_message_id = ?"
+        } else {
+            """m.parent_message_id IS NULL AND ? = (SELECT a.id FROM messages a
+                WHERE a.session_id = m.session_id AND a.role != 'tool'
+                AND (a.created_at, a.rowid) < (m.created_at, m.rowid)
+                ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)"""
+        }
+        return read(
+            """m.session_id = ? AND m.role = 'tool' AND m.tool_call_id = ? AND $relation
+                AND (m.created_at, m.rowid) >
+                    (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)
+                AND NOT EXISTS (SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id
+                    AND l.tool_call_id = m.tool_call_id AND l.result_message_id = m.id
+                    AND l.assistant_message_id != ?)
+                ORDER BY m.created_at, m.rowid LIMIT 2""",
+            session, call, owner, owner, owner,
+        )
+    }
+
+    private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(
+        """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, ${bounded("reasoning")},
+            ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, m.parent_message_id,
+            m.name, m.is_error, m.created_at FROM messages m WHERE $where""",
+        *args,
+    ) {
+        MessageEntity(
+            id = getString(0), sessionId = getString(1), role = getString(2), content = getString(3),
+            modelId = getString(4), reasoning = getString(5), executionSteps = getString(6), toolCalls = getString(7),
+            toolCallId = getString(8), parentMessageId = getString(9), name = getString(10), isError = getInt(11),
+            createdAt = getLong(12),
+        )
+    }
+
+    private fun <T> query(sql: String, vararg args: Any?, row: Cursor.() -> T): List<T> =
+        withCursor(sql, args) { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    deadline.check()
+                    add(cursor.row())
+                }
+            }
+        }
+
+    private fun <T> withCursor(sql: String, args: Array<out Any?>, read: (Cursor) -> T): T {
+        deadline.check()
+        return try {
+            db.query(SimpleSQLiteQuery(sql, args), deadline.cancellation).use(read)
+        } catch (_: OperationCanceledException) {
+            throw AdbTraceTimeout()
+        }
+    }
+
+    private fun bounded(column: String, table: String = "m"): String =
+        "CASE WHEN length(CAST($table.$column AS BLOB)) > $ADB_TRACE_SOURCE_BYTES THEN '$ADB_TRACE_SOURCE_OMITTED' ELSE $table.$column END"
+}

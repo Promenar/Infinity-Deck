@@ -86,7 +86,11 @@ class DiagnosticDumpProviderTest {
         var adbBridge = true
         val dump = DiagnosticDump(debug = true, developerModeEnabled = { developerMode },
             adbBridgeEnabled = { adbBridge }, exporter = { error("不应打开数据库") })
-        val commands = listOf(arrayOf("--sessions"), arrayOf("--trace", "latest"))
+        val commands = listOf(
+            arrayOf("--sessions"), arrayOf("--trace", "latest"),
+            arrayOf("--trace", "latest", "--format", "text"),
+            arrayOf("--call", "latest", "call-id"), arrayOf("--message", "latest", "message-id"),
+        )
         commands.forEach {
             assertThat(dump.lines(it).single()).contains("developer_mode_disabled")
         }
@@ -95,6 +99,19 @@ class DiagnosticDumpProviderTest {
         commands.forEach {
             assertThat(dump.lines(it).single()).contains("adb_bridge_disabled")
         }
+    }
+
+    @Test
+    fun `帮助列出富分页和定向命令且显式 JSONL 保持旧协议`() = runTest {
+        val exporter = mockk<SessionTraceExporter>()
+        coEvery { exporter.export("latest") } returns listOf("legacy")
+        val dump = DiagnosticDump(debug = true, developerModeEnabled = { true }, exporter = { exporter })
+        val help = dump.lines(arrayOf("--help")).single()
+        listOf("--format", "--include", "--call", "--attempt", "--message").forEach {
+            assertThat(help).contains(it)
+        }
+        assertThat(dump.lines(arrayOf("--trace", "latest", "--format", "jsonl"))).containsExactly("legacy")
+        assertThat(dump.lines(arrayOf("--trace", "latest", "--include", "reasoning")).single()).contains("invalid_arguments")
     }
 
     @Test

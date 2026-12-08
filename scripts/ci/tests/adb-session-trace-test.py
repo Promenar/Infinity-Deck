@@ -1,0 +1,134 @@
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import subprocess
+from unittest import TestCase, mock
+
+
+SPEC = importlib.util.spec_from_file_location(
+    "adb_session_trace", Path(__file__).resolve().parents[2] / "dev" / "adb_session_trace.py"
+)
+trace = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(trace)
+
+
+def wrapped(*rows):
+    body = "\n".join("    " + json.dumps(row) for row in rows)
+    return subprocess.CompletedProcess([], 0, f"PROVIDER 示例\n  Client:\n{body}\n", "")
+
+
+def page(message, cursor=None, *tools):
+    return wrapped(
+        {"event": "trace.header", "formatVersion": 2, "sessionId": "chat-fixed"},
+        {"event": "trace.turn", "messageId": message, "role": "assistant", "content": message},
+        *tools,
+        {"event": "trace.end", "turnCount": 1, "nextBeforeMessageId": cursor},
+    )
+
+
+class AdbSessionTraceTest(TestCase):
+    def invoke(self, args, *responses):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(trace.subprocess, "run", side_effect=responses) as runner:
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = trace.main(args)
+        return code, stdout.getvalue(), stderr.getvalue(), [call.args[0] for call in runner.call_args_list]
+
+    def test_sessions_reads_only_client_rows_and_limits(self):
+        response = wrapped(
+            {"event": "trace.session", "sessionId": "one"},
+            {"event": "trace.session", "sessionId": "two"},
+        )
+        response.stdout = '{"event":"wrong"}\n' + response.stdout
+        code, output, _, commands = self.invoke(["sessions", "--limit", "1", "--serial", "device"], response)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output)["sessionId"], "one")
+        self.assertEqual(commands[0][:3], ["adb", "-s", "device"])
+        self.assertIn("--sessions", commands[0][-1])
+
+    def test_pages_pin_latest_and_join_in_time_order(self):
+        result = self.invoke(
+            ["timeline", "latest", "--format", "rich-jsonl"], page("new", "new"), page("old")
+        )
+        code, output, _, commands = result
+        self.assertEqual(code, 0)
+        rows = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual([row.get("messageId") for row in rows[1:-1]], ["old", "new"])
+        self.assertEqual(rows[-1]["turnCount"], 2)
+        self.assertIn("chat-fixed", commands[1][-1])
+        self.assertIn("--before new", commands[1][-1])
+
+    def test_failed_only_preserves_nearby_context_but_filters_other_tools(self):
+        fail = {"event": "trace.tool_call", "messageId": "bad", "status": "REJECTED", "toolName": "被拒工具"}
+        ok = {"event": "trace.tool_call", "messageId": "bad", "status": "SUCCEEDED", "toolName": "正常工具"}
+        records = wrapped(
+            {"event": "trace.header", "sessionId": "chat"},
+            *[{"event": "trace.turn", "messageId": item} for item in ["skip", "near", "bad"]],
+            fail, ok,
+            {"event": "trace.turn", "messageId": "after"},
+            {"event": "trace.turn", "messageId": "skip2"},
+            {"event": "trace.end"},
+        )
+        code, output, _, _ = self.invoke(["timeline", "chat", "--format", "rich-jsonl", "--failed-only"], records)
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line).get("messageId") for line in output.splitlines()[1:-1]], ["near", "bad", "bad", "after"])
+        self.assertNotIn("正常工具", output)
+
+    def test_call_selects_attempt_and_shell_quotes_identifiers(self):
+        code, output, _, commands = self.invoke(
+            ["call", "latest", "call;literal", "--attempt", "2", "--format", "rich-jsonl"],
+            wrapped({"event": "trace.header"}, {"event": "trace.tool_call", "result": "回执"}, {"event": "trace.end"}),
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("回执", output)
+        self.assertIn("--call latest 'call;literal' --format rich-jsonl --attempt 2", commands[0][-1])
+
+    def test_errors_have_distinct_exit_codes(self):
+        blocked = wrapped({"event": "diagnostics.blocked", "reason": "adb_bridge_disabled"})
+        offline = subprocess.CompletedProcess([], 1, "", "adb: no devices/emulators found")
+        timeout = subprocess.TimeoutExpired([], 5)
+        self.assertEqual(self.invoke(["sessions"], offline)[0], 2)
+        self.assertEqual(self.invoke(["sessions"], blocked)[0], 3)
+        self.assertEqual(self.invoke(["sessions"], timeout)[0], 4)
+        code, output, err, _ = self.invoke(["timeline", "latest", "--pages", "1"], page("last", "last"))
+        self.assertEqual(code, 5)
+        self.assertIn("last", output)
+        self.assertIn("部分", err)
+
+    def test_incomplete_json_does_not_forward_raw_fragment(self):
+        response = page("safe")
+        response.stdout = response.stdout.rsplit("\n", 2)[0] + '\n{"event":"fragment"'
+        code, output, err, _ = self.invoke(["timeline", "latest", "--format", "rich-jsonl"], response)
+        self.assertEqual(code, 5)
+        self.assertIn("safe", output)
+        self.assertNotIn("fragment", output + err)
+
+
+    def test_timeout_already_received_records_are_preserved(self):
+        response = page("已收到")
+        timeout = subprocess.TimeoutExpired([], 5, output=response.stdout.encode())
+        code, output, _, _ = self.invoke(["timeline", "latest", "--format", "rich-jsonl"], timeout)
+        self.assertEqual(code, 5)
+        self.assertIn("已收到", output)
+
+    def test_unicode_line_separator_inside_json_string(self):
+        response = wrapped({"event": "trace.session", "sessionId": "session", "title": "甲\u2028乙"})
+        response.stdout = response.stdout.replace(r"\u2028", "\u2028")
+        code, output, _, _ = self.invoke(["sessions"], response)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output)["title"], "甲\u2028乙")
+
+
+    def test_interrupted_followup_keeps_last_confirmed_cursor(self):
+        response = page("older")
+        response.stdout = response.stdout.rsplit("\n", 2)[0]
+        code, output, _, commands = self.invoke(
+            ["timeline", "chat-fixed", "--before", "existing", "--format", "rich-jsonl"],
+            page("confirmed", "confirmed"), response,
+        )
+        self.assertEqual(code, 5)
+        self.assertIn("--before existing", commands[0][-1])
+        self.assertNotIn("older", output)
+        self.assertEqual(json.loads(output.splitlines()[-1])["nextBeforeMessageId"], "confirmed")

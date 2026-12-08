@@ -23,6 +23,20 @@ internal object AdbTraceRedactor {
     private val lineControls = Regex("""[\r\n\t\p{Zl}\p{Zp}]+""")
     private val headerListFields = setOf("namesandvalues", "entries", "pairs")
 
+    private val headerWhitespace = Regex("""[\p{Z}\t]+""")
+    private val spacedSecretLabel = Regex(
+        """(?i)\b(?:api[\p{Z}\t]+key|private[\p{Z}\t]+key|access[\p{Z}\t]+token)(?=(?:\\?["'])?[\p{Z}\t]*[:=])""",
+    )
+
+    fun redactTextSecrets(text: String): String {
+        val normalized = if (':' in text || '=' in text) {
+            spacedSecretLabel.replace(text) { headerWhitespace.replace(it.value, "-") }
+        } else text
+        return SensitiveDataRedactor.redactSecretsOnly(normalized)
+    }
+
+    fun isSecretKey(key: String): Boolean = SensitiveDataRedactor.isSecretKey(headerWhitespace.replace(key, ""))
+
     fun title(text: String): String = preview(text, 80)
     fun error(text: String): String = preview(text, 600)
     fun errorPreview(text: String): String = preview(text, 300)
@@ -39,7 +53,7 @@ internal object AdbTraceRedactor {
 
     private fun preview(text: String, limit: Int): String =
         if (text.length > MAX_SOURCE_CHARS) OMITTED_SECRET
-        else limitCodePoints(lineControls.replace(SensitiveDataRedactor.redactSecretsOnly(text), " "), limit)
+        else limitCodePoints(lineControls.replace(redactTextSecrets(text), " "), limit)
 
     // 解析库仍需读取整份入参，先限制输入嵌套，再限制投影范围。
     fun hasBoundedNesting(source: String): Boolean {
@@ -63,7 +77,7 @@ internal object AdbTraceRedactor {
         else value.substring(0, value.offsetByCodePoints(0, limit))
 
     private fun hasHeaderSecret(value: JsonElement): Boolean = when (value) {
-        is JsonPrimitive -> SensitiveDataRedactor.redactSecretsOnly(value.content) != value.content
+        is JsonPrimitive -> redactTextSecrets(value.content) != value.content
         is JsonArray -> value.size > MAX_ENTRIES || value.any { it !is JsonPrimitive || hasHeaderSecret(it) }
         is JsonObject -> true
     }
@@ -71,7 +85,7 @@ internal object AdbTraceRedactor {
     private fun sanitizeValue(value: JsonPrimitive, field: String?): JsonPrimitive {
         if (value === JsonNull) return value
         val text = value.content
-        val cleaned = SensitiveDataRedactor.redactSecretsOnly(text)
+        val cleaned = redactTextSecrets(text)
         return when {
             !value.isString -> {
                 // JSON 树解析器允许未加引号的非标准字面量，输出端只保留合法 JSON 标量。
@@ -121,7 +135,7 @@ internal object AdbTraceRedactor {
                 if (key.length > MAX_KEY_CHARS || SensitiveDataRedactor.redactSecretsOnly(key) != key) continue
                 val overhead = serializedBytes(JsonPrimitive(key)) + 1 + if (fields.isEmpty()) 0 else 1
                 if (!reserve(overhead)) break
-                val projected = if (SensitiveDataRedactor.isSecretKey(key) ||
+                val projected = if (isSecretKey(key) ||
                     (headers && (normalizeField(key) in headerListFields || hasHeaderSecret(value)))
                 ) {
                     fit(omitted)
