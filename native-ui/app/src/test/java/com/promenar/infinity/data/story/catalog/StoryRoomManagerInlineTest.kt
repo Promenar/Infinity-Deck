@@ -64,4 +64,26 @@ class StoryRoomManagerInlineTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().listTheaterSessions()).isEmpty()
     }
 
+    @Test fun `管理器直接拒绝锁定和已开演房间的草稿在场修改`() = runBlocking<Unit> {
+        val draft = room(cast = listOf(actor("向导"), actor("旅人")))
+        val id = draft.sessionId
+        val seat = manager.getCast(id).last()
+        val absent = manager.setDraftParticipantPresence(id, seat.id, false, "去码头")
+        assertThat(absent.snapshot().absenceNote).isEqualTo("去码头")
+        val tooLong = runCatching { manager.setDraftParticipantPresence(id, seat.id, false, "字".repeat(161)) }
+        assertThat((tooLong.exceptionOrNull() as? StoryRoomValidationException)?.path).isEqualTo("/note")
+
+        suspend fun checkPhase() {
+            val update = runCatching { manager.setDraftParticipantPresence(id, seat.id, true, "") }
+            assertThat((update.exceptionOrNull() as? StoryRoomValidationException)?.phaseConflict).isTrue()
+            assertThat(manager.getCast(id).last()).isEqualTo(absent)
+        }
+        manager.setSpoilerLock(id, true)
+        checkPhase()
+        manager.unlockSpoilers(id)
+        manager.setSpoilerLock(id, false)
+        message(id, "出发", draft.activeHeadMessageId)
+        checkPhase()
+    }
+
 }

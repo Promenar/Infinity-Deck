@@ -1,5 +1,10 @@
 package com.promenar.infinity.data.story.agent
 
+import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.state.StateInputException
+import com.promenar.infinity.data.state.StateValueNormalizer
+import com.promenar.infinity.data.story.catalog.StoryInitialStateCardDraft
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
@@ -14,7 +19,7 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
 import kotlinx.serialization.json.*
 
-internal class TheaterArgs(val json: JsonObject) {
+internal class TheaterArgs(val json: JsonObject, private val path: String = "") {
     fun has(vararg keys: String): Boolean = keys.any { it in json }
 
     fun text(key: String): String? = read(key) {
@@ -25,47 +30,129 @@ internal class TheaterArgs(val json: JsonObject) {
 
     fun multilineList(key: String): List<String>? = strings(key)?.map(::normalizeMultiline)
 
-    fun initialState(): StoryInitialStateDraft? = obj("initial_state")?.let {
-        Json.decodeFromJsonElement<StoryInitialStateDraft>(it.json)
+    fun initialState(): StoryInitialStateDraft? = obj("initial_state")?.let { initial ->
+        val issues = TheaterIssues()
+        issues.read { initial.allowOnly("shared_title", "shared_fields", "cards") }
+        val title = issues.read { initial.text("shared_title")?.also {
+            if (it.isBlank() || it.length > StateBoardEngine.MAX_TITLE) {
+                initial.invalid("shared_title", "公共状态板标题须为 1～80 字", JsonPrimitive("公共状态"))
+            }
+        } }
+        val shared = initial.stateFields("shared_fields", issues)
+        val cards = issues.read { initial.objects("cards", required = false, issues = issues) }.orEmpty().map { card ->
+            issues.read { card.allowOnly("actor_name", "participant_index", "fields") }
+            val name = issues.read { card.text("actor_name")?.also {
+                if (it.isBlank()) card.invalid("actor_name", "演员名称不能为空白", JsonPrimitive("演员名称"))
+            } }
+            val index = issues.read { card.integer("participant_index") }
+            if (name == null && index == null || name != null && index != null) {
+                issues.add(card.issue("participant_index", "演员名称与席位索引须提供其中一项", JsonPrimitive(0)))
+            }
+            StoryInitialStateCardDraft(name, index, card.stateFields("fields", issues))
+        }
+        issues.check()
+        StoryInitialStateDraft(title, shared, cards)
+    }
+
+    private fun stateFields(key: String, issues: TheaterIssues): List<StateField> {
+        val fields = issues.read { objects(key, required = false, issues = issues) }.orEmpty()
+        if (fields.size > StateBoardEngine.MAX_FIELDS) {
+            issues.add(issue(key, "状态字段最多 20 项", JsonArray(emptyList())))
+        }
+        val keys = mutableSetOf<String>()
+        return fields.mapNotNull { field ->
+            issues.read { field.allowOnly("key", "label", "type", "value", "unit") }
+            val name = issues.read { field.required("key").also {
+                if (!StateBoardEngine.keyPattern.matches(it) || it != field.text("key")) {
+                    field.invalid("key", "须以字母开头，使用字母、数字、下划线或短横线，最多 40 字", JsonPrimitive("progress"))
+                }
+                if (!keys.add(it)) field.invalid("key", "同一状态板的字段 key 须唯一", JsonPrimitive("progress_2"))
+            } }
+            val label = issues.read {
+                val text = field.text("label") ?: field.missing("label", JsonPrimitive("进度"))
+                if (text.isBlank() || text.length > StateBoardEngine.MAX_LABEL) {
+                    field.invalid("label", "字段标签须为 1～40 字", JsonPrimitive("进度"))
+                }
+                text
+            }
+            val type = issues.read { field.required("type").also {
+                if (it !in setOf("text", "number", "meter", "list") || it != field.text("type")) {
+                    field.invalid("type", "字段类型须为 text、number、meter 或 list", JsonPrimitive("meter"))
+                }
+            } }
+            val unit = issues.read { field.text("unit")?.takeUnless(String::isBlank)?.also {
+                if (it.length > 16 || type != null && type !in setOf("number", "meter")) {
+                    field.invalid("unit", "单位仅适用于 number 和 meter，最多 16 字", JsonNull)
+                }
+            } }
+            if (type == null) return@mapNotNull null
+            try {
+                val normalized = StateValueNormalizer.definition(
+                    StateField(name.orEmpty(), label.orEmpty(), type,
+                        field.json["value"] ?: JsonNull, unit),
+                )
+                normalized
+            } catch (rejected: StateInputException) {
+                issues.add(rejected.theaterIssue(field.pointer("value")))
+                null
+            }
+        }
     }
 
     fun nonBlank(key: String): String? = text(key)?.trim()?.also {
-        if (it.isEmpty()) theaterFailure("参数 $key 不能为空")
+        if (it.isEmpty()) invalid(key, "参数 $key 不能为空", JsonPrimitive("名称"))
     }
 
-    fun required(key: String): String = nonBlank(key) ?: theaterFailure("缺少参数 $key")
+    fun required(key: String): String = nonBlank(key) ?: missing(key)
 
-    fun flag(key: String): Boolean? = read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull }
+    fun flag(key: String): Boolean? = read(key, JsonPrimitive(true)) {
+        (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull
+    }
 
-    fun integer(key: String): Int? = read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull }
+    fun requiredFlag(key: String): Boolean = flag(key) ?: missing(key, JsonPrimitive(true))
 
-    fun obj(key: String): TheaterArgs? = read(key) { (it as? JsonObject)?.let(::TheaterArgs) }
+    fun integer(key: String): Int? = read(key, JsonPrimitive(0)) {
+        (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
+    }
 
-    fun strings(key: String): List<String>? = read(key) { value ->
-        (value as? JsonArray)?.map {
-            (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: theaterFailure("参数 $key 须为字符串数组")
+    fun obj(key: String): TheaterArgs? = read(key, JsonObject(emptyMap())) {
+        (it as? JsonObject)?.let { TheaterArgs(it, pointer(key)) }
+    }
+
+    fun requiredObject(key: String): TheaterArgs = obj(key) ?: missing(key, JsonObject(emptyMap()))
+
+    fun strings(key: String): List<String>? = read(key, JsonArray(listOf(JsonPrimitive("示例")))) { value ->
+        (value as? JsonArray)?.mapIndexed { index, item ->
+            (item as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+                ?: fail(theaterIssue(TheaterError.INVALID_ARGUMENT, "${pointer(key)}/$index", "须为字符串", item, JsonPrimitive("示例")))
         }
     }
 
-    fun objects(key: String): List<TheaterArgs> = read(key) { value ->
-        (value as? JsonArray)?.map {
-            (it as? JsonObject)?.let(::TheaterArgs) ?: theaterFailure("参数 $key 须为对象数组")
+    fun objects(key: String, required: Boolean = true, issues: TheaterIssues? = null): List<TheaterArgs> {
+        val array = read(key, JsonArray(listOf(JsonObject(emptyMap())))) { it as? JsonArray }
+            ?: return if (required) missing(key, JsonArray(emptyList())) else emptyList()
+        return array.mapIndexedNotNull { index, element ->
+            val itemPath = "${pointer(key)}/$index"
+            if (element is JsonObject) TheaterArgs(element, itemPath)
+            else {
+                val issue = theaterIssue(TheaterError.INVALID_ARGUMENT, itemPath, "须为对象", element, JsonObject(emptyMap()))
+                if (issues == null) fail(issue)
+                issues.add(issue)
+                null
+            }
         }
-    } ?: theaterFailure("缺少参数 $key")
+    }
 
     fun <T : Enum<T>> enum(key: String, values: List<T>): T? = nonBlank(key)?.let { name ->
-        values.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: theaterFailure("参数 $key 的选项无效")
+        values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: invalid(key, "参数 $key 的选项无效", JsonPrimitive(values.first().name))
     }
 
     fun externalKnowledge(previous: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig()): StoryExternalKnowledgeConfig? =
         obj("external_knowledge")?.let { args ->
-            if (args.json.keys.any { it !in setOf("enabled", "graph_enabled", "spoiler_policy", "collections", "document_ids", "folder_ids") }) {
-                theaterFailure("外部资料参数包含未知字段")
-            }
+            args.allowOnly("enabled", "graph_enabled", "spoiler_policy", "collections", "document_ids", "folder_ids")
             val mounts = if (args.has("collections")) args.objects("collections").map { mount ->
-                if (mount.json.keys.any { it !in setOf("collection_id", "cutoff_doc_id", "cutoff_ordinal") }) {
-                    theaterFailure("合集挂载参数包含未知字段")
-                }
+                mount.allowOnly("collection_id", "cutoff_doc_id", "cutoff_ordinal")
                 StoryExternalCollectionMount(mount.required("collection_id"), mount.nonBlank("cutoff_doc_id"),
                     mount.integer("cutoff_ordinal"))
             } else previous.collections
@@ -96,16 +183,36 @@ internal class TheaterArgs(val json: JsonObject) {
     fun scheduling(): StoryScheduling? = enum("scheduling", StoryScheduling.entries)
 
     fun crop(): NormalizedCropRect? = obj("crop")?.let { crop ->
-        fun edge(key: String) = crop.read(key) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.floatOrNull }
-            ?: theaterFailure("裁切框缺少坐标")
+        fun edge(key: String) = crop.read(key, JsonPrimitive(0)) { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.floatOrNull }
+            ?: crop.missing(key, JsonPrimitive(0))
         NormalizedCropRect(edge("left"), edge("top"), edge("right"), edge("bottom"))
     }
 
     fun loreEntries(required: Boolean = true): List<LorebookEntry> {
-        val entries = json["entries"]
-        if (!required && entries == null) return emptyList()
-        if (entries !is JsonArray || entries.isEmpty() && required) theaterFailure("需要世界书词条数组")
-        return LorebookCodec.decodeElement(entries).entries.map { it.copy(content = normalizeMultiline(it.content)) }
+        if (!required && "entries" !in json) return emptyList()
+        val issues = TheaterIssues()
+        val entries = objects("entries", required = true, issues = issues)
+        val ids = mutableSetOf<String>()
+        for (entry in entries) {
+            issues.read {
+                if (entry.text("content") == null) entry.missing("content", JsonPrimitive("词条内容"))
+            }
+            issues.read {
+                val id = entry.text("id")
+                if (!id.isNullOrEmpty() && !ids.add(id)) entry.invalid("id", "显式词条 ID 须唯一，新增可省略")
+            }
+            issues.read { entry.strings("visible_roles") }
+        }
+        issues.check()
+        if (required && entries.isEmpty()) invalid("entries", "至少需要一个世界书词条")
+        return try {
+            LorebookCodec.decodeElement(json.getValue("entries")).entries.map {
+                it.copy(content = normalizeMultiline(it.content))
+            }
+        } catch (_: IllegalArgumentException) {
+            invalid("entries", "核对词条 ID、正文与可见角色声明",
+                buildJsonArray { add(buildJsonObject { put("content", "词条内容") }) })
+        }
     }
 
     fun participantPatch() = StoryParticipantPatch(
@@ -122,9 +229,30 @@ internal class TheaterArgs(val json: JsonObject) {
         voiceId = nonBlank("voice_id"), updateVoiceId = has("voice_id"),
     )
 
-    private fun <T> read(key: String, parse: (JsonElement) -> T?): T? {
+    internal fun pointer(key: String): String = "$path/${key.replace("~", "~0").replace("/", "~1")}"
+
+    fun invalid(key: String, reason: String, example: JsonElement? = null): Nothing = fail(issue(key, reason, example))
+
+    fun missing(key: String, example: JsonElement = JsonPrimitive("示例")): Nothing =
+        fail(theaterIssue(TheaterError.MISSING_REQUIRED_ARGUMENT, pointer(key), "缺少参数 $key", json[key], example))
+
+    private fun issue(key: String, reason: String, example: JsonElement? = null) =
+        theaterIssue(TheaterError.INVALID_ARGUMENT, pointer(key), reason, json[key], example)
+
+    private fun allowOnly(vararg keys: String) {
+        if (json.keys.any { it !in keys }) {
+            val example = JsonArray(keys.map(::JsonPrimitive))
+            // 未声明的键也可能携带敏感内容，路径指向其所在对象。
+            fail(theaterIssue(TheaterError.UNKNOWN_ARGUMENT, path, "对象包含未声明的字段", json, example))
+        }
+    }
+
+    private fun fail(issue: TheaterToolIssue): Nothing =
+        throw TheaterToolException(issue.reason, issue.code, listOf(issue))
+
+    private fun <T> read(key: String, example: JsonElement = JsonPrimitive("示例"), parse: (JsonElement) -> T?): T? {
         val value = json[key]?.takeUnless { it == JsonNull } ?: return null
-        return parse(value) ?: theaterFailure("参数 $key 的类型无效")
+        return parse(value) ?: invalid(key, "参数 $key 的类型无效", example)
     }
 }
 

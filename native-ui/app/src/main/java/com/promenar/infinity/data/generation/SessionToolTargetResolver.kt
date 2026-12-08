@@ -27,6 +27,10 @@ suspend fun resolveSessionToolTarget(
     builtinFiles: com.promenar.infinity.ui.chat.manager.skills.BuiltinRealPathWorkspaceAccess? = null,
 ): String? {
     val args = (ToolArgumentsValidator().validate(arguments) as? ToolArgumentsValidation.Valid)?.arguments ?: return null
+    if (tool.sourceId == "builtin" && tool.mcpServerId == null && tool.function.name == "theater_admin") {
+        // 审批目标只需要调用中已有的标识，无需查询房间或工作区。
+        return ToolExecutionTargets.extract(tool, arguments)
+    }
     val installedSftp = com.promenar.infinity.ui.chat.manager.skills.InstalledSftpTransferAccess.get(sshHostStore)
     val transferWorkspace = sftpWorkspaceFiles ?: installedSftp?.access?.workspaceFiles
     val transferRuntime = sftpRuntime ?: installedSftp?.runtime

@@ -60,7 +60,7 @@ internal class TheaterAgentQueries(
                 .filter { it.name.contains(keyword, true) || it.descriptionShort.contains(keyword, true) }
                 .take(limit).map { it.publicSummary() })
             "get_character" -> (catalog.getCharacter(args.required("character_id"))
-                ?: theaterFailure("剧场角色不存在")).publicSummary(detail = true)
+                ?: theaterFailure("剧场角色不存在", TheaterError.NOT_FOUND)).publicSummary(detail = true)
             "list_personas" -> results(db.playerPersonaDao().getAll().filter { it.name.contains(keyword, true) }
                 .take(limit).map { persona ->
                     buildJsonObject {
@@ -112,8 +112,8 @@ internal class TheaterAgentQueries(
         else StoryReader.Player
 
     private suspend fun getRoom(id: String, history: Boolean, limit: Int): JsonObject {
-        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在")
-        val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在")
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val viewer = viewer(room)
         val director = viewer == StoryReader.Director
         val participants = manager.getCast(id).map { seat ->
@@ -193,7 +193,7 @@ internal class TheaterAgentQueries(
     }
 
     private suspend fun getLorebook(id: String, limit: Int): JsonObject {
-        val data = catalog.getLorebook(id) ?: theaterFailure("世界书不存在")
+        val data = catalog.getLorebook(id) ?: theaterFailure("世界书不存在", TheaterError.NOT_FOUND)
         return buildJsonObject {
             put("id", id)
             put("name", data.book.name)

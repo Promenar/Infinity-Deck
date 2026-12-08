@@ -13,6 +13,7 @@ import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.state.StoryActorStateCard
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -35,7 +36,9 @@ class StoryRoomManager(
 
     suspend fun createRoom(draft: StoryRoomDraft): StoryRoomEntity = db.withTransaction {
         require(draft.title.isNotBlank())
-        require(draft.lorebookIds.distinct().size == draft.lorebookIds.size) { "房间世界书不能重复绑定" }
+        if (draft.lorebookIds.distinct().size != draft.lorebookIds.size) {
+            throw StoryRoomValidationException("/lorebook_ids", "房间世界书不能重复绑定")
+        }
         val requestedConfig = draft.roomConfig ?: StoryRoomConfig()
         val roomConfig = requestedConfig.copy(externalKnowledge = externalKnowledgeService.validate(requestedConfig.externalKnowledge))
         val id = storyId()
@@ -55,7 +58,9 @@ class StoryRoomManager(
             roomConfig = roomConfig,
             scenario = draft.scenario ?: StoryRoomScenario(),
         )
-        val participants = draft.participants.mapIndexed { index, actor -> participant(id, storyId(), index, actor, now) }
+        val participants = draft.participants.mapIndexed { index, actor ->
+            participant(id, storyId(), index, actor, now, "/participants/$index")
+        }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
         val room = StoryRoomEntity(
             id, player?.id, inline?.avatarPath ?: player?.avatarPath,
@@ -65,7 +70,9 @@ class StoryRoomManager(
             allowBackstageActions = draft.allowBackstageActions, allowSelfStateWrite = draft.allowSelfStateWrite,
             createdAt = now, updatedAt = now,
         )
-        require(room.perspectiveMode != "DIRECTOR" || room.allowsDirector()) { "硬核锁定房间须从玩家视角开始" }
+        if (room.perspectiveMode == "DIRECTOR" && !room.allowsDirector()) {
+            throw StoryRoomValidationException("/perspective", "硬核锁定房间须从玩家视角开始", JsonPrimitive("PLAYER"))
+        }
         val opening = draft.opening?.takeIf(String::isNotBlank)
         rooms.createRoom(SessionEntity(
             id, THEATER_SENTINEL_AGENT_ID, draft.title, lastMessage = opening,
@@ -82,7 +89,7 @@ class StoryRoomManager(
         rooms.insertMessage(anchor)
         if (opening != null) {
             artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, id, createdAt = now))
-            artifacts.insertArtifact(anchor.presenceSnapshot(participants))
+            artifacts.insertArtifact(anchor.presenceSnapshot(participants.filter { it.presence == "PRESENT" }))
         }
         val initial = buildInitialState(draft.initialState, participants, now)
         artifacts.insertStateVersion(StoryStateBoardVersionEntity(
@@ -98,7 +105,7 @@ class StoryRoomManager(
         val room = requireRoom(sessionId)
         val all = rooms.getParticipants(sessionId)
         val order = (all.maxOfOrNull { it.sortIndex } ?: -1) + 1
-        val newActor = participant(sessionId, storyId(), order, actor, clock())
+        val newActor = participant(sessionId, storyId(), order, actor, clock(), "/participant")
         validateCast(all.filterNot { it.snapshot().retired } + newActor, room.scheduling(), room.maxAutoReplies)
         rooms.saveParticipant(newActor)
         rooms.updateRoom(room.withPolicyChange(clock()))
@@ -254,6 +261,24 @@ class StoryRoomManager(
         sessionId, id, StoryParticipantPatch(present = present, absenceNote = note, absenceUpdatedBy = updatedBy),
     )
 
+    internal suspend fun setDraftParticipantPresence(
+        sessionId: String, id: String, present: Boolean, note: String,
+    ): SessionParticipantEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        requireDraftRoom(room)
+        val seat = getCast(sessionId).firstOrNull { it.id == id }
+            ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
+        validateDraftPresence(seat.kind == "GM", present, note, "/present", "/note", allowNoteWhenPresent = true)
+        setParticipantPresence(sessionId, id, present, note)
+    }
+
+    internal suspend fun requireDraftRoom(room: StoryRoomEntity) {
+        if (room.spoilerLocked || room.concludedAt != null || hasStartedStoryTurns(rooms.getMessages(room.sessionId))) {
+            throw StoryRoomValidationException("/room_id", "房间已开演、结束或启用防剧透锁，请使用 theater_admin 中适用的审批操作",
+                phaseConflict = true)
+        }
+    }
+
     /** 保留已移除席位的行，用于历史归因与访问控制。 */
     suspend fun removeParticipant(sessionId: String, id: String): SessionParticipantEntity =
         changeParticipant(sessionId, id) { _, previous ->
@@ -271,7 +296,8 @@ class StoryRoomManager(
     ): SessionParticipantEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
         val cast = getCast(sessionId)
-        val old = requireNotNull(cast.find { it.id == id }) { "席位不存在或已移除" }
+        val old = cast.find { it.id == id }
+            ?: throw StoryRoomValidationException("/participant_id", "席位不存在或已移除")
         val next = change(room, old)
         val remaining = cast.map { if (it.id == id) next else it }.filterNot { it.snapshot().retired }
         validateCast(remaining, room.scheduling(), room.maxAutoReplies)
@@ -308,14 +334,16 @@ class StoryRoomManager(
     internal suspend fun updateDraftInitialState(sessionId: String, draft: StoryInitialStateDraft): StoryRoomEntity =
         db.withTransaction {
             val room = requireRoom(sessionId)
-            require(!room.spoilerLocked && room.concludedAt == null) { "房间已锁定或结束，不能修改初始状态" }
+            requireDraftRoom(room)
             val anchor = rooms.getMessages(sessionId).singleOrNull()
-            require(anchor?.storyAuthorKind == "NARRATOR" && anchor.parentMessageId == null &&
-                anchor.visibleToJson == null && anchor.id == room.activeHeadMessageId) {
-                "初始状态只能在草稿房间修改"
+            if (anchor?.storyAuthorKind != "NARRATOR" || anchor.parentMessageId != null ||
+                anchor.visibleToJson != null || anchor.id != room.activeHeadMessageId) {
+                throw StoryRoomValidationException("/initial_state", "初始状态只能在草稿房间修改", phaseConflict = true)
             }
             val previous = artifacts.getStateVersion(sessionId, anchor.id)
-            require(previous == null || previous.source == "INITIAL") { "初始锚点已有手动状态，不能覆盖" }
+            if (previous != null && previous.source != "INITIAL") {
+                throw StoryRoomValidationException("/initial_state", "初始锚点已有手动状态，不能覆盖", phaseConflict = true)
+            }
             val now = clock()
             val snapshotJson = storySnapshotJson.encodeToString(buildInitialState(draft, getCast(sessionId), now))
             if (previous?.snapshotJson == snapshotJson) return@withTransaction room
@@ -340,14 +368,23 @@ class StoryRoomManager(
             if (fields.isEmpty()) StateBoard(title, fields) else StateBoardEngine.define(null, title, fields, now)
 
         val fieldsByActor = mutableMapOf<String, List<StateField>>()
-        for (card in draft?.cards.orEmpty()) {
+        for ((cardIndex, card) in draft?.cards.orEmpty().withIndex()) {
             val name = card.actorName
             val index = card.participantIndex
-            require((name == null) != (index == null)) { "角色状态卡须指定一个演员名称或席位索引" }
+            val path = "/initial_state/cards/$cardIndex/" + if (name != null) "actor_name" else "participant_index"
+            val example = if (name != null) JsonPrimitive("演员名称") else JsonPrimitive(0)
+            if ((name == null) == (index == null)) {
+                throw StoryRoomValidationException(path, "角色状态卡须指定一个演员名称或席位索引", example)
+            }
             val actor = if (index != null) participants.getOrNull(index)
             else participants.singleOrNull { it.displayName == name }
-            requireNotNull(actor) { "角色状态卡未匹配到唯一席位" }
-            require(fieldsByActor.put(actor.id, card.fields) == null) { "同一席位只能定义一张初始状态卡" }
+            if (actor == null) throw StoryRoomValidationException(path, "角色状态卡须匹配唯一席位", example)
+            if (fieldsByActor.put(actor.id, card.fields) != null) {
+                throw StoryRoomValidationException(path, "同一席位只能定义一张初始状态卡", example)
+            }
+            if (card.fields.isNotEmpty() && actor.displayName.length > StateBoardEngine.MAX_TITLE) {
+                throw StoryRoomValidationException(path, "定义角色状态卡时，席位名称最多 80 字", example)
+            }
         }
 
         return StoryStateBoardEnvelope(
@@ -541,9 +578,15 @@ class StoryRoomManager(
     private suspend fun requireRoom(id: String) = requireNotNull(rooms.getRoom(id)) { "剧场房间不存在" }
 
     private suspend fun participant(
-        sessionId: String, id: String, order: Int, actor: StoryParticipantDraft, now: Long,
+        sessionId: String, id: String, order: Int, actor: StoryParticipantDraft, now: Long, path: String,
     ): SessionParticipantEntity {
         require(actor.name.isNotBlank())
+        validateDraftPresence(actor.kind == StoryActorKind.GM, actor.present, actor.absenceNote,
+            "$path/present", "$path/absence_note")
+        val snapshot = actor.snapshot().copy(
+            absenceNote = if (actor.present) "" else actor.absenceNote.trim(),
+            absenceUpdatedBy = if (actor.present) null else "USER",
+        )
         val existing = actor.characterCardId?.let { catalog.getCharacter(it) }
         val manifest = if (existing == null) {
             actor.portraitManifest.also { catalog.validatePortraitPaths(it?.allPaths().orEmpty()) }
@@ -557,20 +600,49 @@ class StoryRoomManager(
         val agentId = actor.sourceAgentId?.takeIf { db.agentDao().getById(it) != null }
         return SessionParticipantEntity(
             id, sessionId, actor.kind.name, card?.id, agentId, actor.name, actor.avatarPath,
-            storySnapshotJson.encodeToString(actor.snapshot().copy(portraitManifest = manifest)), secretNotes = actor.secretNotes,
+            storySnapshotJson.encodeToString(snapshot.copy(portraitManifest = manifest)), secretNotes = actor.secretNotes,
+            presence = if (actor.present) "PRESENT" else "ABSENT",
             modelId = actor.modelId, samplingJson = actor.samplingJson,
             speechModelId = actor.speechModelId, voiceId = actor.voiceId, sortIndex = order, createdAt = now, updatedAt = now,
         )
     }
 
+    private fun validateDraftPresence(
+        gm: Boolean, present: Boolean, note: String, presentPath: String, notePath: String,
+        allowNoteWhenPresent: Boolean = false,
+    ) {
+        if (!present && gm) {
+            throw StoryRoomValidationException(presentPath, "主持人（GM）席位不可设为暂离", JsonPrimitive(true))
+        }
+        if (note.length > 160) {
+            throw StoryRoomValidationException(notePath, "缺席备注最多 160 字", JsonPrimitive("暂离大厅"))
+        }
+        if (present && !allowNoteWhenPresent && note.isNotBlank()) {
+            throw StoryRoomValidationException(notePath, "在场角色的缺席备注须为空", JsonPrimitive(""))
+        }
+    }
+
     private fun validateCast(cast: List<SessionParticipantEntity>, scheduling: StoryScheduling, maxAutoReplies: Int) {
-        require(cast.size in 1..12) { "剧场须有 1 至 12 名演员" }
-        require(cast.any { it.presence == "PRESENT" }) { "剧场至少需保留 1 名在场演员" }
-        require(maxAutoReplies in 1..8) { "自动接力上限须为 1 至 8" }
+        if (cast.size !in 1..12) throw StoryRoomValidationException("/participants", "剧场须有 1 至 12 名演员")
+        if (cast.none { it.presence == "PRESENT" }) {
+            throw StoryRoomValidationException("/participants", "剧场至少需保留 1 名在场演员")
+        }
+        if (maxAutoReplies !in 1..8) {
+            throw StoryRoomValidationException("/max_auto_replies", "自动接力上限须为 1 至 8", JsonPrimitive(3))
+        }
         val gmCount = cast.count { it.kind == "GM" && it.presence == "PRESENT" }
-        require(gmCount <= 1) { "剧场最多有一名在场 GM" }
-        require(scheduling != StoryScheduling.GM_LED || gmCount == 1) { "GM 控场模式需要在场 GM" }
+        if (gmCount > 1) throw StoryRoomValidationException("/participants", "剧场最多有一名在场 GM")
+        if (scheduling == StoryScheduling.GM_LED && gmCount != 1) {
+            throw StoryRoomValidationException("/scheduling", "GM 控场模式需要在场 GM", JsonPrimitive("MANUAL"))
+        }
     }
 
     private fun StoryRoomEntity.scheduling() = StoryScheduling.valueOf(schedulingMode)
 }
+
+internal class StoryRoomValidationException(
+    val path: String,
+    val reason: String,
+    val example: kotlinx.serialization.json.JsonElement? = null,
+    val phaseConflict: Boolean = false,
+) : IllegalArgumentException(reason)

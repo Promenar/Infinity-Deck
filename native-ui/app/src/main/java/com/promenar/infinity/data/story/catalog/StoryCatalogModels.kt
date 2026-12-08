@@ -35,6 +35,8 @@ data class StoryParticipantDraft(
     val avatarColor: String? = null,
     val portraitManifest: StoryPortraitManifest? = null,
     val saveToLibrary: Boolean = false,
+    val present: Boolean = true,
+    val absenceNote: String = "",
 )
 
 data class StoryInlinePlayerDraft(

@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.state
 
+import java.math.BigDecimal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -34,7 +35,12 @@ object StateBoardEngine {
     const val MAX_TITLE = 80
     const val MAX_LABEL = 40
     const val MAX_OPERATIONS = 50
-    private val keyPattern = Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")
+    internal val keyPattern = Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")
+    private val maxNumber = BigDecimal("1000000000000")
+    private const val MAX_INCREMENT_DIGITS = 4096
+    private val numberExample = JsonPrimitive(40)
+    private val meterExample = buildJsonObject { put("current", 0); put("max", 100) }
+    private val listExample = JsonArray(listOf(JsonPrimitive("条目一"), JsonPrimitive("条目二")))
 
     fun define(previous: StateBoard?, title: String, fields: List<StateField>, now: Long): StateBoard {
         require(title.isNotBlank() && title.length <= MAX_TITLE) { "title 需为 1～$MAX_TITLE 字。" }
@@ -58,31 +64,44 @@ object StateBoardEngine {
     fun update(board: StateBoard, operations: List<StateOperation>, now: Long, user: Boolean = false): StateMutation {
         require(operations.size in 1..MAX_OPERATIONS) { "operations 需为 1～$MAX_OPERATIONS 项。" }
         val fields = board.fields.toMutableList()
-        operations.forEach { operation ->
+        operations.forEachIndexed { operationIndex, operation ->
             val index = fields.indexOfFirst { it.key == operation.key }
-            require(index >= 0) { "字段 ${operation.key.take(40)} 不存在；先用 state_get 读取有效 key。" }
-            val field = fields[index]
-            val value = when (operation.op) {
-                "set" -> normalizeValue(field.type, operation.value)
-                "increment" -> {
-                    val delta = numeric(operation.value)
-                    when (field.type) {
-                        "number" -> numberValue(numeric(field.value) + delta)
-                        "meter" -> JsonObject(field.value.jsonObject + ("current" to numberValue(numeric(field.value.jsonObject.getValue("current")) + delta)))
-                        else -> throw IllegalArgumentException("${field.key} 仅 number/meter 支持 increment。")
-                    }
-                }
-                "append", "remove" -> {
-                    require(field.type == "list") { "${field.key} 仅 list 支持 ${operation.op}。" }
-                    val items = normalizeValue("list", operation.value)
-                    validateValue("list", items)
-                    JsonArray(if (operation.op == "append") field.value.jsonArray + items.jsonArray else field.value.jsonArray.filterNot { it in items.jsonArray })
-                }
-                "clear" -> if (field.type == "meter") JsonObject(field.value.jsonObject + ("current" to JsonPrimitive(0))) else defaultValue(field.type)
-                else -> throw IllegalArgumentException("op 仅支持 set、increment、append、remove、clear。")
+            if (index < 0) {
+                throw StateInputException("/operations/$operationIndex/key", "先用 state_get 核对字段 key",
+                    "string", JsonPrimitive("progress"), code = "INVALID_ARGUMENT")
             }
-            validateValue(field.type, value)
-            fields[index] = field.copy(value = value, updatedAt = if (value != field.value) now else field.updatedAt)
+            try {
+                val field = fields[index]
+                val value = when (operation.op) {
+                    "set" -> normalizeValue(field.type, operation.value)
+                    "increment" -> when (field.type) {
+                        "number" -> increment(field.value, operation.value)
+                        "meter" -> {
+                            val meter = field.value.jsonObject
+                            val current = increment(meter.getValue("current"), operation.value)
+                            JsonObject(meter + ("current" to current))
+                        }
+                        else -> throw IllegalArgumentException("仅 number 和 meter 支持 increment")
+                    }
+                    "append", "remove" -> {
+                        require(field.type == "list") { "${field.key} 仅 list 支持 ${operation.op}。" }
+                        val items = normalizeValue("list", operation.value)
+                        validateValue("list", items)
+                        JsonArray(if (operation.op == "append") field.value.jsonArray + items.jsonArray else field.value.jsonArray.filterNot { it in items.jsonArray })
+                    }
+                    "clear" -> if (field.type == "meter") JsonObject(field.value.jsonObject + ("current" to JsonPrimitive(0))) else defaultValue(field.type)
+                    else -> throw IllegalArgumentException("op 仅支持 set、increment、append、remove、clear。")
+                }
+                validateValue(field.type, value)
+                fields[index] = field.copy(value = value, updatedAt = if (value != field.value) now else field.updatedAt)
+            } catch (rejected: StateInputException) {
+                val path = "/operations/$operationIndex/value"
+                if (operation.op == "increment") {
+                    throw StateInputException(path, rejected.reason, operation.value.inputType(),
+                        numberExample, rejected.code)
+                }
+                throw rejected.at(path)
+            }
         }
         val changes = fields.mapNotNull { after ->
             val before = board.fields.first { it.key == after.key }
@@ -94,17 +113,34 @@ object StateBoardEngine {
 
     fun validateValue(type: String, value: JsonElement) {
         when (type) {
-            "text" -> require(value is JsonPrimitive && value.isString && value.content.length <= MAX_TEXT) { "text 的 value 必须是最多 $MAX_TEXT 字的字符串。" }
-            "number" -> numeric(value)
+            "text" -> if (value !is JsonPrimitive || !value.isString || value.content.length > MAX_TEXT) {
+                throw StateInputException("", "须为最多 $MAX_TEXT 字的字符串", value.inputType(), JsonPrimitive("线索"))
+            }
+            "number" -> decimal(value)
             "meter" -> {
-                require(value is JsonObject && value.keys == setOf("current", "max")) { "meter 的 value 必须是 {current:数值,max:上限}。" }
-                val current = numeric(value.getValue("current"))
-                val max = numeric(value.getValue("max"))
-                require(max > 0 && current in 0.0..max) { "meter 需满足 0 ≤ current ≤ max，max > 0。" }
+                if (value !is JsonObject || value.keys != meterExample.keys) {
+                    throw StateInputException("", "须为仅含 current 和 max 的对象", value.inputType(), meterExample)
+                }
+                val current = decimal(value.getValue("current"), "/current", meterExample)
+                val max = decimal(value.getValue("max"), "/max", meterExample)
+                if (max.signum() <= 0) {
+                    throw StateInputException("/max", "上限须大于 0", value["max"].inputType(), meterExample)
+                }
+                if (current.signum() < 0 || current > max) {
+                    throw StateInputException("/current", "当前值须在 0 与 max 之间", value["current"].inputType(), meterExample)
+                }
             }
             "list" -> {
                 val items = normalizeValue(type, value)
-                require(items is JsonArray && items.size <= MAX_ITEMS && items.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() && it.content.length <= MAX_ITEM_TEXT }) { "list 的 value 必须是非空字符串或最多 $MAX_ITEMS 项的字符串数组，每项 1～$MAX_ITEM_TEXT 字。" }
+                if (items !is JsonArray || items.size > MAX_ITEMS) {
+                    throw StateInputException("", "须为最多 $MAX_ITEMS 项的字符串数组", value.inputType(), listExample)
+                }
+                items.forEachIndexed { index, item ->
+                    if (item !is JsonPrimitive || !item.isString || item.content.isBlank() || item.content.length > MAX_ITEM_TEXT) {
+                        val path = if (value is JsonArray) "/$index" else ""
+                        throw StateInputException(path, "每项须为非空白字符串且最多 $MAX_ITEM_TEXT 字", item.inputType(), listExample)
+                    }
+                }
             }
             else -> throw IllegalArgumentException("type 仅支持 text、number、meter、list。")
         }
@@ -113,15 +149,34 @@ object StateBoardEngine {
     private fun normalizeValue(type: String, value: JsonElement): JsonElement =
         if (type == "list" && value is JsonPrimitive && value.isString) JsonArray(listOf(value)) else value
 
-    private fun numberValue(value: Double): JsonElement {
-        require(value.isFinite()) { "运算结果必须是有限数值。" }
-        return Json.parseToJsonElement(java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString())
+    private fun increment(value: JsonElement, input: JsonElement): JsonElement {
+        val delta = decimal(input)
+        if (delta.signum() == 0) return value
+        val current = decimal(value)
+        fun precisionLimit(): Nothing = throw StateInputException(
+            "", "增量运算超出精度上限，请直接设定目标值", input.inputType(), numberExample,
+        )
+        if (maxOf(current.precision(), delta.precision()) > MAX_INCREMENT_DIGITS) precisionLimit()
+
+        val left = current.stripTrailingZeros()
+        val right = delta.stripTrailingZeros()
+        val sum = if (left.signum() == 0) right else {
+            // 同时限制指数对齐的成本与多次增量后的累计位数。
+            if (kotlin.math.abs(left.scale().toLong() - right.scale()) > MAX_INCREMENT_DIGITS) precisionLimit()
+            (left + right).stripTrailingZeros()
+        }
+        if (sum.precision() > MAX_INCREMENT_DIGITS) precisionLimit()
+        val encoded = if (sum.scale() <= MAX_INCREMENT_DIGITS) sum.toPlainString() else sum.toString()
+        return Json.parseToJsonElement(encoded)
     }
 
-    private fun numeric(value: JsonElement): Double {
-        require(value is JsonPrimitive && !value.isString) { "数值必须是 JSON number，不能是字符串。" }
-        val number = value.doubleOrNull
-        require(number != null && number.isFinite() && kotlin.math.abs(number) <= 1e12) { "数值必须有限且绝对值不超过 10^12。" }
+    private fun decimal(value: JsonElement, path: String = "", example: JsonElement = numberExample): BigDecimal {
+        val number = (value as? JsonPrimitive)
+            ?.takeIf { !it.isString && jsonNumberPattern.matches(it.content) }
+            ?.content?.toBigDecimalOrNull()
+        if (number == null || number.abs() > maxNumber) {
+            throw StateInputException(path, "须为有限 JSON 数值且绝对值不超过 10^12", value.inputType(), example)
+        }
         return number
     }
 
