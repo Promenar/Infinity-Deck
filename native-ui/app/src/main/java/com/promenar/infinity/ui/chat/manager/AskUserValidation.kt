@@ -33,8 +33,14 @@ internal object AskUserValidation {
     }
 
     fun answer(request: AskUserRequest, answer: AskUserAnswer): String? {
+        if (answer.skipped && answer.customAnswers.isNotEmpty()) {
+            return "跳过时 answers、customAnswers 和 other 必须为空"
+        }
         if (answer.skipped && (answer.answers.isNotEmpty() || answer.other != null)) {
             return "跳过时 answers 和 other 必须为空"
+        }
+        if (answer.customAnswers.isNotEmpty() && answer.other != null) {
+            return "逐题自定义回答与 other 不可同时提交"
         }
         val questions = request.questions.associateBy { it.header }
         answer.answers.forEach { (header, labels) ->
@@ -43,6 +49,16 @@ internal object AskUserValidation {
             if (labels.size != labels.distinct().size) return "问题 $header 的选项不得重复"
             val available = question.options.mapTo(mutableSetOf()) { it.label }
             if (labels.any { it !in available }) return "问题 $header 包含未知选项"
+        }
+        answer.customAnswers.forEach { (header, text) ->
+            val question = questions[header] ?: return "未知问题 header：$header"
+            if (text.isBlank()) return "问题 $header 的自定义回答不得为空白"
+            if (text.codePointCount(0, text.length) > AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS) {
+                return "问题 $header 的自定义回答不得超过 ${AskUserLimits.MAX_CUSTOM_ANSWER_CODE_POINTS} 个 Unicode 码点"
+            }
+            if (!question.multiSelect && answer.answers[header].orEmpty().isNotEmpty()) {
+                return "问题 $header 只能提交预设选项或自定义回答其中一项"
+            }
         }
         return null
     }

@@ -2620,7 +2620,10 @@ class ChatViewModel(
         expected: com.promenar.infinity.domain.ask.PendingQuestion,
         answer: com.promenar.infinity.domain.ask.AskUserAnswer,
     ): Boolean {
-        val frozenAnswer = answer.copy(answers = answer.answers.mapValues { it.value.toList() }.toMap())
+        val frozenAnswer = answer.copy(
+            answers = answer.answers.mapValues { (_, labels) -> labels.toList() },
+            customAnswers = answer.customAnswers.toMap(),
+        )
         synchronized(questionSubmissionLock) {
             if (_currentSessionId.value != expected.sessionId || pendingQuestion.value != expected ||
                 lastAnsweredQuestion == expected ||
@@ -2629,8 +2632,22 @@ class ChatViewModel(
         }
         val summary = when {
             frozenAnswer.skipped -> "已跳过"
-            else -> (frozenAnswer.answers.values.flatten() + listOfNotNull(frozenAnswer.other?.let { "已填写补充回答" }))
-                .joinToString("、").take(160)
+            else -> {
+                val text = buildList {
+                    expected.request.questions.forEach { question ->
+                        addAll(frozenAnswer.answers[question.header].orEmpty())
+                        frozenAnswer.customAnswers[question.header]?.let(::add)
+                    }
+                    if (frozenAnswer.other != null) add("已填写补充回答")
+                }.joinToString("、")
+                val limit = 160
+                val cut = if (text.length > limit && Character.isSurrogatePair(text[limit - 1], text[limit])) {
+                    limit - 1
+                } else {
+                    limit
+                }
+                text.take(cut)
+            }
         }
         val entry = acceptInteractiveSubmission(expected.sessionId, expected.assistantMessageId, expected.toolCallId,
             InteractiveSubmissionKind.ASK_USER, summary, expected.isAsync)

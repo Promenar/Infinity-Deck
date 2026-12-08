@@ -32,6 +32,8 @@ import com.promenar.infinity.data.backup.ValidatedBackup
 import com.promenar.infinity.data.generation.ChatProviderRouteGate
 import com.promenar.infinity.data.document.DocumentReadResult
 import com.promenar.infinity.data.document.FullContextDocumentReader
+import com.promenar.infinity.domain.ask.AskUserAnswer
+import com.promenar.infinity.domain.generation.CompletionReason
 import com.promenar.infinity.domain.model.Agent
 import com.promenar.infinity.domain.repository.IAgentRepository
 import com.promenar.infinity.domain.usecase.AgentConfigResolver
@@ -52,6 +54,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -435,9 +438,12 @@ class ChatViewModelTest {
         assertThat(submissions.state.value?.isAsync).isTrue()
     }
 
-    private suspend fun TestScope.seedAskUser(id: String = "ask-vm"): com.promenar.infinity.domain.ask.PendingQuestion {
+    private suspend fun TestScope.seedAskUser(
+        id: String = "ask-vm",
+        arguments: String = """{"questions":[{"header":"方案","question":"选哪个？","options":[{"label":"甲"},{"label":"乙"}]}]}""",
+    ): com.promenar.infinity.domain.ask.PendingQuestion {
         val app = ApplicationProvider.getApplicationContext<InfinityApplication>()
-        val call = ToolCall("$id-call", "ask_user", """{"questions":[{"header":"方案","question":"选哪个？","options":[{"label":"甲"},{"label":"乙"}]}]}""")
+        val call = ToolCall("$id-call", "ask_user", arguments)
         val user = Message("$id-user", MessageRole.USER, "处理任务", createdAt = 1)
         val assistant = Message("$id-assistant", MessageRole.ASSISTANT, "", parentMessageId = user.id, toolCalls = listOf(call), createdAt = 2)
         val session = Session(id, "a1", modelId = "gpt-4o", workspaceRootUuid = "test-workspace-root", workspacePath = "/test/workspace", messages = listOf(user, assistant))
@@ -457,6 +463,63 @@ class ChatViewModelTest {
         return pending
     }
 
+    private val orderedAskUserArguments = """
+        {"questions":[
+          {"header":"方案","question":"选哪个？","multiSelect":true,"options":[{"label":"甲"},{"label":"乙"}]},
+          {"header":"顺序","question":"安排哪些步骤？","multiSelect":true,"options":[{"label":"一"},{"label":"二"}]}
+        ]}
+    """.trimIndent()
+
+    @Test fun `仅自定义回答按题序生成一百六十字符摘要并完整存储原文`() = runTest {
+        val question = seedAskUser(arguments = orderedAskUserArguments)
+        fakeStreamChunks = listOf(StreamChunk.TextDelta("收到"), StreamChunk.Completed(CompletionReason.END_TURN))
+        val first = "  先写\n方案  "
+        val second = "次".repeat(170)
+        val answer = AskUserAnswer(customAnswers = linkedMapOf("顺序" to second, "方案" to first))
+
+        assertThat(viewModel.answerQuestion(question, answer)).isTrue()
+        val summary = requireNotNull(viewModel.interactiveSubmission.value).summary
+        assertThat(summary).hasLength(160)
+        assertThat(summary).isEqualTo("$first、" + second.take(160 - first.length - 1))
+
+        awaitReal { lastPromptRequest != null }
+        val sent = lastPromptRequest!!.messages.single { it.role == "tool" && it.toolCallId == question.toolCallId }
+        assertThat(kotlinx.serialization.json.Json.decodeFromString<AskUserAnswer>(sent.content)).isEqualTo(answer)
+    }
+
+    @Test fun `混合摘要按题序截断且异步落账前冻结外层映射和内层列表`() = runTest {
+        val question = seedAskUser(arguments = orderedAskUserArguments)
+        fakeStreamChunks = listOf(StreamChunk.TextDelta("收到"), StreamChunk.Completed(CompletionReason.END_TURN))
+        val options = mutableListOf("乙", "甲")
+        val choices = linkedMapOf<String, List<String>>("顺序" to listOf("一"), "方案" to options)
+        val first = " 补充\n方案 "
+        val second = "量".repeat(170)
+        val custom = linkedMapOf("顺序" to second, "方案" to first)
+        val expected = AskUserAnswer(
+            answers = mapOf("顺序" to listOf("一"), "方案" to listOf("乙", "甲")),
+            customAnswers = mapOf("顺序" to second, "方案" to first),
+        )
+
+        kotlinx.coroutines.Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            assertThat(viewModel.answerQuestion(question, AskUserAnswer(choices, customAnswers = custom))).isTrue()
+            options.clear()
+            choices.clear()
+            custom.clear()
+
+            val summary = requireNotNull(viewModel.interactiveSubmission.value).summary
+            val prefix = "乙、甲、$first、一、"
+            assertThat(summary).hasLength(160)
+            assertThat(summary).isEqualTo(prefix + second.take(160 - prefix.length))
+
+            awaitReal { lastPromptRequest != null }
+            val sent = lastPromptRequest!!.messages.single { it.role == "tool" && it.toolCallId == question.toolCallId }
+            assertThat(kotlinx.serialization.json.Json.decodeFromString<AskUserAnswer>(sent.content)).isEqualTo(expected)
+        } finally {
+            kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+        }
+    }
+
     @Test fun `待回答接口拒绝非法过期与重复回答并只续跑一次`() = runTest {
         val question = seedAskUser()
         assertThat(viewModel.uiState.value.isGenerating).isFalse()
@@ -464,6 +527,7 @@ class ChatViewModelTest {
         assertThat(viewModel.answerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(mapOf("未知" to listOf("甲"))))).isFalse()
         fakeStreamChunks = listOf(StreamChunk.TextDelta("回答已收到"), StreamChunk.Completed(com.promenar.infinity.domain.generation.CompletionReason.END_TURN))
         assertThat(viewModel.answerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(other = "自由回答"))).isTrue()
+        assertThat(viewModel.interactiveSubmission.value?.summary).isEqualTo("已填写补充回答")
         assertThat(viewModel.answerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true))).isFalse()
         awaitReal { protocolRequestCount == 1 && !viewModel.uiState.value.isGenerating }
         assertThat(protocolRequestCount).isEqualTo(1)

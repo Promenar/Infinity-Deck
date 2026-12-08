@@ -159,6 +159,29 @@ class AskUserLedgerRepositoryTest {
         assertThat(db.messageDao().getBySession("s").count { it.toolCallId == "question" }).isEqualTo(1)
     }
 
+    @Test fun `阻塞提问等待三十天仍可原样落账且仅有效回答能够续跑`() = runBlocking {
+        create()
+        val question = pending()
+        val answer = AskUserAnswer(customAnswers = mapOf("方案" to "  😀𠀀\n原文  "))
+        val originalMessages = db.messageDao().getBySession("s")
+        val originalLedger = requireNotNull(db.toolExecutionLedgerDao().get("s", "m", call.id))
+        val originalSession = db.sessionDao().getById("s")
+        assertThat(repository.answer(question.copy(toolCallId = "stale"), answer)).isNull()
+        assertThat(repository.answer(question, answer.copy(answers = mapOf("方案" to listOf("甲"))))).isNull()
+        assertThat(repository.pending("s")).isEqualTo(question)
+        assertThat(repository.resumption("s")).isNull()
+        assertThat(db.messageDao().getBySession("s")).isEqualTo(originalMessages)
+        assertThat(db.toolExecutionLedgerDao().get("s", "m", call.id)).isEqualTo(originalLedger)
+        assertThat(db.sessionDao().getById("s")).isEqualTo(originalSession)
+
+        val lateRepository = AskUserLedgerRepository(db) { originalLedger.createdAt + 30L * 24 * 60 * 60 * 1_000 }
+        val results = (1..8).map { async(Dispatchers.IO) { lateRepository.answer(question, answer) } }.awaitAll()
+        val accepted = results.filterNotNull().single()
+        val result = db.messageDao().getBySession("s").single { it.toolCallId == call.id }
+        assertThat(result.content).isEqualTo("""{"customAnswers":{"方案":"  😀𠀀\n原文  "}}""")
+        assertThat(repository.resumption("s")?.assistant?.id).isEqualTo(accepted.continuation!!.assistant.id)
+    }
+
     @Test fun `待回答停止写入取消结果且停止已回答续跑不会改写答案`() = runBlocking {
         create()
         val question = pending()
@@ -324,6 +347,21 @@ class AskUserLedgerRepositoryTest {
         val rows = db.messageDao().getBySession("s")
         assertThat(rows.filter { it.role == "tool" && it.toolCallId == async.id }).hasSize(1)
         assertThat(rows.single { it.name == "interactive_outcome" }.content).contains("skipped")
+    }
+
+    @Test fun `异步提问等待三十天仍可将逐题自定义原文写入持久邮箱`() = runBlocking {
+        val async = call.copy(arguments = call.arguments.dropLast(1) + ""","wait":false}""")
+        val question = requireNotNull(create(listOf(async)).pending)
+        val entry = requireNotNull(db.toolExecutionLedgerDao().get("s", "m", async.id))
+        val lateRepository = AskUserLedgerRepository(db) { entry.createdAt + 30L * 24 * 60 * 60 * 1_000 }
+        val answer = AskUserAnswer(customAnswers = mapOf("方案" to " 异步😀\n回答 "))
+        assertThat(lateRepository.answer(question, answer)).isNotNull()
+        assertThat(lateRepository.answer(question, answer)).isNull()
+        assertThat(repository.resumption("s")).isNull()
+        val rows = db.messageDao().getBySession("s")
+        assertThat(rows.filter { it.role == "tool" && it.toolCallId == async.id }).hasSize(1)
+        val outcome = Json.parseToJsonElement(rows.single { it.name == "interactive_outcome" }.content).jsonObject
+        assertThat(Json.decodeFromString<AskUserAnswer>(outcome.getValue("result").toString())).isEqualTo(answer)
     }
 
 }

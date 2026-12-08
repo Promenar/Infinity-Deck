@@ -311,6 +311,59 @@ class RoomBackupDataSourceTest {
     }
 
     @Test
+    fun `加密备份按原始字符恢复历史与逐题自定义提问工具结果`() = runBlocking {
+        db.agentDao().insert(AgentEntity("ask-agent", "提问测试", createdAt = 1))
+        db.sessionDao().insert(SessionEntity(id = "ask-backup", agentId = "ask-agent", createdAt = 1, updatedAt = 1))
+        val results = linkedMapOf(
+            "old-answer" to """{ "answers": {"方案":["甲"]}, "other":" 整体补充 " }""",
+            "new-answer" to """{"answers":{"方案":["甲","乙"]},"customAnswers":{"方案":"  😀𠀀\n下一行  "}}""",
+        )
+        results.entries.forEachIndexed { index, (id, content) ->
+            val call = ToolCall(id, "ask_user",
+                """{"questions":[{"header":"方案","question":"怎么选？","multiSelect":true,"options":[{"label":"甲"},{"label":"乙"}]}]}""")
+            db.messageDao().insert(Message(
+                id = "assistant-$id", role = MessageRole.ASSISTANT, content = "",
+                toolCalls = listOf(call), createdAt = 2L * index + 2,
+            ).toEntity("ask-backup"))
+            db.messageDao().insert(Message(
+                id = id, role = MessageRole.TOOL, name = call.name, content = content,
+                toolCallId = call.id, parentMessageId = "assistant-$id", createdAt = 2L * index + 3,
+            ).toEntity("ask-backup"))
+        }
+        val source = newDataSource()
+        val codec = DefaultBackupPackageCodec()
+        val cache = Files.createTempDirectory(sourceBase, "ask-user-round-trip")
+        val password = "测试用备份口令".toCharArray()
+        try {
+            val backup = cache.resolve("ask-user.iwb")
+            val snapshot = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SESSIONS), cache, encrypted = true)
+            try {
+                Files.newOutputStream(backup).use { output ->
+                    codec.encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT, password = password, encryptPackage = true), output)
+                }
+            } finally {
+                snapshot.wipe()
+            }
+
+            db.clearAllTables()
+            assertThat(db.messageDao().getBySession("ask-backup")).isEmpty()
+            Files.newInputStream(backup).use { input ->
+                codec.decodeFrom(input, password, cache).use { decoded ->
+                    assertThat(decoded.manifest.encrypted).isTrue()
+                    source.restore(decoded)
+                }
+            }
+            val restored = db.messageDao().getBySession("ask-backup").filter { it.role == "tool" }
+            assertThat(restored.associate { it.id to it.content }).isEqualTo(results)
+            assertThat(restored.associate { it.toolCallId to it.name })
+                .isEqualTo(results.keys.associateWith { "ask_user" })
+        } finally {
+            password.fill('\u0000')
+            BackupStreams.deleteTree(cache)
+        }
+    }
+
+    @Test
     fun `完整备份往返文件夹和文档图谱设置`() = runBlocking {
         seedCompleteGraph()
         val sqlite = db.openHelper.writableDatabase

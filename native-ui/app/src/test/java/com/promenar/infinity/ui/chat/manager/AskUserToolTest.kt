@@ -8,6 +8,15 @@ import kotlinx.serialization.json.*
 import org.junit.Test
 
 class AskUserToolTest {
+    @Test fun `工具描述声明逐题回答结果且参数结构维持原字段`() {
+        val tool = AskUserTool()
+        listOf("answers", "customAnswers", "other", "skipped", "原始 header", "多选", "wait=false").forEach {
+            assertThat(tool.description).contains(it)
+        }
+        val properties = Json.parseToJsonElement(tool.parametersSchema).jsonObject.getValue("properties").jsonObject
+        assertThat(properties.keys).containsExactly("questions", "wait")
+    }
+
     @Test fun `参数结构符合现有工具 schema 支持范围`() {
         assertThat(ToolSchemaValidator().validateDefinition(AskUserTool().parametersSchema))
             .isInstanceOf(ToolSchemaValidation.Valid::class.java)
