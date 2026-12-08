@@ -213,8 +213,9 @@ def text_lines(rows):
         elif event in {"trace.tool_call", "trace.call_candidate"}:
             elapsed = f" · {row['durationMs']} ms" if row.get("durationMs") is not None else ""
             attempt = f" · 尝试 {row['attempt']}" if row.get("attempt") is not None else ""
+            call_ref = f" · {row['callId']}" if row.get("toolName") and row.get("callId") else ""
             status = row.get("status") or row.get("ledgerStatus") or "未知"
-            yield f"工具 {row.get('toolName') or row.get('callId', '')} · {status}{elapsed}{attempt}"
+            yield f"工具 {row.get('toolName') or row.get('callId', '')}{call_ref} · {status}{elapsed}{attempt}"
         elif event == "trace.end":
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
         for key, label in fields.items():

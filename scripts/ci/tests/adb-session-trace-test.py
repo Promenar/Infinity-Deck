@@ -132,3 +132,13 @@ class AdbSessionTraceTest(TestCase):
         self.assertIn("--before existing", commands[0][-1])
         self.assertNotIn("older", output)
         self.assertEqual(json.loads(output.splitlines()[-1])["nextBeforeMessageId"], "confirmed")
+
+    def test_text_format_includes_call_id_for_drilldown(self):
+        fail = {
+            "event": "trace.tool_call", "messageId": "m1", "callId": "call_ref_42",
+            "status": "FAILED", "toolName": "theater_room", "result": '{"code":"INVALID_STATE_VALUE"}',
+        }
+        code, output, _, _ = self.invoke(["timeline", "chat", "--format", "text"], page("m1", None, fail))
+        self.assertEqual(code, 0)
+        self.assertIn("工具 theater_room · call_ref_42 · FAILED", output)
+        self.assertIn("INVALID_STATE_VALUE", output)

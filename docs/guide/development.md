@@ -74,14 +74,35 @@ npm run build
 
 ## ADB 脱敏调试桥（开发者排障）
 
-在应用「设置 → 开发者选项」中开启开发者模式与「ADB 实时调试桥」后，可通过 USB ADB 获取严格清洗凭据的诊断与轨迹数据：
+在应用「设置 → 开发者选项」中开启开发者模式与「ADB 实时调试桥」后，排查工具调用失败、状态流转或剧场编排等真机业务逻辑问题时，优先通过宿主机诊断脚本非侵入导出脱敏文本或结构化轨迹（不再需要通过截屏翻页读取日志，也不会打断应用内正在进行或暂停的会话）：
 
 ```bash
-adb shell dumpsys activity provider com.promenar.infinity/.startup.diagnostics.DiagnosticDumpProvider --recent --since 0
-adb shell dumpsys activity provider com.promenar.infinity/.startup.diagnostics.DiagnosticDumpProvider --sessions
-adb shell dumpsys activity provider com.promenar.infinity/.startup.diagnostics.DiagnosticDumpProvider --trace latest
-adb shell dumpsys activity provider com.promenar.infinity/.startup.diagnostics.DiagnosticDumpProvider --threads
+# 1. 列出最近会话（多设备时用 --serial <序列号> 或 ANDROID_SERIAL 指定）
+python3 scripts/dev/adb_session_trace.py sessions --limit 10
+
+# 2. 按时间顺序导出最新会话中的失败工具调用及相邻上下文（可读文本）
+python3 scripts/dev/adb_session_trace.py timeline latest --failed-only --format text
+
+# 3. 导出完整富轨迹（可选 content,reasoning,arguments,results,steps）
+python3 scripts/dev/adb_session_trace.py timeline latest --format rich-jsonl --include content,reasoning,arguments,results,steps
+
+# 4. 定向排查单个工具调用（重复 callId 自动列出尝试索引，可用 --attempt N 展开）或单条消息
+python3 scripts/dev/adb_session_trace.py call latest <callId> [--attempt 1]
+python3 scripts/dev/adb_session_trace.py message latest <messageId>
+
+# 5. 增量拉取运行期诊断事件
+python3 scripts/dev/adb_session_trace.py recent --since 0 --limit 200
 ```
+
+也可以直接调用设备端 `DiagnosticDumpProvider`（仅 `DUMP` 权限可访问、`android:exported="false"`）：
+
+```bash
+adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider --help
+adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider --trace latest --format text
+adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider --threads
+```
+
+脱敏与安全边界：Sideload 正式版与 Debug 版开放本地 ADB 脱敏正文与深层类型保真 JSON 入参/回执，Play 正式版自动走 `distribution_policy` 省略；密钥工具（`request_secret` / `show_secret` / `capture_secret`）与开启防剧透锁（`spoiler_locked`）的剧场房间正文始终硬省略，普通持久化文本先全量清洗凭据再裁剪。新增或改动核心业务逻辑、工具契约或持久化字段时，应同步检查并更新诊断导出覆盖度。
 
 ---
 

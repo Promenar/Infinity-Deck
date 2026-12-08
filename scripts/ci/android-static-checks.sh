@@ -22,5 +22,6 @@ python3 scripts/ci/tests/screenshot-results-test.py
 python3 scripts/ci/tests/validate-screenshots-parallel-test.py
 python3 scripts/ci/tests/release-workflow-reliability-test.py
 python3 scripts/ci/tests/release-notes-style-test.py
+python3 -m unittest scripts/ci/tests/adb-session-trace-test.py
 bash scripts/ci/tests/android-device-core-e2e-contract-test.sh
 bash scripts/ci/tests/android-minified-blackbox-contract-test.sh

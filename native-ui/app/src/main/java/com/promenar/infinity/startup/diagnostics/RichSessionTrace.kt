@@ -600,7 +600,11 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                 "trace.header" -> append("会话 ${row.text("sessionId")} · ${row.text("title").orEmpty()}")
                 "trace.turn" -> append("[$timestamp] ${row.text("role")} · ${row.text("messageId")}")
                 "trace.tool_call", "trace.call_candidate" -> {
-                    append("[$timestamp] 工具 ${row.text("toolName") ?: row.text("callId")} · ${row.text("status") ?: "未知"}")
+                    val toolName = row.text("toolName")
+                    val callId = row.text("callId")
+                    append("[$timestamp] 工具 ${toolName ?: callId}")
+                    if (toolName != null && callId != null) append(" · $callId")
+                    append(" · ${row.text("status") ?: "未知"}")
                     (row["durationMs"] as? JsonPrimitive)?.longOrNull?.let { append(" · $it ms") }
                     (row["attempt"] as? JsonPrimitive)?.longOrNull?.let { append(" · 尝试 $it") }
                 }
