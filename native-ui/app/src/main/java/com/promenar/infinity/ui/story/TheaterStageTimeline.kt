@@ -54,8 +54,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.isAltPressed
@@ -374,42 +378,57 @@ internal fun TheaterStageVisibleRow(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box {
-                            Row(
+                            val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(IntrinsicSize.Min)
                                     .infinityMenuTouch(menuTouch)
                                     .combinedClickable(
+                                        interactionSource = null,
+                                        indication = null,
                                         onClick = {},
                                         onLongClick = { showNarratorMenu = true },
                                     )
-                                    .padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top,
+                                    .drawBehind {
+                                        val barWidth = 2.dp.toPx()
+                                        val insetY = 3.dp.toPx()
+                                        drawRoundRect(
+                                            color = ruleColor,
+                                            topLeft = Offset(0f, insetY),
+                                            size = Size(barWidth, (size.height - insetY * 2f).coerceAtLeast(barWidth)),
+                                            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                                        )
+                                    }
+                                    .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.dp)
-                                        .padding(vertical = 3.dp)
-                                        .heightIn(min = 18.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.outlineVariant.copy(alpha = 0.72f)),
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.Campaign,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                    modifier = Modifier
-                                        .padding(top = 3.dp)
-                                        .size(14.dp),
-                                )
-                                MarkdownText(
-                                    markdown = item.content,
-                                    fontSize = (fontSize - 1).coerceAtLeast(13),
-                                    overrideColor = scheme.onSurfaceVariant,
-                                    compactSpacing = false,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Campaign,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.theater_composer_mode_narrator),
+                                        style = InfinityTypography.labelMedium,
+                                        color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                SelectionContainer(modifier = Modifier.fillMaxWidth()) {
+                                    MarkdownText(
+                                        markdown = item.content,
+                                        fontSize = (fontSize - 1).coerceAtLeast(13),
+                                        overrideColor = scheme.onSurfaceVariant,
+                                        compactSpacing = false,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                             MessageContextMenu(
                                 expanded = showNarratorMenu,

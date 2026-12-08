@@ -913,7 +913,7 @@ private fun TheaterStageCastRibbon(
     val dark = MaterialTheme.infinityDomainColors.isDark
     val haptics = LocalInfinityHaptics.current
     val scroll = rememberScrollState()
-    val neutralFill = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.86f) else InfinityPureWhite.copy(alpha = 0.92f)
+    val neutralFill = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.92f) else InfinityPureWhite.copy(alpha = 0.95f)
     val neutralBorder = if (dark) InfinityPureWhite.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.55f)
 
     Row(
