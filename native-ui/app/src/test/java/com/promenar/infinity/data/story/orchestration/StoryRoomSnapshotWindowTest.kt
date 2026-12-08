@@ -22,6 +22,7 @@ import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.portraitPng
 import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.graph.StoryGraphFact
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -29,11 +30,13 @@ import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.state.StoryBoardPartition
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.storage.StoryTurnCommitEntity
+import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.channels.Channel
@@ -89,6 +92,57 @@ class StoryRoomSnapshotWindowTest {
     }
 
     @After fun closeDb() = db.close()
+
+    @Test fun `空立绘席位随角色卡更新刷新房间概览`() = runBlocking<Unit> {
+        val cardId = "backdrop-card"
+        val catalog = StoryCatalogRepository(db, assets.newFolder())
+        catalog.saveCharacter(CharacterCardEntity(cardId, "演员", createdAt = 1, updatedAt = 1))
+        val room = manager.createRoom(StoryRoomDraft("剧场", listOf(
+            StoryParticipantDraft("主持", StoryActorKind.GM),
+            StoryParticipantDraft("演员", characterCardId = cardId),
+        )))
+        val rooms = db.storyRoomDao()
+        val actor = rooms.getParticipants(room.sessionId).single { it.kind == "CHARACTER" }
+
+        val states = Channel<StoryRoomOverviewItem>(Channel.UNLIMITED)
+        val observer = launch {
+            StoryRoomSnapshotService(db).observeRoomsOverview().collect { states.send(it.single()) }
+        }
+        try {
+            suspend fun paths() = withTimeout(10_000) { states.receive() }.backdropMedia.map { it.path }
+            assertEquals(emptyList<String>(), paths())
+            val default = catalog.importPortraitAsset(portraitPng())
+            catalog.setCharacterDefaultPortrait(cardId, default)
+            assertEquals(listOf(File(default.path).canonicalPath), paths())
+            val neutral = catalog.importPortraitAsset(portraitPng(96, 96))
+            catalog.setCharacterExpressionPortrait(cardId, StoryMood.NEUTRAL, neutral)
+            assertEquals(listOf(File(neutral.path).canonicalPath), paths())
+            assertEquals(actor, rooms.getParticipants(room.sessionId).single { it.kind == "CHARACTER" })
+        } finally {
+            observer.cancel()
+        }
+    }
+
+    @Test fun `概览图片随视角刷新且仅取活跃分支`() = runBlocking<Unit> {
+        val room = createRoom()
+        val history = seedHistory(room, 2)
+        val public = assets.newFile("public.png").canonicalPath
+        val private = assets.newFile("private.png").canonicalPath
+        val alternate = assets.newFile("alternate.png").canonicalPath
+        db.withTransaction {
+            db.messageDao().update(history.first().copy(images = public))
+            db.messageDao().update(history.last().copy(images = private, visibleToJson = """["GM","PLAYER"]"""))
+            db.messageDao().insert(history.last().copy(id = "alternate", images = alternate, createdAt = 3))
+        }
+        manager.setSpoilerLock(room.sessionId, true)
+        val service = StoryRoomSnapshotService(db)
+        suspend fun paths() = withTimeout(10_000) { service.observeRoomsOverview().first() }
+            .single().backdropMedia.map { it.path }
+        assertEquals(listOf(public), paths())
+        manager.unlockSpoilers(room.sessionId)
+        manager.setPerspective(room.sessionId, StoryPerspective.DIRECTOR)
+        assertEquals(listOf(private, public), paths())
+    }
 
     @Test fun `其他会话和未挂载资料失效只检查房间指纹`() = runBlocking<Unit> {
         val files = StoryExternalTestLibrary(db)

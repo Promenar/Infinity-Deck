@@ -40,6 +40,7 @@ data class StoryRoomOverviewItem(
     val presentCount: Int = participants.size,
     val absentCount: Int = 0,
     val roomModelId: String? = null,
+    val backdropMedia: List<StoryRoomBackdropItem> = emptyList(),
 )
 
 data class StoryRoomLorebookInfo(
@@ -132,6 +133,7 @@ class StoryRoomSnapshotService(
     private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
 ) {
     private val rooms = db.storyRoomDao()
+    private val cards = db.characterCardDao()
     private val lorebookDao = db.lorebookDao()
     private val artifacts = db.storyArtifactDao()
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
@@ -142,12 +144,13 @@ class StoryRoomSnapshotService(
 
     fun observeRoomsOverview(): Flow<List<StoryRoomOverviewItem>> =
         db.invalidationTracker.createFlow(
-            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages",
+            "story_rooms", "sessions", "session_participants", "session_lorebooks", "lorebooks", "messages", "character_cards",
         )
             .combine(indexStatus) { _, indexes ->
                 db.withTransaction {
                     // 单一失效信号触发整份事务快照，避免合并多个异步表值时混入上一次授权。
                     val sessions = rooms.listTheaterSessions()
+                    val cardPortraits = mutableMapOf<String, StoryPortraitManifest>()
                     sessions.mapNotNull { session ->
                         val room = rooms.getRoom(session.id) ?: return@mapNotNull null
                         val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) {
@@ -170,6 +173,11 @@ class StoryRoomSnapshotService(
                             presentCount = availableCast.size,
                             absentCount = cast.count { it.presence == "ABSENT" },
                             roomModelId = session.modelId?.takeIf(String::isNotBlank),
+                            backdropMedia = resolveStoryRoomBackdrop(scope) { cardId ->
+                                cardPortraits.getOrPut(cardId) {
+                                    cards.getById(cardId)?.portraitManifest() ?: StoryPortraitManifest()
+                                }
+                            },
                         )
                     }
                 }
