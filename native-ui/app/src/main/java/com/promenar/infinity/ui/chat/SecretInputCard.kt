@@ -4,6 +4,9 @@ import androidx.compose.animation.animateContentSize
 import com.promenar.infinity.ui.theme.forInput
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -347,6 +352,14 @@ internal fun SecretInputCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                                    onInputInteract?.invoke()
+                                }
+                            }
+                        }
                         .onFocusChanged { updateInputFocus(user = it.isFocused) }
                         .semantics { contentType = ContentType.Username }
                         .testTag(UiTags.CHAT_SECRET_INPUT_USERNAME),
@@ -368,6 +381,14 @@ internal fun SecretInputCard(
                 isError = error != null,
                 modifier = Modifier
                     .padding(top = 8.dp)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) {
+                                onInputInteract?.invoke()
+                            }
+                        }
+                    }
                     .onFocusChanged { updateInputFocus(secret = it.isFocused) }
                     .semantics { contentType = ContentType.Password }
                     .testTag(UiTags.CHAT_SECRET_INPUT_FIELD),

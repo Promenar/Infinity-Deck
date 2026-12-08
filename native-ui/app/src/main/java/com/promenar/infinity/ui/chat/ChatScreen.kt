@@ -984,6 +984,18 @@ private fun ChatScreenContentBody(
     // 输入区首次测量、多行输入、卡片展开与 IME 动画都会改变尾部可见范围。
     // 同时观察目标条目的位置与高度，覆盖流结束后的操作行、内联输入框与异步解析。
     val imeInsets = WindowInsets.ime
+    // Android 按返回键收起软键盘不会清除输入框焦点；若用户期间手动上滑后再次点开软键盘，
+    // 监听 IME 高度抬升并在聚焦内联卡片时立即恢复自动跟随，避免输入框再次被输入浮岛遮挡。
+    LaunchedEffect(focusedInlineTarget) {
+        val target = focusedInlineTarget ?: return@LaunchedEffect
+        var previousImeBottom = imeInsets.getBottom(density)
+        snapshotFlow { imeInsets.getBottom(density) }.collect { imeBottom ->
+            if (shouldRevealInlineInputOnImeChange(previousImeBottom, imeBottom, autoFollowEnabled)) {
+                requestInlineReveal(target)
+            }
+            previousImeBottom = imeBottom
+        }
+    }
     val inInspectionMode = androidx.compose.ui.platform.LocalInspectionMode.current
     var initialWindowSettled by remember(activeSessionId) { mutableStateOf(inInspectionMode) }
     val followTargetIndex = resolveChatFollowTargetIndex(
@@ -4756,6 +4768,12 @@ internal fun resolveChatFollowTargetIndex(
     hasCompression -> indices.compression
     else -> lastGroupListIndex
 }
+
+internal fun shouldRevealInlineInputOnImeChange(
+    previousImeBottomPx: Int,
+    currentImeBottomPx: Int,
+    autoFollowEnabled: Boolean,
+): Boolean = currentImeBottomPx > previousImeBottomPx && !autoFollowEnabled
 
 /** 计算将目标项推入输入栏上方所需的滚动偏移；[preserveTop] 开启时保证卡片顶边不被推出视口顶部。 */
 internal fun computeScrollIntoViewDelta(

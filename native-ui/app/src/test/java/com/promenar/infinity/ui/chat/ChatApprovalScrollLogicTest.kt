@@ -138,6 +138,40 @@ class ChatApprovalScrollLogicTest {
     }
 
     @Test
+    fun `内联输入框保持焦点且用户曾上滑时，仅在软键盘重新抬升时恢复跟随`() {
+        assertThat(
+            shouldRevealInlineInputOnImeChange(
+                previousImeBottomPx = 0,
+                currentImeBottomPx = 320,
+                autoFollowEnabled = false,
+            ),
+        ).isTrue()
+        // 键盘稳态或收起时不打断用户向上翻阅历史。
+        assertThat(
+            shouldRevealInlineInputOnImeChange(
+                previousImeBottomPx = 950,
+                currentImeBottomPx = 950,
+                autoFollowEnabled = false,
+            ),
+        ).isFalse()
+        assertThat(
+            shouldRevealInlineInputOnImeChange(
+                previousImeBottomPx = 950,
+                currentImeBottomPx = 0,
+                autoFollowEnabled = false,
+            ),
+        ).isFalse()
+        // 已开启自动跟随时由主几何流直接处理，不重复触发。
+        assertThat(
+            shouldRevealInlineInputOnImeChange(
+                previousImeBottomPx = 0,
+                currentImeBottomPx = 320,
+                autoFollowEnabled = true,
+            ),
+        ).isFalse()
+    }
+
+    @Test
     fun `短卡对齐底边，超长审批卡开启顶边保护时不把当前项顶出视口`() {
         assertThat(
             computeScrollIntoViewDelta(
