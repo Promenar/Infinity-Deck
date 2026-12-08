@@ -251,7 +251,7 @@ import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.forInput
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
@@ -667,6 +667,18 @@ private fun ChatScreenContentBody(
     val pendingBranchPlan = branchAccess?.let { access ->
         remember(access) { access.controls.observePendingPlan(access.sessionId) }.collectAsState(initial = null).value
     }
+    val activeSubmission = state.interactiveSubmission
+    val visiblePendingBranchPlan = pendingBranchPlan?.takeUnless { pending ->
+        activeSubmission?.kind == InteractiveSubmissionKind.BRANCH_PLAN &&
+            activeSubmission.toolCallId == pending.toolCallId
+    }
+    val visiblePendingQuestionIdentity = visiblePendingQuestion?.let {
+        askUserStateKey(it.sessionId, it.assistantMessageId, it.toolCallId)
+    }
+    val visiblePendingSecretIdentity = visiblePendingSecretInput?.let(::secretInputStateKey)
+    val visiblePendingBranchIdentity = visiblePendingBranchPlan?.let {
+        "${it.sessionId}:${it.assistantMessageId}:${it.toolCallId}"
+    }
     var resolvingBranchPlan by remember { mutableStateOf<String?>(null) }
     val branchScope = rememberCoroutineScope()
     val collapseFinishedTurns = state.collapseFinishedTurns
@@ -817,16 +829,17 @@ private fun ChatScreenContentBody(
         }
     }
 
-    val approvalIdentity = uiState.approvalRequest?.let { it.identityHash ?: it.hashCode().toString() }
+    val approvalIdentity = visibleApproval?.let { it.identityHash ?: it.hashCode().toString() }
     val showCompressionFeedback = compressionState.isCompressing ||
         (compressionState.result != null && compressionState.anchoredNoticeId == null) ||
         compressionState.detail.isNotBlank()
     val trailingIndices = resolveChatTrailingItemIndices(
         pipelineGroupCount = pipelineGroups.size,
         hasCompression = showCompressionFeedback,
-        hasQuestion = state.pendingQuestion != null,
-        hasSecretInput = state.pendingSecretInput != null,
-        hasBranchPlan = pendingBranchPlan != null,
+        hasQuestion = visiblePendingQuestion != null,
+        hasSecretInput = visiblePendingSecretInput != null,
+        hasBranchPlan = visiblePendingBranchPlan != null,
+        hasSubmission = activeSubmission != null,
         leadingItemCount = leadingItemCount,
     )
     val compressionItemIndex = trailingIndices.compression
@@ -835,8 +848,8 @@ private fun ChatScreenContentBody(
     val branchPlanItemIndex = trailingIndices.branchPlan
     val approvalItemIndex = trailingIndices.approval
 
-    suspend fun scrollItemAboveComposer(activeIndex: Int) {
-        if (activeIndex < 0 || !autoFollowEnabled) return
+    suspend fun scrollItemAboveComposer(activeIndex: Int, force: Boolean = false) {
+        if (activeIndex < 0 || (!force && !autoFollowEnabled)) return
         val preserveTop = approvalIdentity != null && activeIndex == approvalItemIndex
 
         val liveComposerInsets = chatComposerInsets(
@@ -848,7 +861,7 @@ private fun ChatScreenContentBody(
         // 基于最新一次布局读取目标 item，做像素级遮挡校正。
         // 目标 item 不在组成窗口内时直接返回，由调用方先粗滚再重新校正。
         suspend fun correctActiveOverlap() {
-            if (!autoFollowEnabled) return
+            if (!force && !autoFollowEnabled) return
             val layoutInfo = listState.layoutInfo
             val activeItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
                 ?: return
@@ -860,7 +873,7 @@ private fun ChatScreenContentBody(
                 targetBottom = targetBottom,
                 preserveTop = preserveTop,
             )
-            if (delta > 0) {
+            if (delta > 0 && listState.canScrollForward) {
                 listState.scrollBy(delta.toFloat())
             }
         }
@@ -900,22 +913,51 @@ private fun ChatScreenContentBody(
         scrollItemAboveComposer(approvalItemIndex)
     }
     // 分支方案卡排在提问卡、保密输入卡之后：出现时滚到输入栏上方，三个选择按钮可见可点。
-    LaunchedEffect(pendingBranchPlan?.toolCallId) {
-        if (pendingBranchPlan == null) return@LaunchedEffect
+    LaunchedEffect(visiblePendingBranchIdentity) {
+        if (visiblePendingBranchIdentity == null) return@LaunchedEffect
         withFrameNanos { }
         scrollItemAboveComposer(branchPlanItemIndex)
     }
     // 提问卡与保密输入卡紧跟在消息（与上下文压缩反馈）之后：出现时同样滚到输入栏上方，
     // 否则自动跟随只对齐最后一条消息，卡片会被输入栏盖住，只露出顶边。
-    LaunchedEffect(state.pendingQuestion?.toolCallId) {
-        if (state.pendingQuestion == null) return@LaunchedEffect
+    LaunchedEffect(visiblePendingQuestionIdentity) {
+        if (visiblePendingQuestionIdentity == null) return@LaunchedEffect
         withFrameNanos { }
         scrollItemAboveComposer(questionItemIndex)
     }
-    LaunchedEffect(state.pendingSecretInput?.toolCallId) {
-        if (state.pendingSecretInput == null) return@LaunchedEffect
+    LaunchedEffect(visiblePendingSecretIdentity) {
+        if (visiblePendingSecretIdentity == null) return@LaunchedEffect
         withFrameNanos { }
         scrollItemAboveComposer(secretInputItemIndex)
+    }
+
+    var focusedInlineTarget by remember(activeSessionId) { mutableStateOf<ChatInlineInputTarget?>(null) }
+    var inlineRevealTarget by remember(activeSessionId) { mutableStateOf<ChatInlineInputTarget?>(null) }
+    var inlineRevealNonce by remember(activeSessionId) { mutableIntStateOf(0) }
+    fun requestInlineReveal(target: ChatInlineInputTarget) {
+        autoFollowEnabled = true
+        inlineRevealTarget = target
+        inlineRevealNonce++
+    }
+    LaunchedEffect(visiblePendingQuestionIdentity) {
+        if (visiblePendingQuestionIdentity == null && focusedInlineTarget == ChatInlineInputTarget.QUESTION) {
+            focusedInlineTarget = null
+        }
+    }
+    LaunchedEffect(visiblePendingSecretIdentity) {
+        if (visiblePendingSecretIdentity == null && focusedInlineTarget == ChatInlineInputTarget.SECRET_INPUT) {
+            focusedInlineTarget = null
+        }
+    }
+    LaunchedEffect(inlineRevealNonce) {
+        if (inlineRevealNonce <= 0) return@LaunchedEffect
+        val targetIndex = when (inlineRevealTarget) {
+            ChatInlineInputTarget.QUESTION -> questionItemIndex.takeIf { visiblePendingQuestion != null }
+            ChatInlineInputTarget.SECRET_INPUT -> secretInputItemIndex.takeIf { visiblePendingSecretInput != null }
+            null -> null
+        } ?: return@LaunchedEffect
+        withFrameNanos { }
+        scrollItemAboveComposer(targetIndex, force = true)
     }
 
     val latestAssistantMsg = uiState.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
@@ -928,26 +970,33 @@ private fun ChatScreenContentBody(
     LaunchedEffect(
         uiState.isGenerating,
         autoFollowEnabled,
+        focusedInlineTarget,
         latestAssistantMsg?.id,
         followContentLength,
         ragPhases.size,
         composerHeightPx,
     ) {
-        if (uiState.isGenerating && autoFollowEnabled) {
+        if (uiState.isGenerating && autoFollowEnabled && focusedInlineTarget == null) {
             scrollToStreamingTail()
         }
     }
 
-    // 输入区首次测量、多行输入与 IME 动画都会改变尾部可见范围。
-    // 同时观察目标条目的位置与高度，覆盖流结束后的操作行、积压放出与异步解析。
+    // 输入区首次测量、多行输入、卡片展开与 IME 动画都会改变尾部可见范围。
+    // 同时观察目标条目的位置与高度，覆盖流结束后的操作行、内联输入框与异步解析。
     val imeInsets = WindowInsets.ime
     val inInspectionMode = androidx.compose.ui.platform.LocalInspectionMode.current
     var initialWindowSettled by remember(activeSessionId) { mutableStateOf(inInspectionMode) }
-    val followTargetIndex = when {
-        approvalIdentity != null -> approvalItemIndex
-        showCompressionFeedback -> compressionItemIndex
-        else -> lastGroupListIndex
-    }
+    val followTargetIndex = resolveChatFollowTargetIndex(
+        lastGroupListIndex = lastGroupListIndex,
+        indices = trailingIndices,
+        hasCompression = showCompressionFeedback,
+        hasQuestion = visiblePendingQuestion != null,
+        hasSecretInput = visiblePendingSecretInput != null,
+        hasBranchPlan = visiblePendingBranchPlan != null,
+        hasSubmission = activeSubmission != null,
+        hasApproval = approvalIdentity != null,
+        focusedInlineTarget = focusedInlineTarget,
+    )
     LaunchedEffect(activeSessionId, followTargetIndex) {
         if (followTargetIndex < 0) initialWindowSettled = true
     }
@@ -962,8 +1011,8 @@ private fun ChatScreenContentBody(
                 layout.afterContentPadding, layout.totalItemsCount,
                 target?.offset ?: Int.MIN_VALUE, target?.size ?: 0,
             )
-        }.collectLatest { geometry ->
-            if (geometry[0] <= 0 || geometry[2] <= 0 || geometry[4] == 0) return@collectLatest
+        }.conflate().collect { geometry ->
+            if (geometry[0] <= 0 || geometry[2] <= 0 || geometry[4] == 0) return@collect
             // 布局状态变化可能在测量过程中交给收集方，只让出调度时仍可能在测量中途恢复（发行设备测试 API 31 复现
             // performMeasureAndLayout called during measure layout）。等到下一帧的帧回调再滚动：这里一定不在测量布局中，
             // 与 Compose 自带滚动动画调用 scrollBy 的时机一致，校正最多晚一帧。
@@ -1709,34 +1758,41 @@ private fun ChatScreenContentBody(
 
                 // 决定提交后批准的工具在审批流程内同步执行，请求要到执行结束才清除；
                 // 期间收起卡片，由工具行与实时输出显示进度。提交未生效时请求仍在，卡片随即恢复。
-                val activeSubmission = state.interactiveSubmission
-                state.pendingQuestion?.takeUnless { question ->
-                    activeSubmission?.kind == InteractiveSubmissionKind.ASK_USER &&
-                        activeSubmission.toolCallId == question.toolCallId
-                }?.let { question ->
-                    item(key = "ask_question") {
+                visiblePendingQuestion?.let { question ->
+                    val questionIdentity = visiblePendingQuestionIdentity
+                        ?: askUserStateKey(question.sessionId, question.assistantMessageId, question.toolCallId)
+                    item(key = askUserListItemKey(questionIdentity)) {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             Column {
                                 liveStep?.takeIf { it.kind == LiveStepKind.QUESTION }?.let { LiveWaitBadge(it) }
                                 AskUserCard(
                                     request = question.request,
-                                    stateKey = question.toolCallId,
+                                    stateKey = questionIdentity,
                                     isAsync = question.isAsync,
                                     agentRunning = uiState.isGenerating,
                                     onSubmit = { answer -> actions.onAnswerQuestion(question, answer) },
                                     onSkip = { actions.onAnswerQuestion(question, com.promenar.infinity.domain.ask.AskUserAnswer(skipped = true)) },
+                                    onCustomInputFocusChanged = { focused ->
+                                        if (focused) {
+                                            focusedInlineTarget = ChatInlineInputTarget.QUESTION
+                                            requestInlineReveal(ChatInlineInputTarget.QUESTION)
+                                        } else if (focusedInlineTarget == ChatInlineInputTarget.QUESTION) {
+                                            focusedInlineTarget = null
+                                        }
+                                    },
+                                    onCustomInputInteract = {
+                                        if (!autoFollowEnabled) {
+                                            requestInlineReveal(ChatInlineInputTarget.QUESTION)
+                                        }
+                                    },
                                 )
                             }
                         }
                     }
                 }
-                state.pendingSecretInput?.takeUnless { pending ->
-                    val err = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }?.error
-                    err == null &&
-                        activeSubmission?.kind == InteractiveSubmissionKind.SECRET_INPUT &&
-                        activeSubmission.toolCallId == pending.toolCallId
-                }?.let { pending ->
-                    item(key = "secret_input") {
+                visiblePendingSecretInput?.let { pending ->
+                    val secretIdentity = visiblePendingSecretIdentity ?: secretInputStateKey(pending)
+                    item(key = secretInputListItemKey(secretIdentity)) {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             val submission = state.secretInputSubmission?.takeIf { it.toolCallId == pending.toolCallId }
                             SecretInputCard(
@@ -1748,15 +1804,27 @@ private fun ChatScreenContentBody(
                                 onGitHubBrowserLogin = actions.onGitHubBrowserLogin,
                                 isAsync = pending.isAsync,
                                 agentRunning = uiState.isGenerating,
+                                onInputFocusChanged = { focused ->
+                                    if (focused) {
+                                        focusedInlineTarget = ChatInlineInputTarget.SECRET_INPUT
+                                        requestInlineReveal(ChatInlineInputTarget.SECRET_INPUT)
+                                    } else if (focusedInlineTarget == ChatInlineInputTarget.SECRET_INPUT) {
+                                        focusedInlineTarget = null
+                                    }
+                                },
+                                onInputInteract = {
+                                    if (!autoFollowEnabled) {
+                                        requestInlineReveal(ChatInlineInputTarget.SECRET_INPUT)
+                                    }
+                                },
                             )
                         }
                     }
                 }
-                pendingBranchPlan?.takeUnless { pending ->
-                    activeSubmission?.kind == InteractiveSubmissionKind.BRANCH_PLAN &&
-                        activeSubmission.toolCallId == pending.toolCallId
-                }?.let { pending ->
-                    item(key = "branch_plan") {
+                visiblePendingBranchPlan?.let { pending ->
+                    val branchIdentity = visiblePendingBranchIdentity
+                        ?: "${pending.sessionId}:${pending.assistantMessageId}:${pending.toolCallId}"
+                    item(key = "branch_plan:$branchIdentity") {
                         ChatApprovalLiveRegion(Modifier.animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = ChatItemFadeOut)) {
                             BranchPlanCard(
                                 pending = pending,
@@ -2249,7 +2317,10 @@ private fun ChatScreenContentBody(
                     onClick = {
                         autoFollowEnabled = true
                         scope.launch {
-                            scrollToStreamingTail()
+                            scrollItemAboveComposer(
+                                if (followTargetIndex >= 0) followTargetIndex else lastGroupListIndex,
+                                force = true,
+                            )
                         }
                     },
                     primary = false,
@@ -4619,12 +4690,19 @@ private fun TouchLockDialogWithClock(
     )
 }
 
+/** 当前持有内联输入焦点的尾部交互卡类型，便于软键盘抬升时锚定对应卡片。 */
+internal enum class ChatInlineInputTarget {
+    QUESTION,
+    SECRET_INPUT,
+}
+
 /** 聊天尾部待响应卡片按 `LazyColumn` 实际顺序计算列表下标，避免前置卡片存在时审批定位偏移。 */
 internal data class ChatTrailingItemIndices(
     val compression: Int,
     val question: Int,
     val secretInput: Int,
     val branchPlan: Int,
+    val submission: Int,
     val approval: Int,
 )
 
@@ -4634,20 +4712,49 @@ internal fun resolveChatTrailingItemIndices(
     hasQuestion: Boolean,
     hasSecretInput: Boolean,
     hasBranchPlan: Boolean,
+    hasSubmission: Boolean = false,
     leadingItemCount: Int = 0,
 ): ChatTrailingItemIndices {
     val compression = leadingItemCount + pipelineGroupCount
     val question = compression + if (hasCompression) 1 else 0
     val secretInput = question + if (hasQuestion) 1 else 0
     val branchPlan = secretInput + if (hasSecretInput) 1 else 0
-    val approval = branchPlan + if (hasBranchPlan) 1 else 0
+    val submission = branchPlan + if (hasBranchPlan) 1 else 0
+    val approval = submission + if (hasSubmission) 1 else 0
     return ChatTrailingItemIndices(
         compression = compression,
         question = question,
         secretInput = secretInput,
         branchPlan = branchPlan,
+        submission = submission,
         approval = approval,
     )
+}
+
+/**
+ * 解析聊天列表自动跟随（含 IME 抬升与卡片展开）的尾部目标下标：
+ * 若提问卡或保密输入卡的内联输入框正持有焦点，优先锚定该卡片；否则跟随最底端可见交互卡。
+ */
+internal fun resolveChatFollowTargetIndex(
+    lastGroupListIndex: Int,
+    indices: ChatTrailingItemIndices,
+    hasCompression: Boolean,
+    hasQuestion: Boolean,
+    hasSecretInput: Boolean,
+    hasBranchPlan: Boolean,
+    hasSubmission: Boolean,
+    hasApproval: Boolean,
+    focusedInlineTarget: ChatInlineInputTarget? = null,
+): Int = when {
+    focusedInlineTarget == ChatInlineInputTarget.QUESTION && hasQuestion -> indices.question
+    focusedInlineTarget == ChatInlineInputTarget.SECRET_INPUT && hasSecretInput -> indices.secretInput
+    hasApproval -> indices.approval
+    hasSubmission -> indices.submission
+    hasBranchPlan -> indices.branchPlan
+    hasSecretInput -> indices.secretInput
+    hasQuestion -> indices.question
+    hasCompression -> indices.compression
+    else -> lastGroupListIndex
 }
 
 /** 计算将目标项推入输入栏上方所需的滚动偏移；[preserveTop] 开启时保证卡片顶边不被推出视口顶部。 */

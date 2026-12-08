@@ -36,14 +36,20 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -80,6 +86,17 @@ import com.promenar.infinity.ui.theme.infinityDomainColors
 import kotlinx.serialization.json.Json
 
 // ── 选择与逐题自定义回答逻辑（纯函数，界面与测试共用）──
+
+/** 提问卡跨轮次唯一状态键：绑定会话、助手消息与工具调用 ID，防止服务商复用短 toolCallId 串态。 */
+internal fun askUserStateKey(
+    sessionId: String,
+    assistantMessageId: String,
+    toolCallId: String,
+): String = "$sessionId:$assistantMessageId:$toolCallId"
+
+/** `LazyColumn` 列表项键：每次新提问独立分桶，避免 `LazySaveableStateHolder` 复用旧桶状态。 */
+internal fun askUserListItemKey(stateKey: String): String =
+    if (stateKey.isNotBlank()) "ask_question:$stateKey" else "ask_question"
 
 /**
  * 单道题目的作答草稿：
@@ -319,20 +336,23 @@ internal fun AskUserCard(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /** 区分不同提问的键（工具调用 ID），换题时作答草稿重置。 */
+    /** 区分不同提问的键（建议传入 [askUserStateKey]），换题时作答草稿与保存槽位均完全隔离。 */
     stateKey: String = "",
     isAsync: Boolean = false,
     agentRunning: Boolean = false,
+    /** 内联自定义输入框获得或失去焦点时通知外层聊天列表，便于随软键盘抬升保持输入框可见。 */
+    onCustomInputFocusChanged: ((Boolean) -> Unit)? = null,
+    /** 展开自定义输入区或编辑自定义内容时通知外层聊天列表，必要时将卡片滚回输入浮岛上方。 */
+    onCustomInputInteract: (() -> Unit)? = null,
 ) {
     val haptics = LocalInfinityHaptics.current
     val animationsEnabled = rememberAnimationsEnabled()
     val warning = MaterialTheme.infinityDomainColors.warning
     val count = request.questions.size
     if (count == 0) return
-    var tab by rememberSaveable(stateKey) { mutableIntStateOf(0) }
-    var drafts by rememberSaveable(stateKey, saver = DraftsSaver) {
-        mutableStateOf(List(count) { AskUserQuestionDraft() })
-    }
+    val draftState = rememberAskUserDraftState(stateKey = stateKey, count = count)
+    var tab by draftState.tabState
+    var drafts by draftState.draftsState
     val safeTab = tab.coerceIn(0, count - 1)
     fun draftAt(index: Int): AskUserQuestionDraft = drafts.getOrElse(index) { AskUserQuestionDraft() }
     fun updateDraft(index: Int, transform: (AskUserQuestionDraft) -> AskUserQuestionDraft): List<AskUserQuestionDraft> =
@@ -521,7 +541,9 @@ internal fun AskUserCard(
                         )
                         val pickCustom = {
                             haptics.perform(InfinityHapticEvent.SELECTION)
+                            val expanding = !draft.customSelected
                             drafts = updateDraft(shown) { askUserToggleCustom(current, it) }
+                            if (expanding) onCustomInputInteract?.invoke()
                         }
                         val customRowModifier = if (current.multiSelect) {
                             Modifier.toggleable(value = customSelected, enabled = enabled, role = Role.Checkbox, onValueChange = { pickCustom() })
@@ -592,6 +614,15 @@ internal fun AskUserCard(
                                     enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
                                     exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
                                 ) {
+                                    var customFieldFocused by remember { mutableStateOf(false) }
+                                    DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (customFieldFocused) {
+                                                customFieldFocused = false
+                                                onCustomInputFocusChanged?.invoke(false)
+                                            }
+                                        }
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -601,7 +632,10 @@ internal fun AskUserCard(
                                         InfinityTextField(
                                             value = draft.customText,
                                             onValueChange = { text ->
-                                                drafts = updateDraft(shown) { askUserUpdateCustomText(it, text) }
+                                                if (text != draft.customText) {
+                                                    drafts = updateDraft(shown) { askUserUpdateCustomText(it, text) }
+                                                    onCustomInputInteract?.invoke()
+                                                }
                                             },
                                             enabled = enabled,
                                             isError = customOverLimit,
@@ -615,6 +649,12 @@ internal fun AskUserCard(
                                             maxLines = 3,
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .onFocusChanged { focusState ->
+                                                    if (customFieldFocused != focusState.isFocused) {
+                                                        customFieldFocused = focusState.isFocused
+                                                        onCustomInputFocusChanged?.invoke(focusState.isFocused)
+                                                    }
+                                                }
                                                 .testTag("${UiTags.CHAT_ASK_CUSTOM_INPUT_PREFIX}$shown"),
                                         )
                                         AnimatedVisibility(
@@ -673,6 +713,26 @@ internal fun AskUserCard(
         }
     }
 }
+
+internal class AskUserDraftState(
+    val tabState: MutableIntState,
+    val draftsState: MutableState<List<AskUserQuestionDraft>>,
+) {
+    var tab: Int by tabState
+    var drafts: List<AskUserQuestionDraft> by draftsState
+}
+
+@Composable
+internal fun rememberAskUserDraftState(stateKey: String, count: Int): AskUserDraftState =
+    key(stateKey) {
+        val tabState = rememberSaveable(stateKey) { mutableIntStateOf(0) }
+        val draftsState = rememberSaveable(stateKey, saver = DraftsSaver) {
+            mutableStateOf(List(count) { AskUserQuestionDraft() })
+        }
+        remember(tabState, draftsState) {
+            AskUserDraftState(tabState = tabState, draftsState = draftsState)
+        }
+    }
 
 private val DraftsSaver = androidx.compose.runtime.saveable.Saver<
     androidx.compose.runtime.MutableState<List<AskUserQuestionDraft>>,

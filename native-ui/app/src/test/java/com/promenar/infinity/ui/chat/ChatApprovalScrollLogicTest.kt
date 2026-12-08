@@ -38,10 +38,103 @@ class ChatApprovalScrollLogicTest {
             hasQuestion = true,
             hasSecretInput = false,
             hasBranchPlan = true,
+            hasSubmission = true,
         )
         assertThat(partial.question).isEqualTo(6)
         assertThat(partial.branchPlan).isEqualTo(7)
-        assertThat(partial.approval).isEqualTo(8)
+        assertThat(partial.submission).isEqualTo(8)
+        assertThat(partial.approval).isEqualTo(9)
+    }
+
+    @Test
+    fun `自动跟随目标涵盖问答卡等尾部交互卡，且内联输入聚焦时优先锚定焦点卡片`() {
+        val lastGroup = 3
+        val questionOnly = resolveChatTrailingItemIndices(
+            pipelineGroupCount = 4,
+            hasCompression = false,
+            hasQuestion = true,
+            hasSecretInput = false,
+            hasBranchPlan = false,
+        )
+        // 仅有问答卡时必须跟随问答卡，不能停留在上方消息组，否则软键盘弹出时自定义输入框会被遮挡。
+        assertThat(
+            resolveChatFollowTargetIndex(
+                lastGroupListIndex = lastGroup,
+                indices = questionOnly,
+                hasCompression = false,
+                hasQuestion = true,
+                hasSecretInput = false,
+                hasBranchPlan = false,
+                hasSubmission = false,
+                hasApproval = false,
+            ),
+        ).isEqualTo(questionOnly.question)
+
+        val allCards = resolveChatTrailingItemIndices(
+            pipelineGroupCount = 4,
+            hasCompression = true,
+            hasQuestion = true,
+            hasSecretInput = true,
+            hasBranchPlan = true,
+            hasSubmission = true,
+        )
+        // 默认跟随最底端可见交互卡（审批卡优先于提交中/分支/保密/问答/压缩反馈）。
+        assertThat(
+            resolveChatFollowTargetIndex(
+                lastGroupListIndex = lastGroup,
+                indices = allCards,
+                hasCompression = true,
+                hasQuestion = true,
+                hasSecretInput = true,
+                hasBranchPlan = true,
+                hasSubmission = true,
+                hasApproval = true,
+            ),
+        ).isEqualTo(allCards.approval)
+
+        // 当用户正在异步问答卡的自定义输入框打字时，即使下方存在审批卡也优先锚定问答卡。
+        assertThat(
+            resolveChatFollowTargetIndex(
+                lastGroupListIndex = lastGroup,
+                indices = allCards,
+                hasCompression = true,
+                hasQuestion = true,
+                hasSecretInput = true,
+                hasBranchPlan = true,
+                hasSubmission = true,
+                hasApproval = true,
+                focusedInlineTarget = ChatInlineInputTarget.QUESTION,
+            ),
+        ).isEqualTo(allCards.question)
+
+        // 焦点落在保密输入卡时优先锚定保密输入卡；若该卡片已收起则自动回退到最底端可见项。
+        assertThat(
+            resolveChatFollowTargetIndex(
+                lastGroupListIndex = lastGroup,
+                indices = allCards,
+                hasCompression = true,
+                hasQuestion = true,
+                hasSecretInput = true,
+                hasBranchPlan = true,
+                hasSubmission = true,
+                hasApproval = true,
+                focusedInlineTarget = ChatInlineInputTarget.SECRET_INPUT,
+            ),
+        ).isEqualTo(allCards.secretInput)
+
+        assertThat(
+            resolveChatFollowTargetIndex(
+                lastGroupListIndex = lastGroup,
+                indices = allCards,
+                hasCompression = false,
+                hasQuestion = false,
+                hasSecretInput = false,
+                hasBranchPlan = false,
+                hasSubmission = true,
+                hasApproval = false,
+                focusedInlineTarget = ChatInlineInputTarget.QUESTION,
+            ),
+        ).isEqualTo(allCards.submission)
     }
 
     @Test

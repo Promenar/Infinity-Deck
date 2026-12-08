@@ -210,4 +210,12 @@ class AskUserCardLogicTest {
         val recorded = assistant.copy(executionSteps = listOf(ExecutionStep("s", "tool_call", toolCallId = "call-1")))
         assertThat(askUserSyntheticSteps(recorded, listOf(answered)).map { it.id }).containsExactly("ask-call-2")
     }
+
+    @Test fun `问答卡状态键与列表项键跨消息唯一隔离，避免短 toolCallId 复用串态`() {
+        val key1 = askUserStateKey(sessionId = "s1", assistantMessageId = "m1", toolCallId = "call_1")
+        val key2 = askUserStateKey(sessionId = "s1", assistantMessageId = "m2", toolCallId = "call_1")
+        assertThat(key1).isNotEqualTo(key2)
+        assertThat(askUserListItemKey(key1)).isNotEqualTo(askUserListItemKey(key2))
+        assertThat(askUserListItemKey("")).isEqualTo("ask_question")
+    }
 }

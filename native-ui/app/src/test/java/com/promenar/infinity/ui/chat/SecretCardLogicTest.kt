@@ -190,6 +190,29 @@ class SecretCardLogicTest {
         assertThat(askUserAnswered(invocation)).isNull()
     }
 
+    @Test fun `保密输入卡状态键与保存槽位键按消息维度隔离`() {
+        val first = com.promenar.infinity.domain.secret.PendingSecretInput(
+            sessionId = "s1",
+            assistantMessageId = "m1",
+            toolCallId = "call_1",
+            request = com.promenar.infinity.domain.secret.SecretInputRequest(
+                purpose = "推送代码",
+                destination = SecretDestination.GitCredential("github.com"),
+            ),
+            destinationLabel = "Git · github.com",
+            exposure = com.promenar.infinity.domain.secret.SecretExposure.APP_ONLY,
+            needsUsername = true,
+            offersGitHubBrowserLogin = false,
+            expiresAtMillis = 600_000L,
+        )
+        val second = first.copy(assistantMessageId = "m2")
+        val key1 = secretInputStateKey(first)
+        val key2 = secretInputStateKey(second)
+        assertThat(key1).isNotEqualTo(key2)
+        assertThat(secretInputListItemKey(key1)).isNotEqualTo(secretInputListItemKey(key2))
+        assertThat(secretInputListItemKey("")).isEqualTo("secret_input")
+    }
+
     private fun outputCard(assistantMessageId: String, toolCallId: String) = SecretOutputCard(
         sessionId = "s",
         assistantMessageId = assistantMessageId,

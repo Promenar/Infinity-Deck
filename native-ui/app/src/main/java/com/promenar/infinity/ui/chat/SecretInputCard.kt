@@ -26,8 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +69,19 @@ import kotlinx.coroutines.delay
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
 // ── 展示逻辑（纯函数，界面与测试共用）──
+
+/** 保密输入卡跨轮次唯一状态键，避免服务商复用短 toolCallId 或外层复用保存槽位时残留用户名。 */
+internal fun secretInputStateKey(pending: PendingSecretInput): String =
+    "${pending.sessionId}:${pending.assistantMessageId}:${pending.toolCallId}"
+
+internal fun secretInputListItemKey(stateKey: String): String =
+    if (stateKey.isNotBlank()) "secret_input:$stateKey" else "secret_input"
+
+@Composable
+internal fun rememberSecretInputUsername(stateKey: String, defaultUsername: String): MutableState<String> =
+    key(stateKey) {
+        rememberSaveable(stateKey) { mutableStateOf(defaultUsername) }
+    }
 
 /**
  * `request_secret` 与 `show_secret` 不一定产生常规执行步骤，这里仿照 [askUserSyntheticSteps] 补成步骤，
@@ -205,15 +221,37 @@ internal fun SecretInputCard(
     nowMillis: () -> Long = System::currentTimeMillis,
     isAsync: Boolean = false,
     agentRunning: Boolean = false,
+    onInputFocusChanged: ((Boolean) -> Unit)? = null,
+    onInputInteract: (() -> Unit)? = null,
 ) {
     val haptics = LocalInfinityHaptics.current
     val warning = MaterialTheme.infinityDomainColors.warning
-    val key = pending.toolCallId
+    val key = secretInputStateKey(pending)
     var value by remember(key) { mutableStateOf("") }
     var focused by remember(key) { mutableStateOf(false) }
-    var username by rememberSaveable(key) {
-        mutableStateOf((pending.request.destination as? SecretDestination.GitCredential)?.username.orEmpty())
+    var usernameFocused by remember(key) { mutableStateOf(false) }
+    var reportedFocus by remember(key) { mutableStateOf(false) }
+    fun updateInputFocus(secret: Boolean = focused, user: Boolean = usernameFocused) {
+        focused = secret
+        usernameFocused = user
+        val anyFocused = secret || user
+        if (reportedFocus != anyFocused) {
+            reportedFocus = anyFocused
+            onInputFocusChanged?.invoke(anyFocused)
+        }
     }
+    DisposableEffect(key) {
+        onDispose {
+            if (reportedFocus) {
+                reportedFocus = false
+                onInputFocusChanged?.invoke(false)
+            }
+        }
+    }
+    var username by rememberSecretInputUsername(
+        stateKey = key,
+        defaultUsername = (pending.request.destination as? SecretDestination.GitCredential)?.username.orEmpty(),
+    )
     var now by remember(key) { mutableLongStateOf(nowMillis()) }
     LaunchedEffect(key, pending.expiresAtMillis) {
         while (now < pending.expiresAtMillis) {
@@ -295,7 +333,12 @@ internal fun SecretInputCard(
                 InfinityTextField(
                     value = username,
                     textStyle = LocalTextStyle.current.forInput(),
-                    onValueChange = { username = it },
+                    onValueChange = { next ->
+                        if (next != username) {
+                            username = next
+                            onInputInteract?.invoke()
+                        }
+                    },
                     label = { Text(stringResource(R.string.secret_input_username)) },
                     singleLine = true,
                     enabled = !submitting,
@@ -304,13 +347,19 @@ internal fun SecretInputCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp)
+                        .onFocusChanged { updateInputFocus(user = it.isFocused) }
                         .semantics { contentType = ContentType.Username }
                         .testTag(UiTags.CHAT_SECRET_INPUT_USERNAME),
                 )
             }
             SecretField(
                 value = value,
-                onValueChange = { value = it },
+                onValueChange = { next ->
+                    if (next != value) {
+                        value = next
+                        onInputInteract?.invoke()
+                    }
+                },
                 hasStoredSecret = false,
                 onRevealRequest = { null },
                 onClear = { value = "" },
@@ -319,7 +368,7 @@ internal fun SecretInputCard(
                 isError = error != null,
                 modifier = Modifier
                     .padding(top = 8.dp)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged { updateInputFocus(secret = it.isFocused) }
                     .semantics { contentType = ContentType.Password }
                     .testTag(UiTags.CHAT_SECRET_INPUT_FIELD),
             )

@@ -1,8 +1,11 @@
 package com.promenar.infinity.ui.chat
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -129,6 +132,42 @@ class AskUserCardTest {
         assertThat(submitted).containsExactly(
             AskUserAnswer(answers = mapOf("测试框架" to listOf("JUnit 5"), "处理范围" to listOf("写失败用例"))),
         )
+    }
+
+    @Test
+    fun nextQuestionCardInSameSaveableSlotStartsWithCleanCustomInput() {
+        val visible = mutableStateOf(true)
+        val activeKey = mutableStateOf("s1:m1:call-1")
+        rule.setContent {
+            val holder = rememberSaveableStateHolder()
+            InfinityTheme {
+                if (visible.value) {
+                    holder.SaveableStateProvider(key = "ask_question") {
+                        AskUserCard(
+                            request = request,
+                            stateKey = activeKey.value,
+                            onSubmit = {},
+                            onSkip = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        rule.onNodeWithTag(customOption(0)).performClick()
+        rule.onNodeWithTag(customInput(0)).performTextInput("上一轮自定义回答")
+
+        rule.runOnIdle { visible.value = false }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            activeKey.value = "s1:m2:call-2"
+            visible.value = true
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(customInput(0)).assertDoesNotExist()
+        rule.onNodeWithTag(customOption(0)).performClick()
+        rule.onNodeWithTag(customInput(0)).assertTextContains("", substring = false)
     }
 
     private fun option(question: Int, index: Int) = "${UiTags.CHAT_ASK_OPTION_PREFIX}${question}_$index"
