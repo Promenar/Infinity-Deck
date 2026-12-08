@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.102.1-beta] - 2026-12-08
+
+- **待回答提问后台提醒拆分为独立静默低打扰通知渠道并对齐 24 小时自动清除（[AskUserNotifications.kt](native-ui/app/src/main/java/com/promenar/infinity/background/generation/AskUserNotifications.kt)、[ask_user_strings.xml](native-ui/app/src/main/res/values-zh-rCN/ask_user_strings.xml)、[AskUserNotificationsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/background/generation/AskUserNotificationsTest.kt)）**：
+  - 将后台待回答提醒从高危审批渠道 `subagent_approval`（`IMPORTANCE_HIGH`）拆分至独立渠道 `ask_user_reminder`（`IMPORTANCE_LOW`，关闭提示音与震动，构造器显式启用 `setSilent(true)`、`setOnlyAlertOnce(true)` 与 `PRIORITY_LOW`），仅在应用退至后台时静默轻提醒一次，不弹抬头横幅打断当前屏幕，同时保留高危审批渠道的强提醒级别不变。
+  - 为通知配置 `setTimeoutAfter(AppIntentRouter.SESSION_OPEN_TOKEN_TTL_MILLIS)`（24 小时），与会话导航令牌有效期对齐，到期由 Android 系统自动清除，避免长时未读后通知栏遗留无法跳转的过期条目；冷启动点开直达会话与回答/跳过后立即撤销均已通过 Robolectric SDK 31 单测回归。
+
 ## [0.102.0-beta] - 2026-12-08
 
 - **提问卡逐题「其他（自定义回答 / 补充说明）」结构化输入、静默等待提示与全站实时计时 `24h+` 安全上限**：
