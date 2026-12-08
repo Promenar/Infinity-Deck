@@ -14,12 +14,13 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.promenar.infinity.R
 import com.promenar.infinity.data.repository.AskUserLedgerRepository
 import com.promenar.infinity.domain.ask.PendingQuestion
+import com.promenar.infinity.navigation.AppIntentRouter
 import com.promenar.infinity.navigation.SessionOpenIntentFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 
-/** 沿用审批提醒的渠道与外观；会话令牌持久化，通知支持冷进程打开。 */
+/** 后台静默提醒待回答的提问，使用持久化会话令牌支持冷启动打开。 */
 class AskUserNotifications(
     private val context: Context,
     private val repository: AskUserLedgerRepository,
@@ -43,9 +44,16 @@ class AskUserNotifications(
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.subagent_approval_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.subagent_approval_channel_description)
-            })
+            NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.ask_user_notification_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = context.getString(R.string.ask_user_notification_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
         val open = try { withContext(Dispatchers.IO) { openSession.create(question.sessionId, "ask_user:$id") } }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { return false }
@@ -53,15 +61,22 @@ class AskUserNotifications(
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.ask_user_notification_title))
             .setContentText(context.getString(R.string.ask_user_notification_text))
-            .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+            .setContentIntent(open)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(AppIntentRouter.SESSION_OPEN_TOKEN_TTL_MILLIS)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
         return try { NotificationManagerCompat.from(context).notify(TAG, id.hashCode(), notification); true }
             catch (_: SecurityException) { false }
     }
 
     private fun key(question: PendingQuestion) = "${question.sessionId}:${question.assistantMessageId}:${question.toolCallId}"
     private companion object {
-        const val CHANNEL_ID = "subagent_approval"
+        const val CHANNEL_ID = "ask_user_reminder"
         const val TAG = "ask_user"
     }
 }

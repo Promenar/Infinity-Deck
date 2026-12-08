@@ -4,6 +4,8 @@
     <string name="ask_user_tool_description">Pause to ask about choices, scope, or preferences.</string>
     <string name="ask_user_notification_title">Your answer is needed</string>
     <string name="ask_user_notification_text">Open the chat to answer</string>
+    <string name="ask_user_notification_channel">Pending questions</string>
+    <string name="ask_user_notification_channel_description">Silently reminds you of unanswered questions while in the background</string>
     <string name="ask_user_answer_failed">Could not save your answer. Please try again.</string>
     <string name="ask_user_resume_failed">Answer saved. Reopen the chat to continue</string>
 </resources>
