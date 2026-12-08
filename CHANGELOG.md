@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.102.0-beta] - 2026-12-08
+
+- **提问卡逐题「其他（自定义回答 / 补充说明）」结构化输入、静默等待提示与全站实时计时 `24h+` 安全上限**：
+  - **后端逐题自定义回答契约与长等待核验（[AskUserModels.kt](native-ui/app/src/main/java/com/promenar/infinity/domain/ask/AskUserModels.kt)、[AskUserValidation.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/AskUserValidation.kt)、[AskUserTool.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/manager/AskUserTool.kt)、[ChatViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatViewModel.kt)）**：`AskUserAnswer` 末尾向后兼容追加 `customAnswers: Map<String, String> = emptyMap()`（Room 保持 v41 零迁移，默认编码省略空映射，历史 JSON 与加密备份导出恢复逐字符无损往返）；按原始 `header` 强制单选预设与自定义互斥、多选预设与自定义共存、拒绝空白与超过 `1,000` Unicode 码点输入，与整轮 `other` / `skipped` 严格互斥；`ChatViewModel.answerQuestion` 在异步边界前防御性拷贝集合并按题序构造代理对安全的 `160` 字符摘要；完成 30 天超长等待回归测试。
+  - **提问卡逐题手写交互与静默等待改造（[AskUserCard.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/AskUserCard.kt)、[LiveStep.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/LiveStep.kt)、[RunDock.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/RunDock.kt)、[ask_card_strings.xml](native-ui/app/src/main/res/values-zh-rCN/ask_card_strings.xml)）**：经 4 帧高保真 Compose Preview 原型（`Phase3AndAskUserPolishPrototype.kt` / `phase3-askuser-polish-v2`，4 帧几何容差 `≤ 2px`）确认后落地——`LiveStepKind.QUESTION` 与 `APPROVAL` 取消秒表并跳过每秒计时协程，改为纯静态「等待回答」「等待审批」；`liveClockText` 与 `runDockElapsedText` 统一 `m:ss` / `h:mm:ss` / `24h+` 上限并在满 24 小时后终止每秒重组循环；提问卡每题内置等高「其他（自定义回答 / 补充说明）」卡与遵循减少动态效果设置的可展开内联 `InfinityTextField`，支持多选同题共存与超码点实时提示，`AskUserAnsweredCard` 按题序结构化合并回显，同时保留底部输入框整轮覆盖通道。
+- **阶段 3 全站剩余界面 P1 精修与文本换行棘轮彻底归零（`0 / 0 / 0`）**：
+  - **对话、智能体、剧场、影视制片与设置/资料库/图谱/录音/Linux 共 43 个前端文件全量单行等高收口**：移除 `AgentHubScreen.HubRowLayout` 与 `RecordingSetupPage` 在 `fontScale > 1f` 下的双行放宽后门；`ProductionTabs.AssetCard` 双列资产卡全面改为严格单行 T2 `InfinityScrollingLine`（彻底杜绝孤字折行与空行空洞，并同步更新 [DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md) §4.4）；剧场外部资料开关与章节切入点选择列表统一等高（消除硬编码 `60dp/54dp` 高度差）；后台保活四项状态、开发者页、图谱合集、SFTP 挂载、工作区选择器、多媒体卡、录音与终端操作栏全量收口单行等高；合法 T4 完整路径/系统提示词预览/SSH 部署错误/实验室参数 4 处显式同行加注 `wrap-check: allow T4-...`。
+  - **22 条长中文副标精简、4 处多段包裹容器迁至 `InfinityMetaLine` 与门禁棘轮归零（[check-text-wrapping.py](scripts/ci/check-text-wrapping.py)、[text-wrapping-ratchet.json](scripts/ci/baselines/text-wrapping-ratchet.json)）**：修复规则 7 `==` 比较误报并新增规则 4 分类 XML 豁免门禁（`<!-- wrap-check: allow (non-ui|title|single-line|sentence): <原因> -->`）；精简 22 条超长中文列表副标并同步英文；删除 18 组彻底无引用死字符串、修正 21 组英文中点诊断串、将提供商汇总/检索深度/媒体能力费率/图谱合集估算与合并结果 7 组多段元数据迁至 `InfinityMetaLine`、逐条分类标注其余纯通知与单行标题/状态串，三项存量棘轮正式清零（`dot_format_strings=0`、`multiline_row_args=0`、`zh_list_slot_budget=0`）；修复 `RowGeometryAssertions.kt` 缺失 `getOrNull` 导入；刷新 24 类受影响截图基线（含新增逐题自定义摘要参考图，全量 91 类 994 张零差异）与 19 条 Linux 覆盖清单。
+
 ## [0.101.3-beta] - 2026-12-08
 
 - **阶段 2 全站 29 处高频 P0 列表与网格高度不齐清零（Wave 2A / 2B / 2C，30 个 UI 文件）**：
