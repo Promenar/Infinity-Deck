@@ -207,7 +207,7 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         val gm = lines(StoryReader.Gm)
         assertTrue(player.none { "future_secret" in it.content || it.retrievalTrace?.backstageHitCount != null })
         assertTrue(player.any { it.retrievalTrace?.externalHitCount == 1 && it.retrievalTrace?.externalGraphHitCount == 1 })
-        assertTrue(gm.any { it.retrievalTrace?.backstageHitCount == 2 && it.content == "GM 私密判定" })
+        assertTrue(gm.any { it.retrievalTrace?.backstageHitCount == 2 && it.content == "主持人私密判定" })
         assertTrue(gm.none { "future_secret" in it.content })
         val traceViews = db.storyArtifactDao().getArtifacts(id, "RETRIEVAL_TRACE").map {
             Json.decodeFromString<StoryRetrievalTraceViews>(it.payloadJson)

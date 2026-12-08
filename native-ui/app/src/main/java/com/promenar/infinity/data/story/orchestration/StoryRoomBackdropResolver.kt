@@ -34,9 +34,9 @@ internal suspend fun resolveStoryRoomBackdrop(
 ): List<StoryRoomBackdropItem> {
     val hideAbsent = scope.room.spoilerLocked && scope.viewer != StoryReader.Director
     val cast = scope.participants.values
-        .filter { it.presence == "PRESENT" || (!hideAbsent && it.kind != "GM" && it.presence == "ABSENT") }
+        .filter { it.kind != "GM" && (it.presence == "PRESENT" || (!hideAbsent && it.presence == "ABSENT")) }
         .sortedWith(compareBy<SessionParticipantEntity> { it.presence != "PRESENT" }
-            .thenBy { it.kind == "GM" }.thenBy { it.sortIndex }.thenBy { it.id })
+            .thenBy { it.sortIndex }.thenBy { it.id })
         .map { it to it.snapshot() }
         .filterNot { (_, snapshot) -> snapshot.retired }
 

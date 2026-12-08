@@ -11,6 +11,9 @@ internal const val TRACE_SECRET_TOOL = "secret_tool"
 internal const val TRACE_SPOILER_LOCKED = "spoiler_locked"
 internal const val TRACE_DISTRIBUTION = "distribution_policy"
 
+internal fun SessionEntity.isTheaterTrace(): Boolean =
+    sessionMode == THEATER_SESSION_MODE || agentId == THEATER_SENTINEL_AGENT_ID
+
 internal fun traceOmitted(reason: String) = "[omitted:$reason]"
 
 internal fun isSecretTraceTool(name: String?): Boolean {
@@ -34,8 +37,7 @@ internal class AdbTracePolicy(
         while (seen.add(current.id) && seen.size <= 16) {
             check()
             val lock = roomLocked(current.id)
-            if (lock == true || (lock == null &&
-                    (current.sessionMode == THEATER_SESSION_MODE || current.agentId == THEATER_SENTINEL_AGENT_ID))
+            if (lock == true || (lock == null && current.isTheaterTrace())
             ) return true
             val parent = current.parentSessionId ?: return current.parentSessionDeleted
             current = sessionById(parent) ?: return true
@@ -48,6 +50,9 @@ internal class AdbTracePolicy(
     ): Boolean {
         if (names.none { it.substringAfterLast("::").startsWith("theater_") }) return false
         if (arguments == null) return true
+        if (arguments["action"] == JsonPrimitive("get_room") &&
+            names.any { it.substringAfterLast("::") == "theater_query" }
+        ) return true // 历史查询回执可能保留旧主持人人设和导演视角内容。
         val room = arguments["room_id"] ?: return false
         val id = (room as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return true
         return lookup(id) != false

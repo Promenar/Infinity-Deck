@@ -88,6 +88,10 @@ sealed interface StoryTimelineItem {
         val branchIndex: Int = 0,
         val branchCount: Int = 1,
         val retrievalTrace: StoryRetrievalTrace? = null,
+        val canDelete: Boolean = false,
+        val canEdit: Boolean = false,
+        val canRegenerate: Boolean = canReroll,
+        val canSettleWorldEffects: Boolean = false,
     ) : StoryTimelineItem
 
     data class HiddenPrivateEvent(
@@ -157,7 +161,7 @@ class StoryRoomSnapshotService(
                             StoryReader.Director
                         } else StoryReader.Player
                         val scope = access.openScope(session.id, viewer, StoryReader.Player)
-                        val cast = scope.participants.values.filterNot { it.snapshot().retired }
+                        val cast = scope.participants.values.filterNot { it.snapshot().retired }.map { it.withoutHostProfile() }
                         val availableCast = cast.filter { it.presence == "PRESENT" }
                         val bindings = rooms.getLorebookBindings(session.id).mapNotNull { it.forViewer(scope) }
                         StoryRoomOverviewItem(session.id, session.title, availableCast
@@ -244,9 +248,27 @@ class StoryRoomSnapshotService(
         val sessionId = scope.sessionId
         val viewer = scope.viewer
         val all = rooms.getMessages(sessionId)
+        val initialAnchors = artifacts.getStateVersions(sessionId)
+            .filter { it.source == "INITIAL" }.mapTo(hashSetOf()) { it.anchorMessageId }
         val visibleIds = all.filter { scope.knows(it, viewer) && scope.access.isVisibleToReader(it.visibleToJson, viewer) }
             .mapTo(hashSetOf()) { it.id }
-        val siblings = all.groupBy { it.parentMessageId }
+        val rowsById = all.associateBy { it.id }
+        val visibleParents = mutableMapOf<String, String?>()
+        fun visibleParent(message: MessageEntity): String? {
+            var parent = message.parentMessageId
+            val skipped = mutableSetOf<String>()
+            while (parent != null && parent !in visibleIds) {
+                if (parent in visibleParents) {
+                    parent = visibleParents[parent]
+                    break
+                }
+                if (!skipped.add(parent)) return null
+                parent = rowsById[parent]?.parentMessageId
+            }
+            skipped.forEach { visibleParents[it] = parent }
+            return parent
+        }
+        val siblings = all.filter { it.id in visibleIds }.groupBy(::visibleParent)
         val candidates = scope.activeChain.filter { scope.isTimelineCandidate(it, it.id in visibleIds) }
         val window = candidates.takeLast(inputs.limit)
         val anchors = StoryRoomWindowAnchors(window.map { it.id }, window.mapNotNull { it.id.takeIf(visibleIds::contains) })
@@ -266,7 +288,12 @@ class StoryRoomSnapshotService(
         val presenceHistory = StoryPresenceHistory(scope.activeChain, presenceArtifacts)
         val presenceEvents = presenceArtifacts.filter {
             it.anchorMessageId in windowIds && scope.access.isVisibleToReader(it.visibleToJson, viewer)
-        }.groupBy({ it.anchorMessageId }, { it.decodePresenceEvent() })
+        }.groupBy({ it.anchorMessageId }, { row ->
+            row.decodePresenceEvent()?.let { event ->
+                if (rowsById[row.anchorMessageId]?.storyAuthorKind == "GM") event.copy(operatorName = STORY_HOST_DISPLAY_NAME)
+                else event
+            }
+        })
         val expressionHistory = StoryExpressionHistory(scope.activeChain,
             artifacts.getArtifacts(sessionId, EXPRESSION_EVENT_KIND), scope.access, viewer)
         val player = scope.room.playerSnapshot()
@@ -276,7 +303,8 @@ class StoryRoomSnapshotService(
         val backstage = director || viewer == StoryReader.Gm
         val timeline = window.map { message ->
             timelineItem(
-                scope, message, visibleIds, siblings[message.parentMessageId].orEmpty(), rolls[message.id].orEmpty(),
+                scope, message, visibleIds, visibleParent(message), siblings[visibleParent(message)].orEmpty(),
+                rolls[message.id].orEmpty(),
                 commits[message.id], presenceEvents[message.id].orEmpty().filterNotNull().sortedBy { it.participantId },
                 presenceHistory, inputs.defaults.speechModelId,
                 message.storyParticipantId?.let { expressionHistory.moodAtMessage(message.id, it) },
@@ -284,6 +312,7 @@ class StoryRoomSnapshotService(
                     (if (backstage) it.directorTrace else it.publicTrace)
                         .forExternalViewer(rawExternal.enabled, backstage)
                 },
+                initialAnchor = message.id in initialAnchors,
             )
         }
         val scenario = if (director) player.scenario else player.scenario.publicView()
@@ -291,7 +320,10 @@ class StoryRoomSnapshotService(
             activeHeadMessageId = scope.room.activeHeadMessageId?.takeIf(visibleIds::contains),
             playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
         )
-        val choices = if (config.quickChoicesEnabled) {
+        // 当前可见的玩家子分支仍存在时视为已使用，删除该子分支后自然恢复。
+        val choices = if (config.quickChoicesEnabled &&
+            siblings[scope.activeHeadMessageId].orEmpty().none { it.storyAuthorKind == "PLAYER" }
+        ) {
             artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
                 it.anchorMessageId == scope.activeHeadMessageId && it.anchorMessageId in visibleIds && it.visibleToJson == null &&
                     scope.activeChain.lastOrNull()?.let { head -> head.storyAuthorKind == "GM" && head.visibleToJson == null } == true
@@ -306,7 +338,7 @@ class StoryRoomSnapshotService(
             lorebookInfos = bindings.mapNotNull {
                 it.info(inputs.indexes[it.id].takeIf { _ -> config.ragEnabled }, viewer)
             },
-            actorMoods = expressionHistory.latestMoods(),
+            actorMoods = expressionHistory.latestMoods().filterKeys { scope.participants[it]?.kind != "GM" },
             effectivePortraitDisplayMode = scope.room.portraitDisplayModeOverride() ?: inputs.defaults.portraitDisplayMode,
             roomConfig = config,
             scenario = scenario,
@@ -403,11 +435,12 @@ class StoryRoomSnapshotService(
     }?.content
 
     private suspend fun timelineItem(
-        scope: StoryScope, message: MessageEntity, visibleIds: Set<String>,
+        scope: StoryScope, message: MessageEntity, visibleIds: Set<String>, visibleParentId: String?,
         siblings: List<MessageEntity>, rolls: List<StoryDiceRollEntity>, commit: StoryTurnCommitEntity?,
         presenceEvents: List<StoryPresenceEvent>, presenceHistory: StoryPresenceHistory, theaterSpeechModelId: String?,
         expressionMood: String?,
         retrievalTrace: StoryRetrievalTrace?,
+        initialAnchor: Boolean,
     ): StoryTimelineItem {
         val author = scope.authorDisplayName(message)
         val names = scope.access.decode(message.visibleToJson)?.mapNotNull(scope::audienceDisplayName)?.distinct()
@@ -417,7 +450,7 @@ class StoryRoomSnapshotService(
             return StoryTimelineItem.HiddenPrivateEvent((listOf(author) + names.orEmpty()).distinct(), message.createdAt, hiddenDiceCount)
         }
 
-        val actor = scope.participants[message.storyParticipantId]
+        val actor = scope.participants[message.storyParticipantId]?.withoutHostProfile()
         val snapshot = actor?.snapshot()
         val dice = projectedDice.mapNotNull { (it as? StoryDiceUi.Visible)?.roll }
         val speechModelId = commit?.speechModelId?.takeIf(String::isNotBlank)
@@ -428,20 +461,28 @@ class StoryRoomSnapshotService(
         val orderedBranches = siblings.asSequence().filter { it.id in visibleIds && it.content.isNotBlank() }
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
             .map { it.id }.toList()
+        val canReroll = actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId)
+        val canModify = message.parentMessageId != null && !initialAnchor
         return StoryTimelineItem.Visible(
-            message.id, message.parentMessageId?.takeIf(visibleIds::contains), requireNotNull(message.storyAuthorKind),
+            message.id, visibleParentId, requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
             snapshot?.avatarIcon, snapshot?.avatarColor, message.content, names, message.createdAt,
             dice, speechOverride,
             orderedBranches.filterNot { it == message.id },
-            actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId),
+            canReroll,
             hiddenDiceCount = hiddenDiceCount,
             presenceEvents = presenceEvents,
-            expressionMood = expressionMood,
+            expressionMood = expressionMood.takeUnless { actor?.kind == "GM" },
             orderedBranchMessageIds = orderedBranches,
             branchIndex = orderedBranches.indexOf(message.id).coerceAtLeast(0),
             branchCount = orderedBranches.size.coerceAtLeast(1),
             retrievalTrace = retrievalTrace,
+            canDelete = canModify,
+            canEdit = canModify && message.storyAuthorKind in editableStoryAuthors,
+            canRegenerate = message.storyAuthorKind == "PLAYER" || canReroll,
+            canSettleWorldEffects = message.visibleToJson != null &&
+                message.storyAuthorKind in setOf("PLAYER", "CHARACTER") && scope.gmSeat != null &&
+                scope.access.isVisibleToReader(message.visibleToJson, StoryReader.Player),
         )
     }
 
@@ -507,6 +548,7 @@ class StoryRoomSnapshotService(
     }
 
     private fun SessionParticipantEntity.forViewer(viewer: StoryReader): SessionParticipantEntity {
+        if (kind == "GM") return withoutHostProfile()
         if (viewer == StoryReader.Director) return this
         val display = snapshot().copy(
             systemPrompt = "", postHistoryInstructions = "", presenceRevision = 0, presenceBaseline = null,

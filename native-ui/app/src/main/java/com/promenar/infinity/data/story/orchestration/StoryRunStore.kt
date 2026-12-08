@@ -6,10 +6,12 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.catalog.storySnapshotJson
 import com.promenar.infinity.data.story.state.StoryFieldAcl
@@ -17,6 +19,7 @@ import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.*
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
@@ -29,10 +32,13 @@ internal class StoryRunStore(
     val rooms = db.storyRoomDao()
     val artifacts = db.storyArtifactDao()
 
-    suspend fun acquire(sessionId: String, key: String, kind: String, target: String?) = db.withTransaction {
+    suspend fun acquire(
+        sessionId: String, key: String, kind: String, target: String?, validate: suspend () -> Unit = {},
+    ) = db.withTransaction {
         rooms.getRunByRequestKey(sessionId, key)?.let { return@withTransaction Reservation(it, false) }
         val room = room(sessionId)
         if (rooms.getActiveRuns().isNotEmpty()) throw StoryRunBusyException()
+        validate()
         val maxFence = rooms.getMaxRunFence()
         val fence = lastFence.updateAndGet { Math.addExact(maxOf(it, maxFence), 1) }
         val now = clock()
@@ -81,9 +87,94 @@ internal class StoryRunStore(
         // 保留真实活跃头及其修订供 requireCurrent 校验，只把父节点前缀交给投影器。
         val chain = scope.activeChain.take(size)
         val cast = castForBranch(scope.sessionId, chain, scope.participants.values.toList())
-        return StoryScope(scope.room, chain, cast, scope.viewer, scope.speaker, scope.outputAudience,
-            scope.access, storedParticipants = scope.storedParticipants, presenceByMessage = scope.presenceByMessage)
+        return access.onBranch(scope, chain, cast)
     }
+
+    suspend fun scopeAtMessage(scope: StoryScope, target: MessageEntity): StoryScope {
+        if (target.id in scope.activeAncestorIds) return scopeFromParent(scope, target.id)
+        val chain = ancestry(target)
+        return access.onBranch(scope, chain, castForBranch(scope.sessionId, chain, scope.storedParticipants.values.toList()))
+    }
+
+    suspend fun visibleMessage(sessionId: String, messageId: String, viewer: StoryReader): MessageEntity =
+        visibleMessage(access.openScope(sessionId, viewer, StoryReader.Player), messageId)
+
+    private suspend fun visibleMessage(scope: StoryScope, messageId: String): MessageEntity {
+        val target = rooms.getMessage(scope.sessionId, messageId)
+        require(target != null && isVisible(scope, target)) { "剧场消息不存在或当前视角不可操作" }
+        return target
+    }
+
+    private suspend fun isVisible(scope: StoryScope, message: MessageEntity): Boolean =
+        scope.access.isVisibleToReader(message.visibleToJson, scope.viewer) &&
+            scopeAtMessage(scope, message).knows(message, scope.viewer)
+
+    suspend fun projectRun(run: StoryRunEntity, viewer: StoryReader): StoryRunEntity = db.withTransaction {
+        val base = run.baseMessageId ?: return@withTransaction run
+        try {
+            visibleMessage(run.sessionId, base, viewer)
+            run
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IllegalArgumentException) {
+            run.copy(baseMessageId = null)
+        }
+    }
+
+    suspend fun requireNonInitial(message: MessageEntity) {
+        require(message.parentMessageId != null &&
+            artifacts.getStateVersion(message.sessionId, message.id)?.source != "INITIAL") { "开场锚点不可修改" }
+    }
+
+    suspend fun editedMessage(target: MessageEntity, content: String): Pair<MessageEntity, StoryScope> {
+        require(content.isNotBlank()) { "剧场消息不能为空" }
+        requireNonInitial(target)
+        require(target.storyAuthorKind in editableStoryAuthors) { "当前消息类型不可编辑" }
+        val parent = checkNotNull(rooms.getMessage(target.sessionId, checkNotNull(target.parentMessageId)))
+        val base = access.openScope(target.sessionId, StoryReader.Player, StoryReader.Player)
+        val branch = scopeAtMessage(base, parent)
+        return MessageEntity(
+            storyId(), target.sessionId, target.role, content, status = "completed",
+            parentMessageId = parent.id, createdAt = clock(), storyAuthorKind = target.storyAuthorKind,
+            storyParticipantId = target.storyParticipantId, visibleToJson = target.visibleToJson,
+        ) to branch
+    }
+
+    suspend fun editMessage(
+        sessionId: String, messageId: String, content: String, viewer: StoryReader,
+    ): Pair<MessageEntity, StoryRoomEntity> = db.withTransaction {
+        val (message, branch) = editedMessage(visibleMessage(sessionId, messageId, viewer), content)
+        rooms.insertMessage(message)
+        artifacts.insertArtifact(message.presenceSnapshot(branch.participants.values.filter { it.isAvailable() }))
+        saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
+        message to moveHead(branch.room, message)
+    }
+
+    suspend fun deleteMessage(sessionId: String, messageId: String, viewer: StoryReader): StoryMessageDeleteResult =
+        db.withTransaction {
+            val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+            val target = visibleMessage(scope, messageId)
+            requireNonInitial(target)
+            val room = scope.room
+            val subtree = rooms.getSubtreeIds(sessionId, messageId).toHashSet()
+            require(artifacts.getStateVersions(sessionId).none { it.source == "INITIAL" && it.anchorMessageId in subtree }) {
+                "开场锚点不可修改"
+            }
+            val retreat = room.activeHeadMessageId in subtree
+            val tip = (if (retreat) target.parentMessageId else room.activeHeadMessageId)
+                ?.let { checkNotNull(rooms.getMessage(sessionId, it)) }
+            if (retreat) {
+                val cast = rooms.getParticipants(sessionId)
+                val branch = castForBranch(sessionId, tip?.let { ancestry(it) }.orEmpty(), cast)
+                saveBranchCast(cast.associateBy { it.id }, branch, clock())
+            }
+            // 先查源再级联，避免仍锚定存活节点的摘要失去来源后被误用。
+            artifacts.deleteDerivedArtifactsForSubtree(sessionId, messageId)
+            val visibleTip = tip?.id?.takeIf { isVisible(scope, tip) }
+            val next = moveHead(room, tip)
+            check(rooms.deleteMessage(sessionId, messageId) == 1)
+            StoryMessageDeleteResult(visibleTip, next.headRevision)
+        }
 
     suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope =
         StoryStateBoardHistory.restore(scope, artifacts.getStateVersions(scope.sessionId))
@@ -115,13 +206,16 @@ internal class StoryRunStore(
         scope: StoryScope? = null,
         replacement: MessageEntity? = null,
         retrievalTrace: StoryRetrievalTraceViews? = null,
+        settlement: StoryWorldSettlement? = null,
         verifyExternalEvidence: suspend () -> Unit = {},
     ): StoryRunEntity = db.withTransaction {
         val persisted = checked(lease)
         val room = room(lease.sessionId)
         if (scope != null) verifyScope(scope, replacement)
+        val branch = scope?.takeIf { replacement != null || it.activeHeadMessageId != room.activeHeadMessageId }
+        if (scope != null) check(message.parentMessageId == scope.activeHeadMessageId)
         if (actor != null) {
-            val authorizedSeat = if (replacement != null) scope?.participants?.get(actor.id)
+            val authorizedSeat = if (branch != null) branch.participants[actor.id]
                 else rooms.getParticipants(lease.sessionId).firstOrNull { it.id == actor.id }
             check(authorizedSeat == actor && actor.isAvailable()) { "发言席位已变化" }
         }
@@ -130,6 +224,7 @@ internal class StoryRunStore(
         rooms.insertMessage(message)
         val present = (scope?.participants?.values ?: rooms.getParticipants(message.sessionId)).filter { it.isAvailable() }
         artifacts.insertArtifact(message.presenceSnapshot(present))
+        settlement?.let { saveSettlement(message, it) }
         retrievalTrace?.let {
             saveTurnArtifact(message, StoryArtifactKind.RETRIEVAL_TRACE, Json.encodeToString(it))
         }
@@ -165,15 +260,12 @@ internal class StoryRunStore(
                 Json.encodeToString(buffer.board), message.createdAt,
             ))
         }
-        if (replacement != null && scope != null) {
-            saveBranchCast(scope.storedParticipants, scope.participants.values, message.createdAt)
-        }
+        if (branch != null) saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
         val changes = buffer?.presenceChanges.orEmpty()
         val nextRoom = if (changes.isEmpty()) room else {
             applyPresenceChanges(message, actor, changes)
             room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
         }
-        if (message.storyAuthorKind == "PLAYER") consumeChoices(message.sessionId, room.activeHeadMessageId)
         val next = moveHead(nextRoom, message)
         persisted.copy(
             expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,
@@ -183,6 +275,78 @@ internal class StoryRunStore(
             check(rooms.updateRun(it) == 1)
             currentCoroutineContext().ensureActive()
         }
+    }
+
+    suspend fun worldSettlement(
+        sessionId: String, source: MessageEntity, tip: MessageEntity? = null, replyRunId: String? = null,
+    ): StoryWorldSettlement {
+        val base = access.openScope(sessionId, StoryReader.Player, StoryReader.Player)
+        require(source.visibleToJson != null && base.access.isVisibleToReader(source.visibleToJson, StoryReader.Player)) {
+            "剧场消息不存在或当前视角不可操作"
+        }
+        val branch = when {
+            tip != null -> scopeAtMessage(base, tip)
+            source.id in base.activeAncestorIds -> base
+            else -> scopeAtMessage(base, source)
+        }
+        require(presentGm(branch.participants.values) != null) { "结算需要在场主持人" }
+        val audience = base.access.decode(source.visibleToJson)
+        fun sharesAudience(message: MessageEntity): Boolean =
+            message.visibleToJson != null && base.access.isVisibleToReader(message.visibleToJson, StoryReader.Player) &&
+                base.access.decode(message.visibleToJson) == audience
+
+        suspend fun runIdOf(message: MessageEntity): String? =
+            if (sharesAudience(message)) artifacts.getTurnCommit(sessionId, message.id)?.runId else null
+
+        suspend fun regenerationTarget(runId: String?): String? =
+            runId?.let { rooms.getRun(sessionId, it) }
+                ?.takeIf { it.kind == "REGENERATE_PLAYER" }?.targetMessageId
+
+        val index = branch.chainOrder.getValue(source.id)
+        val sourceRun = runIdOf(source)
+        val nextReplyRun = branch.activeChain.getOrNull(index + 1)
+            ?.takeUnless { it.storyAuthorKind == "PLAYER" }?.let { runIdOf(it) }
+        val runId = replyRunId ?: if (source.storyAuthorKind == "PLAYER" &&
+            regenerationTarget(nextReplyRun) == source.id
+        ) nextReplyRun else sourceRun
+        val regenerateFrom = regenerationTarget(runId)
+        var start = index
+        while (start > 0 && branch.activeChain[start].storyAuthorKind != "PLAYER") {
+            val previous = branch.activeChain[start - 1]
+            val sameRun = runId != null && runIdOf(previous) == runId
+            val fromEditedBranch = previous.id == regenerateFrom && previous.storyAuthorKind == "PLAYER" &&
+                sharesAudience(previous)
+            if (!sameRun && !fromEditedBranch) break
+            start--
+        }
+        var end = index + 1
+        while (end < branch.activeChain.size && runId != null && branch.activeChain[end].storyAuthorKind != "PLAYER" &&
+            runIdOf(branch.activeChain[end]) == runId) end++
+        val exchange = branch.activeChain.subList(start, end)
+        val origin = exchange.first().id
+        require(artifacts.getArtifacts(sessionId, WORLD_SETTLEMENT_KIND).none { row ->
+            if (row.itemKey != origin && replyRunId != null) false else {
+                val sources = artifacts.getArtifactSources(sessionId, row.id).map { it.messageId }
+                when {
+                    replyRunId == null -> row.itemKey == origin || source.id in sources
+                    else -> sources == exchange.map { it.id }
+                }
+            }
+        }) {
+            "此私聊已结算世界效果"
+        }
+        return StoryWorldSettlement(origin, exchange, branch.activeChain.last())
+    }
+
+    private suspend fun saveSettlement(message: MessageEntity, settlement: StoryWorldSettlement) {
+        check(message.storyAuthorKind == "GM" && message.visibleToJson == null)
+        val id = storyId()
+        artifacts.insertArtifact(StoryArtifactEntity(
+            id, message.sessionId, message.id, WORLD_SETTLEMENT_KIND, "INTERNAL",
+            settlement.originMessageId, visibleToJson = settlement.exchange.first().visibleToJson, payloadJson = "{}", createdAt = message.createdAt,
+        ), settlement.exchange.mapIndexed { index, source ->
+            StoryArtifactSourceEntity(id, message.sessionId, source.id, index)
+        })
     }
 
     private suspend fun saveTurnArtifact(message: MessageEntity, kind: StoryArtifactKind, payload: String) {
@@ -221,7 +385,7 @@ internal class StoryRunStore(
                 characterSnapshotJson = storySnapshotJson.encodeToString(next),
                 updatedAt = message.createdAt,
             ))
-            val event = StoryPresenceEvent(seat.id, seat.displayName, change.present, note, actor.displayName)
+            val event = StoryPresenceEvent(seat.id, seat.displayName, change.present, note, actor.storyDisplayName)
             artifacts.insertArtifact(StoryArtifactEntity(
                 id = eventId, sessionId = message.sessionId, anchorMessageId = message.id,
                 kind = "PRESENCE_EVENT", scopeKey = "PUBLIC", itemKey = "presence:${seat.id}",
@@ -232,7 +396,9 @@ internal class StoryRunStore(
 
     suspend fun switchHead(sessionId: String, targetId: String): StoryRoomEntity = db.withTransaction {
         val room = room(sessionId)
-        val target = requireNotNull(rooms.getMessage(sessionId, targetId)) { "分支消息须属于当前房间" }
+        val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director
+            else StoryReader.Player
+        val target = visibleMessage(sessionId, targetId, viewer)
         val chain = ancestry(target)
         val cast = rooms.getParticipants(sessionId)
         val projected = castForBranch(sessionId, chain, cast)
@@ -256,9 +422,16 @@ internal class StoryRunStore(
     private suspend fun castForBranch(
         sessionId: String, chain: List<MessageEntity>, cast: List<SessionParticipantEntity>,
     ): List<SessionParticipantEntity> {
-        if (cast.none { it.snapshot().presenceBaseline != null }) return cast
-        val history = StoryPresenceHistory(chain, artifacts.getArtifacts(sessionId, "PRESENCE_EVENT"))
-        return cast.map { history.projectSeat(it, chain.lastOrNull()?.id) }
+        val history = if (cast.any { it.kind != "GM" && it.snapshot().presenceBaseline != null }) {
+            StoryPresenceHistory(chain, artifacts.getArtifacts(sessionId, "PRESENCE_EVENT"))
+        } else null
+        return cast.map { seat ->
+            when {
+                seat.kind == "GM" && !seat.snapshot().retired -> seat.copy(presence = "PRESENT")
+                history != null -> history.projectSeat(seat, chain.lastOrNull()?.id)
+                else -> seat
+            }
+        }
     }
 
     private suspend fun saveBranchCast(
@@ -303,17 +476,11 @@ internal class StoryRunStore(
             version
         }
 
-    private suspend fun consumeChoices(sessionId: String, head: String?) {
-        if (head == null) return
-        artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name)
-            .filter { it.anchorMessageId == head }.forEach { artifacts.deleteArtifact(sessionId, it.id) }
-    }
-
-    private suspend fun moveHead(room: StoryRoomEntity, message: MessageEntity): StoryRoomEntity {
+    private suspend fun moveHead(room: StoryRoomEntity, message: MessageEntity?): StoryRoomEntity {
         val now = clock()
-        val next = room.copy(activeHeadMessageId = message.id, headRevision = Math.addExact(room.headRevision, 1), updatedAt = now)
+        val next = room.copy(activeHeadMessageId = message?.id, headRevision = Math.addExact(room.headRevision, 1), updatedAt = now)
         check(rooms.updateRoom(next) == 1)
-        check(rooms.updateSessionSummary(room.sessionId, publicPreview(room.sessionId, message), now) == 1)
+        check(rooms.updateSessionSummary(room.sessionId, message?.let { publicPreview(room.sessionId, it) }, now) == 1)
         return next
     }
 
@@ -356,6 +523,10 @@ internal class StoryRunStore(
 internal fun StoryStateBoardVersionEntity.decodeBoard(): StoryStateBoardEnvelope? =
     runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(snapshotJson) }
         .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION }
+
+internal val editableStoryAuthors = setOf("PLAYER", "NARRATOR", "GM", "CHARACTER")
+
+data class StoryMessageDeleteResult(val activeHeadMessageId: String?, val headRevision: Long)
 
 class StoryRunBusyException : IllegalStateException("已有剧场正在生成")
 

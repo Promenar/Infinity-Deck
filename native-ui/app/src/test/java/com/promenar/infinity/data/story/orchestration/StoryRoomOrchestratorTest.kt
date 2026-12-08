@@ -15,6 +15,8 @@ import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.state.StoryFieldAcl
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.state.StoryVisibility
+import com.promenar.infinity.data.story.storage.StoryArtifactEntity
+import com.promenar.infinity.data.story.storage.StoryArtifactSourceEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
@@ -34,6 +36,301 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val rooms get() = db.storyRoomDao()
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
+
+    @Test fun multiplePrivateRecipientsReplyInSeatOrder() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("甲"), actor("乙"))).sessionId
+        val cast = rooms.getParticipants(id)
+        val run = StoryRoomOrchestrator(db, gateway)
+            .sendPlayerMessage(id, "密谈", audience = cast.reversed().map { it.id })
+
+        assertEquals("COMPLETED", run.status)
+        assertEquals(cast.map { it.id }, rooms.getMessages(id).mapNotNull { it.storyParticipantId })
+        assertEquals(2, gateway.requests.size)
+    }
+
+    @Test fun deletionRestoresChoicesAndPresenceAndClearsSubtreeSources() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("守卫")))
+        val id = room.sessionId
+        val (host, guard) = rooms.getParticipants(id)
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val snapshots = StoryRoomSnapshotService(db)
+        suspend fun snapshot() = snapshots.observeRoomSnapshot(id, StoryReader.Player).first()!!
+
+        gateway.reply = { _, request ->
+            if (request.messages.last().role != "tool") {
+                tools(ProtocolToolCall("choices", "propose_player_choices", """{"choices":["进门","离开"]}"""))
+            } else finish("门外无人")
+        }
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, host.id).status)
+        val parent = rooms.getRoom(id)!!.activeHeadMessageId!!
+        assertEquals(listOf("进门", "离开"), snapshot().quickChoices)
+        engine.sendPlayerMessage(id, "进门")
+        val input = rooms.getRoom(id)!!.activeHeadMessageId!!
+        assertTrue(snapshot().quickChoices.isEmpty())
+
+        gateway.reply = { _, request ->
+            if (request.messages.last().role != "tool") tools(
+                die(), define(),
+                ProtocolToolCall("leave", "set_actor_presence",
+                    """{"participant_id":"${guard.id}","presence":"ABSENT","note":"守卫前往门外"}"""),
+            ) else finish("守卫走远")
+        }
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, host.id).status)
+        val child = rooms.getRoom(id)!!.activeHeadMessageId!!
+        assertEquals("ABSENT", rooms.getParticipants(id).single { it.id == guard.id }.presence)
+        assertNotNull(artifacts.getStateVersion(id, child))
+        assertTrue(artifacts.getDiceRolls(id, child).isNotEmpty())
+
+        val derived = StoryArtifactEntity("summary-cleanup", id, parent, "SUMMARY", "test", "summary",
+            payloadJson = "{}", createdAt = 1)
+        artifacts.insertArtifact(derived, listOf(
+            StoryArtifactSourceEntity(derived.id, id, parent, 0),
+            StoryArtifactSourceEntity(derived.id, id, child, 1),
+        ))
+        artifacts.insertArtifact(derived.copy(id = "orphan", kind = "MEMORY"))
+        val hidden = message(id, "主持人独有", child, "GM", host.id, listOf("GM"), makeHead = false)
+        assertEquals(
+            runCatching { engine.deleteMessage(id, "缺失", StoryReader.Player) }.exceptionOrNull()?.message,
+            runCatching { engine.deleteMessage(id, hidden.id, StoryReader.Player) }.exceptionOrNull()?.message,
+        )
+        assertTrue(runCatching { engine.deleteMessage(id, room.activeHeadMessageId!!, StoryReader.Player) }.isFailure)
+        assertEquals(
+            runCatching { engine.switchBranchHead(id, "缺失") }.exceptionOrNull()?.message,
+            runCatching { engine.switchBranchHead(id, hidden.id) }.exceptionOrNull()?.message,
+        )
+        val initialAlternative = message(id, "报告保护", parent, author = "NARRATOR", makeHead = false)
+        artifacts.insertStateVersion(StoryStateBoardVersionEntity(
+            "initial-alternative", id, initialAlternative.id, "INITIAL", Json.encodeToString(StoryStateBoardEnvelope()), 1,
+        ))
+        assertTrue(runCatching { engine.deleteMessage(id, initialAlternative.id, StoryReader.Player) }.isFailure)
+        val revision = rooms.getRoom(id)!!.headRevision
+        assertEquals(StoryMessageDeleteResult(parent, revision + 1), engine.deleteMessage(id, input, StoryReader.Player))
+        assertEquals(setOf(room.activeHeadMessageId, parent, initialAlternative.id), rooms.getMessages(id).map { it.id }.toSet())
+        assertEquals(listOf("PRESENT", "PRESENT"), rooms.getParticipants(id).map { it.presence })
+        assertEquals("门外无人", rooms.getSession(id)!!.lastMessage)
+        assertEquals(listOf("进门", "离开"), snapshot().quickChoices)
+        assertTrue(snapshot().stateBoard.shared.fields.isEmpty())
+        assertNull(artifacts.getStateVersion(id, child))
+        assertNull(artifacts.getTurnCommit(id, child))
+        assertTrue(artifacts.getDiceRolls(id, child).isEmpty())
+        assertTrue(artifacts.getArtifacts(id, "SUMMARY").isEmpty())
+        assertTrue(artifacts.getArtifacts(id, "MEMORY").isEmpty())
+    }
+
+    @Test fun editingAndRegeneratingForksAtPlayerMessageAndPreservesFailureBranch() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).single()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val snapshots = StoryRoomSnapshotService(db)
+        suspend fun timeline() = snapshots.observeRoomSnapshot(id, StoryReader.Player).first()!!
+            .timeline.filterIsInstance<StoryTimelineItem.Visible>()
+
+        gateway.reply = { _, request ->
+            if (request.messages.last().role != "tool") tools(die()) else finish("旧回复")
+        }
+        engine.sendPlayerMessage(id, "@甲 原文")
+        val player = rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }
+        val reply = rooms.getRoom(id)!!.activeHeadMessageId!!
+        val editedReply = engine.editMessage(id, reply, "手工编辑", StoryReader.Player)
+        assertEquals(player.id, editedReply.parentMessageId)
+        assertEquals(npc.id, editedReply.storyParticipantId)
+        assertTrue(artifacts.getDiceRolls(id, reply).isNotEmpty())
+        assertEquals(setOf(reply, editedReply.id), timeline().last().orderedBranchMessageIds.toSet())
+        assertEquals(2, timeline().last().branchCount)
+        assertTrue(timeline().last().canDelete && timeline().last().canEdit)
+        assertFalse(timeline().first().canDelete)
+        assertTrue(timeline().single { it.messageId == player.id }.canRegenerate)
+
+        gateway.reply = { _, request ->
+            assertFalse(request.messages.any { it.content.contains("旧回复") || it.content.contains("手工编辑") })
+            finish("新回复")
+        }
+        assertEquals("COMPLETED", engine.regenerateFromPlayerMessage(id, player.id, StoryReader.Player).status)
+        assertEquals(3, rooms.getChildrenMessages(id, player.id).size)
+        assertEquals(3, timeline().last().branchCount)
+        engine.switchBranchHead(id, reply)
+        assertEquals("旧回复", timeline().last().content)
+
+        gateway.reply = { _, _ -> throw StoryModelFailure("测试模型失败") }
+        assertEquals("FAILED", engine.editAndRegeneratePlayerMessage(id, player.id, "@甲 新版", StoryReader.Player).status)
+        val failedBranch = rooms.getMessages(id).single { it.content == "@甲 新版" }
+        assertEquals(player.parentMessageId, failedBranch.parentMessageId)
+        assertEquals(failedBranch.id, rooms.getRoom(id)!!.activeHeadMessageId)
+
+        gateway.reply = { _, request ->
+            assertTrue(request.messages.any { it.content.contains("@甲 新版") })
+            assertFalse(request.messages.any { it.content.contains("@甲 原文") })
+            finish("重试成功")
+        }
+        assertEquals("COMPLETED", engine.regenerateFromPlayerMessage(id, failedBranch.id, StoryReader.Player).status)
+        assertEquals("重试成功", timeline().last().content)
+        assertNotNull(rooms.getMessage(id, reply))
+    }
+
+    @Test fun manualRegenerationReusesTheOriginalPublicResponderWithoutMention() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("甲"), actor("乙"))).sessionId
+        val target = rooms.getParticipants(id).last()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.sendPlayerMessage(id, "开门", explicitTargetParticipantId = target.id)
+        val original = rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }
+        assertEquals("COMPLETED", engine.regenerateFromPlayerMessage(id, original.id, StoryReader.Player).status)
+        assertEquals(listOf(target.id, target.id), rooms.getChildrenMessages(id, original.id).map { it.storyParticipantId })
+        assertEquals("COMPLETED", engine.editAndRegeneratePlayerMessage(id, original.id, "打开侧门", StoryReader.Player).status)
+        val newHead = rooms.getRoom(id)!!.activeHeadMessageId!!
+        assertEquals(target.id, rooms.getMessage(id, newHead)!!.storyParticipantId)
+    }
+
+    @Test fun privateEditAndRegenerationKeepAudienceAndSiblingReplies() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("甲"), actor("乙"), actor("丙"))).sessionId
+        val recipients = rooms.getParticipants(id).take(2).map { it.id }
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.sendPlayerMessage(id, "第一版密谈", audience = recipients)
+        val original = rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }
+        gateway.reply = { _, request ->
+            assertFalse(request.messages.any { it.content.contains("第一版密谈") })
+            finish("第二版答复")
+        }
+        val edited = engine.editAndRegeneratePlayerMessage(id, original.id, "第二版密谈", StoryReader.Player)
+        assertEquals("COMPLETED", edited.status)
+        val input = rooms.getChildrenMessages(id, original.parentMessageId).single { it.id != original.id }
+        assertEquals(original.visibleToJson, input.visibleToJson)
+        assertEquals(2, artifacts.getRunCommits(id, edited.id).drop(1).size)
+        assertEquals("COMPLETED", engine.regenerateFromPlayerMessage(id, input.id, StoryReader.Player).status)
+        assertEquals(2, rooms.getChildrenMessages(id, input.id).size)
+        assertEquals(setOf(input.visibleToJson), rooms.getMessages(id).filter { it.storyParticipantId != null }
+            .map { it.visibleToJson }.toSet())
+        assertEquals(1, rooms.getChildrenMessages(id, original.id).size)
+    }
+
+    @Test fun messageOperationsRejectBusySlotAndRoomDeletion() = runBlocking<Unit> {
+        val id = room().sessionId
+        val root = rooms.getRoom(id)!!.activeHeadMessageId!!
+        val player = message(id, "@甲 继续", root)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        gateway.reply = { _, _ ->
+            entered.complete(Unit)
+            release.await()
+            finish("接续")
+        }
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val active = async { engine.regenerateFromPlayerMessage(id, player.id, StoryReader.Player) }
+        withTimeout(5_000) { entered.await() }
+        assertTrue(runCatching { engine.deleteMessage(id, player.id, StoryReader.Player) }.exceptionOrNull() is StoryRunBusyException)
+        assertTrue(runCatching { engine.editMessage(id, player.id, "编辑", StoryReader.Player) }.exceptionOrNull() is StoryRunBusyException)
+        assertTrue(runCatching { engine.switchBranchHead(id, root) }.exceptionOrNull() is StoryRunBusyException)
+        release.complete(Unit)
+        assertEquals("COMPLETED", active.await().status)
+
+        engine.beginRoomDeletion(id)
+        try {
+            assertTrue(runCatching { engine.deleteMessage(id, player.id, StoryReader.Player) }.isFailure)
+            assertTrue(runCatching { engine.regenerateFromPlayerMessage(id, player.id, StoryReader.Player) }.isFailure)
+        } finally {
+            engine.endRoomDeletion(id)
+        }
+    }
+
+    @Test fun privateSettlementSharesOnlyItsExchangeAndRelaysPublicEffects() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("门厅", listOf(
+            StoryParticipantDraft.host(), actor("系统"), actor("向导"), actor("守卫").copy(present = false),
+        ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 3, allowBackstageActions = true, opening = "大门紧闭"))
+        val id = room.sessionId
+        val (host, system, guide, guard) = rooms.getParticipants(id)
+        val original = message(id, "别轮玩家私聊密文", room.activeHeadMessageId, audience = listOf("PLAYER", system.id))
+        val unrelated = message(id, "不对玩家公开的暗线", original.id, "GM", host.id, listOf("GM"))
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val sourceText = "玩家使用仅存的暗线口令"
+        val responseText = "系统确认已接受隐秘指令"
+        val effect = "石门轰然向两侧滑开"
+        gateway.reply = { _, request ->
+            val prompt = request.messages.joinToString("\n") { it.content }
+            when {
+                "玩家授权世界结算" in prompt -> {
+                    assertTrue(sourceText in prompt && responseText in prompt && "向导压低声音确认" in prompt)
+                    assertFalse("不对玩家公开的暗线" in prompt || "别轮玩家私聊密文" in prompt)
+                    assertFalse(request.tools.any { it.function.name in setOf("state_get", "propose_player_choices", "set_expression") })
+                    if (request.messages.last().role == "tool") {
+                        assertTrue(request.messages.any { it.role == "tool" && it.content.contains("须为可公开的外在效果") })
+                        finish(effect)
+                    } else tools(
+                        define("石门状态"),
+                        ProtocolToolCall("leak", "state_update", """{"target":"shared","operations":[
+                            {"op":"set","key":"flag","value":"$sourceText"}]}"""),
+                        ProtocolToolCall("entry", "set_actor_presence",
+                            """{"participant_id":"${guard.id}","presence":"PRESENT"}"""),
+                        ProtocolToolCall("relay", "propose_next_speakers",
+                            """{"steps":[{"participant_id":"${guard.id}","audience":"PUBLIC"}]}"""),
+                    )
+                }
+                effect in prompt -> {
+                    assertFalse(listOf(sourceText, responseText, "别轮玩家私聊密文", "不对玩家公开的暗线")
+                        .any { it in prompt })
+                    finish("守卫回头望向敞开的门")
+                }
+                else -> finish(if (responseText in prompt) "向导压低声音确认" else responseText)
+            }
+        }
+        assertTrue(runCatching { engine.settlePrivateWorldEffects(id, unrelated.id, StoryReader.Player) }.isFailure)
+        val result = engine.sendPlayerMessage(id, sourceText, audience = listOf("GM", guide.id, system.id),
+            settleWorldEffects = true)
+        assertEquals("COMPLETED", result.status)
+        val committed = artifacts.getRunCommits(id, result.id).map { rooms.getMessage(id, it.messageId)!! }
+        assertEquals(listOf(null, system.id, guide.id, host.id, guard.id), committed.map { it.storyParticipantId })
+        assertTrue(committed.take(3).all { it.visibleToJson != null })
+        assertTrue(committed.drop(3).all { it.visibleToJson == null })
+        assertEquals(effect, committed[3].content)
+        assertNull(committed[3].reasoning)
+        assertEquals("PRESENT", rooms.getParticipants(id).last().presence)
+        val player = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertTrue(player.stateBoard.shared.fields.any { it.label == "石门状态" })
+        assertFalse(player.stateBoard.shared.fields.toString().contains(sourceText))
+        assertTrue(player.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+            .single { it.messageId == committed.first().id }.canSettleWorldEffects)
+        assertTrue(runCatching { engine.settlePrivateWorldEffects(id, committed[1].id, StoryReader.Player) }.isFailure)
+        engine.switchBranchHead(id, committed[1].id)
+        assertTrue(runCatching { engine.settlePrivateWorldEffects(id, committed.first().id, StoryReader.Player) }.isFailure)
+    }
+
+    @Test fun standaloneSettlementRejectsEchoAndAllowsSafeRetry() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("甲")))
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).last()
+        val input = message(id, "秘密语音绝不公开", room.activeHeadMessageId, audience = listOf("PLAYER", npc.id))
+        val engine = StoryRoomOrchestrator(db, gateway)
+        gateway.reply = { _, _ -> finish(input.content) }
+        assertEquals("FAILED", engine.settlePrivateWorldEffects(id, input.id, StoryReader.Player).status)
+        assertEquals(input.id, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertTrue(artifacts.getArtifacts(id, WORLD_SETTLEMENT_KIND).isEmpty())
+        gateway.reply = { _, _ -> finish("一阵风掠过窗台") }
+        assertEquals("COMPLETED", engine.settlePrivateWorldEffects(id, input.id, StoryReader.Player).status)
+        assertEquals("一阵风掠过窗台", rooms.getSession(id)!!.lastMessage)
+        assertEquals(1, artifacts.getArtifacts(id, WORLD_SETTLEMENT_KIND).size)
+    }
+
+    @Test fun standaloneSettlementRecognizesARegeneratedPrivateExchange() = runBlocking<Unit> {
+        val room = room(cast = listOf(StoryParticipantDraft.host(), actor("甲")))
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).last()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        gateway.reply = { _, _ -> finish("已被切离的旧回复") }
+        engine.sendPlayerMessage(id, "本次只在脑中说话", audience = listOf(npc.id))
+        val source = rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }
+        gateway.reply = { _, _ -> finish("重生成的私聊回复") }
+        assertEquals("COMPLETED", engine.regenerateFromPlayerMessage(id, source.id, StoryReader.Player).status)
+        val reply = rooms.getRoom(id)!!.activeHeadMessageId!!
+        gateway.reply = { _, request ->
+            val prompt = request.messages.joinToString { it.content }
+            assertTrue(source.content in prompt && "重生成的私聊回复" in prompt)
+            assertFalse("已被切离的旧回复" in prompt)
+            finish("窗户震了一下")
+        }
+        val result = engine.settlePrivateWorldEffects(id, reply, StoryReader.Player, requestKey = "一次结算")
+        assertEquals("COMPLETED", result.status)
+        assertEquals(result.id, engine.settlePrivateWorldEffects(id, reply, StoryReader.Player, requestKey = "一次结算").id)
+        assertTrue(runCatching { engine.settlePrivateWorldEffects(id, source.id, StoryReader.Player) }.isFailure)
+    }
 
     @Test fun actorAndRouterUseRoomModelWithSeatAndTheaterOverrides() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("模型", listOf(
@@ -120,7 +417,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                     assertEquals(1, artifacts.getArtifacts(id, "PRESENCE_EVENT").size)
                     val roster = request.messages.single { "## 当前席位状态" in it.content }.content
                         .substringAfter("## 当前席位状态").substringBefore("\n\n")
-                    assertTrue("在场：主持（GM）、甲（角色）" in roster)
+                    assertTrue("在场：主持人（主持人）、甲（角色）" in roster)
                     assertTrue("暂离：乙（$note）" in roster)
                     assertFalse(listOf(gm, remaining, departing).any { it.id in roster })
                     assertFalse(request.messages.any { "乙的隐藏设定" in it.content })
@@ -145,7 +442,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         fun StoryRoomSnapshot.visible() = timeline.filterIsInstance<StoryTimelineItem.Visible>()
         val original = snapshot()
         val gmLine = original.visible().single { it.participantId == gm.id }
-        assertEquals(listOf(StoryPresenceEvent(departing.id, "乙", false, note, "主持")), gmLine.presenceEvents)
+        assertEquals(listOf(StoryPresenceEvent(departing.id, "乙", false, note, "主持人")), gmLine.presenceEvents)
         assertTrue(original.hasStoryTurns)
 
         val reroll = orchestrator.rerollMessage(id, gmLine.messageId, StoryReader.Player)

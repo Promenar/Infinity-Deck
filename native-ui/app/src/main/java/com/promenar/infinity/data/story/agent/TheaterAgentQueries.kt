@@ -116,7 +116,7 @@ internal class TheaterAgentQueries(
         val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val viewer = viewer(room)
         val director = viewer == StoryReader.Director
-        val participants = manager.getCast(id).map { seat ->
+        val participants = manager.getCast(id).map { it.withoutHostProfile() }.map { seat ->
             val profile = seat.snapshot()
             buildJsonObject {
                 put("id", seat.id)

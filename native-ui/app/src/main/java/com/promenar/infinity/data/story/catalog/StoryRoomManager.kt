@@ -115,6 +115,14 @@ class StoryRoomManager(
     suspend fun editParticipant(sessionId: String, id: String, actor: StoryParticipantDraft): SessionParticipantEntity =
         changeParticipant(sessionId, id) { _, previous ->
             require(actor.kind.name == previous.kind) { "席位类型不可修改" }
+            if (actor.kind == StoryActorKind.GM) {
+                actor.validateHost("/participant")
+                // 清理呈现通过投影完成，保留历史存储行及其资源引用。
+                return@changeParticipant previous.copy(
+                    modelId = actor.modelId, samplingJson = actor.samplingJson,
+                    speechModelId = actor.speechModelId, voiceId = actor.voiceId, presence = "PRESENT",
+                )
+            }
             require(actor.characterCardId == null || actor.characterCardId == previous.characterCardId) { "席位来源角色卡不可修改" }
             require(actor.sourceAgentId == null || actor.sourceAgentId == previous.sourceAgentId) { "席位来源智能体不可修改" }
             require(actor.name.isNotBlank())
@@ -149,9 +157,20 @@ class StoryRoomManager(
         writeBackToLibrary: Boolean = false,
     ): SessionParticipantEntity = catalog.changePortraitReferences { removed ->
         val displayName = patch.displayName?.trim()
-        require(displayName == null || displayName.isNotEmpty()) { "席位名称不能为空" }
         var writeBackPortrait: StoryPortraitAsset? = null
         val updated = changeParticipant(sessionId, participantId) { room, previous ->
+            if (previous.kind == "GM") {
+                patch.validateHost(writeBackToLibrary)
+                // 技术更新兼容旧房间，保留历史列，读取时统一投影主持人。
+                return@changeParticipant previous.copy(
+                    modelId = if (patch.updateModelId) patch.modelId?.takeIf(String::isNotBlank) else previous.modelId,
+                    samplingJson = if (patch.updateSamplingJson) patch.samplingJson else previous.samplingJson,
+                    speechModelId = if (patch.updateSpeechModelId) patch.speechModelId?.takeIf(String::isNotBlank) else previous.speechModelId,
+                    voiceId = if (patch.updateVoiceId) patch.voiceId?.takeIf(String::isNotBlank) else previous.voiceId,
+                    presence = "PRESENT",
+                )
+            }
+            require(displayName == null || displayName.isNotEmpty()) { "席位名称不能为空" }
             val old = previous.snapshot()
             val editedProfile = old.copy(
                 description = patch.description ?: old.description,
@@ -182,7 +201,6 @@ class StoryRoomManager(
             val presence = when (patch.present) {
                 true -> "PRESENT"
                 false -> {
-                    require(previous.kind != "GM") { "主持人（GM）席位不可设为暂离" }
                     require(patch.absenceUpdatedBy in setOf("USER", "GM")) { "暂离操作者无效" }
                     "ABSENT"
                 }
@@ -217,6 +235,7 @@ class StoryRoomManager(
                 secretNotes = patch.secretNotes ?: previous.secretNotes,
                 promptOverride = patch.systemPrompt ?: previous.promptOverride,
                 modelId = if (patch.updateModelId) patch.modelId?.takeIf(String::isNotBlank) else previous.modelId,
+                samplingJson = if (patch.updateSamplingJson) patch.samplingJson else previous.samplingJson,
                 speechModelId = if (patch.updateSpeechModelId) patch.speechModelId?.takeIf(String::isNotBlank) else previous.speechModelId,
                 voiceId = if (patch.updateVoiceId) patch.voiceId?.takeIf(String::isNotBlank) else previous.voiceId,
                 presence = presence,
@@ -234,6 +253,7 @@ class StoryRoomManager(
                     systemPrompt = patch.systemPrompt ?: card.systemPrompt,
                     secretNotes = patch.secretNotes ?: card.secretNotes,
                     modelId = if (patch.updateModelId) updated.modelId else card.modelId,
+                    samplingJson = if (patch.updateSamplingJson) updated.samplingJson else card.samplingJson,
                     speechModelId = if (patch.updateSpeechModelId) updated.speechModelId else card.speechModelId,
                     voiceId = if (patch.updateVoiceId) updated.voiceId else card.voiceId,
                 )
@@ -580,8 +600,17 @@ class StoryRoomManager(
     private suspend fun participant(
         sessionId: String, id: String, order: Int, actor: StoryParticipantDraft, now: Long, path: String,
     ): SessionParticipantEntity {
+        if (actor.kind == StoryActorKind.GM) {
+            actor.validateHost(path)
+            return SessionParticipantEntity(
+                id, sessionId, actor.kind.name, null, null, STORY_HOST_DISPLAY_NAME, null,
+                storySnapshotJson.encodeToString(StoryActorSnapshot()), presence = "PRESENT",
+                modelId = actor.modelId, samplingJson = actor.samplingJson, speechModelId = actor.speechModelId,
+                voiceId = actor.voiceId, sortIndex = order, createdAt = now, updatedAt = now,
+            )
+        }
         require(actor.name.isNotBlank())
-        validateDraftPresence(actor.kind == StoryActorKind.GM, actor.present, actor.absenceNote,
+        validateDraftPresence(false, actor.present, actor.absenceNote,
             "$path/present", "$path/absence_note")
         val snapshot = actor.snapshot().copy(
             absenceNote = if (actor.present) "" else actor.absenceNote.trim(),
@@ -631,9 +660,9 @@ class StoryRoomManager(
             throw StoryRoomValidationException("/max_auto_replies", "自动接力上限须为 1 至 8", JsonPrimitive(3))
         }
         val gmCount = cast.count { it.kind == "GM" && it.presence == "PRESENT" }
-        if (gmCount > 1) throw StoryRoomValidationException("/participants", "剧场最多有一名在场 GM")
+        if (gmCount > 1) throw StoryRoomValidationException("/participants", "剧场最多有一名在场主持人")
         if (scheduling == StoryScheduling.GM_LED && gmCount != 1) {
-            throw StoryRoomValidationException("/scheduling", "GM 控场模式需要在场 GM", JsonPrimitive("MANUAL"))
+            throw StoryRoomValidationException("/scheduling", "主持人控场模式需要在场主持人", JsonPrimitive("MANUAL"))
         }
     }
 

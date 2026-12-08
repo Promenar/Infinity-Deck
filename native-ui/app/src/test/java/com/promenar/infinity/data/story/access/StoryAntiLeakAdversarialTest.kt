@@ -33,7 +33,7 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
         val manifest = StoryPortraitManifest(expressions = mapOf("happy" to asset, "sad" to asset, "angry" to asset))
         val room = room(cast = listOf(
             actor("甲").copy(portraitManifest = manifest),
-            actor("主持人", true).copy(portraitManifest = manifest),
+            StoryParticipantDraft.host(),
         ))
         val id = room.sessionId
         val (npc, gm) = manager.getCast(id)
@@ -54,8 +54,14 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
         mood = "sad"
         assertThat(orchestrator.triggerActorTurn(id, npc.id, listOf(npc.id, "GM")).status).isEqualTo("COMPLETED")
         mood = "angry"
-        assertThat(orchestrator.triggerActorTurn(id, gm.id, listOf("GM")).status).isEqualTo("COMPLETED")
         mood = null
+        assertThat(orchestrator.triggerActorTurn(id, gm.id, listOf("GM")).status).isEqualTo("COMPLETED")
+        // 历史 v41 数据可能仍含主持人表情，投影时统一清除。
+        val hostMessage = db.storyRoomDao().getMessages(id).last()
+        db.storyArtifactDao().insertArtifact(StoryArtifactEntity(
+            storyId(), id, hostMessage.id, EXPRESSION_EVENT_KIND, "PRIVATE", "expression:${gm.id}",
+            hostMessage.visibleToJson, Json.encodeToString(StoryExpressionEvent(gm.id, "angry")), createdAt = 1,
+        ))
         assertThat(orchestrator.triggerActorTurn(id, npc.id).status).isEqualTo("COMPLETED")
 
         val dao = db.storyArtifactDao()
@@ -73,7 +79,7 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
         assertThat(player.timeline.filterIsInstance<StoryTimelineItem.Visible>().mapNotNull { it.expressionMood })
             .containsExactly("happy", "happy")
         val backstage = snapshots.observeRoomSnapshot(id, StoryReader.Gm).first()!!
-        assertThat(backstage.actorMoods).containsExactly(npc.id, "sad", gm.id, "angry")
+        assertThat(backstage.actorMoods).containsExactly(npc.id, "sad")
     }
 
     @Test fun `公开阶段即使发言者有权限也只能注入公开数据`() = runBlocking<Unit> {

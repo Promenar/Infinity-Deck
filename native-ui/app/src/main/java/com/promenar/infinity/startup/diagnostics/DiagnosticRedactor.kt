@@ -185,6 +185,7 @@ object DiagnosticRedactor {
         "recording.organization_failed" to keys("cause stage kind"),
         "recording.scheduler_failed" to keys("cause"),
         "recording.summary_ready" to keys("segments duration_ms"),
+        "theater.message_operation" to keys("sessionId operation status headRevision"),
         "session.delete" to keys("sessionId targetId deleted elapsedMs"),
         "mutation_refresh_failed" to keys("sessionId targetId cause reason"),
         "write_failed" to keys("sessionId targetId cause reason"),
@@ -198,7 +199,7 @@ object DiagnosticRedactor {
     )
     private val correlationFields = keys("sessionId messageId callId traceId taskId targetId")
     private val numericFields = keys(
-        "httpStatus firstTokenMs elapsedMs retryAfterSec attempt exitCode maxRuntimeMinutes elapsed_ms duration_ms decode_ms " +
+        "httpStatus firstTokenMs elapsedMs retryAfterSec attempt exitCode maxRuntimeMinutes elapsed_ms duration_ms decode_ms headRevision " +
             "audio_ms monotonicMs chars index calls rounds lag_ms max_backlog_ms hotword_count points segments " +
             "start_audio_ms segment_end_ms first_output_ms errno handle_errno path_errno component_count component_index peakMemoryMb",
     )
@@ -242,6 +243,12 @@ object DiagnosticRedactor {
                 key in correlationFields -> JsonPrimitive(
                     if (projected) resolveReference(value.content) else correlationId(value.content),
                 )
+                event == "theater.message_operation" && key == "operation" -> value.takeIf {
+                    it.content in theaterMessageOperations
+                }
+                event == "theater.message_operation" && key == "status" -> value.takeIf {
+                    it.content in theaterMessageStatuses
+                }
                 key == "sessionHeaderName" -> JsonPrimitive(
                     safeLabel(value.content)?.takeIf(::isHeaderName) ?: "[omitted]",
                 )
@@ -250,6 +257,11 @@ object DiagnosticRedactor {
             if (safe != null) put(key, safe)
         }
     }
+
+    private val theaterMessageOperations = setOf(
+        "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
+    )
+    private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED")
 
     private fun validNumber(key: String, value: Long): Boolean = when (key) {
         "httpStatus" -> value in 100..599

@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.orchestration
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryVisibilityCodec
 import kotlinx.coroutines.CancellationException
@@ -48,7 +49,7 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
         val routed = try {
             withTimeoutOrNull(routerTimeoutMillis) {
                 gateway.selectNextSpeaker(StoryRouterRequest(publicContext, present.map {
-                    StoryRouterCandidate(it.id, it.displayName)
+                    StoryRouterCandidate(it.id, it.storyDisplayName)
                 }, modelId))
             }
         } catch (cancelled: CancellationException) {
@@ -85,14 +86,14 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
         cast.filter { it.isAvailable() }.sortedWith(order)
 
     private fun mentioned(present: List<SessionParticipantEntity>, text: String, explicit: Boolean): SessionParticipantEntity? {
-        val names = present.groupBy { it.displayName }.filterKeys(String::isNotBlank)
+        val names = present.groupBy { it.storyDisplayName }.filterKeys(String::isNotBlank)
         if (names.isEmpty()) return null
         // 优先匹配当前位置最长的名字，避免「@小明」同时命中「小」。
         val alternatives = names.keys.sortedByDescending(String::length).joinToString("|") { Regex.escape(it) }
         val prefix = if (explicit) "[@＠]" else "(?<![@＠a-zA-Z0-9_])"
         val matches = Regex("$prefix($alternatives)(?![a-zA-Z0-9_])").findAll(text)
             .map { it.groupValues[1] }.distinct().toList()
-        return matches.singleOrNull()?.let { names.getValue(it).singleOrNull() }
+        return matches.singleOrNull()?.let { names.getValue(it).let { seats -> seats.singleOrNull { seat -> seat.kind == "GM" } ?: seats.singleOrNull() } }
     }
 
     private val order = compareBy<SessionParticipantEntity>({ it.sortIndex }, { it.id })

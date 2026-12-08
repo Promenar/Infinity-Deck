@@ -33,7 +33,7 @@ abstract class StoryTestRoom {
         manager.createRoom(StoryRoomDraft(title, cast, opening = "公开开场"))
 
     protected fun actor(name: String, gm: Boolean = false) =
-        StoryParticipantDraft(name, if (gm) StoryActorKind.GM else StoryActorKind.CHARACTER)
+        if (gm) StoryParticipantDraft.host() else StoryParticipantDraft(name)
 
     protected suspend fun message(
         sessionId: String, text: String, parent: String?, author: String = "PLAYER",

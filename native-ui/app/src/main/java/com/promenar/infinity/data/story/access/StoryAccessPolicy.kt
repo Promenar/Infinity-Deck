@@ -3,6 +3,8 @@ package com.promenar.infinity.data.story.access
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.story.catalog.STORY_HOST_DISPLAY_NAME
+import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.playerName
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
@@ -73,6 +75,13 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
             presence(scope.room, scope.activeAncestorIds, speaker, speaker))
     }
 
+    internal suspend fun onBranch(
+        scope: StoryScope, chain: List<MessageEntity>, cast: List<SessionParticipantEntity>,
+    ): StoryScope = StoryScope(
+        scope.room, chain, cast, scope.viewer, scope.speaker, scope.outputAudience, scope.access,
+        scope.storedParticipants, presence(scope.room, chain.mapTo(hashSetOf()) { it.id }, scope.viewer, scope.speaker),
+    )
+
     private suspend fun presence(
         room: StoryRoomEntity, ids: Set<String>,
         viewer: StoryReader, speaker: StoryReader,
@@ -94,7 +103,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         when (speaker) {
             StoryReader.Director -> error("导演视角不能作为发言主体")
             StoryReader.Gm -> require(byId.values.count { it.kind == "GM" && it.presence == "PRESENT" } == 1) {
-                "当前房间须恰有一名在场 GM"
+                "当前房间须恰有一名在场主持人"
             }
             is StoryReader.Character -> require(byId[speaker.participantId]?.let {
                 it.kind == "CHARACTER" && it.presence == "PRESENT"
@@ -188,11 +197,12 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
 internal fun StoryScope.authorDisplayName(message: MessageEntity): String = when (message.storyAuthorKind) {
     "PLAYER" -> playerName(room)
     "NARRATOR" -> "旁白"
-    else -> participants[message.storyParticipantId]?.displayName ?: "演员"
+    "GM" -> STORY_HOST_DISPLAY_NAME
+    else -> participants[message.storyParticipantId]?.storyDisplayName ?: "演员"
 }
 
 internal fun StoryScope.audienceDisplayName(subject: String): String? = when (subject) {
     "PLAYER" -> playerName(room)
-    "GM" -> gmSeat?.displayName ?: "GM"
-    else -> participants[subject]?.displayName
+    "GM" -> STORY_HOST_DISPLAY_NAME
+    else -> participants[subject]?.storyDisplayName
 }

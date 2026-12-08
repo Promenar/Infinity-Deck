@@ -10,7 +10,10 @@ import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
+import kotlinx.coroutines.flow.first
 import com.promenar.infinity.data.story.orchestration.StoryExternalStatus
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalTrace
 import com.promenar.infinity.data.story.orchestration.StoryRetrievalTraceViews
@@ -32,6 +35,35 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryBackupRestoreTest {
+    @Test
+    fun `旧主持人备份按 v41 原样恢复并统一投影`() = withFixture {
+        seedTheater()
+        val rooms = db.storyRoomDao()
+        val legacy = rooms.getParticipants("room").single { it.kind == "GM" }.copy(
+            displayName = "旧导演", secretNotes = "旧备注", promptOverride = "旧提示",
+            characterSnapshotJson = storySnapshotJson.encodeToString(StoryActorSnapshot(
+                description = "旧人设", avatarIcon = "星号", avatarColor = "红色",
+            )),
+        )
+        rooms.saveParticipant(legacy)
+        val archive = export()
+        db.clearAllTables()
+        archive.useDecoded {
+            source.validateStaged(it)
+            source.restore(it)
+        }
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(41)
+        val restored = rooms.getParticipants("room").single { it.kind == "GM" }
+        assertThat(restored).isEqualTo(legacy)
+        val projected = StoryRoomSnapshotService(db).observeRoomSnapshot("room", StoryReader.Player)
+            .first()!!.participants.single { it.kind == "GM" }
+        assertThat(projected.displayName).isEqualTo(STORY_HOST_DISPLAY_NAME)
+        assertThat(projected.secretNotes).isEmpty()
+        assertThat(projected.promptOverride).isNull()
+        assertThat(projected.snapshot()).isEqualTo(StoryActorSnapshot())
+        assertForeignKeys()
+    }
+
     @Test
     fun `v22 保留外部资料弱引用及双视角回执并允许恢复后继续编辑`() = withFixture {
         seedTheater()

@@ -27,8 +27,10 @@ internal data class StoryToolContext(
     val gmRelay: Boolean = false,
     val remainingReplies: Int = 0,
     val quickChoicesEnabled: Boolean = true,
+    val worldSettlement: StoryWorldSettlement? = null,
 ) {
-    val availableExpressionMoods: Set<String> = actor.effectivePortraitManifest().configuredExpressionMoods()
+    val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
+        else actor.effectivePortraitManifest().configuredExpressionMoods()
     val speaker = actor.reader()
     val present = cast.any { it.id == actor.id && it.kind == actor.kind && it.isAvailable() }
     val hasGm = presentGm(cast) != null
@@ -91,12 +93,12 @@ class StoryToolBridge(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     internal fun tools(context: StoryToolContext): List<ProtocolTool> =
-        if (!context.present) emptyList() else commonTools + listOfNotNull(
+        if (!context.present) emptyList() else (commonTools + listOfNotNull(
             choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled },
             planTool.takeIf { context.canPropose },
             presenceTool.takeIf { context.canManagePresence },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
-        )
+        )).filter { context.worldSettlement == null || it.function.name in settlementTools }
 
     internal fun execute(
         context: StoryToolContext, buffer: StoryToolBuffer, call: ProtocolToolCall, callKey: String = call.id,
@@ -111,6 +113,9 @@ class StoryToolBridge(
                     return rejectedStateArguments()
                 }
             } else Json.parseToJsonElement(call.arguments).jsonObject
+            if (context.worldSettlement != null && args.containsPrivateText(context.worldSettlement)) {
+                return rejected("世界结算工具参数须为可公开的外在效果")
+            }
             when (call.name) {
                 "propose_player_choices" -> choices(buffer, args)
                 "roll_dice" -> roll(context, buffer, callKey, args)
@@ -430,4 +435,14 @@ internal fun filterBoardForStage(
         cards = board.cards.filter { allows(StoryFieldAcl(it.visibility, it.visibleTo)) }
             .map { it.withPartition(it.toPartition().filtered()) },
     )
+}
+
+private val settlementTools = setOf(
+    "state_define", "state_update", "state_remove", "roll_dice", "set_actor_presence", "propose_next_speakers",
+)
+
+private fun JsonElement.containsPrivateText(settlement: StoryWorldSettlement): Boolean = when (this) {
+    is JsonObject -> any { (key, value) -> settlement.repeatsPrivateText(key) || value.containsPrivateText(settlement) }
+    is JsonArray -> any { it.containsPrivateText(settlement) }
+    is JsonPrimitive -> isString && settlement.repeatsPrivateText(content)
 }

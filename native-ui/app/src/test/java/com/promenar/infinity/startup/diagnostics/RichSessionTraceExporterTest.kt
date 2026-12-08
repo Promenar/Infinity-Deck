@@ -16,6 +16,7 @@ import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -162,6 +163,8 @@ class RichSessionTraceExporterTest {
             schedulingMode = "ROUND_ROBIN", spoilerLocked = true, createdAt = 1, updatedAt = 2))
         insertAssistant("backstage", "actor", """{"value":"幕后安排"}""", 10, session = "room")
         insertReceipt("backstage-receipt", "backstage", "actor", 11, "幕后回执", session = "room")
+        val storedRoom = db.storyRoomDao().getRoom("room")!!
+        db.storyRoomDao().updateRoom(storedRoom.copy(activeHeadMessageId = "backstage"))
         val spoiler = records("--message", "room", "backstage").joinToString()
         assertThat(spoiler).contains("[omitted:spoiler_locked]")
         listOf("剧透标题", "幕后安排", "幕后回执", "持久化思考", "回复正文").forEach {
@@ -184,6 +187,50 @@ class RichSessionTraceExporterTest {
         listOf("回复正文", "持久化思考", "正文回执", "预检步骤摘要", "只可保留参数摘要").forEach {
             assertThat(play).doesNotContain(it)
         }
+    }
+
+    @Test fun `剧场诊断只导出活跃分支公开行且隐藏行与不存在同等处理`() = runBlocking {
+        val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, title = "剧场房间", createdAt = 1,
+            updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
+        val rooms = db.storyRoomDao()
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        rooms.createRoom(session, room)
+        for (row in listOf(
+            MessageEntity("root", session.id, "user", "故事开场", createdAt = 1),
+            MessageEntity("hidden-id", session.id, "user", "私聊内容", parentMessageId = "root",
+                visibleToJson = """["GM"]""", createdAt = 2),
+            MessageEntity("public-id", session.id, "assistant", "公开外在现象", parentMessageId = "hidden-id",
+                reasoning = "历史主持人设定", createdAt = 3),
+            MessageEntity("other-branch", session.id, "user", "未选分支正文", parentMessageId = "root", createdAt = 4),
+        )) db.messageDao().insert(row)
+        rooms.updateRoom(room.copy(activeHeadMessageId = "public-id"))
+
+        val timeline = records("--trace", session.id, "--format", "rich-jsonl")
+        assertThat(timeline.filter { it.field("event") == "trace.turn" }.map { it.field("content") })
+            .containsExactly("故事开场", "公开外在现象").inOrder()
+        for (private in listOf("私聊内容", "hidden-id", "未选分支正文", "other-branch", "历史主持人设定")) {
+            assertThat(timeline.toString()).doesNotContain(private)
+        }
+        val missing = records("--message", session.id, "missing")
+        for (hidden in listOf("hidden-id", DiagnosticRedactor.correlationId("hidden-id"), "other-branch")) {
+            assertThat(records("--message", session.id, hidden)).isEqualTo(missing)
+        }
+    }
+
+    @Test fun `剧场消息事件只保留会话哈希、固定枚举和头修订`() {
+        val event = "theater.message_operation"
+        val fields = mapOf(
+            "sessionId" to JsonPrimitive("story-session"), "operation" to JsonPrimitive("DELETE_MESSAGE"),
+            "status" to JsonPrimitive("COMPLETED"), "headRevision" to JsonPrimitive(7L),
+            "content" to JsonPrimitive("私聊内容"), "messageId" to JsonPrimitive("隐藏子树标识"),
+        )
+        val projected = DiagnosticRedactor.projectStructuredFields(event, fields)
+        assertThat(projected.keys).containsExactly("sessionId", "operation", "status", "headRevision")
+        assertThat(projected.field("sessionId")).isEqualTo(DiagnosticRedactor.correlationId("story-session"))
+        assertThat(projected.field("headRevision")).isEqualTo("7")
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, fields + ("status" to JsonPrimitive("任意正文"))).keys)
+            .doesNotContain("status")
     }
 
     @Test fun `截止时间保留完整记录并从实际输出的最老消息接续`() = runBlocking {

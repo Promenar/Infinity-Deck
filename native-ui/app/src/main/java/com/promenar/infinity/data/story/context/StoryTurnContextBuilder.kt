@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.context
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.playerSnapshot
@@ -122,8 +123,8 @@ class StoryTurnContextBuilder(
                 is StoryReader.Character -> scope.participants[speaker.participantId]
                 else -> null
             }
-            val actor = seat?.snapshot()
-            val actorName = seat?.displayName ?: player.name
+            val actor = seat?.takeUnless { scope.speaker == StoryReader.Gm }?.snapshot()
+            val actorName = seat?.storyDisplayName ?: player.name
 
             fun expand(value: String) = StoryMacroExpander.expand(value, actorName, player.name)
             fun loreText(position: LoreInsertionPosition) =
@@ -131,7 +132,11 @@ class StoryTurnContextBuilder(
 
             val system = buildList {
                 add(loreText(LoreInsertionPosition.BEFORE_CHAR))
-                if (actor != null) {
+                if (scope.speaker == StoryReader.Gm) {
+                    add("你是戏外客观主持人，负责推进世界环境与因果、维护规则和状态板，以及调度角色出场。" +
+                        "剧中的「系统」或「GM」由对应的 CHARACTER 席位扮演。保持戏外视角，禁止用剧中角色或 NPC 的口吻发言。")
+                }
+                if (actor != null && seat != null) {
                     add(expand(seat.promptOverride ?: actor.systemPrompt))
                     addAll(listOf(actor.description, actor.personality, actor.scenario, actor.messageExamples).map(::expand))
                     val ownerAcl = scope.access.encode(listOf(scope.speaker.key))
@@ -149,7 +154,7 @@ class StoryTurnContextBuilder(
                 if (scope.speaker == StoryReader.Gm && scope.outputAudience == listOf("GM") &&
                     listOf(scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective).any(String::isNotBlank)
                 ) {
-                    add(listOf("## GM 幕后设定",
+                    add(listOf("## 主持人幕后设定",
                         "世界时间轴和原著事件仅在玩家未干预时按惯性推进。玩家改变关键事件后，一律以当前分支已发生剧情为准，禁止强行拉回原定路线。幕后设定只能用于主持判断，公开回复只呈现玩家已获知的信息。",
                         scenario.hiddenTruth, scenario.worldTimeline, scenario.privateObjective)
                         .filter(String::isNotBlank).joinToString("\n", transform = ::expand))
@@ -196,14 +201,14 @@ class StoryTurnContextBuilder(
             appendLine("## 当前席位状态")
             append("在场：")
             append(present.joinToString("、") { (seat, _) ->
-                "${publicText(seat.displayName)}（${if (seat.kind == "GM") "GM" else "角色"}）"
+                "${publicText(seat.storyDisplayName)}（${if (seat.kind == "GM") "主持人" else "角色"}）"
             }.ifEmpty { "无" })
             if (absent.isNotEmpty()) {
                 appendLine()
                 append("暂离：")
                 appendLine(absent.joinToString("、") { (seat, snapshot) ->
-                    val name = publicText(seat.displayName)
-                    val note = publicText(snapshot.absenceNote)
+                    val name = publicText(seat.storyDisplayName)
+                    val note = if (seat.kind == "GM") "" else publicText(snapshot.absenceNote)
                     if (note.isBlank()) name else "$name（$note）"
                 })
                 append("暂离角色当前不在剧情现场，请勿描写其直接在场发言或面对面互动，除非剧情明确安排其回归现场。")

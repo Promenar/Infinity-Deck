@@ -328,12 +328,14 @@ class StoryPhaseAIntegrationTest : StoryTestRoom() {
             orchestrator.endRoomDeletion(it)
         })
         val room = controller.createRoom(StoryRoomDraft("将删除", listOf(sharedActor,
-            actor("主持", true).copy(avatarPath = agentAvatar, portraitManifest = StoryPortraitManifest(exclusivePortrait))),
+            StoryParticipantDraft.host()),
             opening = "城门", lorebookIds = listOf(book.id),
             inlinePlayerPersona = StoryInlinePlayerDraft("内联玩家", avatarPath = inlineAvatar),
             roomConfig = StoryRoomConfig(graphEnabled = true)))
         val id = room.sessionId
         val (sharedSeat, gm) = rooms.getParticipants(id)
+        rooms.saveParticipant(gm.copy(avatarPath = agentAvatar, characterSnapshotJson = storySnapshotJson.encodeToString(
+            StoryActorSnapshot(portraitManifest = StoryPortraitManifest(exclusivePortrait)))))
         controller.updateParticipantInRoom(id, sharedSeat.id, StoryParticipantPatch(
             roomPortraitOverride = override, updateRoomPortraitOverride = true))
         val second = controller.createRoom(StoryRoomDraft("保留", listOf(sharedActor), opening = "共享演员"))

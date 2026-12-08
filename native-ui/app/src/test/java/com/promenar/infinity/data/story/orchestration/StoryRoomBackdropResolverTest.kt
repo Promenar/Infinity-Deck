@@ -117,7 +117,7 @@ class StoryRoomBackdropResolverTest {
         val scene = image("public")
         val avatar = image("present-avatar")
         val cast = listOf(
-            actor("gm", 0, gm, gm = true),
+            actor("gm", 0, gm, avatar = image("gm-avatar"), gm = true),
             actor("present", 2, present, avatar = avatar),
             actor("absent", 1, image("absent"), present = false, avatar = image("absent-avatar")),
             actor("retired", 3, image("retired"), retired = true),
@@ -128,8 +128,8 @@ class StoryRoomBackdropResolverTest {
         )
         for (viewer in listOf(StoryReader.Player, StoryReader.Gm)) {
             val result = resolveStoryRoomBackdrop(scope(cast, messages, locked = true, viewer = viewer))
-            assertEquals(listOf(present, gm, scene, avatar), result.map { it.path })
-            assertFalse(result[2].isPortrait)
+            assertEquals(listOf(present, scene, avatar), result.map { it.path })
+            assertFalse(result[1].isPortrait)
         }
     }
 

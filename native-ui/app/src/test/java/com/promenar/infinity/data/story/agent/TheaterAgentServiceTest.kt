@@ -33,6 +33,47 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root),
     )
 
+    @Test fun `主持人工具拒绝角色资料与立绘并接受四项技术配置`() = runBlocking<Unit> {
+        val service = service()
+        suspend fun call(tool: String, input: String) = service.execute("theater_$tool", json(input), "普通会话")
+        suspend fun rejected(tool: String, input: String): String {
+            val issue = runCatching { call(tool, input) }.exceptionOrNull() as TheaterToolException
+            return issue.diagnostic().toString()
+        }
+        for (field in listOf("character_id", "description", "secret_notes", "system_prompt")) {
+            val issue = rejected("room", """{"action":"create","title":"验证","participants":[{"kind":"GM","$field":"资料"}]}""")
+            assertThat(issue).contains("/participants/0/$field")
+            assertThat(issue).contains("CHARACTER")
+        }
+        assertThat(rejected("room",
+            """{"action":"create","title":"验证","participants":[{"kind":"GM","save_to_library":true}]}"""))
+            .contains("/participants/0/save_to_library")
+        val id = call("room", """{"action":"create","title":"验证","participants":[{"kind":"GM"},{"name":"系统"}]}""")
+            .getValue("id").jsonPrimitive.content
+        val host = db.storyRoomDao().getParticipants(id).single { it.kind == "GM" }
+        assertThat(host.displayName).isEqualTo(STORY_HOST_DISPLAY_NAME)
+        val npcRoom = call("room", """{"action":"create","title":"加席位","participants":[{"name":"甲"}]}""")
+            .getValue("id").jsonPrimitive.content
+        assertThat(rejected("room", """{"action":"add_participant","room_id":"$npcRoom",
+            "participant":{"kind":"GM","name":"GM"}}""")).contains("/participant/name")
+        call("room", """{"action":"add_participant","room_id":"$npcRoom","participant":{"kind":"GM"}}""")
+        assertThat(db.storyRoomDao().getParticipants(npcRoom).last().displayName).isEqualTo(STORY_HOST_DISPLAY_NAME)
+
+        val target = """"room_id":"$id","participant_id":"${host.id}""""
+        for (field in listOf("name", "personality", "post_history_instructions")) {
+            assertThat(rejected("admin", """{"action":"update_room_participant",$target,"$field":"资料"}"""))
+                .contains("/$field")
+        }
+        call("admin", """{"action":"update_room_participant",$target,"model_id":"m",
+            "speech_model_id":"s","voice_id":"v","sampling":{"temperature":0.5}}""")
+        val updated = db.storyRoomDao().getParticipants(id).single { it.kind == "GM" }
+        assertThat(listOf(updated.modelId, updated.speechModelId, updated.voiceId, updated.samplingJson))
+            .containsExactly("m", "s", "v", """{"temperature":0.5}""")
+        for (action in listOf("bind_room_portrait_override", "clear_room_portrait_override")) {
+            assertThat(rejected("media", """{"action":"$action",$target}""")).contains("/participant_id")
+        }
+    }
+
     @Test fun `房间投影过滤秘密私聊暗骰和旁支并在锁定后隐藏全部历史`() = runBlocking<Unit> {
         val service = service()
         val created = service.execute("theater_room", json("""{

@@ -9,6 +9,8 @@ import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryInitialStateDraft
+import com.promenar.infinity.data.story.catalog.STORY_HOST_DISPLAY_NAME
+import com.promenar.infinity.data.story.catalog.STORY_HOST_PROFILE_ERROR
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
@@ -215,6 +217,21 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
         }
     }
 
+    fun validateHostArguments(creating: Boolean) {
+        val allowed = setOf("model_id", "sampling", "speech_model_id", "voice_id") +
+            if (creating) setOf("kind", "name", "present", "save_to_library")
+            else setOf("action", "room_id", "participant_id")
+        val reason = "$STORY_HOST_PROFILE_ERROR（kind = CHARACTER）"
+        if (creating) {
+            if (text("name")?.trim()?.let { it.isNotEmpty() && it != STORY_HOST_DISPLAY_NAME } == true) {
+                invalid("name", reason, JsonPrimitive(STORY_HOST_DISPLAY_NAME))
+            }
+            if (flag("save_to_library") == true) invalid("save_to_library", reason, JsonPrimitive(false))
+            if (flag("present") == false) invalid("present", "主持人席位必须在场", JsonPrimitive(true))
+        }
+        json.keys.firstOrNull { it !in allowed }?.let { invalid(it, reason, JsonNull) }
+    }
+
     fun participantPatch() = StoryParticipantPatch(
         displayName = nonBlank("name"),
         description = multiline("description"),
@@ -227,6 +244,7 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
         modelId = nonBlank("model_id"), updateModelId = has("model_id"),
         speechModelId = nonBlank("speech_model_id"), updateSpeechModelId = has("speech_model_id"),
         voiceId = nonBlank("voice_id"), updateVoiceId = has("voice_id"),
+        samplingJson = obj("sampling")?.json?.toString(), updateSamplingJson = has("sampling"),
     )
 
     internal fun pointer(key: String): String = "$path/${key.replace("~", "~0").replace("/", "~1")}"

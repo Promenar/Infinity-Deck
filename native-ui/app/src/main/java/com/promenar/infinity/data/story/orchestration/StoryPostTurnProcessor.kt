@@ -83,8 +83,12 @@ class StoryPostTurnProcessor(
     }
 
     internal fun enqueue(run: StoryRunEntity, message: MessageEntity, reader: StoryReader, audience: List<String>?) {
+        enqueue(message, reader, audience, run.expectedHeadRevision)
+    }
+
+    internal fun enqueue(message: MessageEntity, reader: StoryReader, audience: List<String>?, headRevision: Long) {
         launch(message.sessionId) {
-            process(message, reader, audience, run.expectedHeadRevision)
+            process(message, reader, audience, headRevision)
         }
     }
 

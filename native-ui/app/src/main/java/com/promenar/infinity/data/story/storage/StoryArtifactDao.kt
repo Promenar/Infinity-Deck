@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.storage
 
+import com.promenar.infinity.data.story.orchestration.WORLD_SETTLEMENT_KIND
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -115,11 +116,30 @@ abstract class StoryArtifactDao {
     @Query("DELETE FROM story_artifacts WHERE session_id = :sessionId AND id = :artifactId")
     abstract suspend fun deleteArtifact(sessionId: String, artifactId: String): Int
 
+    @Query("""
+        WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM messages WHERE session_id = :sessionId AND id = :rootId
+            UNION
+            SELECT m.id FROM messages m JOIN subtree s ON m.parent_message_id = s.id
+            WHERE m.session_id = :sessionId
+        )
+        DELETE FROM story_artifacts
+        WHERE session_id = :sessionId AND kind IN ('SUMMARY', 'MEMORY', 'STATE', 'GRAPH', 'SUBJECTIVE_MEMORY')
+          AND (EXISTS (
+              SELECT 1 FROM story_artifact_sources src JOIN subtree s ON s.id = src.message_id
+              WHERE src.session_id = :sessionId AND src.artifact_id = story_artifacts.id
+          ) OR NOT EXISTS (
+              SELECT 1 FROM story_artifact_sources src
+              WHERE src.session_id = :sessionId AND src.artifact_id = story_artifacts.id
+          ))
+    """)
+    internal abstract suspend fun deleteDerivedArtifactsForSubtree(sessionId: String, rootId: String): Int
+
     @Transaction
     open suspend fun insertArtifact(artifact: StoryArtifactEntity, sources: List<StoryArtifactSourceEntity> = emptyList()) {
         require(hasRoom(artifact.sessionId))
         require(StoryArtifactKind.entries.any { it.name == artifact.kind } ||
-            artifact.kind in setOf("PRESENCE_EVENT", "EXPRESSION_EVENT")) { "剧场产物类型不受支持" }
+            artifact.kind in setOf("PRESENCE_EVENT", "EXPRESSION_EVENT", WORLD_SETTLEMENT_KIND)) { "剧场产物类型不受支持" }
         require(sources.all { it.artifactId == artifact.id && it.sessionId == artifact.sessionId }) {
             "派生记录及其来源必须位于同一房间"
         }

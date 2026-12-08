@@ -10,6 +10,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
+const val STORY_HOST_DISPLAY_NAME = "主持人"
+
 enum class StoryPerspective { DIRECTOR, PLAYER }
 enum class StoryActorKind { CHARACTER, GM }
 enum class StoryScheduling { MANUAL, ROUND_ROBIN, NATURAL, GM_LED }
@@ -37,7 +39,19 @@ data class StoryParticipantDraft(
     val saveToLibrary: Boolean = false,
     val present: Boolean = true,
     val absenceNote: String = "",
-)
+) {
+    companion object {
+        fun host(
+            modelId: String? = null,
+            samplingJson: String? = null,
+            speechModelId: String? = null,
+            voiceId: String? = null,
+        ) = StoryParticipantDraft(
+            name = STORY_HOST_DISPLAY_NAME, kind = StoryActorKind.GM, modelId = modelId,
+            samplingJson = samplingJson, speechModelId = speechModelId, voiceId = voiceId,
+        )
+    }
+}
 
 data class StoryInlinePlayerDraft(
     val name: String,
@@ -132,6 +146,8 @@ data class StoryParticipantPatch(
     val roomPortraitOverride: StoryPortraitAsset? = null,
     val roomPortraitOverrideLabel: String? = null,
     val updateRoomPortraitOverride: Boolean = false,
+    val samplingJson: String? = null,
+    val updateSamplingJson: Boolean = false,
 )
 
 data class StoryCharacterImport(
@@ -189,6 +205,18 @@ internal fun StoryParticipantDraft.snapshot() =
 
 internal fun SessionParticipantEntity.snapshot(): StoryActorSnapshot =
     storySnapshotJson.decodeFromString(characterSnapshotJson)
+
+internal val SessionParticipantEntity.storyDisplayName: String
+    get() = if (kind == "GM") STORY_HOST_DISPLAY_NAME else displayName
+
+internal fun SessionParticipantEntity.withoutHostProfile(): SessionParticipantEntity {
+    if (kind != "GM") return this
+    return copy(
+        displayName = STORY_HOST_DISPLAY_NAME, avatarPath = null, promptOverride = null, secretNotes = "",
+        characterCardId = null, sourceAgentId = null,
+        characterSnapshotJson = storySnapshotJson.encodeToString(StoryActorSnapshot(retired = snapshot().retired)),
+    )
+}
 
 internal fun StoryRoomEntity.playerSnapshot(): StoryPlayerSnapshot =
     storySnapshotJson.decodeFromString(playerSnapshotJson)

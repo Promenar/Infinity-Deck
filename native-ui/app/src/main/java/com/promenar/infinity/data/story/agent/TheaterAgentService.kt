@@ -203,6 +203,13 @@ internal class TheaterAgentService(
 
     private suspend fun participant(args: TheaterArgs): StoryParticipantDraft {
         val kind = args.enum("kind", StoryActorKind.entries) ?: StoryActorKind.CHARACTER
+        if (kind == StoryActorKind.GM) {
+            args.validateHostArguments(creating = true)
+            return StoryParticipantDraft.host(
+                args.nonBlank("model_id"), args.obj("sampling")?.json?.toString(),
+                args.nonBlank("speech_model_id"), args.nonBlank("voice_id"),
+            )
+        }
         val present = args.flag("present") ?: true
         val note = args.text("absence_note").orEmpty()
         args.nonBlank("character_id")?.let { id ->
@@ -293,10 +300,14 @@ internal class TheaterAgentService(
                             1
                         }
                         "update_room_participant" -> {
+                            val participantId = args.required("participant_id")
+                            if (rooms.getParticipants(id).any { it.id == participantId && it.kind == "GM" }) {
+                                args.validateHostArguments(creating = false)
+                            }
                             if (room.spoilerLocked && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
                                 theaterFailure("防剧透锁定时不能修改演员保密字段", TheaterError.ACCESS_DENIED)
                             }
-                            manager.updateParticipant(id, args.required("participant_id"), args.participantPatch())
+                            manager.updateParticipant(id, participantId, args.participantPatch())
                             1
                         }
                         "set_participant_presence" -> {
@@ -319,6 +330,12 @@ internal class TheaterAgentService(
         val roomTarget = action in setOf("bind_room_portrait_override", "clear_room_portrait_override")
         val id = args.required(if (roomTarget) "room_id" else "character_id")
         val participant = if (roomTarget) args.required("participant_id") else null
+        if (participant != null) {
+            writableRoom(id)
+            if (rooms.getParticipants(id).any { it.id == participant && it.kind == "GM" }) {
+                args.invalid("participant_id", "房间立绘仅适用于普通角色席位（kind = CHARACTER）", JsonNull)
+            }
+        }
         val mood = args.nonBlank("mood")?.let {
             StoryMood.fromKey(if (it == "shy") StoryMood.NERVOUS.key else it) ?: theaterFailure("未知立绘情绪")
         }

@@ -37,9 +37,9 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
         "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
-            "开演后，kind=\"GM\" 的席位（名称不限）在公开叙事中原生可用 set_actor_presence 按剧情安排首次入场、暂离或回归（随剧情分支回滚），GM_LED 接力阶段可同回合用 propose_next_speakers 安排新入场角色发言。" +
-            "该席位还可使用 state_define、state_update、state_get、state_remove 和 roll_dice，开启快捷行动时可用 propose_player_choices，有可用情绪立绘时可用 set_expression。" +
-            "在 GM 设定中保留该席位直接处理剧情在场切换的能力，避免要求用户或外部工具代为切换。",
+            "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
+            "开演后主持人在公开叙事中原生可用 set_actor_presence 安排首次入场、暂离或回归（随分支回滚），GM_LED 模式下同回合可用 propose_next_speakers 安排角色发言。" +
+            "主持人可用 state_define、state_update、state_get、state_remove 和 roll_dice。开启快捷行动时可用 propose_player_choices。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence"),
         roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
             "present" to boolean,
@@ -48,7 +48,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "initial_state" to initialStateSchema(),
         )),
     TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
-        "用当前会话 workspace_path 绑定角色头像、主立绘、情绪立绘或房间演员立绘。静态图可传归一化 crop；动图裁切用作封面。角色用 character_id，房间演员用 room_id 和 participant_id，省略 mood 指主立绘。",
+        "用当前会话 workspace_path 绑定角色头像、主立绘、情绪立绘或房间演员立绘。静态图可传归一化 crop；动图裁切用作封面。角色用 character_id，房间演员用 room_id 和 participant_id，省略 mood 指主立绘。房间立绘仅适用于普通角色席位。",
         listOf("bind_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
         fields("workspace_path", "character_id", "room_id", "participant_id") + mapOf(
             "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
@@ -56,7 +56,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
                 "left", "top", "right", "bottom"),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
-        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。",
+        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。",
         ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),

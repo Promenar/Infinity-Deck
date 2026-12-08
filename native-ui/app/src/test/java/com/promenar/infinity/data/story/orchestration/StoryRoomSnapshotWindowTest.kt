@@ -98,7 +98,7 @@ class StoryRoomSnapshotWindowTest {
         val catalog = StoryCatalogRepository(db, assets.newFolder())
         catalog.saveCharacter(CharacterCardEntity(cardId, "演员", createdAt = 1, updatedAt = 1))
         val room = manager.createRoom(StoryRoomDraft("剧场", listOf(
-            StoryParticipantDraft("主持", StoryActorKind.GM),
+            StoryParticipantDraft.host(),
             StoryParticipantDraft("演员", characterCardId = cardId),
         )))
         val rooms = db.storyRoomDao()
@@ -370,7 +370,7 @@ class StoryRoomSnapshotWindowTest {
 
     private suspend fun createRoom(external: StoryExternalKnowledgeConfig = StoryExternalKnowledgeConfig()) =
         manager.createRoom(StoryRoomDraft("剧场", listOf(
-            StoryParticipantDraft("主持", StoryActorKind.GM), StoryParticipantDraft("演员", StoryActorKind.CHARACTER),
+            StoryParticipantDraft.host(), StoryParticipantDraft("演员", StoryActorKind.CHARACTER),
         ), roomConfig = StoryRoomConfig(graphEnabled = true, quickChoicesEnabled = true, externalKnowledge = external)))
 
     private suspend fun seedHistory(room: StoryRoomEntity, count: Int): List<MessageEntity> = db.withTransaction {

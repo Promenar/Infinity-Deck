@@ -152,6 +152,17 @@ abstract class StoryRoomDao {
         insertMessageRow(message)
     }
 
+    @Query("""
+        WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM messages WHERE session_id = :sessionId AND id = :rootId
+            UNION
+            SELECT m.id FROM messages m JOIN subtree s ON m.parent_message_id = s.id
+            WHERE m.session_id = :sessionId
+        )
+        SELECT id FROM subtree
+    """)
+    internal abstract suspend fun getSubtreeIds(sessionId: String, rootId: String): List<String>
+
     @Query("DELETE FROM messages WHERE session_id = :sessionId AND id = :id AND session_id IN ($STORY_ROOM_SESSION_IDS)")
     protected abstract suspend fun deleteMessageRow(sessionId: String, id: String): Int
 

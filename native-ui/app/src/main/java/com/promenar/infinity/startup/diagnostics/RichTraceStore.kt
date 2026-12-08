@@ -13,15 +13,28 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** 仅在导出快照事务内调用。SQL 先限制单列大小，避免把巨型字段复制到 CursorWindow。 */
-internal class RichTraceStore(private val db: InfinityDatabase, private val deadline: AdbTraceDeadline) {
+internal class RichTraceStore(
+    private val db: InfinityDatabase,
+    private val deadline: AdbTraceDeadline,
+    private val theaterSessionId: String? = null,
+) {
+    private val messageTable = if (theaterSessionId == null) "messages" else "trace_messages"
+    private val resultMessageId = if (theaterSessionId == null) "l.result_message_id" else
+        "CASE WHEN l.result_message_id IN (SELECT id FROM trace_messages) THEN l.result_message_id END"
+    private val visibleLedgerOwner = if (theaterSessionId == null) "" else
+        " AND l.assistant_message_id IN (SELECT id FROM trace_messages)"
+
+    fun messageIds(session: String): List<String> =
+        query("SELECT id FROM $messageTable WHERE session_id = ?", session) { getString(0) }
+
     fun upperBound(session: String): Pair<String, Long>? = query(
-        "SELECT id, created_at FROM messages WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        "SELECT id, created_at FROM $messageTable WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
         session,
     ) { getString(0) to getLong(1) }.singleOrNull()
 
     fun page(session: String, before: String?, limit: Int): List<MessageEntity> = read(
         """m.session_id = ? AND (? IS NULL OR (m.created_at, m.rowid) <
-            (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?))
+            (SELECT created_at, rowid FROM $messageTable WHERE session_id = ? AND id = ?))
             ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?""",
         session, before, session, before, limit,
     )
@@ -35,15 +48,15 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
             (m.tool_calls IS NOT NULL OR m.execution_steps IS NOT NULL OR EXISTS (
                 SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id AND l.assistant_message_id = m.id
             )) AND (? IS NULL OR (m.created_at, m.rowid) >
-            (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?))
+            (SELECT created_at, rowid FROM $messageTable WHERE session_id = ? AND id = ?))
             ORDER BY m.created_at, m.rowid LIMIT ?""",
         session, after, session, after, limit,
     )
 
     fun ledger(session: String, assistant: String): List<ToolExecutionLedgerEntity> = query(
         """SELECT tool_call_id, tool_name, runtime_tool_id, arguments_digest, definition_digest, requires_approval,
-            status, result_message_id, ${bounded("error", "l")}, created_at, updated_at
-            FROM tool_execution_ledger l WHERE session_id = ? AND assistant_message_id = ?
+            status, $resultMessageId, ${bounded("error", "l")}, created_at, updated_at
+            FROM tool_execution_ledger l WHERE session_id = ? AND assistant_message_id = ?$visibleLedgerOwner
             ORDER BY created_at, tool_call_id""",
         session, assistant,
     ) {
@@ -65,7 +78,7 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
         """m.session_id = ? AND m.id = ? AND m.role = 'tool' AND m.tool_call_id = ?
             AND (m.parent_message_id IS NULL OR m.parent_message_id = ?)
             AND (m.created_at, m.rowid) >
-                (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)""",
+                (SELECT created_at, rowid FROM $messageTable WHERE session_id = m.session_id AND id = ?)""",
         session, id, call, owner, owner,
     ).singleOrNull()
 
@@ -74,8 +87,8 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
                 SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id
                     AND l.assistant_message_id = m.id AND l.tool_call_id = ?
             ) AS ledger_match
-            FROM messages m WHERE m.session_id = ? AND m.role = 'assistant' AND m.id != ?
-            AND (m.created_at, m.rowid) < (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)
+            FROM $messageTable m WHERE m.session_id = ? AND m.role = 'assistant' AND m.id != ?
+            AND (m.created_at, m.rowid) < (SELECT created_at, rowid FROM $messageTable WHERE session_id = m.session_id AND id = ?)
             AND (m.tool_calls IS NOT NULL OR m.execution_steps IS NOT NULL OR ledger_match)""",
         arrayOf(call, session, owner, receipt),
     ) { cursor ->
@@ -104,14 +117,14 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
     }
 
     fun receiptOwners(session: String, receipt: MessageEntity): List<String> = query(
-        """SELECT assistant_message_id FROM tool_execution_ledger
-            WHERE session_id = ? AND tool_call_id = ? AND result_message_id = ? LIMIT 2""",
+        """SELECT assistant_message_id FROM tool_execution_ledger l
+            WHERE session_id = ? AND tool_call_id = ? AND result_message_id = ?$visibleLedgerOwner LIMIT 2""",
         session, receipt.toolCallId, receipt.id,
     ) { getString(0) }
 
     fun precedingAssistant(session: String, receipt: String): String? = query(
-        """SELECT CASE WHEN role = 'assistant' THEN id END FROM messages WHERE session_id = ? AND role != 'tool' AND
-            (created_at, rowid) < (SELECT created_at, rowid FROM messages WHERE session_id = ? AND id = ?)
+        """SELECT CASE WHEN role = 'assistant' THEN id END FROM $messageTable WHERE session_id = ? AND role != 'tool' AND
+            (created_at, rowid) < (SELECT created_at, rowid FROM $messageTable WHERE session_id = ? AND id = ?)
             ORDER BY created_at DESC, rowid DESC LIMIT 1""",
         session, session, receipt,
     ) { getString(0) }.singleOrNull()
@@ -120,7 +133,7 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
         val relation = if (parentLinked) {
             "m.parent_message_id = ?"
         } else {
-            """m.parent_message_id IS NULL AND ? = (SELECT a.id FROM messages a
+            """m.parent_message_id IS NULL AND ? = (SELECT a.id FROM $messageTable a
                 WHERE a.session_id = m.session_id AND a.role != 'tool'
                 AND (a.created_at, a.rowid) < (m.created_at, m.rowid)
                 ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)"""
@@ -128,7 +141,7 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
         return read(
             """m.session_id = ? AND m.role = 'tool' AND m.tool_call_id = ? AND $relation
                 AND (m.created_at, m.rowid) >
-                    (SELECT created_at, rowid FROM messages WHERE session_id = m.session_id AND id = ?)
+                    (SELECT created_at, rowid FROM $messageTable WHERE session_id = m.session_id AND id = ?)
                 AND NOT EXISTS (SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id
                     AND l.tool_call_id = m.tool_call_id AND l.result_message_id = m.id
                     AND l.assistant_message_id != ?)
@@ -137,10 +150,13 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
         )
     }
 
+    private val parentMessageId = if (theaterSessionId == null) "m.parent_message_id" else
+        "CASE WHEN m.parent_message_id IN (SELECT id FROM trace_messages) THEN m.parent_message_id END"
+
     private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(
-        """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, ${bounded("reasoning")},
-            ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, m.parent_message_id,
-            m.name, m.is_error, m.created_at FROM messages m WHERE $where""",
+        """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, ${if (theaterSessionId == null) bounded("reasoning") else "NULL"},
+            ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, $parentMessageId,
+            m.name, m.is_error, m.created_at FROM $messageTable m WHERE $where""",
         *args,
     ) {
         MessageEntity(
@@ -164,7 +180,9 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
     private fun <T> withCursor(sql: String, args: Array<out Any?>, read: (Cursor) -> T): T {
         deadline.check()
         return try {
-            db.query(SimpleSQLiteQuery(sql, args), deadline.cancellation).use(read)
+            val query = if (theaterSessionId == null) SimpleSQLiteQuery(sql, args)
+                else SimpleSQLiteQuery(THEATER_MESSAGES + sql, arrayOf(theaterSessionId, theaterSessionId, theaterSessionId, *args))
+            db.query(query, deadline.cancellation).use(read)
         } catch (_: OperationCanceledException) {
             throw AdbTraceTimeout()
         }
@@ -173,3 +191,16 @@ internal class RichTraceStore(private val db: InfinityDatabase, private val dead
     private fun bounded(column: String, table: String = "m"): String =
         "CASE WHEN length(CAST($table.$column AS BLOB)) > $ADB_TRACE_SOURCE_BYTES THEN '$ADB_TRACE_SOURCE_OMITTED' ELSE $table.$column END"
 }
+
+// 仅导出当前分支的公开消息。沿私聊节点继续查找祖先，但过滤其内容、时间及 ID。
+private const val THEATER_MESSAGES = """
+    WITH RECURSIVE active_story(id) AS (
+        SELECT active_head_message_id FROM story_rooms WHERE session_id = ? AND active_head_message_id IS NOT NULL
+        UNION
+        SELECT m.parent_message_id FROM messages m JOIN active_story a ON a.id = m.id
+        WHERE m.session_id = ? AND m.parent_message_id IS NOT NULL
+    ), trace_messages AS (
+        SELECT m.rowid AS rowid, m.* FROM messages m JOIN active_story a ON a.id = m.id
+        WHERE m.session_id = ? AND m.visible_to_json IS NULL
+    )
+"""

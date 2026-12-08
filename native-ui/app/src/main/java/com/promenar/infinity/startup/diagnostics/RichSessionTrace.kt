@@ -103,7 +103,7 @@ internal class RichSessionTrace(
         private val deadline: AdbTraceDeadline,
         private val events: Map<Pair<String?, String?>, List<UnifiedDiagnosticRecord>>,
     ) {
-        private val store = RichTraceStore(db, deadline)
+        private val store = RichTraceStore(db, deadline, session.id.takeIf { session.isTheaterTrace() })
         private val sessionId = session.id
         private var sessionLocked = false
 
@@ -224,7 +224,7 @@ internal class RichSessionTrace(
 
         private suspend fun findMessage(id: String): MessageEntity? {
             val raw = if (DiagnosticRedactor.isReference(id)) {
-                db.sessionDao().getContextMessageIds(sessionId).firstOrNull { check(); ref(it) == id } ?: return null
+                store.messageIds(sessionId).firstOrNull { check(); ref(it) == id } ?: return null
             } else id
             return store.message(sessionId, raw)
         }
