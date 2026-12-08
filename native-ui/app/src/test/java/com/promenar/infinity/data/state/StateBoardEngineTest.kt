@@ -139,6 +139,31 @@ class StateBoardEngineTest {
         assertThrows(IllegalArgumentException::class.java) { StateBoardEngine.define(null, "", listOf(field()), 1) }
         assertThrows(IllegalArgumentException::class.java) { board() }
     }
+    @Test fun `十进制增量保留已有精度且零增量不改变表示`() {
+        val initial = board(
+            field(value = Json.parseToJsonElement("999999999999.000000000000000001")),
+            field("tiny", value = Json.parseToJsonElement("1e-400")),
+        )
+        val updated = StateBoardEngine.update(initial, listOf(
+            StateOperation("hp", "increment", Json.parseToJsonElement("0.000000000000000002")),
+            StateOperation("tiny", "increment", JsonPrimitive(0)),
+        ), 2)
+        assertThat(updated.board.fields[0].value.toString()).isEqualTo("999999999999.000000000000000003")
+        assertThat(updated.board.fields[1]).isEqualTo(initial.fields[1])
+    }
+
+    @Test fun `精确增量限制累计有效位且对等值表示一致`() {
+        val original = board(field(value = JsonPrimitive(1)))
+        val first = StateOperation("hp", "increment", Json.parseToJsonElement("1e-4094"))
+        val accumulated = StateBoardEngine.update(original, listOf(first), 2).board
+        val equivalent = first.copy(value = Json.parseToJsonElement("1.0e-4094"))
+        assertThat(StateBoardEngine.update(original, listOf(equivalent), 2).board).isEqualTo(accumulated)
+        val beyond = first.copy(value = Json.parseToJsonElement("1e-4096"))
+        assertThrows(IllegalArgumentException::class.java) {
+            StateBoardEngine.update(accumulated, listOf(beyond), 3)
+        }
+    }
+
     @Test fun `追加导致越限和过长批量必须整体拒绝`() {
         val initial = board(field("bag", "list", JsonArray(List(50) { JsonPrimitive("item$it") })))
         assertThrows(IllegalArgumentException::class.java) {

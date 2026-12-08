@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.agent
 import androidx.room.withTransaction
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.state.inputAt
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.*
@@ -28,10 +29,10 @@ internal class TheaterAgentService(
     private val rooms = db.storyRoomDao()
     private val queries = TheaterAgentQueries(db, catalog, manager, access, externalKnowledgeService)
 
-    suspend fun execute(tool: String, arguments: JsonObject, sessionId: String): JsonObject {
+    suspend fun execute(tool: String, arguments: JsonObject, sessionId: String): JsonObject = try {
         val args = TheaterArgs(arguments)
         val action = args.required("action")
-        return when (tool) {
+        when (tool) {
             "theater_query" -> if (action == "probe_workspace_media") {
                 workspace.stage(sessionId, args.required("workspace_path")) { _, _, probe -> probe.toJson() }
             } else db.withTransaction { queries.execute(action, args) }
@@ -41,8 +42,18 @@ internal class TheaterAgentService(
             "theater_room" -> room(action, args)
             "theater_media" -> media(action, args, sessionId)
             "theater_admin" -> admin(action, args)
-            else -> theaterFailure("未知剧场工具")
+            else -> theaterFailure("未知剧场工具", TheaterError.INVALID_ACTION)
         }
+    } catch (rejected: StoryRoomValidationException) {
+        val code = if (rejected.phaseConflict) TheaterError.ROOM_PHASE_CONFLICT else TheaterError.INVALID_ARGUMENT
+        val path = if (rejected.path == "/participants" && arguments["action"] == JsonPrimitive("set_participant_presence")) {
+            "/present"
+        } else if (rejected.path == "/participants" && arguments["action"] == JsonPrimitive("add_participant")) {
+            "/participant"
+        } else rejected.path
+        val value = arguments.inputAt(path)
+        throw TheaterToolException(rejected.reason, code,
+            listOf(theaterIssue(code, path, rejected.reason, value, rejected.example)))
     }
 
     private suspend fun character(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
@@ -81,7 +92,7 @@ internal class TheaterAgentService(
         val now = clock()
         val previous = when (action) {
             "create" -> PlayerPersonaEntity(storyId(), args.required("name"), createdAt = now, updatedAt = now)
-            "update" -> catalog.getPersona(args.required("persona_id")) ?: theaterFailure("玩家人设不存在")
+            "update" -> catalog.getPersona(args.required("persona_id")) ?: theaterFailure("玩家人设不存在", TheaterError.NOT_FOUND)
             else -> theaterFailure("不支持的人设操作")
         }
         if (action == "update" && args.has("secret_notes")) requireUnlockedReferences(relatedRoomIds("persona", previous.id))
@@ -95,7 +106,7 @@ internal class TheaterAgentService(
 
     private suspend fun lorebook(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
         val previous = if (action == "create") null else {
-            catalog.getLorebook(args.required("lorebook_id")) ?: theaterFailure("世界书不存在")
+            catalog.getLorebook(args.required("lorebook_id")) ?: theaterFailure("世界书不存在", TheaterError.NOT_FOUND)
         }
         val current = previous?.book ?: Lorebook(emptyList(), name = args.required("name"))
         val changed = when (action) {
@@ -121,7 +132,7 @@ internal class TheaterAgentService(
                 current.copy(entries = (existing + protectedEntries.associateBy { it.id }).values.toList())
             }
             "remove_entries" -> {
-                val ids = args.strings("entry_ids") ?: theaterFailure("缺少词条 ID")
+                val ids = args.strings("entry_ids") ?: args.missing("entry_ids", JsonArray(listOf(JsonPrimitive("entry-id"))))
                 if (current.entries.any { it.id in ids && it.visibleRoles != null }) {
                     requireUnlockedReferences(relatedRoomIds("lorebook", requireNotNull(previous).id))
                 }
@@ -171,13 +182,19 @@ internal class TheaterAgentService(
         }
         val id = args.required("room_id")
         val room = writableRoom(id)
-        if (room.spoilerLocked || hasStartedStoryTurns(rooms.getMessages(id))) {
-            theaterFailure("房间已开演或启用防剧透锁，请使用 theater_admin 中适用的审批操作")
-        }
+        manager.requireDraftRoom(room)
         when (action) {
             "update_draft" -> updateRoom(room, args, draft = true)
             "add_participant" -> return@withTransaction receipt(action, manager.addParticipant(id,
-                participant(args.obj("participant") ?: theaterFailure("缺少演员参数"))).id)
+                participant(args.requiredObject("participant"))).id)
+            "set_participant_presence" -> {
+                val issues = TheaterIssues()
+                val participantId = issues.read { args.required("participant_id") }
+                val present = issues.read { args.requiredFlag("present") }
+                val note = issues.read { args.text("note") }
+                issues.check()
+                manager.setDraftParticipantPresence(id, requireNotNull(participantId), requireNotNull(present), note.orEmpty())
+            }
             "bind_lorebook" -> return@withTransaction receipt(action, catalog.bindLorebook(id, args.required("lorebook_id")).id)
             else -> theaterFailure("不支持的房间操作")
         }
@@ -186,9 +203,11 @@ internal class TheaterAgentService(
 
     private suspend fun participant(args: TheaterArgs): StoryParticipantDraft {
         val kind = args.enum("kind", StoryActorKind.entries) ?: StoryActorKind.CHARACTER
+        val present = args.flag("present") ?: true
+        val note = args.text("absence_note").orEmpty()
         args.nonBlank("character_id")?.let { id ->
             requireCharacter(id)
-            return catalog.buildCharacterParticipantSnapshot(id, kind)
+            return catalog.buildCharacterParticipantSnapshot(id, kind).copy(present = present, absenceNote = note)
         }
         val patch = args.participantPatch()
         return StoryParticipantDraft(
@@ -198,28 +217,34 @@ internal class TheaterAgentService(
             prompt = patch.systemPrompt.orEmpty(), secretNotes = patch.secretNotes.orEmpty(), modelId = patch.modelId,
             samplingJson = args.obj("sampling")?.json?.toString(), speechModelId = patch.speechModelId, voiceId = patch.voiceId,
             saveToLibrary = args.flag("save_to_library") ?: false,
+            present = present, absenceNote = note,
         )
     }
 
     private suspend fun updateRoom(room: StoryRoomEntity, args: TheaterArgs, draft: Boolean) {
         val id = room.sessionId
-        if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁")
+        if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁", TheaterError.ACCESS_DENIED)
         if (room.spoilerLocked && (args.perspective() == StoryPerspective.DIRECTOR || args.has("persona_id", "opening"))) {
-            theaterFailure("防剧透锁定时不能修改房间保密设置")
+            theaterFailure("防剧透锁定时不能修改房间保密设置", TheaterError.ACCESS_DENIED)
         }
         if (!draft && args.has("opening")) theaterFailure("开场白只能在草稿房间修改")
         val previousConfig = room.playerSnapshot().roomConfig.externalKnowledge
         val external = args.externalKnowledge(previousConfig)
         val director = room.perspectiveMode == "DIRECTOR" && room.allowsDirector()
         if (external != null && external != previousConfig && !room.canChangeExternalKnowledge(director)) {
-            theaterFailure("防剧透锁定时玩家不能修改外部资料挂载")
+            theaterFailure("防剧透锁定时玩家不能修改外部资料挂载", TheaterError.ACCESS_DENIED)
         }
         args.nonBlank("title")?.let { db.sessionDao().updateTitle(id, it, clock()) }
         manager.updateSettings(id, args.scheduling(), args.integer("max_auto_replies"),
             args.flag("allow_backstage_actions"), args.flag("allow_self_state_write"))
         if (args.has("model_id")) manager.updateRoomModel(id, args.nonBlank("model_id"))
         if (args.has("persona_id")) manager.switchRoomPlayerPersona(id, args.nonBlank("persona_id"))
-        args.perspective()?.let { manager.setPerspective(id, it) }
+        args.perspective()?.let {
+            if (it == StoryPerspective.DIRECTOR && !room.allowsDirector()) {
+                theaterFailure("导演视角处于锁定状态", TheaterError.ACCESS_DENIED)
+            }
+            manager.setPerspective(id, it)
+        }
         args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
         if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
         if (args.has("budget_preset", "rag_enabled", "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge")) {
@@ -269,15 +294,15 @@ internal class TheaterAgentService(
                         }
                         "update_room_participant" -> {
                             if (room.spoilerLocked && args.has("secret_notes", "system_prompt", "post_history_instructions")) {
-                                theaterFailure("防剧透锁定时不能修改演员保密字段")
+                                theaterFailure("防剧透锁定时不能修改演员保密字段", TheaterError.ACCESS_DENIED)
                             }
                             manager.updateParticipant(id, args.required("participant_id"), args.participantPatch())
                             1
                         }
                         "set_participant_presence" -> {
-                            if (room.spoilerLocked && args.has("note")) theaterFailure("防剧透锁定时不能修改演员备注")
+                            if (room.spoilerLocked && args.has("note")) theaterFailure("防剧透锁定时不能修改演员备注", TheaterError.ACCESS_DENIED)
                             manager.setParticipantPresence(id, args.required("participant_id"),
-                                args.flag("present") ?: theaterFailure("缺少演员在场状态"), args.text("note").orEmpty())
+                                args.requiredFlag("present"), args.text("note").orEmpty())
                             1
                         }
                         "unbind_lorebook" -> catalog.unbindLorebook(id, args.required("binding_id"))
@@ -361,16 +386,16 @@ internal class TheaterAgentService(
     }
 
     private suspend fun writableRoom(id: String): StoryRoomEntity {
-        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在")
-        if (runs.isRoomBusy(id)) theaterFailure("请先等待房内回合结束")
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        if (runs.isRoomBusy(id)) theaterFailure("请先等待房内回合结束", TheaterError.ROOM_PHASE_CONFLICT)
         return room
     }
 
     private suspend fun requireCharacter(id: String): CharacterCardEntity =
-        catalog.getCharacter(id) ?: theaterFailure("剧场角色不存在")
+        catalog.getCharacter(id) ?: theaterFailure("剧场角色不存在", TheaterError.NOT_FOUND)
 
     private suspend fun requireUnlockedReferences(ids: List<String>) {
-        if (ids.any { rooms.getRoom(it)?.spoilerLocked == true }) theaterFailure("防剧透锁定时不能修改保密字段")
+        if (ids.any { rooms.getRoom(it)?.spoilerLocked == true }) theaterFailure("防剧透锁定时不能修改保密字段", TheaterError.ACCESS_DENIED)
     }
 
     private suspend fun relatedRoomIds(kind: String, id: String): List<String> =
@@ -383,10 +408,6 @@ internal class TheaterAgentService(
             }
         }
 }
-
-internal class TheaterToolException(message: String) : IllegalArgumentException(message)
-
-internal fun theaterFailure(message: String): Nothing = throw TheaterToolException(message)
 
 internal fun receipt(action: String, id: String, count: Int? = null) = buildJsonObject {
     put("action", action)

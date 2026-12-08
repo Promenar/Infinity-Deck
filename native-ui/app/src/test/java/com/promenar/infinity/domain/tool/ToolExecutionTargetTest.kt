@@ -186,6 +186,20 @@ class ToolExecutionTargetTest {
             .isEqualTo("/a → /b")
     }
 
+    @Test
+    fun `剧场管理目标绑定席位并逐次强审批`() {
+        val arguments = args("action" to "set_participant_presence", "room_id" to "room-17", "participant_id" to "actor-1")
+        val target = requireNotNull(extract("theater_admin", arguments))
+        assertThat(ToolExecutionTargets.display(target)).contains("room-17")
+        assertThat(ToolExecutionTargets.display(target)).contains("actor-1")
+        assertThat(ToolExecutionTargets.canRemember(target)).isFalse()
+        assertThat(extract("theater_admin", args("action" to "set_participant_presence", "room_id" to "room-17"))).isNull()
+        for (mode in com.promenar.infinity.domain.model.ExecutionMode.entries) {
+            assertThat(ToolExecutionPolicy.requiresApproval(mode, "theater_admin", ToolRisk.AGENT_CONFIG, arguments, target)).isTrue()
+            assertThat(ToolExecutionPolicy.grantCategory(mode, "theater_admin", ToolRisk.AGENT_CONFIG, arguments, target)).isNull()
+        }
+    }
+
     private fun extract(name: String, arguments: String): String? =
         ToolExecutionTargets.extract(tool(name), arguments, sshIdentities = sshIdentities)
 

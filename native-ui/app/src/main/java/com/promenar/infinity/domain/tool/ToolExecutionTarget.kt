@@ -31,6 +31,7 @@ object ToolExecutionTargets {
             val remoteName = tool.runtimeToolId.removePrefix(prefix).takeIf(String::isNotBlank) ?: return null
             return tuple("mcp", serverId, remoteName)
         }
+        if (tool.sourceId == "builtin" && tool.function.name == "theater_admin") return theaterTarget(args)
         val remoteMount = RemoteMountOperation.fromTool(tool.function.name)
         if (remoteMount != null && tool.sourceId == "builtin") {
             return remoteMountTarget(remoteMount, args, resolvedPaths, sshIdentities)
@@ -219,6 +220,10 @@ object ToolExecutionTargets {
             "path", "host", "tool", "ssh_host" -> parts.getOrNull(1)?.takeIf { parts.size == 2 }
             "move" -> parts.takeIf { it.size == 3 }?.let { "${it[1]} → ${it[2]}" }
             "mcp" -> parts.takeIf { it.size == 3 }?.let { "${it[1]} / ${it[2]}" }
+            "theater" -> parts.takeIf { it.size in 3..4 }?.let {
+                val action = theaterActions[it[1]] ?: return@let null
+                (listOf(action.label) + it.drop(2)).joinToString(" · ")
+            }
             "process", "remote_path", "remote_mount" -> parts.takeIf { it.size == 3 }?.let { "${it[1]} · ${it[2]}" }
             else -> null
         } ?: target
@@ -241,6 +246,31 @@ object ToolExecutionTargets {
             if (limit > 0 && Character.isHighSurrogate(safe[limit - 1])) limit - 1 else limit
         }
         return safe.substring(0, end) + "…"
+    }
+
+    private data class TheaterAction(val label: String, val idKey: String = "room_id", val childKey: String? = null)
+
+    private val theaterActions = mapOf(
+        "delete_room" to TheaterAction("删除剧场房间"),
+        "delete_character" to TheaterAction("删除角色卡", "character_id"),
+        "delete_persona" to TheaterAction("删除玩家人设", "persona_id"),
+        "delete_lorebook" to TheaterAction("删除世界书", "lorebook_id"),
+        "update_started_room" to TheaterAction("更新已开演房间"),
+        "update_room_participant" to TheaterAction("更新房间演员", childKey = "participant_id"),
+        "set_participant_presence" to TheaterAction("设置演员在场状态", childKey = "participant_id"),
+        "unbind_lorebook" to TheaterAction("解绑房间世界书", childKey = "binding_id"),
+    )
+
+    internal val theaterAdminActions: Set<String> get() = theaterActions.keys
+
+    private fun theaterTarget(args: JsonObject): String? {
+        val action = args.string("action") ?: return null
+        val definition = theaterActions[action] ?: return null
+        fun id(key: String) = args.string(key)?.trim()?.takeIf(String::isNotEmpty)
+        val primary = id(definition.idKey) ?: return null
+        val child = definition.childKey?.let { id(it) ?: return null }
+        val parts = listOfNotNull("theater", action, primary, child).map(::JsonPrimitive)
+        return JsonArray(parts + buildJsonObject { put("oneShot", true) }).toString()
     }
 
     private fun remoteMountTarget(

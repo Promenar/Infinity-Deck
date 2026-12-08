@@ -3,7 +3,10 @@ package com.promenar.infinity.ui.chat.manager.skills
 import com.promenar.infinity.data.model.ToolResult
 import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterToolException
+import com.promenar.infinity.data.story.agent.TheaterError
+import com.promenar.infinity.data.story.agent.theaterIssue
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
@@ -33,9 +36,10 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。",
-        listOf("create", "update_draft", "add_participant", "bind_lorebook"),
-        roomFields + roomContextFields + fields("lorebook_id", "opening") + mapOf(
+        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。",
+        listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence"),
+        roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
+            "present" to boolean,
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
             "initial_state" to initialStateSchema(),
@@ -50,8 +54,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
         "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。",
-        listOf("delete_room", "delete_character", "delete_persona", "delete_lorebook", "update_started_room",
-            "update_room_participant", "set_participant_presence", "unbind_lorebook"),
+        ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),
 )
@@ -70,26 +73,34 @@ private class TheaterSkill(
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
         if (name == "theater_admin" && (context.sourceSubagentId != null || !context.isApprovalBoundExecution)) {
-            return error("此操作需要用户逐次批准")
+            return error(TheaterToolException("此操作需要用户逐次批准", TheaterError.ACCESS_DENIED))
         }
-        if (args.keys.any { it != "action" && it !in fields }) return error("存在当前工具未声明的参数")
         val action = (args["action"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
-        if (action !in actions) return error("剧场工具操作无效")
+        if (action !in actions) {
+            val code = TheaterError.INVALID_ACTION
+            val issue = theaterIssue(code, "/action", "请选择当前工具允许的操作", args["action"], JsonPrimitive(actions.first()))
+            return error(TheaterToolException("剧场工具操作无效", code, listOf(issue), "actions" to actions.toSet()))
+        }
+        if (args.keys.any { it != "action" && it !in fields }) {
+            val code = TheaterError.UNKNOWN_ARGUMENT
+            val issue = theaterIssue(code, "", "仅使用当前工具声明的字段", args)
+            return error(TheaterToolException("存在当前工具未声明的参数", code, listOf(issue),
+                "allowed_arguments" to (fields.keys + "action").toSortedSet()))
+        }
         return try {
             ToolResult(id = name, content = service.execute(name, args, context.sessionId).toString())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (rejected: TheaterToolException) {
-            error(rejected.message ?: "剧场操作被拒绝")
+            error(rejected)
         } catch (_: Exception) {
             // 底层异常可能含秘密字段或宿主机路径，回执采用固定文案。
-            error("剧场操作失败，请核对目标、参数和媒体规格")
+            error(TheaterToolException("剧场操作失败，请先核对目标状态", TheaterError.INTERNAL_ERROR))
         }
     }
 
-    private fun error(message: String) = ToolResult(id = name, status = "error", content = buildJsonObject {
-        put("message", message)
-    }.toString())
+    private fun error(failure: TheaterToolException) =
+        ToolResult(id = name, status = "error", content = failure.diagnostic().toString())
 }
 
 private val string = type("string")
@@ -149,7 +160,8 @@ private val roomFields = fields("room_id", "title", "persona_id", "model_id") + 
     "max_auto_replies" to integer,
 )
 
-private val participant = objectSchema(characterFields + fields("character_id") + mapOf(
+private val participant = objectSchema(characterFields + fields("character_id", "absence_note") + mapOf(
+    "present" to boolean,
     "kind" to enumSchema("CHARACTER", "GM"), "save_to_library" to boolean,
 ))
 

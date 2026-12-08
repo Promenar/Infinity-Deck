@@ -6,6 +6,8 @@ import com.promenar.infinity.data.story.state.StoryActorStateCard
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
+import com.promenar.infinity.domain.tool.ToolSchemaValidator
+import com.promenar.infinity.domain.tool.ToolSchemaValidation
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -115,6 +117,9 @@ class StoryToolBridgeTest {
 
     @Test fun stateToolSchemaAndAddOperationMatch() {
         val ctx = context(gm)
+        bridge.tools(ctx).filter { it.function.name.startsWith("state_") }.forEach { tool ->
+            assertTrue(ToolSchemaValidator().validateDefinition(tool.function.parameters) is ToolSchemaValidation.Valid)
+        }
         val schemas = bridge.tools(ctx).associate { it.function.name to
             Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject }
         fun itemProperties(tool: String, parameter: String) =
@@ -135,6 +140,40 @@ class StoryToolBridgeTest {
         assertFalse(call("state_update",
             """{"target":"shared","operations":[{"key":"coins","op":"append","value":"线索"}]}""").ok)
         assertEquals(JsonPrimitive(3), pending.board.shared.board.fields.single().value)
+    }
+
+    @Test fun `房内工具保存规范值且私有类型诊断遵循当前舞台权限`() {
+        val pending = StoryToolBuffer(initial)
+        fun call(ctx: StoryToolContext, name: String, args: String) =
+            bridge.execute(ctx, pending, ProtocolToolCall(name, name, args))
+
+        assertTrue(call(context(gm), "state_define", """{"target":"shared","title":"状态","fields":[
+            {"key":"hp","label":"生命","type":"number","value":"40"},
+            {"key":"clock","label":"时钟","type":"meter","value":{"current":"100","max":"100"}},
+            {"key":"bag","label":"物品","type":"list","value":{"item":["旧手机","泡面×2"]},"unit":""},
+            {"key":"empty","label":"空袋","type":"list","value":""}]}""").ok)
+        assertEquals("""[40,{"current":100,"max":100},["旧手机","泡面×2"],[]]""",
+            JsonArray(pending.board.shared.board.fields.map { it.value }).toString())
+        assertNull(pending.board.shared.board.fields[2].unit)
+        assertTrue(call(context(gm), "state_update", """{"target":"shared","operations":[
+            {"key":"hp","op":"set","value":"41.0000000000000000001"},
+            {"key":"clock","op":"set","value":{"current":"90","max":"100"}},
+            {"key":"clock","op":"add","value":"-2"},
+            {"key":"bag","op":"append","value":{"item":["绳子"]}}]}""").ok)
+        assertEquals("""[41.0000000000000000001,{"current":88,"max":100},["旧手机","泡面×2","绳子"],[]]""",
+            JsonArray(pending.board.shared.board.fields.map { it.value }).toString())
+
+        val before = pending.board
+        val invalid = """{"target":"shared","operations":[{"key":"clock","op":"set","value":"0/100"}]}"""
+        val allowed = call(context(gm), "state_update", invalid)
+        assertFalse(allowed.ok)
+        assertTrue(allowed.body.contains("/operations/0/value"))
+        val denied = call(context(a), "state_update", invalid)
+        assertFalse(denied.body.contains("INVALID_STATE_VALUE"))
+        val duplicate = call(context(gm), "state_update",
+            """{"target":"shared","operations":[{"key":"clock","op":"set","value":{"current":0,"max":20,"max":100}}]}""")
+        assertTrue(duplicate.body.contains("INVALID_ARGUMENT"))
+        assertEquals(before, pending.board)
     }
 
     @Test fun stateTargetsAcceptVisibleCardIdsWithoutExposingHiddenAliases() {

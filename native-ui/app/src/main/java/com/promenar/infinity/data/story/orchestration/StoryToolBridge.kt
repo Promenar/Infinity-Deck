@@ -5,6 +5,8 @@ import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.remote.protocol.ProtocolToolFunction
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateOperation
+import com.promenar.infinity.data.state.StateInputException
+import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
@@ -12,6 +14,7 @@ import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.dice.StoryDiceMode
 import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.lore.StoryJson
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.*
 
@@ -101,7 +104,13 @@ class StoryToolBridge(
         if (tools(context).none { it.function.name == call.name }) return rejected("当前步骤未开放此工具")
         return try {
             require(call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS)
-            val args = Json.parseToJsonElement(call.arguments).jsonObject
+            val args = if (call.name.startsWith("state_")) {
+                try {
+                    StoryJson.decode(call.arguments) as? JsonObject ?: return rejectedStateArguments()
+                } catch (_: IllegalArgumentException) {
+                    return rejectedStateArguments()
+                }
+            } else Json.parseToJsonElement(call.arguments).jsonObject
             when (call.name) {
                 "propose_player_choices" -> choices(buffer, args)
                 "roll_dice" -> roll(context, buffer, callKey, args)
@@ -110,6 +119,8 @@ class StoryToolBridge(
                 "set_expression" -> expression(context, buffer, args)
                 else -> state(context, buffer, call.name, args)
             }
+        } catch (invalid: StateInputException) {
+            invalidState(invalid)
         } catch (_: IllegalArgumentException) {
             if (call.name == "propose_next_speakers") {
                 buffer.planRejected = true
@@ -238,15 +249,17 @@ class StoryToolBridge(
             )
             "state_define" -> StoryStateBoardExecutor.define(
                 board, access, target, args.requiredString("title"),
-                Json.decodeFromJsonElement<List<StateField>>(args.required("fields")), clock(), visibleTo = ctx.audience,
-            )
-            "state_update" -> StoryStateBoardExecutor.update(
-                board, access, target,
-                Json.decodeFromJsonElement<List<StateOperation>>(args.required("operations")).map {
-                    if (it.op == "add") it.copy(op = "increment") else it
+                Json.decodeFromJsonElement<List<StateField>>(args.required("fields")).mapIndexed { index, field ->
+                    try {
+                        StateValueNormalizer.definition(field)
+                    } catch (invalid: StateInputException) {
+                        throw invalid.at("/fields/$index/value")
+                    }
                 },
                 clock(), visibleTo = ctx.audience,
             )
+            "state_update" -> updateState(ctx, board, target,
+                Json.decodeFromJsonElement<List<StateOperation>>(args.required("operations")))
             else -> StoryStateBoardExecutor.remove(board, access, target, args.requiredString("key"), visibleTo = ctx.audience)
         }
         val projected = when (result) {
@@ -275,6 +288,53 @@ class StoryToolBridge(
             }
         })
     }
+
+    private fun updateState(
+        ctx: StoryToolContext, board: StoryStateBoardEnvelope, target: StoryStateTarget, operations: List<StateOperation>,
+    ): StoryStateResult {
+        val visibility = if (ctx.audience == null) StoryVisibility.PUBLIC else StoryVisibility.SECRET
+        val visible = StoryStateBoardExecutor.get(filterBoardForStage(board, ctx::permits),
+            ctx.stateAccess, target, visibility = visibility, visibleTo = ctx.audience) as? StoryStateResult.Read
+        var issue: StateInputException? = null
+        val normalized = operations.mapIndexed { index, raw ->
+            val op = if (raw.op == "add") raw.copy(op = "increment") else raw
+            val field = visible?.partition?.fields?.singleOrNull { it.key == op.key || it.id == op.key }
+            try {
+                field?.let { StateValueNormalizer.operation(it.type, op) } ?: op
+            } catch (invalid: StateInputException) {
+                if (issue == null) issue = invalid.at("/operations/$index/value")
+                op
+            }
+        }
+        val result = StoryStateBoardExecutor.update(board, ctx.stateAccess, target, normalized, clock(), visibleTo = ctx.audience)
+        // 只在执行器确认字段和写入权限后披露可见字段的值校验结果。
+        if (result == StoryStateResult.Rejected(StoryStateError.INVALID_STATE)) issue?.let { throw it }
+        return result
+    }
+
+    private fun rejectedStateArguments() = StoryToolReceipt(false, buildJsonObject {
+        put("ok", false)
+        put("reason", "状态工具参数须为合法 JSON 对象，字段名须唯一")
+        put("code", "INVALID_ARGUMENT")
+        put("retry", "after_input_fix")
+        putJsonArray("issues") {
+            add(buildJsonObject {
+                put("code", "INVALID_ARGUMENT")
+                put("path", "")
+                put("reason", "请提交字段唯一的 JSON 对象")
+                put("received_type", "raw_json")
+                putJsonObject("example") { put("target", "shared") }
+            })
+        }
+    }.toString())
+
+    private fun invalidState(issue: StateInputException) = StoryToolReceipt(false, buildJsonObject {
+        put("ok", false)
+        put("reason", issue.reason)
+        put("code", "INVALID_STATE_VALUE")
+        put("retry", "after_input_fix")
+        put("issues", JsonArray(listOf(issue.toIssue())))
+    }.toString())
 
     private val commonTools = listOf(
         tool("roll_dice", "执行骰式检定。dc 和 skill_value 互斥。暗骰只在 GM 独立判定时可用。",

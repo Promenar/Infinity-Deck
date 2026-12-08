@@ -10,6 +10,7 @@ import com.promenar.infinity.data.story.agent.TheaterWorkspaceMedia
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.playerSnapshot
+import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
@@ -26,7 +27,11 @@ import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import com.promenar.infinity.ui.chat.manager.registry.toProtocolTool
 import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import io.mockk.coEvery
+import io.mockk.mockk
+import org.junit.Assert.fail
 import kotlinx.serialization.json.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -169,6 +174,129 @@ class TheaterSkillsTest : StoryTestRoom() {
         message(id, "已开演", opening)
         assertThat(run("""{"action":"update_draft","room_id":"$id","initial_state":{}}""").status).isEqualTo("error")
         assertThat(artifacts.getStateVersions(id).single()).isEqualTo(updated)
+    }
+
+    @Test fun `初始状态一次归一化并汇总独立字段问题`() = runBlocking<Unit> {
+        val tool = skills().single { it.name == "theater_room" }
+        suspend fun run(body: String) = tool.execute(Json.parseToJsonElement(body).jsonObject, context(false, null))
+        val result = run("""{"action":"create","title":"货仓","participants":[{"name":"船长"}],
+            "initial_state":{"shared_fields":[
+                {"key":"hp","label":"生命","type":"number","value":"40"},
+                {"key":"clock","label":"计时","type":"meter","value":{"current":"100","max":"100"}},
+                {"key":"bag","label":"物品","type":"list","value":{"item":["旧手机","泡面×2"]},"unit":""},
+                {"key":"empty","label":"空袋","type":"list","value":""}]}}""")
+        assertThat(result.status).isNotEqualTo("error")
+        val id = result.idFromContent()
+        val version = db.storyArtifactDao().getStateVersions(id).single()
+        val fields = Json.decodeFromString<StoryStateBoardEnvelope>(version.snapshotJson).shared.board.fields
+        assertThat(JsonArray(fields.map { it.value }).toString()).isEqualTo(
+            """[40,{"current":100,"max":100},["旧手机","泡面×2"],[]]""")
+        assertThat(fields[2].unit).isNull()
+
+        val invalid = run("""{"action":"update_draft","room_id":"$id","initial_state":{"shared_fields":[
+            {"key":"hp","label":"生命","type":"number","value":"40点"},
+            {"key":"clock","label":"计时","type":"meter","value":"0/100"},
+            {"key":"bag","label":"物品","type":"list","value":[" "]},
+            {"key":"range","label":"范围","type":"meter","value":{"current":101,"max":100}},
+            {"key":"hp","label":"重复","type":"number","value":40}]}}""")
+        val error = Json.parseToJsonElement(invalid.content).jsonObject
+        assertThat(error["code"]).isEqualTo(JsonPrimitive("INVALID_STATE_VALUE"))
+        val issues = error.getValue("issues").jsonArray.map { it.jsonObject }
+        assertThat(issues.map { it.getValue("path").jsonPrimitive.content }).containsExactly(
+            "/initial_state/shared_fields/0/value", "/initial_state/shared_fields/1/value",
+            "/initial_state/shared_fields/2/value/0", "/initial_state/shared_fields/3/value/current",
+            "/initial_state/shared_fields/4/key",
+        )
+        assertThat(issues[1]["example"].toString()).isEqualTo("""{"current":0,"max":100}""")
+        assertThat(db.storyArtifactDao().getStateVersions(id).single()).isEqualTo(version)
+    }
+
+    @Test fun `草稿初始状态按原样匹配带空格的既有席位名`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor(" 向导 "), actor("向导")))
+        val tool = skills().single { it.name == "theater_room" }
+        val args = Json.parseToJsonElement("""{"action":"update_draft","room_id":"${room.sessionId}","initial_state":{
+            "cards":[{"actor_name":" 向导 ","fields":[{"key":"role","label":"角色","type":"text","value":"领航"}]}]}}""").jsonObject
+        assertThat(tool.execute(args, context(false, null)).status).isNotEqualTo("error")
+        val snapshot = db.storyArtifactDao().getStateVersions(room.sessionId).single().snapshotJson
+        val cards = Json.decodeFromString<StoryStateBoardEnvelope>(snapshot).cards
+        assertThat(cards[0].board.fields.single().value).isEqualTo(JsonPrimitive("领航"))
+        assertThat(cards[1].board.fields).isEmpty()
+    }
+
+    @Test fun `草稿设置席位在场并从初始开场快照排除缺席演员`() = runBlocking<Unit> {
+        val tool = skills().single { it.name == "theater_room" }
+        suspend fun run(body: String) = tool.execute(Json.parseToJsonElement(body).jsonObject, context(false, null))
+        fun code(result: com.promenar.infinity.data.model.ToolResult) =
+            Json.parseToJsonElement(result.content).jsonObject["code"]?.jsonPrimitive?.content
+        val room = run("""{"action":"create","title":"渡口","opening":"雨停了","participants":[
+            {"name":"向导"},{"name":"旅人","present":false,"absence_note":" 候船 ","save_to_library":true}
+        ]}""").idFromContent()
+        val (guide, traveler) = manager.getCast(room)
+        assertThat(traveler.presence).isEqualTo("ABSENT")
+        assertThat(traveler.snapshot().absenceNote).isEqualTo("候船")
+        val opening = db.storyArtifactDao().getArtifacts(room, "PRESENCE_SNAPSHOT").single()
+        assertThat(Json.decodeFromString<List<String>>(opening.payloadJson)).containsExactly(guide.id)
+        val library = catalog.buildCharacterParticipantSnapshot(traveler.characterCardId!!)
+        assertThat(library.present).isTrue()
+        assertThat(library.absenceNote).isEmpty()
+        val newActor = run("""{"action":"add_participant","room_id":"$room","participant":{
+            "character_id":"${traveler.characterCardId}","present":false,"absence_note":"在船上"}}""").idFromContent()
+        val actor = manager.getCast(room).single { it.id == newActor }
+        assertThat(actor.presence).isEqualTo("ABSENT")
+        assertThat(actor.snapshot().absenceNote).isEqualTo("在船上")
+
+        val bad = run("""{"action":"add_participant","room_id":"$room","participant":{"name":"不应新增","absence_note":"矛盾"}}""")
+        assertThat(code(bad)).isEqualTo("INVALID_ARGUMENT")
+        assertThat(bad.content).contains("/participant/absence_note")
+        val restore = """{"action":"set_participant_presence","room_id":"$room","participant_id":"$newActor","present":true}"""
+        assertThat(run(restore).status).isNotEqualTo("error")
+        val restored = manager.getCast(room).single { it.id == newActor }
+        assertThat(restored.presence).isEqualTo("PRESENT")
+        assertThat(restored.snapshot().absenceNote).isEmpty()
+        manager.setSpoilerLock(room, true)
+        assertThat(code(run(restore))).isEqualTo("ROOM_PHASE_CONFLICT")
+        manager.unlockSpoilers(room)
+        manager.setSpoilerLock(room, false)
+        message(room, "出发", db.storyRoomDao().getRoom(room)!!.activeHeadMessageId)
+        assertThat(code(run(restore))).isEqualTo("ROOM_PHASE_CONFLICT")
+    }
+
+    @Test fun `剧场诊断可自纠且内部失败与取消保持各自语义`() = runBlocking<Unit> {
+        val definitions = skills().associateBy { it.name }
+        suspend fun run(tool: String, body: String): JsonObject = Json.parseToJsonElement(
+            definitions.getValue("theater_$tool").execute(Json.parseToJsonElement(body).jsonObject, context(false, null)).content,
+        ).jsonObject
+        val action = run("room", """{"action":"fake-action"}""")
+        assertThat(action["code"]).isEqualTo(JsonPrimitive("INVALID_ACTION"))
+        assertThat(action.getValue("actions").jsonArray).contains(JsonPrimitive("set_participant_presence"))
+        assertThat(action.toString()).doesNotContain("fake-action")
+        val unknown = run("query", """{"action":"list_rooms","token":"/private/example"}""")
+        assertThat(unknown["code"]).isEqualTo(JsonPrimitive("UNKNOWN_ARGUMENT"))
+        assertThat(unknown.getValue("allowed_arguments").jsonArray).contains(JsonPrimitive("workspace_path"))
+        assertThat(unknown.toString()).doesNotContain("/private/example")
+        val missing = run("query", """{"action":"probe_workspace_media"}""")
+        assertThat(missing["code"]).isEqualTo(JsonPrimitive("MISSING_REQUIRED_ARGUMENT"))
+        assertThat(missing.getValue("issues").jsonArray.single().jsonObject["path"]).isEqualTo(JsonPrimitive("/workspace_path"))
+        val lore = run("lorebook", """{"action":"create","name":"港口","entries":[
+            {"id":"same"},{"id":"same","content":"潮汐","visible_roles":[2]}]}""")
+        assertThat(lore.getValue("issues").jsonArray.map { it.jsonObject["path"]?.jsonPrimitive?.content }).containsExactly(
+            "/entries/0/content", "/entries/1/id", "/entries/1/visible_roles/0",
+        )
+        val broken = mockk<TheaterAgentService>()
+        val tool = theaterTools(broken).single { it.name == "theater_query" }
+        val args = buildJsonObject { put("action", "list_rooms") }
+        coEvery { broken.execute(any(), any(), any()) } throws java.io.IOException("/private/host-path")
+        val error = tool.execute(args, context(false, null)).content
+        assertThat(error).contains("INTERNAL_ERROR")
+        assertThat(error).doesNotContain("/private/host-path")
+        val cancellation = CancellationException("取消")
+        coEvery { broken.execute(any(), any(), any()) } throws cancellation
+        try {
+            tool.execute(args, context(false, null))
+            fail("应保留取消")
+        } catch (received: CancellationException) {
+            assertThat(received).isSameInstanceAs(cancellation)
+        }
     }
 
     private fun com.promenar.infinity.data.model.ToolResult.idFromContent() =

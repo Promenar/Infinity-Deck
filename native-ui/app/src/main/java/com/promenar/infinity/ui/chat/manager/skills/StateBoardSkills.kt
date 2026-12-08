@@ -6,6 +6,7 @@ import com.promenar.infinity.data.state.*
 import com.promenar.infinity.domain.tool.ToolRisk
 import com.promenar.infinity.ui.chat.manager.registry.SkillDefinition
 import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 
@@ -42,12 +43,28 @@ abstract class StateBoardSkill(
                 val title = args["title"] as? JsonPrimitive
                 require(title?.isString == true) { "title 必须是字符串。" }
                 val raw = args["fields"] as? JsonArray ?: throw IllegalArgumentException("fields 必须是数组。")
-                repo.define(context.sessionId, owner(), title.content, raw.map { Json.decodeFromJsonElement<StateField>(it) })
+                val fields = raw.mapIndexed { index, element ->
+                    try {
+                        StateValueNormalizer.definition(Json.decodeFromJsonElement<StateField>(element))
+                    } catch (invalid: StateInputException) {
+                        throw invalid.at("/fields/$index/value")
+                    }
+                }
+                repo.define(context.sessionId, owner(), title.content, fields)
             }
             "state_update" -> {
                 require(args.keys == setOf("operations")) { "需要 operations 数组参数。" }
                 val raw = args["operations"] as? JsonArray ?: throw IllegalArgumentException("operations 必须是数组。")
-                val result = repo.update(context.sessionId, owner(), raw.map { Json.decodeFromJsonElement<StateOperation>(it) })
+                val types = previous?.board?.fields.orEmpty().associate { it.key to it.type }
+                val operations = raw.mapIndexed { index, element ->
+                    val operation = Json.decodeFromJsonElement<StateOperation>(element)
+                    try {
+                        types[operation.key]?.let { StateValueNormalizer.operation(it, operation) } ?: operation
+                    } catch (invalid: StateInputException) {
+                        throw invalid.at("/operations/$index/value")
+                    }
+                }
+                val result = repo.update(context.sessionId, owner(), operations)
                 changes = result.second
                 result.first
             }
@@ -65,11 +82,23 @@ abstract class StateBoardSkill(
             put("board", snapshot?.board?.let { Json.encodeToJsonElement(it) } ?: JsonNull)
             put("changes", Json.encodeToJsonElement(changes))
         }.toString())
-    } catch (invalid: IllegalArgumentException) {
+    } catch (invalid: StateInputException) {
+        errorResult(invalid.reason, invalid.toIssue(args))
+    } catch (_: SerializationException) {
+        errorResult("请核对状态字段与操作的结构")
+    } catch (_: IllegalArgumentException) {
+        errorResult("状态操作未能执行，请核对参数和面板版本")
+    }
+
+    private fun errorResult(message: String, issue: JsonObject? = null) =
         ToolResult(id = name, status = "error", content = buildJsonObject {
             put("error", "INVALID_STATE_ARGUMENTS")
-            put("message", invalid.message.orEmpty().take(600))
+            put("message", message)
+            issue?.let {
+                put("code", it.getValue("code"))
+                put("retry", "after_input_fix")
+                put("issues", JsonArray(listOf(it)))
+            }
             put("suggestion", "用 state_get 核对字段 key、类型和现值，修正参数后调用；没有面板时先 state_define。")
         }.toString())
-    }
 }
