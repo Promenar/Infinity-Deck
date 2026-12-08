@@ -80,6 +80,7 @@ internal data class TheaterRoomUiState(
     val draftText: String = "",
     val privateTargetIds: Set<String> = emptySet(),
     val cueParticipantId: String? = null,
+    val settleWorldEffects: Boolean = false,
     val libraryCharacters: List<CharacterCardEntity> = emptyList(),
     val libraryPersonas: List<PlayerPersonaEntity> = emptyList(),
     val libraryLorebooks: List<LorebookEntity> = emptyList(),
@@ -112,6 +113,7 @@ internal class TheaterRoomViewModel(
     private val draftText = MutableStateFlow("")
     private val privateTargetIds = MutableStateFlow<Set<String>>(emptySet())
     private val cueParticipantId = MutableStateFlow<String?>(null)
+    private val settleWorldEffects = MutableStateFlow(false)
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val timelineWindowLimit = MutableStateFlow(DEFAULT_HISTORY_WINDOW_SIZE)
 
@@ -133,8 +135,9 @@ internal class TheaterRoomViewModel(
         draftText,
         privateTargetIds,
         cueParticipantId,
-    ) { mode, draft, targets, cue ->
-        ComposerInputs(mode, draft, targets, cue)
+        settleWorldEffects,
+    ) { mode, draft, targets, cue, settle ->
+        ComposerInputs(mode, draft, targets, cue, settle)
     }
 
     private val libraryFlow = combine(
@@ -159,10 +162,18 @@ internal class TheaterRoomViewModel(
         timelineWindowLimit,
     ) { projection, composer, library, bgStatus, requestedLimit ->
         val snapshot = projection.snapshot
-        val validIds = snapshot?.participants.orEmpty()
+        val presentSeats = snapshot?.participants.orEmpty()
             .filter { it.presence == "PRESENT" && !it.profile().retired }
-            .mapTo(hashSetOf()) { it.id }
-        val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }
+        val validIds = presentSeats.mapTo(hashSetOf()) { it.id }
+        val hasPresentHost = presentSeats.any { it.kind == "GM" }
+        val filteredTargets = composer.targets.filterTo(linkedSetOf()) { it in validIds }.ifEmpty {
+            if (composer.mode == TheaterComposerMode.PRIVATE) {
+                val fallback = presentSeats.firstOrNull { it.kind == "CHARACTER" } ?: presentSeats.firstOrNull()
+                if (fallback != null) linkedSetOf(fallback.id) else linkedSetOf()
+            } else {
+                linkedSetOf()
+            }
+        }
         val filteredCue = composer.cue?.takeIf { it in validIds }
         TheaterRoomUiState(
             loading = projection.limit == null,
@@ -174,6 +185,9 @@ internal class TheaterRoomViewModel(
             draftText = composer.draft,
             privateTargetIds = filteredTargets,
             cueParticipantId = filteredCue,
+            settleWorldEffects = composer.settleWorldEffects &&
+                composer.mode == TheaterComposerMode.PRIVATE &&
+                hasPresentHost,
             libraryCharacters = library.characters,
             libraryPersonas = library.personas,
             libraryLorebooks = library.lorebooks,
@@ -216,12 +230,22 @@ internal class TheaterRoomViewModel(
 
     fun setComposerMode(mode: TheaterComposerMode) {
         composerMode.value = mode
-        if (mode == TheaterComposerMode.PRIVATE && privateTargetIds.value.isEmpty()) {
+        if (mode != TheaterComposerMode.PRIVATE) {
+            settleWorldEffects.value = false
+        } else if (privateTargetIds.value.isEmpty()) {
             val present = uiState.value.snapshot?.participants.orEmpty()
                 .filter { it.presence == "PRESENT" && !it.profile().retired }
             val firstPresent = present.firstOrNull { it.kind == "CHARACTER" } ?: present.firstOrNull()
             firstPresent?.let { privateTargetIds.value = setOf(it.id) }
         }
+    }
+
+    fun setSettleWorldEffects(enabled: Boolean) {
+        settleWorldEffects.value = enabled
+    }
+
+    fun toggleSettleWorldEffects() {
+        settleWorldEffects.value = !settleWorldEffects.value
     }
 
     fun togglePrivateTarget(participantId: String) {
@@ -272,6 +296,7 @@ internal class TheaterRoomViewModel(
                         content = content,
                         audience = targets,
                         explicitTargetParticipantId = targets.singleOrNull(),
+                        settleWorldEffects = state.settleWorldEffects,
                     )
                     TheaterComposerMode.NARRATOR -> orchestrator.injectNarration(
                         sessionId = sessionId,
@@ -414,6 +439,97 @@ internal class TheaterRoomViewModel(
         viewModelScope.launch {
             runCatching {
                 orchestrator.rerollMessage(sessionId, messageId, viewer)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteMessage(messageId: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.deleteMessage(sessionId, messageId, viewer)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun editMessage(
+        messageId: String,
+        newContent: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val trimmed = newContent.trim()
+        if (trimmed.isEmpty()) return
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.editMessage(sessionId, messageId, trimmed, viewer)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun editAndRegeneratePlayerMessage(
+        playerMessageId: String,
+        newContent: String,
+        onError: (String) -> Unit,
+    ) {
+        val trimmed = newContent.trim()
+        if (trimmed.isEmpty()) return
+        val state = uiState.value
+        val viewer = state.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.editAndRegeneratePlayerMessage(
+                    sessionId = sessionId,
+                    playerMessageId = playerMessageId,
+                    newContent = trimmed,
+                    viewer = viewer,
+                    settleWorldEffects = state.settleWorldEffects,
+                )
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun regenerateFromPlayerMessage(playerMessageId: String, onError: (String) -> Unit) {
+        val state = uiState.value
+        val viewer = state.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.regenerateFromPlayerMessage(
+                    sessionId = sessionId,
+                    playerMessageId = playerMessageId,
+                    viewer = viewer,
+                    settleWorldEffects = state.settleWorldEffects,
+                )
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun settlePrivateWorldEffects(
+        sourceMessageId: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.settlePrivateWorldEffects(sessionId, sourceMessageId, viewer)
+            }.onSuccess {
+                onSuccess()
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
@@ -774,6 +890,7 @@ internal class TheaterRoomViewModel(
         val draft: String,
         val targets: Set<String>,
         val cue: String?,
+        val settleWorldEffects: Boolean,
     )
 
     private data class LibraryInputs(

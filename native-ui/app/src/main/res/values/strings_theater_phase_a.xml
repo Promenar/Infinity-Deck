@@ -50,8 +50,8 @@
     <!-- Room Settings: Dynamic Context Budget, Switches & Lore Semantic Status -->
     <string name="theater_room_scenario_section">Scenario &amp; Module Outline</string>
     <string name="theater_room_scenario_empty_title">No scenario outline</string>
-    <string name="theater_room_scenario_empty_desc">Optional for sandbox play; set acts, public goals, and GM-only truth/timeline for modules or adventures.</string>
-    <string name="theater_room_scenario_has_secret">GM truth set</string>
+    <string name="theater_room_scenario_empty_desc">Optional for sandbox play; set acts, public goals, and Host-only truth/timeline for modules or adventures.</string>
+    <string name="theater_room_scenario_has_secret">Host truth set</string>
     <string name="theater_room_scenario_edit_btn">Edit Scenario &amp; Timeline</string>
     <string name="theater_room_scenario_edit_public_btn">Edit Public Act &amp; Goal</string>
     <string name="theater_scenario_dialog_title">Scenario &amp; Module Outline</string>
@@ -61,11 +61,11 @@
     <string name="theater_scenario_act_hint">e.g. Act 2 · The Submerged Pier</string>
     <string name="theater_scenario_premise_label">Premise (Optional)</string>
     <string name="theater_scenario_public_goal_label">Current Objective</string>
-    <string name="theater_scenario_gm_section">GM Hidden Truth &amp; World Timeline (GM &amp; Director Only)</string>
+    <string name="theater_scenario_gm_section">Host Hidden Truth &amp; World Timeline (Host &amp; Director Only)</string>
     <string name="theater_scenario_truth_label">Hidden Truth &amp; Clue Tree</string>
     <string name="theater_scenario_timeline_label">World Timeline / Canon Inertia</string>
-    <string name="theater_scenario_timeline_hint">If players alter key events, the GM follows the new branch instead of railroading back</string>
-    <string name="theater_scenario_private_goal_label">GM Private Objective (Optional)</string>
+    <string name="theater_scenario_timeline_hint">If players alter key events, the Host follows the new branch instead of railroading back</string>
+    <string name="theater_scenario_private_goal_label">Host Private Objective (Optional)</string>
     <string name="theater_scenario_save_btn">Save Scenario</string>
     <string name="theater_scenario_saved_notice">Scenario updated</string>
 
@@ -94,12 +94,12 @@
     <!-- Lorebook Entry Visual Visibility -->
     <string name="theater_lore_vis_section">Who Can Retrieve &amp; Read This Entry</string>
     <string name="theater_lore_vis_public">Public</string>
-    <string name="theater_lore_vis_gm_only">GM Only</string>
+    <string name="theater_lore_vis_gm_only">Host Only</string>
     <string name="theater_lore_vis_selected">Selected</string>
-    <string name="theater_lore_vis_role_gm">GM</string>
+    <string name="theater_lore_vis_role_gm">Host</string>
     <string name="theater_lore_vis_role_player">Player</string>
     <string name="theater_lore_vis_hint">Selected characters bind by stable ID; unselected actors and Player view cannot trigger or inspect this entry.</string>
-    <string name="theater_lore_vis_badge_gm">GM Only</string>
+    <string name="theater_lore_vis_badge_gm">Host Only</string>
     <string name="theater_lore_vis_badge_custom">%1$d seats</string>
     <string name="theater_lore_constant_title">Constant Entry</string>
     <string name="theater_lore_constant_desc">Always included by priority without keyword triggers</string>

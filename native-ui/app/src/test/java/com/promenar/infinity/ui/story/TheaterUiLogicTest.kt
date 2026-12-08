@@ -33,6 +33,7 @@ import com.promenar.infinity.data.story.orchestration.StoryLlmRequest
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryRouterRequest
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.navigation.NavDestinations
@@ -50,6 +51,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -138,7 +140,7 @@ class TheaterUiLogicTest {
     fun `头像首字与调度文案映射应正确处理中英文与分隔点`() {
         assertThat(theaterActorInitial("守塔人·老陈")).isEqualTo("老")
         assertThat(theaterActorInitial("艾琳")).isEqualTo("艾")
-        assertThat(theaterActorInitial("雾港主持", isGm = true)).isEqualTo("GM")
+        assertThat(theaterActorInitial("雾港主持", isGm = true)).isEqualTo("主")
         assertThat(parseCardTags("""["克苏鲁", "调查员", ""]""")).containsExactly("克苏鲁", "调查员").inOrder()
         assertThat(schedulingLabelRes("GM_LED")).isEqualTo(R.string.theater_schedule_gm_led)
         assertThat(schedulingShortLabelRes("ROUND_ROBIN")).isEqualTo(R.string.theater_schedule_short_round_robin)
@@ -401,5 +403,126 @@ class TheaterUiLogicTest {
         assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.AMBIENT)).isEqualTo(R.string.theater_portrait_mode_ambient)
         assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.INLINE_CARD)).isEqualTo(R.string.theater_portrait_mode_inline)
         assertThat(storyPortraitModeLabelRes(StoryPortraitDisplayMode.OFF)).isEqualTo(R.string.theater_portrait_mode_off)
+    }
+
+    @Test
+    fun `房间视图支持消息编辑重生成删除与私聊结算世界效果开关联动`() = runBlocking {
+        val catalog = StoryCatalogRepository(db, avatarDir)
+        val manager = StoryRoomManager(db, catalog)
+        val room = manager.createRoom(
+            StoryRoomDraft(
+                title = "全球游戏化测试",
+                participants = listOf(
+                    StoryParticipantDraft.host(),
+                    StoryParticipantDraft("系统"),
+                ),
+                perspective = StoryPerspective.PLAYER,
+                spoilerLocked = false,
+                scheduling = StoryScheduling.GM_LED,
+                opening = "开场锚点",
+            ),
+        )
+        var callIndex = 0
+        val gateway = object : StoryLlmGateway {
+            override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> {
+                val n = ++callIndex
+                val text = if (request.messages.any { it.content.contains("世界结算") }) {
+                    "站台灯管闪了一下，地面震动片刻。"
+                } else {
+                    "第 $n 次回复"
+                }
+                return flowOf(StoryLlmEvent.TextDelta(text), StoryLlmEvent.Completed)
+            }
+
+            override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+        }
+        val orchestrator = StoryRoomOrchestrator(db, gateway, StoryAccessPolicy(db))
+        val snapshotService = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
+        val vm = TheaterRoomViewModel(
+            sessionId = room.sessionId,
+            catalog = catalog,
+            roomManager = manager,
+            snapshotService = snapshotService,
+            orchestrator = orchestrator,
+            roomDao = db.storyRoomDao(),
+            artifactDao = db.storyArtifactDao(),
+            loadAgents = { emptyList() },
+        )
+
+        val collectorJob = launch { vm.uiState.collect {} }
+        try {
+        val initial = withTimeout(5_000) { vm.uiState.first { it.snapshot != null } }
+        val systemSeat = initial.snapshot!!.participants.first { it.displayName == "系统" }
+
+        // 1. 公开模式下结算开关不会生效；切到私聊模式后可开启，切回公开后自动重置
+        vm.toggleSettleWorldEffects()
+        assertThat(vm.uiState.value.settleWorldEffects).isFalse()
+
+        vm.setComposerMode(TheaterComposerMode.PRIVATE)
+        vm.setSettleWorldEffects(true)
+        val privateReady = withTimeout(5_000) {
+            vm.uiState.first { it.composerMode == TheaterComposerMode.PRIVATE && it.settleWorldEffects }
+        }
+        assertThat(privateReady.privateTargetIds).contains(systemSeat.id)
+
+        // 发送带世界结算的私聊：应提交玩家私聊 + NPC 私聊回复 + 主持人公开外在后果
+        vm.setDraftText("请帮我扫描周围能量波动")
+        var sendErr: String? = null
+        vm.send { sendErr = it }
+        val afterPrivateSettle = withTimeout(5_000) {
+            vm.uiState.first { s ->
+                s.snapshot?.timeline.orEmpty()
+                    .filterIsInstance<StoryTimelineItem.Visible>()
+                    .any { it.authorKind == "GM" && it.content.contains("地面震动") }
+            }
+        }
+        assertThat(sendErr).isNull()
+        val visibleAfterSettle = afterPrivateSettle.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+        val playerMsg = visibleAfterSettle.first { it.authorKind == "PLAYER" }
+        val hostMsg = visibleAfterSettle.last { it.authorKind == "GM" }
+        assertThat(playerMsg.canEdit).isTrue()
+        assertThat(playerMsg.canDelete).isTrue()
+        assertThat(playerMsg.canRegenerate).isTrue()
+        assertThat(playerMsg.canSettleWorldEffects).isTrue()
+
+        // 2. 编辑主持人回复形成同父分支（branchCount == 2）
+        val editedDone = CompletableDeferred<Unit>()
+        vm.editMessage(hostMsg.messageId, "站台顶灯彻底熄灭，空气里浮起静电。", onSuccess = { editedDone.complete(Unit) }, onError = {})
+        withTimeout(5_000) { editedDone.await() }
+        val afterEdit = withTimeout(5_000) {
+            vm.uiState.first { s ->
+                s.snapshot?.timeline.orEmpty()
+                    .filterIsInstance<StoryTimelineItem.Visible>()
+                    .any { it.content.contains("顶灯彻底熄灭") && it.branchCount == 2 }
+            }
+        }
+        val editedHostMsg = afterEdit.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>()
+            .last { it.content.contains("顶灯彻底熄灭") }
+        assertThat(editedHostMsg.branchCount).isEqualTo(2)
+
+        // 3. 删除玩家消息：级联清理后续私聊与结算，活跃头回退至开场锚点
+        val deletedDone = CompletableDeferred<Unit>()
+        vm.deleteMessage(playerMsg.messageId, onSuccess = { deletedDone.complete(Unit) }, onError = {})
+        withTimeout(5_000) { deletedDone.await() }
+        val afterDelete = withTimeout(5_000) {
+            vm.uiState.first { s ->
+                s.snapshot?.timeline.orEmpty()
+                    .filterIsInstance<StoryTimelineItem.Visible>()
+                    .none { it.authorKind == "PLAYER" }
+            }
+        }
+        assertThat(
+            afterDelete.snapshot!!.timeline.filterIsInstance<StoryTimelineItem.Visible>().map { it.content },
+        ).containsExactly("开场锚点")
+
+        // 4. 切回公开模式自动复位结算世界效果开关
+        vm.setComposerMode(TheaterComposerMode.PUBLIC)
+        val resetState = withTimeout(5_000) {
+            vm.uiState.first { it.composerMode == TheaterComposerMode.PUBLIC && !it.settleWorldEffects }
+        }
+        assertThat(resetState.settleWorldEffects).isFalse()
+        } finally {
+            collectorJob.cancel()
+        }
     }
 }

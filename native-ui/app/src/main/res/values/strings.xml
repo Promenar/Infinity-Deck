@@ -1961,7 +1961,7 @@
     <string name="theater_badge_director">Director View</string>
     <string name="theater_badge_player">Player View</string>
     <string name="theater_badge_player_locked">Player View · Locked</string>
-    <string name="theater_badge_gm">GM</string>
+    <string name="theater_badge_gm">Host</string>
     <string name="theater_badge_npc">Character</string>
     <string name="theater_badge_guest">Guest Agent</string>
     <string name="theater_badge_has_secret">Has Secrets</string>
@@ -1974,11 +1974,11 @@
     <string name="theater_schedule_manual">Manual</string>
     <string name="theater_schedule_round_robin">Round Robin</string>
     <string name="theater_schedule_natural">Natural</string>
-    <string name="theater_schedule_gm_led">GM Led</string>
+    <string name="theater_schedule_gm_led">Host Led</string>
     <string name="theater_schedule_short_manual">Manual</string>
     <string name="theater_schedule_short_round_robin">Turn</string>
     <string name="theater_schedule_short_natural">Natural</string>
-    <string name="theater_schedule_short_gm_led">GM</string>
+    <string name="theater_schedule_short_gm_led">Host</string>
     <string name="theater_room_cast_count">%1$d cast</string>
     <string name="theater_room_has_guest">Guest</string>
     <string name="theater_room_no_preview">Ready to begin</string>
@@ -2015,8 +2015,7 @@
     <string name="theater_cast_section_count">Cast (%1$d)</string>
     <string name="theater_cast_from_library">Character Library</string>
     <string name="theater_cast_from_agent">Import Agent</string>
-    <string name="theater_cast_empty_hint">Add at least 1 character or import an agent to start.</string>
-    <string name="theater_cast_tap_gm_hint">Tap a chip to toggle GM seat (max 1 GM)</string>
+    <string name="theater_cast_empty_hint">Add at least 1 character or enable the Out-of-Story Host to start.</string>
     <string name="theater_rhythm_section">Story &amp; Pacing</string>
     <string name="theater_player_persona_label">Player Persona</string>
     <string name="theater_player_persona_default">Default Player</string>
@@ -2027,9 +2026,9 @@
     <string name="theater_max_auto_replies_label">Auto-Reply Cap</string>
     <string name="theater_max_auto_replies_value">Up to %1$d</string>
     <string name="theater_allow_backstage_title">Allow NPC Backstage Private Chat</string>
-    <string name="theater_allow_backstage_desc">Off by default. Enables private NPC moves under GM direction.</string>
+    <string name="theater_allow_backstage_desc">Off by default. Enables private NPC moves under Host direction.</string>
     <string name="theater_allow_self_state_title">Allow Characters to Edit Own State</string>
-    <string name="theater_allow_self_state_desc">When a GM is present, lets characters update their own card.</string>
+    <string name="theater_allow_self_state_desc">When a Host is present, lets characters update their own card.</string>
     <string name="theater_start_show">Start Scene</string>
     <string name="theater_room_inspector_cd">State &amp; Cast Panel</string>
     <string name="theater_room_more_cd">Room Options</string>
@@ -2048,8 +2047,8 @@
     <string name="theater_composer_send_cd">Send</string>
     <string name="theater_composer_stop_cd">Stop generation</string>
     <string name="theater_hidden_private_event">%1$s spoke privately</string>
-    <string name="theater_hidden_secret_dice">GM rolled a secret check (result hidden)</string>
-    <string name="theater_hidden_secret_dice_multi">GM rolled %1$d secret checks (results hidden)</string>
+    <string name="theater_hidden_secret_dice">Host rolled a secret check (result hidden)</string>
+    <string name="theater_hidden_secret_dice_multi">Host rolled %1$d secret checks (results hidden)</string>
     <string name="theater_dice_secret_prefix">Secret Roll</string>
     <string name="theater_dice_public_prefix">Dice</string>
     <string name="theater_dice_success">Success</string>
@@ -2086,8 +2085,8 @@
     <string name="theater_state_shared_title">Shared Scene</string>
     <string name="theater_state_secret_section">Secret State</string>
     <string name="theater_state_hidden_count">%1$d secret field(s) hidden in Player View</string>
-    <string name="theater_state_empty">No state fields yet. The GM or characters can update state cards during play, or you can add one manually.</string>
-    <string name="theater_state_empty_player">No state fields yet. The GM or characters will update state cards as the story unfolds.</string>
+    <string name="theater_state_empty">No state fields yet. The Host or characters can update state cards during play, or you can add one manually.</string>
+    <string name="theater_state_empty_player">No state fields yet. The Host or characters will update state cards as the story unfolds.</string>
     <string name="theater_state_add_field">Add Field</string>
     <string name="theater_cast_present">Present</string>
     <string name="theater_cast_absent">Absent</string>
@@ -2131,7 +2130,7 @@
     <string name="theater_lore_entry_secondary">Secondary Keywords (optional)</string>
     <string name="theater_lore_entry_content">Entry Content</string>
     <string name="theater_lore_entry_constant">Always Active (Constant)</string>
-    <string name="theater_lore_entry_roles">Visible Roles (blank = public, e.g. GM)</string>
+    <string name="theater_lore_entry_roles">Visible Roles (blank = public, e.g. Host)</string>
     <string name="theater_export_png">Export PNG</string>
     <string name="theater_export_json">Export JSON</string>
     <string name="theater_pick_avatar">Change Portrait</string>
@@ -2166,14 +2165,14 @@
     <string name="theater_cast_edit_seat_cd">Edit %1$s persona and model</string>
     <string name="theater_cast_started_hint">Existing seats remain once a story starts. Tap a seat to edit its persona, model, or away status.</string>
     <string name="theater_cast_absence_note_line">Note: %1$s</string>
-    <string name="theater_cast_absence_note_gm_line">Note: %1$s (by GM)</string>
+    <string name="theater_cast_absence_note_gm_line">Note: %1$s (by Host)</string>
     <string name="theater_cast_absence_dialog_title">Mark \"%1$s\" Away</string>
     <string name="theater_cast_absence_dialog_message">Away characters pause auto-turns and leave the cue bar, while present actors receive their departure note.</string>
     <string name="theater_seat_editor_title">Edit Seat</string>
     <string name="theater_seat_editor_back_cd">Back to cast</string>
     <string name="theater_seat_presence_section">Presence</string>
-    <string name="theater_seat_gm_always_present">GM seat must remain present</string>
-    <string name="theater_seat_absence_note_label">Away Note (visible to present cast &amp; GM)</string>
+    <string name="theater_seat_gm_always_present">The out-of-story Host stays present without persona or portrait, handling rules, state boards, pacing, and narration. Add any in-story \"System\" or \"GM\" as a regular character.</string>
+    <string name="theater_seat_absence_note_label">Away Note (visible to present cast &amp; Host)</string>
     <string name="theater_seat_absence_note_placeholder">e.g., Travelled to harbor town for lamp oil</string>
     <string name="theater_seat_model_section">Model &amp; Voice</string>
     <string name="theater_seat_chat_model">Chat Model</string>
@@ -2303,6 +2302,22 @@
     <string name="theater_state_list_value_placeholder">Separate items with commas</string>
     <string name="theater_state_meter_max_label">Max</string>
     <string name="theater_state_secret_desc">Hidden automatically in Player perspective</string>
+    <string name="theater_host_display_name">Host</string>
+    <string name="theater_cast_edit_host_btn">Model Settings</string>
+    <string name="theater_cast_edit_host_cd">Configure Host model and voice</string>
+    <string name="theater_host_editor_title">Host Settings</string>
+    <string name="theater_host_save_btn">Save Host Settings</string>
+    <string name="theater_create_host_title">Enable Out-of-Story Host</string>
+    <string name="theater_create_host_desc">No persona or portrait. Objectively manages world state, rules, and pacing; add in-story \"System/GM\" as regular characters.</string>
+    <string name="theater_msg_delete_title">Delete this theater message?</string>
+    <string name="theater_msg_delete_message">Deleting this message removes subsequent branch replies, dice rolls, and state board updates, rolling back to the previous turn.</string>
+    <string name="theater_msg_deleted_notice">Deleted message and rolled back branch</string>
+    <string name="theater_msg_edit_title">Edit Message</string>
+    <string name="theater_msg_edit_hint">Saving creates a sibling version; you can switch back to the original take anytime.</string>
+    <string name="theater_msg_edited_notice">Saved edit as a new branch take</string>
+    <string name="theater_private_settle_chip">Settle World Effects</string>
+    <string name="theater_private_settle_action">Settle to World</string>
+    <string name="theater_private_settle_started">Handed off to Host to settle observable world effects</string>
     <string name="chat_step_theater_name">Theater</string>
     <string name="chat_step_theater_running">Managing theater</string>
     <plurals name="chat_step_theater_done"><item quantity="one">Updated theater</item><item quantity="other">Updated theater %d times</item></plurals>

@@ -1176,7 +1176,11 @@ private fun TheaterCastActorCard(
                 InfinityIconButton(
                     onClick = onEdit,
                     size = InfinityIconButtonSize.Compact,
-                    contentDescription = stringResource(R.string.theater_cast_edit_seat_cd, seat.displayName),
+                    contentDescription = if (isGm) {
+                        stringResource(R.string.theater_cast_edit_host_cd)
+                    } else {
+                        stringResource(R.string.theater_cast_edit_seat_cd, seat.displayName)
+                    },
                 ) {
                     Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
@@ -1215,7 +1219,10 @@ private fun TheaterCastActorCard(
                     )
                 }
                 InfinityButton(
-                    text = stringResource(R.string.theater_cast_edit_seat_btn),
+                    text = stringResource(
+                        if (isGm) R.string.theater_cast_edit_host_btn
+                        else R.string.theater_cast_edit_seat_btn,
+                    ),
                     onClick = onEdit,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
@@ -1348,14 +1355,16 @@ private fun TheaterInPaneSeatEditor(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.theater_seat_editor_title),
+                    text = stringResource(
+                        if (isGm) R.string.theater_host_editor_title else R.string.theater_seat_editor_title,
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
                 )
                 InfinityMetaLine(
                     segments = listOf(
-                        seat.displayName,
+                        if (isGm) stringResource(R.string.theater_host_display_name) else seat.displayName,
                         stringResource(if (isGm) R.string.theater_badge_gm else R.string.theater_badge_npc),
                     ),
                     style = MaterialTheme.typography.labelSmall,
@@ -1431,142 +1440,144 @@ private fun TheaterInPaneSeatEditor(
                 }
             }
 
-            // In-room Temporary Portrait / Wardrobe Override (PortraitV2-06)
-            val previewAsset = portraitOverride ?: manifest.default ?: manifest.expressions.values.firstOrNull()
-            val exprCount = manifest.configuredExpressionMoods().size
-            Text(
-                text = stringResource(R.string.theater_seat_portrait_section),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = InfinityShapeTokens.Large,
-                color = palette.card,
-                border = BorderStroke(0.75.dp, palette.hairline),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            // In-room Temporary Portrait / Wardrobe Override (PortraitV2-06, non-Host only)
+            if (!isGm) {
+                val previewAsset = portraitOverride ?: manifest.default ?: manifest.expressions.values.firstOrNull()
+                val exprCount = manifest.configuredExpressionMoods().size
+                Text(
+                    text = stringResource(R.string.theater_seat_portrait_section),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = palette.card,
+                    border = BorderStroke(0.75.dp, palette.hairline),
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val thumbShape = RoundedCornerShape(10.dp)
-                        Box(
-                            modifier = Modifier
-                                .width(56.dp)
-                                .height(82.dp)
-                                .clip(thumbShape)
-                                .background(palette.chip)
-                                .border(0.85.dp, palette.hairline, thumbShape)
-                                .clickable(enabled = previewAsset != null, role = Role.Button) {
-                                    showPortraitLightbox = true
-                                },
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (previewAsset != null) {
-                                TheaterPortraitMediaSurface(
-                                    asset = previewAsset,
-                                    contentDescription = seat.displayName,
-                                    playMotion = false,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Portrait,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            when {
-                                portraitOverride != null -> {
-                                    TheaterTagBadge(
-                                        text = stringResource(
-                                            if (portraitOverride!!.isDynamicMotion()) {
-                                                R.string.theater_seat_portrait_override_badge_dynamic
-                                            } else {
-                                                R.string.theater_seat_portrait_override_badge
-                                            },
-                                        ),
-                                        accent = domain.warning,
+                            val thumbShape = RoundedCornerShape(10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .width(56.dp)
+                                    .height(82.dp)
+                                    .clip(thumbShape)
+                                    .background(palette.chip)
+                                    .border(0.85.dp, palette.hairline, thumbShape)
+                                    .clickable(enabled = previewAsset != null, role = Role.Button) {
+                                        showPortraitLightbox = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (previewAsset != null) {
+                                    TheaterPortraitMediaSurface(
+                                        asset = previewAsset,
+                                        contentDescription = seat.displayName,
+                                        playMotion = false,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                    if (portraitOverrideLabel.isNotBlank()) {
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Portrait,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                when {
+                                    portraitOverride != null -> {
+                                        TheaterTagBadge(
+                                            text = stringResource(
+                                                if (portraitOverride!!.isDynamicMotion()) {
+                                                    R.string.theater_seat_portrait_override_badge_dynamic
+                                                } else {
+                                                    R.string.theater_seat_portrait_override_badge
+                                                },
+                                            ),
+                                            accent = domain.warning,
+                                        )
+                                        if (portraitOverrideLabel.isNotBlank()) {
+                                            Text(
+                                                text = portraitOverrideLabel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    previewAsset != null -> {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_seat_portrait_default_badge),
+                                            accent = scheme.primary,
+                                        )
+                                    }
+                                    else -> {
                                         Text(
-                                            text = portraitOverrideLabel,
+                                            text = stringResource(R.string.theater_seat_portrait_none),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            color = scheme.onSurfaceVariant,
                                         )
                                     }
                                 }
-                                previewAsset != null -> {
-                                    TheaterTagBadge(
-                                        text = stringResource(R.string.theater_seat_portrait_default_badge),
-                                        accent = scheme.primary,
-                                    )
-                                }
-                                else -> {
+                                if (exprCount > 0) {
                                     Text(
-                                        text = stringResource(R.string.theater_seat_portrait_none),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = stringResource(R.string.theater_seat_portrait_inherit_expr, exprCount),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant,
                                     )
                                 }
                             }
-                            if (exprCount > 0) {
-                                Text(
-                                    text = stringResource(R.string.theater_seat_portrait_inherit_expr, exprCount),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
                         }
-                    }
-                    if (portraitOverride != null) {
-                        InfinityTextField(
-                            value = portraitOverrideLabel,
-                            onValueChange = {
-                                portraitOverrideLabel = it.take(40)
-                                portraitOverrideDirty = true
-                            },
-                            label = { Text(stringResource(R.string.theater_seat_portrait_label_field)) },
-                            singleLine = true,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InfinityButton(
-                            text = stringResource(R.string.theater_seat_portrait_swap),
-                            onClick = { portraitCropLauncher.launch() },
-                            enabled = !importingPortrait,
-                            variant = InfinityButtonVariant.AccentSurface,
-                            size = InfinityButtonSize.Compact,
-                            icon = Icons.Rounded.Image,
-                            modifier = Modifier.weight(1f),
-                        )
                         if (portraitOverride != null) {
-                            InfinityButton(
-                                text = stringResource(R.string.theater_seat_portrait_restore),
-                                onClick = {
-                                    portraitOverride = null
-                                    portraitOverrideLabel = ""
+                            InfinityTextField(
+                                value = portraitOverrideLabel,
+                                onValueChange = {
+                                    portraitOverrideLabel = it.take(40)
                                     portraitOverrideDirty = true
                                 },
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Refresh,
+                                label = { Text(stringResource(R.string.theater_seat_portrait_label_field)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InfinityButton(
+                                text = stringResource(R.string.theater_seat_portrait_swap),
+                                onClick = { portraitCropLauncher.launch() },
+                                enabled = !importingPortrait,
+                                variant = InfinityButtonVariant.AccentSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Image,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (portraitOverride != null) {
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_seat_portrait_restore),
+                                    onClick = {
+                                        portraitOverride = null
+                                        portraitOverrideLabel = ""
+                                        portraitOverrideDirty = true
+                                    },
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Refresh,
+                                )
+                            }
                         }
                     }
                 }
@@ -1602,125 +1613,127 @@ private fun TheaterInPaneSeatEditor(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Text(
-                text = stringResource(R.string.theater_seat_persona_section),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            InfinityTextField(
-                value = displayName,
-                onValueChange = { displayName = it },
-                label = { Text(stringResource(R.string.theater_seat_display_name)) },
-                singleLine = true,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text(stringResource(R.string.theater_seat_profile_changes)) },
-                minLines = 2,
-                maxLines = 4,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = personality,
-                onValueChange = { personality = it },
-                label = { Text(stringResource(R.string.theater_field_personality)) },
-                minLines = 2,
-                maxLines = 4,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            InfinityTextField(
-                value = scenario,
-                onValueChange = { scenario = it },
-                label = { Text(stringResource(R.string.theater_field_scenario)) },
-                minLines = 2,
-                maxLines = 3,
-                compact = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (isDirectorView) {
+            if (!isGm) {
+                Text(
+                    text = stringResource(R.string.theater_seat_persona_section),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 InfinityTextField(
-                    value = systemPrompt,
-                    onValueChange = { systemPrompt = it },
-                    label = { Text(stringResource(R.string.theater_field_system_prompt)) },
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text(stringResource(R.string.theater_seat_display_name)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.theater_seat_profile_changes)) },
                     minLines = 2,
                     maxLines = 4,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 InfinityTextField(
-                    value = postHistory,
-                    onValueChange = { postHistory = it },
-                    label = { Text(stringResource(R.string.theater_field_post_history)) },
+                    value = personality,
+                    onValueChange = { personality = it },
+                    label = { Text(stringResource(R.string.theater_field_personality)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                InfinityTextField(
+                    value = scenario,
+                    onValueChange = { scenario = it },
+                    label = { Text(stringResource(R.string.theater_field_scenario)) },
                     minLines = 2,
                     maxLines = 3,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Large,
-                    color = domain.warning.copy(alpha = 0.08f),
-                    border = BorderStroke(0.75.dp, domain.warning.copy(alpha = 0.45f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+
+                if (isDirectorView) {
+                    InfinityTextField(
+                        value = systemPrompt,
+                        onValueChange = { systemPrompt = it },
+                        label = { Text(stringResource(R.string.theater_field_system_prompt)) },
+                        minLines = 2,
+                        maxLines = 4,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    InfinityTextField(
+                        value = postHistory,
+                        onValueChange = { postHistory = it },
+                        label = { Text(stringResource(R.string.theater_field_post_history)) },
+                        minLines = 2,
+                        maxLines = 3,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = domain.warning.copy(alpha = 0.08f),
+                        border = BorderStroke(0.75.dp, domain.warning.copy(alpha = 0.45f)),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(13.dp))
-                            Text(
-                                text = stringResource(R.string.theater_seat_secret_director_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = domain.warning,
-                                fontWeight = FontWeight.SemiBold,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = stringResource(R.string.theater_seat_secret_director_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = domain.warning,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            InfinityTextField(
+                                value = secretNotes,
+                                onValueChange = { secretNotes = it },
+                                minLines = 2,
+                                maxLines = 4,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        InfinityTextField(
-                            value = secretNotes,
-                            onValueChange = { secretNotes = it },
-                            minLines = 2,
-                            maxLines = 4,
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
-            }
 
-            if (canWriteBackToLibrary) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Large,
-                    color = palette.card,
-                    border = BorderStroke(0.75.dp, palette.hairline),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (canWriteBackToLibrary) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = InfinityShapeTokens.Large,
+                        color = palette.card,
+                        border = BorderStroke(0.75.dp, palette.hairline),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.theater_seat_writeback_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = scheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.theater_seat_writeback_desc),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                            )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.theater_seat_writeback_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_seat_writeback_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            InfinitySwitch(checked = writeBackToLibrary, onCheckedChange = { writeBackToLibrary = it })
                         }
-                        InfinitySwitch(checked = writeBackToLibrary, onCheckedChange = { writeBackToLibrary = it })
                     }
                 }
             }
@@ -1729,30 +1742,43 @@ private fun TheaterInPaneSeatEditor(
         HorizontalDivider(color = palette.hairline)
         Box(modifier = Modifier.padding(12.dp)) {
             InfinityButton(
-                text = stringResource(R.string.theater_seat_save_btn),
+                text = stringResource(
+                    if (isGm) R.string.theater_host_save_btn else R.string.theater_seat_save_btn,
+                ),
                 onClick = {
-                    val presenceChanged = !isGm && (isPresent != (seat.presence == "PRESENT"))
-                    val noteChanged = !isGm && !isPresent && absenceNote.trim() != profile.absenceNote
-                    val patch = StoryParticipantPatch(
-                        displayName = displayName.trim(),
-                        description = description,
-                        personality = personality,
-                        scenario = scenario,
-                        systemPrompt = if (isDirectorView) systemPrompt else null,
-                        postHistoryInstructions = if (isDirectorView) postHistory else null,
-                        secretNotes = if (isDirectorView) secretNotes else null,
-                        modelId = modelId?.takeIf(String::isNotBlank),
-                        updateModelId = true,
-                        speechModelId = speechModelId?.takeIf(String::isNotBlank),
-                        updateSpeechModelId = true,
-                        voiceId = voiceId.trim().takeIf(String::isNotBlank),
-                        updateVoiceId = true,
-                        present = if (presenceChanged) isPresent else null,
-                        absenceNote = if (presenceChanged || noteChanged) absenceNote.trim() else null,
-                        roomPortraitOverride = portraitOverride,
-                        roomPortraitOverrideLabel = portraitOverrideLabel.trim().takeIf(String::isNotBlank),
-                        updateRoomPortraitOverride = portraitOverrideDirty,
-                    )
+                    val patch = if (isGm) {
+                        StoryParticipantPatch(
+                            modelId = modelId?.takeIf(String::isNotBlank),
+                            updateModelId = true,
+                            speechModelId = speechModelId?.takeIf(String::isNotBlank),
+                            updateSpeechModelId = true,
+                            voiceId = voiceId.trim().takeIf(String::isNotBlank),
+                            updateVoiceId = true,
+                        )
+                    } else {
+                        val presenceChanged = isPresent != (seat.presence == "PRESENT")
+                        val noteChanged = !isPresent && absenceNote.trim() != profile.absenceNote
+                        StoryParticipantPatch(
+                            displayName = displayName.trim(),
+                            description = description,
+                            personality = personality,
+                            scenario = scenario,
+                            systemPrompt = if (isDirectorView) systemPrompt else null,
+                            postHistoryInstructions = if (isDirectorView) postHistory else null,
+                            secretNotes = if (isDirectorView) secretNotes else null,
+                            modelId = modelId?.takeIf(String::isNotBlank),
+                            updateModelId = true,
+                            speechModelId = speechModelId?.takeIf(String::isNotBlank),
+                            updateSpeechModelId = true,
+                            voiceId = voiceId.trim().takeIf(String::isNotBlank),
+                            updateVoiceId = true,
+                            present = if (presenceChanged) isPresent else null,
+                            absenceNote = if (presenceChanged || noteChanged) absenceNote.trim() else null,
+                            roomPortraitOverride = portraitOverride,
+                            roomPortraitOverrideLabel = portraitOverrideLabel.trim().takeIf(String::isNotBlank),
+                            updateRoomPortraitOverride = portraitOverrideDirty,
+                        )
+                    }
                     val unusedStaged = stagedPortraits.filter { it != portraitOverride }
                     stagedPortraits.clear()
                     if (unusedStaged.isNotEmpty()) {
@@ -1760,9 +1786,9 @@ private fun TheaterInPaneSeatEditor(
                             unusedStaged.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
                         }
                     }
-                    onSave(patch, canWriteBackToLibrary && writeBackToLibrary)
+                    onSave(patch, !isGm && canWriteBackToLibrary && writeBackToLibrary)
                 },
-                enabled = displayName.isNotBlank(),
+                enabled = isGm || displayName.isNotBlank(),
                 variant = InfinityButtonVariant.Primary,
                 size = InfinityButtonSize.Compact,
                 icon = Icons.Rounded.Check,
@@ -1791,7 +1817,7 @@ private fun TheaterInPaneSeatEditor(
         onDismiss = { showSpeechModelPicker = false },
     )
 
-    if (showPortraitLightbox) {
+    if (showPortraitLightbox && !isGm) {
         TheaterPortraitLightbox(
             actorName = displayName.ifBlank { seat.displayName },
             subtitle = null,

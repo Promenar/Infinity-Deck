@@ -50,8 +50,8 @@
     <!-- 房间设置：动态上下文预算、独立开关与世界书语义状态 -->
     <string name="theater_room_scenario_section">剧本与模组大纲</string>
     <string name="theater_room_scenario_empty_title">未设置剧本大纲</string>
-    <string name="theater_room_scenario_empty_desc">沙盒玩法可留空；模组跑团、文字冒险与小说穿书可在此填写当前幕次、公开目标与 GM 幕后真相。</string>
-    <string name="theater_room_scenario_has_secret">含 GM 幕后真相</string>
+    <string name="theater_room_scenario_empty_desc">沙盒玩法可留空；模组跑团、文字冒险与小说穿书可在此填写当前幕次、公开目标与主持人幕后真相。</string>
+    <string name="theater_room_scenario_has_secret">含主持人幕后真相</string>
     <string name="theater_room_scenario_edit_btn">编辑剧本大纲与时间轴</string>
     <string name="theater_room_scenario_edit_public_btn">编辑公开幕次与目标</string>
     <string name="theater_scenario_dialog_title">剧本与模组设定</string>
@@ -61,11 +61,11 @@
     <string name="theater_scenario_act_hint">例如：第二幕 · 沉没的木栈桥</string>
     <string name="theater_scenario_premise_label">故事前提（可选）</string>
     <string name="theater_scenario_public_goal_label">当前阶段目标</string>
-    <string name="theater_scenario_gm_section">GM 幕后真相与世界时间轴（仅 GM 与导演可见）</string>
+    <string name="theater_scenario_gm_section">主持人幕后真相与世界时间轴（仅主持人与导演可见）</string>
     <string name="theater_scenario_truth_label">核心真相与线索树</string>
     <string name="theater_scenario_timeline_label">世界时间轴 / 原著惯性</string>
-    <string name="theater_scenario_timeline_hint">玩家介入改变关键事件后，GM 将以当前分支已发生剧情为准，不再强行拉回原定路线</string>
-    <string name="theater_scenario_private_goal_label">GM 幕后暗线目标（可选）</string>
+    <string name="theater_scenario_timeline_hint">玩家介入改变关键事件后，主持人将以当前分支已发生剧情为准，不再强行拉回原定路线</string>
+    <string name="theater_scenario_private_goal_label">主持人幕后暗线目标（可选）</string>
     <string name="theater_scenario_save_btn">保存剧本</string>
     <string name="theater_scenario_saved_notice">剧本大纲已更新</string>
 
@@ -94,12 +94,12 @@
     <!-- 世界书词条可视化权限 -->
     <string name="theater_lore_vis_section">谁能检索并读取此词条</string>
     <string name="theater_lore_vis_public">全员公开</string>
-    <string name="theater_lore_vis_gm_only">仅 GM</string>
+    <string name="theater_lore_vis_gm_only">仅主持人</string>
     <string name="theater_lore_vis_selected">指定角色</string>
-    <string name="theater_lore_vis_role_gm">GM（主持人）</string>
+    <string name="theater_lore_vis_role_gm">主持人（戏外）</string>
     <string name="theater_lore_vis_role_player">玩家本人</string>
     <string name="theater_lore_vis_hint">勾选角色自动绑定其稳定身份；未选中的角色及玩家视角均无法触发或看到本条目。</string>
-    <string name="theater_lore_vis_badge_gm">仅 GM</string>
+    <string name="theater_lore_vis_badge_gm">仅主持人</string>
     <string name="theater_lore_vis_badge_custom">限定 %1$d 席</string>
     <string name="theater_lore_constant_title">常驻词条</string>
     <string name="theater_lore_constant_desc">开启后无需命中关键词，每回合按优先级自动纳入上下文</string>

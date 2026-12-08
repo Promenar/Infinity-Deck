@@ -3608,9 +3608,6 @@ data class ChatTopBarTouchLock(val enabled: Boolean, val onLock: () -> Unit)
 
 private val BrowserMaximizedInset = 24.dp
 
-/** 输入浮岛在限宽会话列内的水平内边距。 */
-private val ComposerIslandHorizontalPadding = 12.dp
-
 /** 顶栏状态行中工作区的显示名称。 */
 @Composable
 private fun workspaceStatusName(workspace: com.promenar.infinity.ui.workspace.SessionWorkspaceUi): String = when (workspace) {
@@ -4036,308 +4033,99 @@ fun ChatInputBar(
     val attachmentContentDescription = stringResource(
         if (attachmentMenuExpanded) R.string.common_dismiss else R.string.chat_cd_add_attachment,
     )
-    // 不裁剪首末行行距：最多六行的高度上限按完整行高计算，第六行墨迹不会被输入框底边裁掉。
-    val inputStyle = MaterialTheme.typography.bodyLarge.copy(
-        color = MaterialTheme.colorScheme.onSurface,
-        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None,
-        ),
-    )
-    // 浮岛与底部导航栏同一套材质：抬升底色、半透明描边与投影；生成时外圈流光环绕，出错时整圈泛红。
-    val material = composerIslandMaterial()
-    val islandStyle = LocalComposerIslandStyle.current
-    // 等待审批时生成已暂停，浮岛仍保持第三色慢闪，提示轮到用户处理。
-    val awaitingUser = com.promenar.infinity.ui.common.motion.LocalGenerationMotion.current.actual ==
-        com.promenar.infinity.ui.common.motion.GenerationMotionPhase.APPROVAL
-    val glow = rememberComposerGlowState(
-        generating = isGenerating || awaitingUser,
-        error = status == GenerationStatus.ERROR,
-    )
-    val ambientField = com.promenar.infinity.ui.common.LocalAmbientLightField.current
-    val ambientMotion = com.promenar.infinity.ui.common.motion.LocalGenerationMotion.current
-    val ambientPalette = com.promenar.infinity.ui.common.motion.rememberMotionPalette()
-    val ambientErrorColor = MaterialTheme.infinityDomainColors.signalDown
-    val ambientEmitter = remember(glow) {
-        object : com.promenar.infinity.ui.common.AmbientLightEmitter {
-            var motion = ambientMotion
-            var palette = ambientPalette
-            var errorColor = ambientErrorColor
-
-            override fun isActive(): Boolean =
-                glow.generating.value > com.promenar.infinity.ui.common.AmbientMinVisibleEnergy ||
-                    glow.error.value > com.promenar.infinity.ui.common.AmbientMinVisibleEnergy
-
-            override fun sampleInto(out: com.promenar.infinity.ui.common.AmbientLightSample) {
-                com.promenar.infinity.ui.common.resolveAmbientPhaseEmission(
-                    generating = glow.generating.value,
-                    error = glow.error.value,
-                    timeSeconds = glow.timeSeconds,
-                    act = glow.act,
-                    weightOf = motion::weight,
-                    palette = palette,
-                    errorColor = errorColor,
-                    out = out,
-                )
-            }
-        }
-    }
-    SideEffect {
-        ambientEmitter.motion = ambientMotion
-        ambientEmitter.palette = ambientPalette
-        ambientEmitter.errorColor = ambientErrorColor
-    }
-    com.promenar.infinity.ui.common.RegisterAmbientLightEmitter(emitter = ambientEmitter)
     // 生成中写好了下一条：主按钮变为排队发送，外圈转动表示本轮仍在进行；长按展开插队、停止并发送与只停止。
     val hasDraft = text.isNotBlank() || hasImages || hasDocuments || hasAnnotatedQuotes
     val queueing = isGenerating && hasDraft && status in QueueableStatuses
-    Column(horizontalAlignment = Alignment.End) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .publishAmbientLightBounds(ambientField, ambientEmitter)
-            .composerIslandGlow(glow, material.topHighlight)
-            .testTag(UiTags.CHAT_INPUT_BAR_SURFACE),
-        shape = RoundedCornerShape(islandStyle.corner),
-        color = material.container,
-        border = if (answeringQuestion) BorderStroke(1.5.dp, MaterialTheme.infinityDomainColors.warning) else material.border,
-        tonalElevation = 0.dp,
-        shadowElevation = islandStyle.shadowElevation,
-    ) {
-        // 输入框上留白 16dp、到工具行 8dp，并保证 48dp 点击高度；有附件时附件行与容器顶边留 12dp，
-        // 附件行自带 8dp 下边距，输入框上留白相应收为 12dp。
-        val hasAttachments = hasImages || hasDocuments || isImportingDocument
-        // 灯语样式的灯效铺在浮岛底色之上、输入内容之下，随浮岛尺寸变化。
-        val motionStyle = LocalInfinityMotionStyles.current.composer
-        // 运行坞点阵屏与盾牌从这里取光效时钟，点阵屏把自己的位置回报给浮岛作为环境光柔光的中心。
-        CompositionLocalProvider(LocalComposerGlow provides glow) {
-        Box(Modifier.onGloballyPositioned { glow.islandOriginInRoot = it.positionInRoot() }) {
-        // 材质层垫在最底：毛玻璃的模糊背景，或环境光的阶段色柔光。
-        ComposerIslandSurface(glow, Modifier.matchParentSize())
-        ComposerIslandLights(glow, motionStyle, Modifier.matchParentSize())
-        // 运行坞、排队托盘与斜杠候选各自自带 AnimatedVisibility；外层不再叠加 animateContentSize 避免双重弹簧拉扯，
-        // 仅在输入框文本区内部使用 animateContentSize，让多行清空与增高平滑过渡。
-        Column {
-        // 运行坞下沿一排细灯带隔开输入区；点阵波形屏在运行坞这一行的右侧。
-        // 首帧即有运行坞（命中缓存）或冷启进入会话最初 450ms 内首次非生成态回源到达时，直接瞬时对齐展开初态；
-        // 会话停留期间的实时状态切换（开始生成、审批、任务推进、收起）完整保留丝滑进出过渡。
-        val runDockPolicy = remember(runDockSessionKey) {
-            RunDockEntryTransitionPolicy(
-                enteredAtMs = System.nanoTime() / 1_000_000L,
-                initiallyVisible = runDockVisible,
+    val hasAttachments = hasImages || hasDocuments || isImportingDocument
+    ChatComposerIslandShell(
+        text = text,
+        placeholder = shownPlaceholder,
+        onTextChange = onTextChange,
+        canSubmit = hasDraft && !isImportingDocument,
+        onSubmit = { if (isModelSelected) onSend() else onModelHint() },
+        onDismissKey = {
+            when {
+                attachmentMenuExpanded -> onAttachmentMenuExpandedChange(false)
+                status == GenerationStatus.ERROR -> onDismissError()
+            }
+        },
+        isGenerating = isGenerating,
+        isError = status == GenerationStatus.ERROR,
+        borderOverride = if (answeringQuestion) BorderStroke(1.5.dp, MaterialTheme.infinityDomainColors.warning) else null,
+        hasAttachments = hasAttachments,
+        runDockVisible = runDockVisible,
+        runDockSessionKey = runDockSessionKey,
+        runDock = runDock,
+        topContent = topContent,
+        attachmentContent = attachmentContent,
+        surfaceTestTag = UiTags.CHAT_INPUT_BAR_SURFACE,
+        inputTestTag = UiTags.CHAT_INPUT,
+        toolbarTestTag = "chat_composer_toolbar",
+    ) { material ->
+        ChatCompactIconButton(
+            onClick = {
+                if (!attachmentMenuExpanded) haptics.perform(InfinityHapticEvent.SELECTION)
+                onAttachmentMenuExpandedChange(!attachmentMenuExpanded)
+            },
+            // 加号笔画左缘与输入文字左缘对齐（见 [ComposerTextInset]）。
+            modifier = Modifier
+                .onGloballyPositioned { onAttachmentAnchorBoundsChange(it.boundsInRoot()) }
+                .semantics {
+                    stateDescription = attachmentStateDescription
+                    contentDescription = attachmentContentDescription
+                }
+                .testTag(UiTags.CHAT_ADD_ATTACHMENT),
+            enabled = !isImportingDocument,
+        ) {
+            if (isImportingDocument) InfinityCircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
+            else Icon(Icons.Rounded.Add, contentDescription = null,
+                tint = if (hasImages || hasDocuments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(ComposerAddIconSize).rotate(attachmentIconRotation))
+        }
+        executionMode?.let { mode ->
+            ExecutionModeButton(
+                mode,
+                onExecutionModeChange,
+                timedGrants = timedGrants,
+                onRevokeTimedGrants = onRevokeTimedGrants,
+                pendingApprovals = pendingApprovals,
+                onJumpToApproval = onJumpToApproval,
             )
         }
-        val runDockNowMs = System.nanoTime() / 1_000_000L
-        val runDockSnapGeneration = runDockPolicy.previewSnapGeneration(
-            visible = runDockVisible,
-            isGenerating = isGenerating,
-            nowMs = runDockNowMs,
-        )
-        SideEffect {
-            runDockPolicy.commit(
-                visible = runDockVisible,
-                isGenerating = isGenerating,
-                nowMs = runDockNowMs,
-            )
-        }
-        val runDockTransitionState = remember(runDockSessionKey, runDockSnapGeneration) {
-            MutableTransitionState(runDockVisible)
-        }
-        SideEffect {
-            runDockTransitionState.targetState = runDockVisible
-        }
-        AnimatedVisibility(
-            visibleState = runDockTransitionState,
-            enter = fadeIn(tween(220, delayMillis = 60)) + expandVertically(TaskPanelSizeSpring, expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(160)) + shrinkVertically(TaskPanelSizeSpring, shrinkTowards = Alignment.Bottom),
-        ) {
-            Column {
-                runDock()
-                ComposerDockStrip(glow)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // 空间不足时推理强度胶囊只留灯泡，模型名优先显示。
+            val compactReasoning = maxWidth < ReasoningChipCompactBelow
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChatModelSelector(modelName, modelId, onModelClick, material.chip, Modifier.weight(1f, fill = false).widthIn(max = 216.dp))
+                reasoningControl?.let { control ->
+                    ChatReasoningChip(
+                        control, onReasoningChange, material.chip,
+                        Modifier.padding(start = ComposerChipSpacing), compact = compactReasoning,
+                    )
+                }
             }
         }
-        topContent()
-        Column(
-            Modifier
-                .onPlaced { glow.lightsTop = it.positionInParent().y }
-                .padding(start = ComposerToolbarInset, end = ComposerToolbarInset, top = if (hasAttachments) 12.dp else 0.dp, bottom = ComposerToolbarInset),
-        ) {
-            Box(Modifier.padding(horizontal = ComposerAttachmentInset - ComposerToolbarInset)) { attachmentContent() }
-            val inputFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
-            var fieldValueState by remember {
-                // 与 BasicTextField(value: String) 默认行为一致：初始聚焦前保持选区在起点，外部改写文本时再将光标移至末尾。
-                mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text = text))
-            }
-            val fieldValue = if (fieldValueState.text == text) {
-                fieldValueState
+        TokenIndicator(state = tokenState, onManualSummary = onManualSummary, isCompressing = isCompressing)
+        Spacer(Modifier.width(4.dp))
+        GenerationStatusButton(
+            status = if (queueing) GenerationStatus.IDLE else effectiveStatus,
+            onSend = { if (isModelSelected) onSend() else onModelHint() },
+            onStop = onStop,
+            onDismissError = onDismissError,
+            enabled = hasDraft && !isImportingDocument,
+            isModelSelected = isModelSelected,
+            idleDescription = if (answeringQuestion) stringResource(R.string.ask_card_send_other_cd) else null,
+            queueActions = if (queueing && isModelSelected) {
+                QueueSendActions(onQueue = onSend, onSteer = onSendSteering, onStopAndSend = onStopAndSend, onStop = onStop)
             } else {
-                androidx.compose.ui.text.input.TextFieldValue(
-                    text = text,
-                    selection = androidx.compose.ui.text.TextRange(text.length),
-                )
-            }
-            SideEffect {
-                if (fieldValueState.text != text) {
-                    fieldValueState = fieldValue
-                }
-            }
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = { next ->
-                    fieldValueState = next
-                    if (next.text != text) onTextChange(next.text)
-                },
-                modifier = Modifier.fillMaxWidth()
-                    .animateContentSize(InfinityMotion.contentSizeSpec())
-                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
-                    .infinityImeSafeKeyEvent { keyEvent ->
-                        when (
-                            resolveComposerKeyAction(
-                                key = keyEvent.key,
-                                type = keyEvent.type,
-                                isShiftPressed = keyEvent.isShiftPressed,
-                                isCtrlPressed = keyEvent.isCtrlPressed,
-                                isAltPressed = keyEvent.isAltPressed,
-                                isMetaPressed = keyEvent.isMetaPressed,
-                                isComposing = fieldValue.composition != null,
-                                canSubmit = hasDraft && !isImportingDocument,
-                            )
-                        ) {
-                            ComposerKeyAction.SUBMIT -> {
-                                if (isModelSelected) onSend() else onModelHint()
-                                true
-                            }
-                            ComposerKeyAction.CONSUME_NOOP -> true
-                            ComposerKeyAction.DISMISS -> {
-                                when {
-                                    attachmentMenuExpanded -> onAttachmentMenuExpandedChange(false)
-                                    status == GenerationStatus.ERROR -> onDismissError()
-                                    else -> inputFocusManager.clearFocus()
-                                }
-                                true
-                            }
-                            ComposerKeyAction.PASS_THROUGH -> false
-                        }
-                    }
-                    .semantics { if (shownPlaceholder.isNotBlank()) contentDescription = shownPlaceholder }
-                    .testTag(UiTags.CHAT_INPUT),
-                textStyle = inputStyle.forInput(),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                // 生成中仍可先写下一条消息；发送键在生成期间保持为停止，生成结束后再发送。
-                enabled = true,
-                minLines = 1,
-                maxLines = 6,
-                decorationBox = { innerTextField ->
-                    // 左右留白放在装饰框内，整行都能点进输入框。
-                    val textSide = ComposerTextInset - ComposerToolbarInset
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .padding(start = textSide, end = textSide, top = if (hasAttachments) 12.dp else 16.dp, bottom = 8.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (text.isEmpty()) {
-                            Text(
-                                shownPlaceholder,
-                                style = inputStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ComposerPlaceholderAlpha),
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-            if (islandStyle.toolbarTray) Spacer(Modifier.height(ComposerToolbarInset))
-            val trayColor = MaterialTheme.colorScheme.surfaceContainerLow
-            val trayLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            Row(
-                modifier = Modifier.fillMaxWidth().height(40.dp)
-                    .then(
-                        if (islandStyle.toolbarTray) {
-                            // 托盘向左右与底边各铺出工具行留白，铺到浮岛边缘，由浮岛外壳裁出底部圆角；上沿一道细线隔开输入区。
-                            Modifier.drawWithContent {
-                                val inset = ComposerToolbarInset.toPx()
-                                drawRect(trayColor, topLeft = Offset(-inset, -inset), size = Size(size.width + inset * 2, size.height + inset * 2))
-                                drawRect(trayLine, topLeft = Offset(-inset, -inset), size = Size(size.width + inset * 2, 1.dp.toPx()))
-                                drawContent()
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .testTag("chat_composer_toolbar"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ChatCompactIconButton(
-                    onClick = {
-                        if (!attachmentMenuExpanded) haptics.perform(InfinityHapticEvent.SELECTION)
-                        onAttachmentMenuExpandedChange(!attachmentMenuExpanded)
-                    },
-                    // 加号笔画左缘与输入文字左缘对齐（见 [ComposerTextInset]）。
-                    modifier = Modifier
-                        .onGloballyPositioned { onAttachmentAnchorBoundsChange(it.boundsInRoot()) }
-                        .semantics {
-                            stateDescription = attachmentStateDescription
-                            contentDescription = attachmentContentDescription
-                        }
-                        .testTag(UiTags.CHAT_ADD_ATTACHMENT),
-                    enabled = !isImportingDocument,
-                ) {
-                    if (isImportingDocument) InfinityCircularProgressIndicator(Modifier.size(20.dp).testTag(UiTags.CHAT_DOCUMENT_IMPORTING), strokeWidth = 2.dp)
-                    else Icon(Icons.Rounded.Add, contentDescription = null,
-                        tint = if (hasImages || hasDocuments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(ComposerAddIconSize).rotate(attachmentIconRotation))
-                }
-                executionMode?.let { mode ->
-                    ExecutionModeButton(
-                        mode,
-                        onExecutionModeChange,
-                        timedGrants = timedGrants,
-                        onRevokeTimedGrants = onRevokeTimedGrants,
-                        pendingApprovals = pendingApprovals,
-                        onJumpToApproval = onJumpToApproval,
-                    )
-                }
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    // 空间不足时推理强度胶囊只留灯泡，模型名优先显示。
-                    val compactReasoning = maxWidth < ReasoningChipCompactBelow
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ChatModelSelector(modelName, modelId, onModelClick, material.chip, Modifier.weight(1f, fill = false).widthIn(max = 216.dp))
-                        reasoningControl?.let { control ->
-                            ChatReasoningChip(
-                                control, onReasoningChange, material.chip,
-                                Modifier.padding(start = ComposerChipSpacing), compact = compactReasoning,
-                            )
-                        }
-                    }
-                }
-                TokenIndicator(state = tokenState, onManualSummary = onManualSummary, isCompressing = isCompressing)
-                Spacer(Modifier.width(4.dp))
-                GenerationStatusButton(
-                    status = if (queueing) GenerationStatus.IDLE else effectiveStatus,
-                    onSend = { if (isModelSelected) onSend() else onModelHint() },
-                    onStop = onStop,
-                    onDismissError = onDismissError,
-                    enabled = hasDraft && !isImportingDocument,
-                    isModelSelected = isModelSelected,
-                    idleDescription = if (answeringQuestion) stringResource(R.string.ask_card_send_other_cd) else null,
-                    queueActions = if (queueing && isModelSelected) {
-                        QueueSendActions(onQueue = onSend, onSteer = onSendSteering, onStopAndSend = onStopAndSend, onStop = onStop)
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
-        }
-        }
-        }
-    }
+                null
+            },
+        )
     }
 }
 
 /** 排队时主按钮的四种发送方式；轻点即 [onQueue]，其余在长按菜单与无障碍操作里。 */
-private class QueueSendActions(
+internal class QueueSendActions(
     val onQueue: () -> Unit,
     val onSteer: () -> Unit,
     val onStopAndSend: () -> Unit,
@@ -4359,18 +4147,12 @@ private const val AddGlyphInkStartFraction = 5f / 24f
 internal val ComposerTextInset =
     ComposerToolbarInset + (ChatCompactIconSize - ComposerAddIconSize) / 2 + ComposerAddIconSize * AddGlyphInkStartFraction
 
-/** 附件行距浮岛左右边缘，与顶边留白一致。 */
-private val ComposerAttachmentInset = 12.dp
-
-/** 占位文字在 onSurfaceVariant 上再降的不透明度。 */
-private const val ComposerPlaceholderAlpha = 0.62f
-
 /** 工具行模型胶囊与推理档位胶囊的间距。 */
 private val ComposerChipSpacing = 6.dp
 private val QueueableStatuses = setOf(GenerationStatus.UPLOADING, GenerationStatus.THINKING, GenerationStatus.RECEIVING)
 
 @Composable
-private fun GenerationStatusButton(
+internal fun GenerationStatusButton(
     status: GenerationStatus,
     onSend: () -> Unit,
     onStop: () -> Unit,

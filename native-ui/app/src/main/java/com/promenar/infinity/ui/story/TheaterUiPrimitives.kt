@@ -143,7 +143,7 @@ internal fun theaterActorAccent(seed: String, hexOverride: String? = null, isGm:
 }
 
 internal fun theaterActorInitial(name: String, isGm: Boolean = false): String {
-    if (isGm) return "GM"
+    if (isGm) return "主"
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return "?"
     val afterDot = trimmed.substringAfter('·', "").trim()
@@ -171,7 +171,7 @@ internal fun TheaterActorAvatar(
         cutoutRingColor != null -> Modifier.border(2.dp, cutoutRingColor, CircleShape)
         else -> Modifier.border(1.dp, InfinityPureWhite.copy(alpha = 0.22f), CircleShape)
     }
-    val hasLocalFile = !avatarPath.isNullOrBlank() && File(avatarPath).isFile
+    val hasLocalFile = !isGm && !avatarPath.isNullOrBlank() && File(avatarPath).isFile
     Box(
         modifier = modifier
             .size(size)

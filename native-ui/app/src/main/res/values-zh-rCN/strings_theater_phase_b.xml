@@ -38,8 +38,8 @@
     <string name="theater_ext_spoiler_policy_label">后续章节防剧透策略</string>
     <string name="theater_ext_spoiler_strict">严格截断</string>
     <string name="theater_ext_spoiler_strict_full">严格截断（全员无剧透）</string>
-    <string name="theater_ext_spoiler_gm_inertia">GM 幕后惯性</string>
-    <string name="theater_ext_spoiler_gm_inertia_full">GM 幕后参考原著惯性</string>
+    <string name="theater_ext_spoiler_gm_inertia">主持人幕后惯性</string>
+    <string name="theater_ext_spoiler_gm_inertia_full">主持人幕后参考原著惯性</string>
     <string name="theater_ext_mount_btn">挂载资料库合集或文档</string>
     <string name="theater_ext_precedence_hint">当前分支已改写的剧情、状态板与剧场记忆永远优先于外部只读资料；删除本房不会影响资料库任何原文与图谱。</string>
     <string name="theater_ext_empty_mounts_hint">尚未挂载任何资料库合集或文档，点击下方按钮选择只读参考来源。</string>
@@ -103,13 +103,13 @@
     <string name="theater_novel_wizard_player_desc_label">人物设定与切入动机（可选）</string>
     <string name="theater_novel_wizard_player_desc_placeholder">描述你的身份、立场或打算改写的关键事件</string>
     <string name="theater_novel_wizard_room_title_label">房间名称</string>
-    <string name="theater_novel_wizard_cast_hint">同场演员（默认附带原著主持 GM）</string>
-    <string name="theater_novel_wizard_gm_name">原著主持人（GM）</string>
-    <string name="theater_novel_wizard_gm_desc">按原著世界观与当前分支动态控场，绝不强行拉回原著</string>
-    <string name="theater_novel_wizard_gm_badge">默认席位</string>
+    <string name="theater_novel_wizard_cast_hint">同场演员（默认附带戏外主持人）</string>
+    <string name="theater_novel_wizard_gm_name">主持人</string>
+    <string name="theater_novel_wizard_gm_desc">戏外无角色人设，客观按原著世界观与当前分支控场，绝不强行拉回原著</string>
+    <string name="theater_novel_wizard_gm_badge">戏外主持</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_novel_wizard_npc_evidence">截至切入点出现 %1$d 次 · 原著角色</string>
-    <string name="theater_novel_wizard_no_chars">当前切入点尚无已抽取图谱人物，将直接以原著主持 GM 开局，也可输入原创身份自由开演。</string>
+    <string name="theater_novel_wizard_no_chars">当前切入点尚无已抽取图谱人物，将直接以戏外主持人开局，也可输入原创身份自由开演。</string>
     <string name="theater_novel_wizard_empty_library_title">资料库暂无可用作品合集</string>
     <string name="theater_novel_wizard_empty_library_desc">请先前往「资料」页导入小说文本或设定集文件夹，随后即可一键从此只读挂载并选择章节切入改写。</string>
     <string name="theater_novel_wizard_footer_hint">房间将自动启用只读挂载与分支隔离，随时可在房间设置调整。</string>

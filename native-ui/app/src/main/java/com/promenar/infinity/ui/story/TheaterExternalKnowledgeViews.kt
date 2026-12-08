@@ -1746,12 +1746,7 @@ internal fun TheaterNovelWhatIfWizardScreen(
                                 "踏入《${activeCollection.title}》世界的穿书者，将凭自己的选择改写既定走向。"
                             }
                         }
-                        val gmSeat = StoryParticipantDraft(
-                            name = "原著主持人",
-                            kind = StoryActorKind.GM,
-                            description = "《${activeCollection.title}》互动叙事与跑团主持人。严格遵守当前分支已发生的事件与人物变化，外部只读资料仅作世界观与初始人物参考，绝不强行把剧情拉回原著既定结局。",
-                            personality = "克制、细腻、注重因果与人物性格一致性，适时在回合末给出 2–4 个有意义的行动选项。",
-                        )
+                        val gmSeat = StoryParticipantDraft.host()
                         val npcSeats = characters.filter { it.nodeId in selectedNpcIds }.map { entity ->
                             StoryParticipantDraft(
                                 name = entity.name,

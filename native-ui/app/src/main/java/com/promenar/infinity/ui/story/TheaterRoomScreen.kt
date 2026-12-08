@@ -3,14 +3,20 @@ package com.promenar.infinity.ui.story
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +28,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,17 +40,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -50,53 +57,55 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -108,14 +117,13 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.R
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
+import com.promenar.infinity.data.model.Message
+import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
-import com.promenar.infinity.data.story.external.StoryExternalChapterItem
-import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
-import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
@@ -127,37 +135,41 @@ import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.resolvePortrait
 import com.promenar.infinity.data.story.catalog.roomPortraitOverride
 import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
+import com.promenar.infinity.data.story.external.StoryExternalChapterItem
+import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
+import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.ui.chat.AssistantActionRow
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
 import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
-import com.promenar.infinity.ui.chat.ComposerIslandLights
-import com.promenar.infinity.ui.chat.ComposerIslandSurface
+import com.promenar.infinity.ui.chat.ChatComposerIslandShell
+import com.promenar.infinity.ui.chat.ChatComposerToolChip
+import com.promenar.infinity.ui.chat.ChatGeneratingExtraBottom
+import com.promenar.infinity.ui.chat.ComposerIslandHorizontalPadding
+import com.promenar.infinity.ui.chat.GenerationStatus
+import com.promenar.infinity.ui.chat.GenerationStatusButton
 import com.promenar.infinity.ui.chat.HISTORY_WINDOW_HEADER_KEY
 import com.promenar.infinity.ui.chat.HistoryWindowHeader
 import com.promenar.infinity.ui.chat.LocalComposerBackdrop
-import com.promenar.infinity.ui.chat.LocalComposerGlow
-import com.promenar.infinity.ui.chat.LocalComposerIslandStyle
+import com.promenar.infinity.ui.chat.MessageContextMenu
+import com.promenar.infinity.ui.chat.MessageTextSelectionSheet
 import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.SpeechOverride
 import com.promenar.infinity.ui.chat.TimelineAutoLoadOlderEffect
 import com.promenar.infinity.ui.chat.TimelinePrependAnchorEffect
-import com.promenar.infinity.ui.chat.composerIslandGlow
+import com.promenar.infinity.ui.chat.UserMessageBubble
+import com.promenar.infinity.ui.chat.chatComposerInsets
+import com.promenar.infinity.ui.chat.composerBackdropSource
 import com.promenar.infinity.ui.chat.composerIslandMaterial
 import com.promenar.infinity.ui.chat.computeScrollIntoViewDelta
+import com.promenar.infinity.ui.chat.copyToClipboard
 import com.promenar.infinity.ui.chat.rememberChatReadAloudController
-import com.promenar.infinity.ui.chat.rememberComposerBackdrop
-import com.promenar.infinity.ui.chat.rememberComposerGlowState
 import com.promenar.infinity.ui.chat.rememberTimelineAutoFollowConnection
+import com.promenar.infinity.ui.common.FrostedTopBar
 import com.promenar.infinity.ui.common.GenerationDots
-import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
-import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
-import com.promenar.infinity.ui.common.motion.TokenMotionInput
-import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -165,6 +177,7 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityHeaderTitle
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
@@ -176,17 +189,31 @@ import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
+import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
 import com.promenar.infinity.ui.common.LocalInfinitySurfaceMood
 import com.promenar.infinity.ui.common.MarkdownText
-import com.promenar.infinity.ui.common.backdropSource
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.infinityMenuTouch
+import com.promenar.infinity.ui.common.motion.GenerationMotionPhase
+import com.promenar.infinity.ui.common.motion.LocalGenerationMotion
+import com.promenar.infinity.ui.common.motion.TokenMotionInput
+import com.promenar.infinity.ui.common.motion.rememberGenerationMotion
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.rememberBackdropSource
+import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
+import com.promenar.infinity.ui.theme.ComposerSurfaceStyle
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
-import com.promenar.infinity.ui.theme.forInput
 import com.promenar.infinity.ui.theme.infinityDomainColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun TheaterRoomRoute(
@@ -252,9 +279,14 @@ internal fun TheaterRoomRoute(
             onDraftChange = vm::setDraftText,
             onModeChange = vm::setComposerMode,
             onTogglePrivateTarget = vm::togglePrivateTarget,
+            onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
             onCueActor = { vm.onCueActorClicked(it, showError) },
             onSend = { vm.send(showError) },
             onCancelRun = vm::cancelRun,
+            onCopyMessage = { text ->
+                copyToClipboard(context, text)
+                showSuccess(resources.getString(R.string.chat_copy_success))
+            },
             onReadAloud = { item ->
                 readAloud.toggleStory(
                     messageId = item.messageId,
@@ -265,6 +297,34 @@ internal fun TheaterRoomRoute(
                 )
             },
             onReroll = { vm.reroll(it, showError) },
+            onDeleteMessage = { msgId ->
+                vm.deleteMessage(
+                    messageId = msgId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_deleted_notice)) },
+                    onError = showError,
+                )
+            },
+            onEditMessage = { msgId, newContent ->
+                vm.editMessage(
+                    messageId = msgId,
+                    newContent = newContent,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_msg_edited_notice)) },
+                    onError = showError,
+                )
+            },
+            onEditAndRegeneratePlayer = { msgId, newContent ->
+                vm.editAndRegeneratePlayerMessage(msgId, newContent, showError)
+            },
+            onRegenerateFromPlayer = { msgId ->
+                vm.regenerateFromPlayerMessage(msgId, showError)
+            },
+            onSettleWorldEffects = { msgId ->
+                vm.settlePrivateWorldEffects(
+                    sourceMessageId = msgId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_private_settle_started)) },
+                    onError = showError,
+                )
+            },
             onSwitchBranch = { vm.switchBranch(it, showError) },
             onSwitchPerspective = { vm.setPerspective(it, showError) },
             onConcludeAndUnlock = { vm.concludeAndUnlock(showError) },
@@ -385,11 +445,18 @@ private fun TheaterRoomContent(
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
     onTogglePrivateTarget: (String) -> Unit,
+    onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
+    onCopyMessage: (String) -> Unit,
     onReadAloud: (StoryTimelineItem.Visible) -> Unit,
     onReroll: (String) -> Unit,
+    onDeleteMessage: (String) -> Unit,
+    onEditMessage: (String, String) -> Unit,
+    onEditAndRegeneratePlayer: (String, String) -> Unit,
+    onRegenerateFromPlayer: (String) -> Unit,
+    onSettleWorldEffects: (String) -> Unit,
     onSwitchBranch: (String) -> Unit,
     onSwitchPerspective: (StoryPerspective) -> Unit,
     onConcludeAndUnlock: () -> Unit,
@@ -432,7 +499,12 @@ private fun TheaterRoomContent(
     var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
     var deleteConfirmOpen by remember { mutableStateOf(false) }
+    var deleteMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var editMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var editMessageDraft by remember { mutableStateOf("") }
+    var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     val animationsEnabled = rememberAnimationsEnabled()
+    val uiScope = rememberCoroutineScope()
 
     val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
     val roomPortraitModeOverride = snapshot?.room?.portraitDisplayModeOverride()
@@ -501,6 +573,37 @@ private fun TheaterRoomContent(
 
     var initialSettled by remember(roomScrollKey) { mutableStateOf(inInspection) }
     var autoFollowEnabled by remember(roomScrollKey) { mutableStateOf(true) }
+    var measuredComposerHeightPx by remember { mutableIntStateOf(0) }
+    val currentComposerHeightPx by rememberUpdatedState(measuredComposerHeightPx)
+    val composerHeight = with(density) { measuredComposerHeightPx.toDp() }
+    val composerInsets = chatComposerInsets(composerHeight, runDockVisible = false)
+    val generatingExtraBottom by animateDpAsState(
+        targetValue = if (isActive) ChatGeneratingExtraBottom else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "theater_generating_bottom",
+    )
+    val showTopBarDivider by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val isUserScrolledAway by remember(tailItemIndex, measuredComposerHeightPx) {
+        derivedStateOf {
+            if (tailItemIndex < 0) return@derivedStateOf false
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@derivedStateOf false
+            val threshold = with(density) { 60.dp.toPx() }
+            val contentEdge = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+            val targetItem = visibleItems.firstOrNull { it.index == tailItemIndex }
+                ?: return@derivedStateOf true
+            val targetBottom = targetItem.offset + targetItem.size
+            targetBottom > contentEdge + threshold
+        }
+    }
     val userScrollConnection = rememberTimelineAutoFollowConnection(
         isAutoFollowEnabled = { autoFollowEnabled },
         onAutoFollowChange = { autoFollowEnabled = it },
@@ -515,14 +618,18 @@ private fun TheaterRoomContent(
         }
         val layout = listState.layoutInfo
         val item = layout.visibleItemsInfo.firstOrNull { it.index == targetIndex } ?: return
+        val liveInsets = chatComposerInsets(with(density) { currentComposerHeightPx.toDp() })
+        val overlapPx = with(density) {
+            (if (isActive) liveInsets.streamingOverlap else liveInsets.contentBottom).roundToPx()
+        }
         val delta = computeScrollIntoViewDelta(
             itemOffset = item.offset,
             itemSize = item.size,
             viewportStart = layout.viewportStartOffset,
-            targetBottom = layout.viewportEndOffset,
+            targetBottom = layout.viewportEndOffset - overlapPx,
             preserveTop = false,
         )
-        if (delta > 0) {
+        if (delta > 0 && listState.canScrollForward) {
             listState.scrollBy(delta.toFloat())
         }
     }
@@ -575,13 +682,15 @@ private fun TheaterRoomContent(
             val layout = listState.layoutInfo
             val target = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
             listOf(
+                currentComposerHeightPx,
                 layout.viewportEndOffset,
+                layout.afterContentPadding,
                 layout.totalItemsCount,
                 target?.offset ?: Int.MIN_VALUE,
                 target?.size ?: 0,
             )
         }.collectLatest { geometry ->
-            if (geometry[0] <= 0 || geometry[1] == 0) return@collectLatest
+            if (geometry[1] <= 0 || geometry[3] == 0) return@collectLatest
             withFrameNanos { }
             if (autoFollowEnabled) snapTailToBottom(tailItemIndex)
         }
@@ -593,8 +702,9 @@ private fun TheaterRoomContent(
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling || autoFollowEnabled) return@collect
             val layout = listState.layoutInfo
+            val contentEdge = layout.viewportEndOffset - layout.afterContentPadding
             val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
-                ?.let { it.offset + it.size - layout.viewportEndOffset }
+                ?.let { it.offset + it.size - contentEdge }
             if (ChatAutoFollowPolicy.resumesWhenSettled(
                     tailOverflowPx = tailOverflow,
                     canScrollForward = listState.canScrollForward,
@@ -677,18 +787,12 @@ private fun TheaterRoomContent(
                 else -> peekConfirmOpen = true
             }
         }
-        val topBarContent: @Composable (Boolean) -> Unit = { floatingOverArtwork ->
-            val barBg = if (floatingOverArtwork) {
-                palette.chrome.copy(alpha = if (palette.isDark) 0.56f else 0.78f)
-            } else {
-                palette.chrome
-            }
+        val topBarContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(barBg)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .heightIn(min = 64.dp)
+                    .statusBarsPadding()
+                    .heightIn(min = 60.dp)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -766,15 +870,6 @@ private fun TheaterRoomContent(
                                 accent = domain.success,
                                 icon = Icons.AutoMirrored.Rounded.MenuBook,
                                 modifier = Modifier.widthIn(max = 132.dp),
-                            )
-                        }
-                        val currentAct = snapshot?.scenario?.currentAct?.takeIf(String::isNotBlank)
-                        if (currentAct != null) {
-                            TheaterTagBadge(
-                                text = currentAct,
-                                accent = scheme.primary,
-                                icon = Icons.Rounded.AutoStories,
-                                modifier = Modifier.widthIn(max = 156.dp),
                             )
                         }
                         snapshot?.room?.schedulingMode?.let { mode ->
@@ -890,296 +985,370 @@ private fun TheaterRoomContent(
             }
         }
 
-        val composerBackdrop = rememberComposerBackdrop(LocalInfinityMotionStyles.current.surface)
-        val timelineAndComposerContent: @Composable (Modifier, Boolean) -> Unit = { hostModifier, frostedReadable ->
-            val itemsList = snapshot?.timeline.orEmpty()
-            val lastVisibleIdx = remember(itemsList) {
-                itemsList.indexOfLast { it is StoryTimelineItem.Visible }
-            }
-            CompositionLocalProvider(LocalComposerBackdrop provides composerBackdrop) {
-                Column(modifier = hostModifier) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .backdropSource(composerBackdrop),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .then(if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier)
-                                .fillMaxSize()
-                                .nestedScroll(userScrollConnection)
-                                .graphicsLayer {
-                                    alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
-                                },
-                            contentPadding = PaddingValues(
-                                horizontal = if (useCenteredInlineWidth) 22.dp else 12.dp,
-                                vertical = 12.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(
-                                if (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD ||
-                                    effectivePortraitMode == StoryPortraitDisplayMode.CARD_BACKDROP
-                                ) 15.dp else 12.dp,
-                            ),
-                        ) {
-                        if (showHistoryHeader) {
-                            item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
-                                HistoryWindowHeader(
-                                    segments = if (state.historyWindow.loadingOlder) {
-                                        listOf(stringResource(R.string.history_window_loading_older))
-                                    } else {
-                                        listOf(
-                                            stringResource(R.string.history_window_load_older_theater),
-                                            stringResource(R.string.history_window_remaining_count, state.historyWindow.remainingCount),
-                                        )
-                                    },
-                                    loading = state.historyWindow.loadingOlder,
-                                    onLoadOlder = onLoadOlderHistory,
-                                )
-                            }
-                        }
-                        if (itemsList.isEmpty() && !isActive) {
-                            item(key = "empty-stage", contentType = "empty_stage") {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 24.dp),
-                                    shape = InfinityShapeTokens.Large,
-                                    color = if (frostedReadable) palette.card.copy(alpha = 0.76f) else palette.card,
-                                    border = BorderStroke(0.75.dp, palette.hairline),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.theater_room_empty_stage),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(16.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        itemsIndexed(
-                            items = itemsList,
-                            key = { _, item ->
-                                when (item) {
-                                    is StoryTimelineItem.Visible -> item.messageId
-                                    is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
-                                }
-                            },
-                            contentType = { _, item ->
-                                when (item) {
-                                    is StoryTimelineItem.HiddenPrivateEvent -> "hidden_private"
-                                    is StoryTimelineItem.Visible -> item.authorKind
-                                }
-                            },
-                        ) { idx, item ->
-                            when (item) {
-                                is StoryTimelineItem.HiddenPrivateEvent -> HiddenPrivateEventRow(item = item, palette = palette)
-                                is StoryTimelineItem.Visible -> {
-                                    val seat = item.participantId?.let(participantsById::get)
-                                    val resolvedPortrait = seat?.resolvePortrait(item.expressionMood)
-                                    VisibleTimelineRow(
-                                        item = item,
-                                        palette = palette,
-                                        isDirectorView = state.isDirectorView,
-                                        readAloudPhase = readAloudState.phaseFor(item.messageId),
-                                        busy = isActive,
-                                        portraitMode = effectivePortraitMode,
-                                        portraitAsset = resolvedPortrait,
-                                        compactScreen = compactScreen,
-                                        allowInlineAnimatedGif = idx == lastVisibleIdx,
-                                        frostedReadable = frostedReadable,
-                                        onOpenPortrait = if (seat != null && resolvedPortrait != null) {
-                                            { lightboxTarget = seat to item.expressionMood }
-                                        } else {
-                                            null
-                                        },
-                                        onReadAloud = { onReadAloud(item) },
-                                        onReroll = { onReroll(item.messageId) },
-                                        onSwitchBranch = onSwitchBranch,
-                                    )
-                                }
-                            }
-                        }
-
-                        if (isActive) {
-                            item(key = "live-streaming", contentType = "live_streaming") {
-                                LiveStreamingRow(
-                                    liveState = state.liveState,
-                                    participants = snapshot?.participants.orEmpty(),
-                                    palette = palette,
-                                    runStartedAtMs = activeRunStartedAt,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val quickChoices = snapshot?.quickChoices.orEmpty()
-                    val showQuickChoices = snapshot?.roomConfig?.quickChoicesEnabled == true &&
-                        quickChoices.isNotEmpty() && !isActive
-                    Column(
-                        modifier = if (useCenteredInlineWidth) Modifier.widthIn(max = 680.dp) else Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        AnimatedVisibility(
-                            visible = showQuickChoices,
-                            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-                            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-                        ) {
-                            TheaterQuickChoicesStrip(
-                                choices = quickChoices,
-                                palette = palette,
-                                enabled = !isActive,
-                                onSelectChoice = {
-                                autoFollowEnabled = true
-                                onSelectQuickChoice(it)
-                            },
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            )
-                        }
-                        TheaterComposerDock(
-                            presentActors = presentActors,
-                            composerMode = state.composerMode,
-                            draftText = state.draftText,
-                            privateTargetIds = state.privateTargetIds,
-                            cueParticipantId = state.cueParticipantId,
-                            isGenerating = isActive,
-                            isDirectorView = state.isDirectorView,
-                            isSpoilerLocked = state.isSpoilerLocked,
-                            effectivePortraitMode = effectivePortraitMode,
-                            roomPortraitModeOverride = roomPortraitModeOverride,
-                            defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
-                            palette = palette,
-                            onDraftChange = onDraftChange,
-                            onModeChange = onModeChange,
-                            onTogglePrivateTarget = onTogglePrivateTarget,
-                            onCueActor = onCueActor,
-                            onTogglePerspective = handleTogglePerspective,
-                            onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
-                            onSend = {
-                                autoFollowEnabled = true
-                                onSend()
-                            },
-                            onCancelRun = onCancelRun,
-                        )
-                    }
-                }
-            }
-            }
+        val composerSurface = LocalInfinityMotionStyles.current.surface
+        val theaterBackdrop = rememberBackdropSource(
+            enabled = composerSurface == ComposerSurfaceStyle.FROSTED,
+        )
+        val itemsList = snapshot?.timeline.orEmpty()
+        val lastVisibleIdx = remember(itemsList) {
+            itemsList.indexOfLast { it is StoryTimelineItem.Visible }
         }
+        val hasPresentHost = remember(presentActors) { presentActors.any { it.kind == "GM" } }
 
         Row(modifier = Modifier.fillMaxSize()) {
-            if (ambientActive && ambientActor != null && ambientAsset != null) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(palette.canvas),
-                ) {
-                    TheaterAmbientPortraitBackdrop(
-                        actorName = ambientActor.displayName,
-                        actorAvatarPath = ambientActor.avatarPath,
-                        actorSeed = ambientActor.id,
-                        actorColor = ambientActor.profile().avatarColor,
-                        isGm = ambientActor.kind == "GM",
-                        asset = ambientAsset,
-                        moodKey = ambientMood,
-                        presentPortraitCount = presentPortraitActors.size,
-                        selectedPortraitIndex = ambientIndex,
-                        wideLayout = wideAmbientLayout,
-                        clearViewMode = clearViewMode,
-                        palette = palette,
-                        onCycleActor = {
-                            if (presentPortraitActors.size > 1) {
-                                val next = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size]
-                                manualFocusActorId = next.id
+            // ── 完整复刻智能体会话页（ChatScreen）叠层结构：磨砂顶栏 + 全高可穿透列表 + 底部半透明毛玻璃浮岛 + 悬浮回底按钮 ──
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(palette.canvas),
+            ) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    topBar = {
+                        if (!(ambientActive && clearViewMode)) {
+                            FrostedTopBar(
+                                source = theaterBackdrop,
+                                bottomEdgeAlpha = if (showTopBarDivider && !ambientActive) 1f else 0f,
+                            ) {
+                                topBarContent()
                             }
-                        },
-                        onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
-                        onToggleClearView = { clearViewMode = !clearViewMode },
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
+                        }
+                    },
+                ) { scaffoldPadding ->
+                    val topBarInset = scaffoldPadding.calculateTopPadding()
+                    val layoutDirection = LocalLayoutDirection.current
+                    val stagePaddingModifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = scaffoldPadding.calculateStartPadding(layoutDirection),
+                            end = scaffoldPadding.calculateEndPadding(layoutDirection),
+                            bottom = scaffoldPadding.calculateBottomPadding(),
+                        )
+                        .imePadding()
+                    val frostedReadable = ambientActive && wideAmbientLayout
+                    val focusManager = LocalFocusManager.current
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !clearViewMode,
-                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
-                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            if (wideAmbientLayout) {
-                                timelineAndComposerContent(
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Layer 1（背景录制源）：映影背景与全高消息列表整体录制，顶栏与底部浮岛实时折射滚动消息
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .composerBackdropSource(theaterBackdrop),
+                        ) {
+                            if (ambientActive && ambientActor != null && ambientAsset != null) {
+                                TheaterAmbientPortraitBackdrop(
+                                    actorName = ambientActor.displayName,
+                                    actorAvatarPath = ambientActor.avatarPath,
+                                    actorSeed = ambientActor.id,
+                                    actorColor = ambientActor.profile().avatarColor,
+                                    isGm = ambientActor.kind == "GM",
+                                    asset = ambientAsset,
+                                    moodKey = ambientMood,
+                                    presentPortraitCount = presentPortraitActors.size,
+                                    selectedPortraitIndex = ambientIndex,
+                                    wideLayout = wideAmbientLayout,
+                                    clearViewMode = clearViewMode,
+                                    palette = palette,
+                                    onCycleActor = {
+                                        if (presentPortraitActors.size > 1) {
+                                            val next = presentPortraitActors[(ambientIndex + 1) % presentPortraitActors.size]
+                                            manualFocusActorId = next.id
+                                        }
+                                    },
+                                    onOpenLightbox = { lightboxTarget = ambientActor to ambientMood },
+                                    onToggleClearView = { clearViewMode = !clearViewMode },
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !(ambientActive && clearViewMode),
+                                enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                                exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                                modifier = stagePaddingModifier.then(
+                                    if (ambientActive && !wideAmbientLayout) Modifier.padding(top = 426.dp) else Modifier,
+                                ),
+                            ) {
+                                val listAlignmentModifier = if (ambientActive && wideAmbientLayout) {
                                     Modifier
                                         .align(Alignment.TopStart)
                                         .fillMaxWidth(0.57f)
                                         .fillMaxHeight()
-                                        .imePadding()
-                                        .windowInsetsPadding(WindowInsets.statusBars)
-                                        .padding(top = 64.dp),
-                                    true,
-                                )
-                            } else {
-                                timelineAndComposerContent(
+                                } else {
                                     Modifier
-                                        .fillMaxSize()
-                                        .imePadding()
-                                        .padding(top = 426.dp),
-                                    false,
+                                        .align(Alignment.Center)
+                                        .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                                        .fillMaxWidth()
+                                        .fillMaxHeight()
+                                }
+                                val listTopPadding = if (ambientActive && !wideAmbientLayout) 10.dp else topBarInset + 10.dp
+                                val horizontalPadding = if (useCenteredInlineWidth) 22.dp else InfinitySpacing.ChatHorizontal
+
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = listAlignmentModifier
+                                        .nestedScroll(userScrollConnection)
+                                        .graphicsLayer {
+                                            alpha = if (initialSettled || tailItemIndex < 0) 1f else 0f
+                                        }
+                                        .pointerInput(focusManager) {
+                                            detectTapGestures(onLongPress = {}, onTap = { focusManager.clearFocus() })
+                                        },
+                                    contentPadding = PaddingValues(
+                                        start = horizontalPadding,
+                                        top = listTopPadding,
+                                        end = horizontalPadding,
+                                        bottom = composerInsets.contentBottom + generatingExtraBottom,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        if (effectivePortraitMode == StoryPortraitDisplayMode.INLINE_CARD ||
+                                            effectivePortraitMode == StoryPortraitDisplayMode.CARD_BACKDROP
+                                        ) 15.dp else 12.dp,
+                                    ),
+                                ) {
+                                    if (showHistoryHeader) {
+                                        item(key = HISTORY_WINDOW_HEADER_KEY, contentType = "history_window_header") {
+                                            HistoryWindowHeader(
+                                                segments = if (state.historyWindow.loadingOlder) {
+                                                    listOf(stringResource(R.string.history_window_loading_older))
+                                                } else {
+                                                    listOf(
+                                                        stringResource(R.string.history_window_load_older_theater),
+                                                        stringResource(R.string.history_window_remaining_count, state.historyWindow.remainingCount),
+                                                    )
+                                                },
+                                                loading = state.historyWindow.loadingOlder,
+                                                onLoadOlder = onLoadOlderHistory,
+                                            )
+                                        }
+                                    }
+                                    if (itemsList.isEmpty() && !isActive) {
+                                        item(key = "empty-stage", contentType = "empty_stage") {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 24.dp),
+                                                shape = InfinityShapeTokens.Large,
+                                                color = if (frostedReadable) palette.card.copy(alpha = 0.76f) else palette.card,
+                                                border = BorderStroke(0.75.dp, palette.hairline),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.theater_room_empty_stage),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    itemsIndexed(
+                                        items = itemsList,
+                                        key = { _, item ->
+                                            when (item) {
+                                                is StoryTimelineItem.Visible -> item.messageId
+                                                is StoryTimelineItem.HiddenPrivateEvent -> "hidden-${item.createdAt}-${item.participantNames.joinToString()}"
+                                            }
+                                        },
+                                        contentType = { _, item ->
+                                            when (item) {
+                                                is StoryTimelineItem.HiddenPrivateEvent -> "hidden_private"
+                                                is StoryTimelineItem.Visible -> item.authorKind
+                                            }
+                                        },
+                                    ) { idx, item ->
+                                        when (item) {
+                                            is StoryTimelineItem.HiddenPrivateEvent -> HiddenPrivateEventRow(item = item, palette = palette)
+                                            is StoryTimelineItem.Visible -> {
+                                                val seat = item.participantId?.let(participantsById::get)
+                                                val resolvedPortrait = seat?.takeIf { it.kind != "GM" }?.resolvePortrait(item.expressionMood)
+                                                VisibleTimelineRow(
+                                                    item = item,
+                                                    palette = palette,
+                                                    isDirectorView = state.isDirectorView,
+                                                    readAloudPhase = readAloudState.phaseFor(item.messageId),
+                                                    busy = isActive,
+                                                    portraitMode = effectivePortraitMode,
+                                                    portraitAsset = resolvedPortrait,
+                                                    compactScreen = compactScreen,
+                                                    allowInlineAnimatedGif = idx == lastVisibleIdx,
+                                                    frostedReadable = frostedReadable,
+                                                    onOpenPortrait = if (seat != null && resolvedPortrait != null) {
+                                                        { lightboxTarget = seat to item.expressionMood }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onCopy = { onCopyMessage(item.content) },
+                                                    onSelectText = { selectTextTarget = item },
+                                                    onReadAloud = { onReadAloud(item) },
+                                                    onReroll = { onReroll(item.messageId) },
+                                                    onRegeneratePlayer = { onRegenerateFromPlayer(item.messageId) },
+                                                    onEditPlayerSubmit = { newContent ->
+                                                        autoFollowEnabled = true
+                                                        onEditAndRegeneratePlayer(item.messageId, newContent)
+                                                    },
+                                                    onRequestEdit = {
+                                                        editMessageTarget = item
+                                                        editMessageDraft = item.content
+                                                    },
+                                                    onRequestDelete = { deleteMessageTarget = item },
+                                                    onSettleWorldEffects = {
+                                                        autoFollowEnabled = true
+                                                        onSettleWorldEffects(item.messageId)
+                                                    },
+                                                    onSwitchBranch = onSwitchBranch,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (isActive) {
+                                        item(key = "live-streaming", contentType = "live_streaming") {
+                                            LiveStreamingRow(
+                                                liveState = state.liveState,
+                                                participants = snapshot?.participants.orEmpty(),
+                                                palette = palette,
+                                                runStartedAtMs = activeRunStartedAt,
+                                            )
+                                        }
+                                    }
+
+                                    item(key = "theater_bottom_spacer", contentType = "bottom_spacer") {
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Layer 2（位于背景源之外，杜绝自录制递归）：一键回底悬浮按钮 + 底部半透明毛玻璃浮岛与快捷选项
+                        if (!(ambientActive && clearViewMode)) {
+                            Box(modifier = stagePaddingModifier) {
+                                val overlayColumnModifier = if (ambientActive && wideAmbientLayout) {
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth(0.57f)
+                                } else {
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .widthIn(max = InfinitySpacing.ChatMaxWidth)
+                                        .fillMaxWidth()
+                                }
+
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isUserScrolledAway && (!isActive || !autoFollowEnabled),
+                                    enter = fadeIn(),
+                                    exit = fadeOut(),
+                                    modifier = Modifier
+                                        .then(
+                                            if (ambientActive && wideAmbientLayout) {
+                                                Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth(0.57f)
+                                            } else {
+                                                Modifier.align(Alignment.BottomCenter)
+                                            },
+                                        )
+                                        .padding(bottom = composerInsets.fabBottom),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        InfinityFloatingActionButton(
+                                            icon = Icons.Rounded.ArrowDownward,
+                                            contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
+                                            onClick = {
+                                                autoFollowEnabled = true
+                                                uiScope.launch { snapTailToBottom(tailItemIndex) }
+                                            },
+                                            primary = false,
+                                            compact = true,
+                                        )
+                                    }
+                                }
+
+                                CompositionLocalProvider(LocalComposerBackdrop provides theaterBackdrop) {
+                                    val quickChoices = snapshot?.quickChoices.orEmpty()
+                                    val showQuickChoices = snapshot?.roomConfig?.quickChoicesEnabled == true &&
+                                        quickChoices.isNotEmpty() && !isActive
+                                    Column(
+                                        modifier = overlayColumnModifier
+                                            .onSizeChanged { measuredComposerHeightPx = it.height }
+                                            .padding(horizontal = ComposerIslandHorizontalPadding)
+                                            .padding(bottom = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = showQuickChoices,
+                                            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                                            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                                        ) {
+                                            TheaterQuickChoicesStrip(
+                                                choices = quickChoices,
+                                                palette = palette,
+                                                enabled = !isActive,
+                                                onSelectChoice = {
+                                                    autoFollowEnabled = true
+                                                    onSelectQuickChoice(it)
+                                                },
+                                            )
+                                        }
+                                        TheaterComposerDock(
+                                            presentActors = presentActors,
+                                            hasPresentHost = hasPresentHost,
+                                            composerMode = state.composerMode,
+                                            draftText = state.draftText,
+                                            privateTargetIds = state.privateTargetIds,
+                                            cueParticipantId = state.cueParticipantId,
+                                            settleWorldEffects = state.settleWorldEffects,
+                                            isGenerating = isActive,
+                                            isDirectorView = state.isDirectorView,
+                                            isSpoilerLocked = state.isSpoilerLocked,
+                                            effectivePortraitMode = effectivePortraitMode,
+                                            roomPortraitModeOverride = roomPortraitModeOverride,
+                                            defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
+                                            palette = palette,
+                                            onDraftChange = onDraftChange,
+                                            onModeChange = onModeChange,
+                                            onTogglePrivateTarget = onTogglePrivateTarget,
+                                            onToggleSettleWorldEffects = onToggleSettleWorldEffects,
+                                            onCueActor = onCueActor,
+                                            onTogglePerspective = handleTogglePerspective,
+                                            onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
+                                            onSend = {
+                                                autoFollowEnabled = true
+                                                onSend()
+                                            },
+                                            onCancelRun = onCancelRun,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = ambientActive && clearViewMode,
+                            enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+                            exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(role = Role.Button) { clearViewMode = false },
+                            ) {
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_exit_clear_view),
+                                    onClick = { clearViewMode = false },
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 24.dp),
                                 )
                             }
-                            Box(modifier = Modifier.align(Alignment.TopCenter)) {
-                                topBarContent(true)
-                            }
                         }
                     }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = clearViewMode,
-                        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
-                        exit = if (animationsEnabled) fadeOut() else ExitTransition.None,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(role = Role.Button) { clearViewMode = false },
-                        ) {
-                            InfinityButton(
-                                text = stringResource(R.string.theater_portrait_exit_clear_view),
-                                onClick = { clearViewMode = false },
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.VisibilityOff,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .navigationBarsPadding()
-                                    .padding(bottom = 24.dp),
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .imePadding(),
-                ) {
-                    topBarContent(false)
-                    HorizontalDivider(color = palette.hairline)
-                    timelineAndComposerContent(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        false,
-                    )
                 }
             }
 
@@ -1344,6 +1513,57 @@ private fun TheaterRoomContent(
             isDestructive = true,
         )
     }
+
+    deleteMessageTarget?.let { target ->
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_msg_delete_title),
+            message = stringResource(R.string.theater_msg_delete_message),
+            confirmText = stringResource(R.string.theater_action_delete),
+            onConfirm = {
+                deleteMessageTarget = null
+                onDeleteMessage(target.messageId)
+            },
+            onCancel = { deleteMessageTarget = null },
+            isDestructive = true,
+        )
+    }
+
+    editMessageTarget?.let { target ->
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_msg_edit_title),
+            message = stringResource(R.string.theater_msg_edit_hint),
+            confirmText = stringResource(R.string.theater_action_save),
+            confirmEnabled = editMessageDraft.isNotBlank(),
+            onConfirm = {
+                val updated = editMessageDraft.trim()
+                editMessageTarget = null
+                if (updated.isNotEmpty()) {
+                    onEditMessage(target.messageId, updated)
+                }
+            },
+            onCancel = { editMessageTarget = null },
+            content = {
+                InfinityTextField(
+                    value = editMessageDraft,
+                    onValueChange = { editMessageDraft = it },
+                    minLines = 3,
+                    maxLines = 8,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        )
+    }
+
+    selectTextTarget?.let { target ->
+        MessageTextSelectionSheet(
+            show = true,
+            text = target.content,
+            sourceMessageId = target.messageId,
+            fontSize = 15,
+            onDismiss = { selectTextTarget = null },
+        )
+    }
     }
 }
 
@@ -1383,6 +1603,7 @@ private fun HiddenPrivateEventRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VisibleTimelineRow(
     item: StoryTimelineItem.Visible,
@@ -1396,41 +1617,112 @@ private fun VisibleTimelineRow(
     allowInlineAnimatedGif: Boolean,
     frostedReadable: Boolean,
     onOpenPortrait: (() -> Unit)?,
+    onCopy: () -> Unit,
+    onSelectText: () -> Unit,
     onReadAloud: () -> Unit,
     onReroll: () -> Unit,
+    onRegeneratePlayer: () -> Unit,
+    onEditPlayerSubmit: (String) -> Unit,
+    onRequestEdit: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onSettleWorldEffects: () -> Unit,
     onSwitchBranch: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val timestampText = remember(item.createdAt) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.createdAt))
+    }
+    val branchIds = remember(item.messageId, item.orderedBranchMessageIds, item.siblingMessageIds) {
+        item.orderedBranchMessageIds.ifEmpty { listOf(item.messageId) + item.siblingMessageIds }
+    }
+    val totalBranches = maxOf(item.branchCount, branchIds.size)
+    val settleMenuBlock: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (item.canSettleWorldEffects && !busy) {
+            { dismiss ->
+                InfinityMenuItem(
+                    text = { Text(stringResource(R.string.theater_private_settle_action)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        dismiss()
+                        onSettleWorldEffects()
+                    },
+                )
+            }
+        } else {
+            null
+        }
 
     when (item.authorKind) {
         "NARRATOR" -> {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = InfinityShapeTokens.Medium,
-                color = if (frostedReadable) palette.chip.copy(alpha = 0.78f) else palette.chip,
-                border = BorderStroke(0.75.dp, palette.hairline),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        Icons.Rounded.Campaign,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
+            var showNarratorMenu by remember(item.messageId) { mutableStateOf(false) }
+            val menuTouch = rememberInfinityMenuTouch()
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box {
+                    Surface(
                         modifier = Modifier
-                            .padding(top = 3.dp)
-                            .size(15.dp),
+                            .fillMaxWidth()
+                            .infinityMenuTouch(menuTouch)
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = { showNarratorMenu = true },
+                            ),
+                        shape = InfinityShapeTokens.Medium,
+                        color = if (frostedReadable) palette.chip.copy(alpha = 0.78f) else palette.chip,
+                        border = BorderStroke(0.75.dp, palette.hairline),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Campaign,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(top = 3.dp)
+                                    .size(15.dp),
+                            )
+                            MarkdownText(
+                                markdown = item.content,
+                                fontSize = 14,
+                                overrideColor = scheme.onSurfaceVariant,
+                                compactSpacing = false,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    MessageContextMenu(
+                        expanded = showNarratorMenu,
+                        onDismiss = { showNarratorMenu = false },
+                        touch = menuTouch,
+                        onCopy = onCopy,
+                        onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                        onEdit = if (item.canEdit && !busy) onRequestEdit else null,
+                        onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                        timestamp = timestampText,
                     )
-                    SelectionContainer(modifier = Modifier.weight(1f)) {
-                        MarkdownText(
-                            markdown = item.content,
-                            fontSize = 14,
-                            overrideColor = scheme.onSurfaceVariant,
-                            compactSpacing = false,
-                            modifier = Modifier.fillMaxWidth(),
+                }
+                if (totalBranches > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TheaterBranchPill(
+                            branchIds = branchIds,
+                            currentIndex = item.branchIndex,
+                            totalBranches = totalBranches,
+                            busy = busy,
+                            palette = palette,
+                            onSwitchBranch = onSwitchBranch,
                         )
                     }
                 }
@@ -1438,30 +1730,47 @@ private fun VisibleTimelineRow(
         }
 
         "PLAYER" -> {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
-                    color = palette.selectedBubble,
-                    border = BorderStroke(0.85.dp, scheme.primary.copy(alpha = 0.50f)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val privateNames = item.privateAudienceNames?.filterNot { it == item.authorName }
-                        if (!privateNames.isNullOrEmpty()) {
-                            TheaterTagBadge(
-                                text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
-                                accent = scheme.primary,
-                                icon = Icons.Rounded.Lock,
-                            )
-                        }
-                        Text(
-                            text = item.content,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurface,
-                        )
-                    }
+            val privateNames = item.privateAudienceNames?.filterNot { it == item.authorName }
+            val syntheticMessage = remember(item.messageId, item.content, item.createdAt) {
+                Message(
+                    id = item.messageId,
+                    role = MessageRole.USER,
+                    content = item.content,
+                    createdAt = item.createdAt,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!privateNames.isNullOrEmpty()) {
+                    TheaterTagBadge(
+                        text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
+                        accent = scheme.primary,
+                        icon = Icons.Rounded.Lock,
+                    )
+                }
+                UserMessageBubble(
+                    message = syntheticMessage,
+                    fontSize = 15,
+                    onCopy = onCopy,
+                    onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                    onEditSubmit = if (item.canEdit && !busy) { payload ->
+                        onEditPlayerSubmit(payload.content)
+                    } else null,
+                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                    extraMenuItems = settleMenuBlock,
+                )
+                if (totalBranches > 1) {
+                    TheaterBranchPill(
+                        branchIds = branchIds,
+                        currentIndex = item.branchIndex,
+                        totalBranches = totalBranches,
+                        busy = busy,
+                        palette = palette,
+                        onSwitchBranch = onSwitchBranch,
+                    )
                 }
             }
         }
@@ -1471,11 +1780,14 @@ private fun VisibleTimelineRow(
             val accent = theaterActorAccent(item.participantId ?: item.authorName, item.avatarColor, isGm)
             val isPrivate = !item.privateAudienceNames.isNullOrEmpty()
             val isBackstage = isPrivate && isDirectorView
-            val useInlineCard = portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
-            val useCardBackdrop = portraitMode == StoryPortraitDisplayMode.CARD_BACKDROP && portraitAsset != null
-            val moodBadge = item.expressionMood?.takeIf { it != StoryMood.NEUTRAL.key }?.let {
+            val useInlineCard = !isGm && portraitMode == StoryPortraitDisplayMode.INLINE_CARD && portraitAsset != null
+            val useCardBackdrop = !isGm && portraitMode == StoryPortraitDisplayMode.CARD_BACKDROP && portraitAsset != null
+            val moodBadge = item.expressionMood?.takeIf { !isGm && it != StoryMood.NEUTRAL.key }?.let {
                 stringResource(storyMoodLabelRes(it))
             }
+            var showActorContextMenu by remember(item.messageId) { mutableStateOf(false) }
+            val actorMenuTouch = rememberInfinityMenuTouch()
+
             val bubbleContent: @Composable () -> Unit = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (useInlineCard) 12.dp else 8.dp),
@@ -1496,13 +1808,13 @@ private fun VisibleTimelineRow(
                     } else {
                         TheaterActorAvatar(
                             name = item.authorName,
-                            avatarPath = item.avatarPath,
-                            avatarColor = item.avatarColor,
+                            avatarPath = if (isGm) null else item.avatarPath,
+                            avatarColor = if (isGm) null else item.avatarColor,
                             seed = item.participantId ?: item.authorName,
                             isGm = isGm,
                             size = 30.dp,
                             highlighted = readAloudPhase != ReadAloudPhase.IDLE,
-                            modifier = if (onOpenPortrait != null) {
+                            modifier = if (onOpenPortrait != null && !isGm) {
                                 Modifier.clickable(role = Role.Button, onClick = onOpenPortrait)
                             } else {
                                 Modifier
@@ -1510,36 +1822,57 @@ private fun VisibleTimelineRow(
                         )
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                text = item.authorName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (moodBadge != null) {
-                                TheaterTagBadge(text = moodBadge, accent = scheme.primary)
-                            }
-                            if (isGm) {
-                                TheaterTagBadge(text = stringResource(R.string.theater_badge_gm), accent = accent)
-                            }
-                            if (isPrivate) {
-                                TheaterTagBadge(
-                                    text = if (isDirectorView) {
-                                        stringResource(R.string.theater_badge_only_visible, item.privateAudienceNames!!.joinToString("、"))
-                                    } else {
-                                        stringResource(R.string.theater_badge_private_reply)
-                                    },
-                                    accent = if (isDirectorView) domain.warning else accent,
-                                    icon = Icons.Rounded.Lock,
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .infinityMenuTouch(actorMenuTouch)
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = { showActorContextMenu = true },
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = if (isGm) stringResource(R.string.theater_host_display_name) else item.authorName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (isGm) {
+                                    TheaterTagBadge(text = stringResource(R.string.theater_badge_gm), accent = accent)
+                                }
+                                if (moodBadge != null) {
+                                    TheaterTagBadge(text = moodBadge, accent = scheme.primary)
+                                }
+                                if (isPrivate) {
+                                    TheaterTagBadge(
+                                        text = if (isDirectorView) {
+                                            stringResource(R.string.theater_badge_only_visible, item.privateAudienceNames!!.joinToString("、"))
+                                        } else {
+                                            stringResource(R.string.theater_badge_private_reply)
+                                        },
+                                        accent = if (isDirectorView) domain.warning else accent,
+                                        icon = Icons.Rounded.Lock,
+                                    )
+                                }
                             }
+                            MessageContextMenu(
+                                expanded = showActorContextMenu,
+                                onDismiss = { showActorContextMenu = false },
+                                touch = actorMenuTouch,
+                                onCopy = onCopy,
+                                onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                onEdit = if (item.canEdit && !busy) onRequestEdit else null,
+                                onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                extraMenuItems = settleMenuBlock,
+                                timestamp = timestampText,
+                            )
                         }
 
                         if (item.hiddenDiceCount > 0) {
@@ -1567,105 +1900,36 @@ private fun VisibleTimelineRow(
                             )
                         }
 
+                        // 直接复用智能体会话页同款 AssistantActionRow（复制、朗读、重生成、更多->选字/编辑/结算/删除 + 时间戳）
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            InfinityIconButton(
-                                onClick = onReadAloud,
-                                variant = if (readAloudPhase != ReadAloudPhase.IDLE) {
-                                    InfinityIconButtonVariant.Surface
-                                } else {
-                                    InfinityIconButtonVariant.Ghost
-                                },
-                                size = InfinityIconButtonSize.Compact,
-                                contentDescription = stringResource(R.string.theater_read_aloud_cd),
-                            ) {
-                                Icon(
-                                    imageVector = if (readAloudPhase == ReadAloudPhase.PLAYING) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                            Box(modifier = Modifier.weight(1f)) {
+                                AssistantActionRow(
+                                    modelDisplayName = "",
+                                    timestamp = timestampText,
+                                    isGenerating = false,
+                                    onCopy = onCopy,
+                                    onReadAloud = onReadAloud,
+                                    readAloudPhase = readAloudPhase,
+                                    onRegenerate = if (item.canReroll && !busy) onReroll else null,
+                                    onSelectText = if (item.content.isNotBlank()) onSelectText else null,
+                                    onEdit = if (item.canEdit && !busy) onRequestEdit else null,
+                                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                    extraMenuItems = settleMenuBlock,
+                                    animateVisibility = false,
                                 )
                             }
-                            if (item.canReroll) {
-                                InfinityIconButton(
-                                    onClick = onReroll,
-                                    enabled = !busy,
-                                    variant = InfinityIconButtonVariant.Ghost,
-                                    size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_reroll_cd),
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            val branchIds = item.orderedBranchMessageIds.ifEmpty {
-                                listOf(item.messageId) + item.siblingMessageIds
-                            }
-                            val totalBranches = maxOf(item.branchCount, branchIds.size)
                             if (totalBranches > 1) {
-                                val currentIdx = item.branchIndex.coerceIn(0, totalBranches - 1)
-                                val hasPrev = currentIdx > 0 && !busy
-                                val hasNext = currentIdx < totalBranches - 1 && !busy
-                                Surface(
-                                    shape = CircleShape,
-                                    color = palette.chip,
-                                    border = BorderStroke(0.75.dp, palette.hairline),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .clickable(enabled = hasPrev, role = Role.Button) {
-                                                    branchIds.getOrNull(currentIdx - 1)?.let(onSwitchBranch)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.ChevronLeft,
-                                                contentDescription = stringResource(R.string.theater_branch_prev_cd),
-                                                tint = if (hasPrev) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = stringResource(R.string.theater_branch_counter, currentIdx + 1, totalBranches),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                            fontWeight = FontWeight.Medium,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .clickable(enabled = hasNext, role = Role.Button) {
-                                                    branchIds.getOrNull(currentIdx + 1)?.let(onSwitchBranch)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.ChevronRight,
-                                                contentDescription = stringResource(R.string.theater_branch_next_cd),
-                                                tint = if (hasNext) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            item.speechOverride?.voiceId?.takeIf(String::isNotBlank)?.let { voice ->
-                                Text(
-                                    text = voice,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Spacer(Modifier.width(4.dp))
+                                TheaterBranchPill(
+                                    branchIds = branchIds,
+                                    currentIndex = item.branchIndex,
+                                    totalBranches = totalBranches,
+                                    busy = busy,
+                                    palette = palette,
+                                    onSwitchBranch = onSwitchBranch,
                                 )
                             }
                         }
@@ -1729,6 +1993,73 @@ private fun VisibleTimelineRow(
                         bubbleContent()
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TheaterBranchPill(
+    branchIds: List<String>,
+    currentIndex: Int,
+    totalBranches: Int,
+    busy: Boolean,
+    palette: TheaterObsidianPalette,
+    onSwitchBranch: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val currentIdx = currentIndex.coerceIn(0, totalBranches - 1)
+    val hasPrev = currentIdx > 0 && !busy
+    val hasNext = currentIdx < totalBranches - 1 && !busy
+    Surface(
+        shape = CircleShape,
+        color = palette.chip,
+        border = BorderStroke(0.75.dp, palette.hairline),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = hasPrev, role = Role.Button) {
+                        branchIds.getOrNull(currentIdx - 1)?.let(onSwitchBranch)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.ChevronLeft,
+                    contentDescription = stringResource(R.string.theater_branch_prev_cd),
+                    tint = if (hasPrev) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.theater_branch_counter, currentIdx + 1, totalBranches),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = hasNext, role = Role.Button) {
+                        branchIds.getOrNull(currentIdx + 1)?.let(onSwitchBranch)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = stringResource(R.string.theater_branch_next_cd),
+                    tint = if (hasNext) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.size(17.dp),
+                )
             }
         }
     }
@@ -1897,10 +2228,12 @@ private fun LiveStreamingRow(
 @Composable
 private fun TheaterComposerDock(
     presentActors: List<SessionParticipantEntity>,
+    hasPresentHost: Boolean,
     composerMode: TheaterComposerMode,
     draftText: String,
     privateTargetIds: Set<String>,
     cueParticipantId: String?,
+    settleWorldEffects: Boolean,
     isGenerating: Boolean,
     isDirectorView: Boolean,
     isSpoilerLocked: Boolean,
@@ -1911,6 +2244,7 @@ private fun TheaterComposerDock(
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
     onTogglePrivateTarget: (String) -> Unit,
+    onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
     onTogglePerspective: () -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
@@ -1920,11 +2254,11 @@ private fun TheaterComposerDock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val privateNames = presentActors.filter { it.id in privateTargetIds }.map { it.displayName }
-    val glow = rememberComposerGlowState(generating = isGenerating, error = false)
+    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val privateNames = presentActors
+        .filter { it.id in privateTargetIds }
+        .map { if (it.kind == "GM") hostLabel else it.displayName }
     val material = composerIslandMaterial()
-    val islandStyle = LocalComposerIslandStyle.current
-    val motionStyle = LocalInfinityMotionStyles.current.composer
     var speechModeMenuOpen by remember { mutableStateOf(false) }
     var portraitModeMenuOpen by remember { mutableStateOf(false) }
 
@@ -1938,375 +2272,304 @@ private fun TheaterComposerDock(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .composerIslandGlow(glow, material.topHighlight),
-            shape = RoundedCornerShape(islandStyle.corner),
-            color = material.container,
-            border = material.border,
-            tonalElevation = 0.dp,
-            shadowElevation = islandStyle.shadowElevation,
-        ) {
-            CompositionLocalProvider(LocalComposerGlow provides glow) {
-                Box(Modifier.onGloballyPositioned { glow.islandOriginInRoot = it.positionInRoot() }) {
-                    ComposerIslandSurface(glow, Modifier.matchParentSize())
-                    ComposerIslandLights(glow, motionStyle, Modifier.matchParentSize())
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (presentActors.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                val cueScroll = rememberScrollState()
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalFadingEdges(cueScroll)
-                                        .horizontalScroll(cueScroll),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.theater_cue_prefix),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                    presentActors.forEach { seat ->
-                                        val isGm = seat.kind == "GM"
-                                        val accent = theaterActorAccent(seat.id, isGm = isGm)
-                                        val selected = if (composerMode == TheaterComposerMode.PRIVATE) {
-                                            seat.id in privateTargetIds
-                                        } else {
-                                            seat.id == cueParticipantId
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(if (selected) accent.copy(alpha = 0.22f) else palette.chip)
-                                                .border(
-                                                    0.75.dp,
-                                                    if (selected) accent.copy(alpha = 0.68f) else palette.hairline,
-                                                    CircleShape,
-                                                )
-                                                .clickable(enabled = !isGenerating, role = Role.Button) {
-                                                    if (composerMode == TheaterComposerMode.PRIVATE) {
-                                                        onTogglePrivateTarget(seat.id)
-                                                    } else {
-                                                        onCueActor(seat.id)
-                                                    }
-                                                }
-                                                .padding(start = 3.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            TheaterActorAvatar(
-                                                name = seat.displayName,
-                                                avatarPath = seat.avatarPath,
-                                                seed = seat.id,
-                                                isGm = isGm,
-                                                size = 18.dp,
-                                            )
-                                            Text(
-                                                text = if (isGm) stringResource(R.string.theater_badge_gm) else seat.displayName.substringAfter('·'),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) accent else scheme.onSurface,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = stringResource(R.string.theater_composer_present_count, presentActors.size),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                            HorizontalDivider(color = palette.hairline)
-                        }
-
-                        AnimatedVisibility(
-                            visible = composerMode == TheaterComposerMode.PRIVATE && presentActors.isNotEmpty(),
-                            enter = InfinityMotion.expandIn,
-                            exit = InfinityMotion.shrinkOut,
-                        ) {
-                            val privateScroll = rememberScrollState()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalFadingEdges(privateScroll)
-                                    .horizontalScroll(privateScroll)
-                                    .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                presentActors.forEach { seat ->
-                                    val checked = seat.id in privateTargetIds
-                                    InfinityFilterChip(
-                                        selected = checked,
-                                        onClick = { onTogglePrivateTarget(seat.id) },
-                                        leadingIcon = if (checked) {
-                                            { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                                        } else null,
-                                        label = { Text(seat.displayName, maxLines = 1, softWrap = false) },
-                                    )
-                                }
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            if (draftText.isEmpty()) {
-                                Text(
-                                    text = placeholder,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                )
-                            }
-                            BasicTextField(
-                                value = draftText,
-                                onValueChange = onDraftChange,
-                                textStyle = MaterialTheme.typography.bodyLarge.forInput().copy(color = scheme.onSurface),
-                                cursorBrush = SolidColor(scheme.primary),
-                                maxLines = 5,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
+    // 直接复用与智能体会话页同源的 ChatComposerIslandShell + ChatComposerToolChip + GenerationStatusButton
+    Box(modifier = modifier.fillMaxWidth()) {
+        ChatComposerIslandShell(
+            text = draftText,
+            placeholder = placeholder,
+            onTextChange = onDraftChange,
+            canSubmit = draftText.isNotBlank() && !isGenerating,
+            onSubmit = onSend,
+            isGenerating = isGenerating,
+            topContent = {
+                if (presentActors.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val cueScroll = rememberScrollState()
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                .weight(1f)
+                                .horizontalFadingEdges(cueScroll)
+                                .horizontalScroll(cueScroll),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val modeIcon = when (composerMode) {
-                                TheaterComposerMode.PUBLIC -> Icons.Rounded.Forum
-                                TheaterComposerMode.PRIVATE -> Icons.Rounded.Lock
-                                TheaterComposerMode.NARRATOR -> Icons.Rounded.Campaign
-                            }
-                            val modeLabel = when (composerMode) {
-                                TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
-                                TheaterComposerMode.PRIVATE -> if (privateNames.size == 1) {
-                                    stringResource(R.string.theater_composer_mode_private_target, privateNames.single().substringAfter('·'))
-                                } else {
-                                    stringResource(R.string.theater_composer_mode_private)
-                                }
-                                TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
-                            }
-                            Box {
-                                TheaterIslandToolPill(
-                                    icon = modeIcon,
-                                    label = modeLabel,
-                                    selected = composerMode != TheaterComposerMode.PUBLIC,
-                                    showArrow = true,
-                                    palette = palette,
-                                    onClick = { speechModeMenuOpen = true },
-                                )
-                                InfinityDropdownMenu(
-                                    expanded = speechModeMenuOpen,
-                                    onDismissRequest = { speechModeMenuOpen = false },
-                                    minWidth = 176.dp,
-                                ) {
-                                    InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_composer_mode_public)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        selected = composerMode == TheaterComposerMode.PUBLIC,
-                                        onClick = {
-                                            speechModeMenuOpen = false
-                                            onModeChange(TheaterComposerMode.PUBLIC)
-                                        },
-                                    )
-                                    InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_composer_mode_private)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        selected = composerMode == TheaterComposerMode.PRIVATE,
-                                        onClick = {
-                                            speechModeMenuOpen = false
-                                            onModeChange(TheaterComposerMode.PRIVATE)
-                                        },
-                                    )
-                                    InfinityMenuItem(
-                                        text = { Text(stringResource(R.string.theater_composer_mode_narrator)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                        selected = composerMode == TheaterComposerMode.NARRATOR,
-                                        onClick = {
-                                            speechModeMenuOpen = false
-                                            onModeChange(TheaterComposerMode.NARRATOR)
-                                        },
-                                    )
-                                }
-                            }
-
-                            TheaterIslandToolPill(
-                                icon = when {
-                                    isDirectorView -> Icons.Rounded.Visibility
-                                    isSpoilerLocked -> Icons.Rounded.Lock
-                                    else -> Icons.Rounded.VisibilityOff
-                                },
-                                label = stringResource(
-                                    if (isDirectorView) R.string.theater_composer_perspective_director
-                                    else R.string.theater_composer_perspective_player,
-                                ),
-                                selected = isDirectorView,
-                                showArrow = false,
-                                accentOverride = if (!isDirectorView && isSpoilerLocked) domain.warning else null,
-                                palette = palette,
-                                onClick = onTogglePerspective,
+                            Text(
+                                text = stringResource(R.string.theater_cue_prefix),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                             )
-
-                            Box {
-                                val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
-                                TheaterIslandToolPill(
-                                    icon = storyPortraitModeIcon(effectivePortraitMode),
-                                    label = portraitShort,
-                                    selected = effectivePortraitMode != StoryPortraitDisplayMode.OFF,
-                                    showArrow = true,
-                                    palette = palette,
-                                    onClick = { portraitModeMenuOpen = true },
-                                )
-                                InfinityDropdownMenu(
-                                    expanded = portraitModeMenuOpen,
-                                    onDismissRequest = { portraitModeMenuOpen = false },
-                                    minWidth = 214.dp,
+                            presentActors.forEach { seat ->
+                                val isGm = seat.kind == "GM"
+                                val accent = theaterActorAccent(seat.id, seat.profile().avatarColor.takeUnless { isGm }, isGm = isGm)
+                                val selected = if (composerMode == TheaterComposerMode.PRIVATE) {
+                                    seat.id in privateTargetIds
+                                } else {
+                                    seat.id == cueParticipantId
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (selected) accent.copy(alpha = 0.22f) else material.chip)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(0.75.dp, accent.copy(alpha = 0.64f), CircleShape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clickable(enabled = !isGenerating, role = Role.Button) {
+                                            if (composerMode == TheaterComposerMode.PRIVATE) {
+                                                onTogglePrivateTarget(seat.id)
+                                            } else {
+                                                onCueActor(seat.id)
+                                            }
+                                        }
+                                        .padding(start = 3.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    InfinityMenuHeader(stringResource(R.string.theater_portrait_mode_title))
-                                    StoryPortraitDisplayMode.entries.forEach { mode ->
-                                        InfinityMenuItem(
-                                            text = { Text(stringResource(storyPortraitModeLabelRes(mode))) },
-                                            leadingIcon = {
-                                                Icon(storyPortraitModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp))
-                                            },
-                                            selected = roomPortraitModeOverride == mode ||
-                                                (roomPortraitModeOverride == null && effectivePortraitMode == mode),
-                                            onClick = {
-                                                portraitModeMenuOpen = false
-                                                onUpdateRoomPortraitMode(mode)
-                                            },
-                                        )
-                                    }
-                                    if (roomPortraitModeOverride != null) {
-                                        InfinityMenuDivider()
-                                        InfinityMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(
-                                                        R.string.theater_portrait_mode_follow_default,
-                                                        stringResource(storyPortraitModeLabelRes(defaultPortraitMode)),
-                                                    ),
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    storyPortraitModeIcon(defaultPortraitMode),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            },
-                                            selected = false,
-                                            onClick = {
-                                                portraitModeMenuOpen = false
-                                                onUpdateRoomPortraitMode(null)
-                                            },
-                                        )
-                                    }
+                                    TheaterActorAvatar(
+                                        name = if (isGm) hostLabel else seat.displayName,
+                                        avatarPath = if (isGm) null else seat.avatarPath,
+                                        avatarColor = if (isGm) null else seat.profile().avatarColor,
+                                        seed = seat.id,
+                                        isGm = isGm,
+                                        size = 18.dp,
+                                    )
+                                    Text(
+                                        text = if (isGm) hostLabel else seat.displayName.substringAfter('·'),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) accent else scheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
+                        }
+                        Text(
+                            text = stringResource(R.string.theater_composer_present_count, presentActors.size),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                }
 
-                            Spacer(Modifier.weight(1f))
+                AnimatedVisibility(
+                    visible = composerMode == TheaterComposerMode.PRIVATE && presentActors.isNotEmpty(),
+                    enter = InfinityMotion.expandIn,
+                    exit = InfinityMotion.shrinkOut,
+                ) {
+                    val privateScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(privateScroll)
+                            .horizontalScroll(privateScroll)
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        presentActors.forEach { seat ->
+                            val isGm = seat.kind == "GM"
+                            val checked = seat.id in privateTargetIds
+                            InfinityFilterChip(
+                                selected = checked,
+                                onClick = { onTogglePrivateTarget(seat.id) },
+                                leadingIcon = if (checked) {
+                                    { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp)) }
+                                } else null,
+                                label = { Text(if (isGm) hostLabel else seat.displayName, maxLines = 1, softWrap = false) },
+                            )
+                        }
+                        if (hasPresentHost) {
+                            InfinityFilterChip(
+                                selected = settleWorldEffects,
+                                onClick = onToggleSettleWorldEffects,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.theater_private_settle_chip),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            toolbarContent = { islandMaterial ->
+                val modeIcon = when (composerMode) {
+                    TheaterComposerMode.PUBLIC -> Icons.Rounded.Forum
+                    TheaterComposerMode.PRIVATE -> Icons.Rounded.Lock
+                    TheaterComposerMode.NARRATOR -> Icons.Rounded.Campaign
+                }
+                val modeLabel = when (composerMode) {
+                    TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
+                    TheaterComposerMode.PRIVATE -> if (privateNames.size == 1) {
+                        stringResource(R.string.theater_composer_mode_private_target, privateNames.single().substringAfter('·'))
+                    } else {
+                        stringResource(R.string.theater_composer_mode_private)
+                    }
+                    TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
+                }
+                val toolbarScroll = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalFadingEdges(toolbarScroll)
+                        .horizontalScroll(toolbarScroll),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box {
+                        ChatComposerToolChip(
+                            icon = modeIcon,
+                            label = modeLabel,
+                            containerColor = islandMaterial.chip,
+                            selected = composerMode != TheaterComposerMode.PUBLIC,
+                            showArrow = true,
+                            onClick = { speechModeMenuOpen = true },
+                        )
+                        InfinityDropdownMenu(
+                            expanded = speechModeMenuOpen,
+                            onDismissRequest = { speechModeMenuOpen = false },
+                            minWidth = 176.dp,
+                        ) {
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_public)) },
+                                leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.PUBLIC,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.PUBLIC)
+                                },
+                            )
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_private)) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.PRIVATE,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.PRIVATE)
+                                },
+                            )
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_narrator)) },
+                                leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.NARRATOR,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.NARRATOR)
+                                },
+                            )
+                        }
+                    }
 
-                            if (isGenerating) {
-                                InfinityIconButton(
-                                    onClick = onCancelRun,
-                                    variant = InfinityIconButtonVariant.Primary,
-                                    size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_composer_stop_cd),
-                                ) {
-                                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(17.dp))
-                                }
-                            } else {
-                                InfinityIconButton(
-                                    onClick = onSend,
-                                    enabled = draftText.isNotBlank(),
-                                    variant = InfinityIconButtonVariant.Primary,
-                                    size = InfinityIconButtonSize.Compact,
-                                    contentDescription = stringResource(R.string.theater_composer_send_cd),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(17.dp))
-                                }
+                    ChatComposerToolChip(
+                        icon = when {
+                            isDirectorView -> Icons.Rounded.Visibility
+                            isSpoilerLocked -> Icons.Rounded.Lock
+                            else -> Icons.Rounded.VisibilityOff
+                        },
+                        label = stringResource(
+                            if (isDirectorView) R.string.theater_composer_perspective_director
+                            else R.string.theater_composer_perspective_player,
+                        ),
+                        containerColor = islandMaterial.chip,
+                        selected = isDirectorView,
+                        showArrow = false,
+                        accentOverride = if (!isDirectorView && isSpoilerLocked) domain.warning else null,
+                        onClick = onTogglePerspective,
+                    )
+
+                    Box {
+                        val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
+                        ChatComposerToolChip(
+                            icon = storyPortraitModeIcon(effectivePortraitMode),
+                            label = portraitShort,
+                            containerColor = islandMaterial.chip,
+                            selected = effectivePortraitMode != StoryPortraitDisplayMode.OFF,
+                            showArrow = true,
+                            onClick = { portraitModeMenuOpen = true },
+                        )
+                        InfinityDropdownMenu(
+                            expanded = portraitModeMenuOpen,
+                            onDismissRequest = { portraitModeMenuOpen = false },
+                            minWidth = 214.dp,
+                        ) {
+                            InfinityMenuHeader(stringResource(R.string.theater_portrait_mode_title))
+                            StoryPortraitDisplayMode.entries.forEach { mode ->
+                                InfinityMenuItem(
+                                    text = { Text(stringResource(storyPortraitModeLabelRes(mode))) },
+                                    leadingIcon = {
+                                        Icon(storyPortraitModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    selected = roomPortraitModeOverride == mode ||
+                                        (roomPortraitModeOverride == null && effectivePortraitMode == mode),
+                                    onClick = {
+                                        portraitModeMenuOpen = false
+                                        onUpdateRoomPortraitMode(mode)
+                                    },
+                                )
+                            }
+                            if (roomPortraitModeOverride != null) {
+                                InfinityMenuDivider()
+                                InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                R.string.theater_portrait_mode_follow_default,
+                                                stringResource(storyPortraitModeLabelRes(defaultPortraitMode)),
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            storyPortraitModeIcon(defaultPortraitMode),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    selected = false,
+                                    onClick = {
+                                        portraitModeMenuOpen = false
+                                        onUpdateRoomPortraitMode(null)
+                                    },
+                                )
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-@Composable
-private fun TheaterIslandToolPill(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    showArrow: Boolean,
-    palette: TheaterObsidianPalette,
-    onClick: () -> Unit,
-    accentOverride: androidx.compose.ui.graphics.Color? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val accent = accentOverride ?: scheme.primary
-    val fg = when {
-        accentOverride != null -> accentOverride
-        selected -> accent
-        else -> scheme.onSurfaceVariant
-    }
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (selected || accentOverride != null) accent.copy(alpha = 0.14f) else palette.chip,
-        border = BorderStroke(
-            0.75.dp,
-            if (selected || accentOverride != null) accent.copy(alpha = 0.42f) else palette.hairline,
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (showArrow) {
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = fg.copy(alpha = 0.72f),
-                    modifier = Modifier.size(14.dp),
+                Spacer(Modifier.width(6.dp))
+
+                GenerationStatusButton(
+                    status = if (isGenerating) GenerationStatus.RECEIVING else GenerationStatus.IDLE,
+                    onSend = onSend,
+                    onStop = onCancelRun,
+                    onDismissError = {},
+                    enabled = draftText.isNotBlank(),
+                    isModelSelected = true,
                 )
-            }
-        }
+            },
+        )
     }
 }

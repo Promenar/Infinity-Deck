@@ -38,8 +38,8 @@
     <string name="theater_ext_spoiler_policy_label">Future Chapter Spoiler Policy</string>
     <string name="theater_ext_spoiler_strict">Strict Cutoff</string>
     <string name="theater_ext_spoiler_strict_full">Strict Cutoff (No Spoilers)</string>
-    <string name="theater_ext_spoiler_gm_inertia">GM Backstage Inertia</string>
-    <string name="theater_ext_spoiler_gm_inertia_full">GM Backstage Canon Inertia</string>
+    <string name="theater_ext_spoiler_gm_inertia">Host Backstage Inertia</string>
+    <string name="theater_ext_spoiler_gm_inertia_full">Host Backstage Canon Inertia</string>
     <string name="theater_ext_mount_btn">Mount Library Collection or Doc</string>
     <string name="theater_ext_precedence_hint">Active branch events, state board, and theater memory always override read-only external canon; deleting this room never touches library files.</string>
     <string name="theater_ext_empty_mounts_hint">No external collections or documents mounted yet. Add read-only sources below.</string>
@@ -103,13 +103,13 @@
     <string name="theater_novel_wizard_player_desc_label">Background &amp; Goal (Optional)</string>
     <string name="theater_novel_wizard_player_desc_placeholder">Describe your identity or the canon event you intend to change</string>
     <string name="theater_novel_wizard_room_title_label">Room Title</string>
-    <string name="theater_novel_wizard_cast_hint">Co-starring Cast (includes Canon GM)</string>
-    <string name="theater_novel_wizard_gm_name">Canon Host (GM)</string>
-    <string name="theater_novel_wizard_gm_desc">Runs the world dynamically without forcing the plot back onto canon</string>
-    <string name="theater_novel_wizard_gm_badge">Default</string>
+    <string name="theater_novel_wizard_cast_hint">Co-starring Cast (includes Out-of-Story Host)</string>
+    <string name="theater_novel_wizard_gm_name">Host</string>
+    <string name="theater_novel_wizard_gm_desc">Out-of-story Host with no persona; runs the world dynamically without forcing canon</string>
+    <string name="theater_novel_wizard_gm_badge">Host</string>
     <!-- wrap-check: allow sentence: 完整说明句/提示/可复制哈希 -->
     <string name="theater_novel_wizard_npc_evidence">%1$d mentions up to cutoff · Canon NPC</string>
-    <string name="theater_novel_wizard_no_chars">No graph characters extracted up to this cutoff yet. You can start directly with the Canon GM and your own identity.</string>
+    <string name="theater_novel_wizard_no_chars">No graph characters extracted up to this cutoff yet. You can start directly with the Out-of-Story Host and your own identity.</string>
     <string name="theater_novel_wizard_empty_library_title">No Library Collections Available</string>
     <string name="theater_novel_wizard_empty_library_desc">Import a novel or world-setting folder in the Library tab first, then mount it read-only here to branch off any chapter.</string>
     <string name="theater_novel_wizard_footer_hint">Read-only mounts and branch isolation are enabled automatically and can be adjusted anytime.</string>

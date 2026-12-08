@@ -1661,6 +1661,9 @@ internal fun AssistantActionRow(
     onRegenerate: (() -> Unit)? = null,
     onBranch: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onSelectText: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
+    extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
     /** 完成态折叠后，在“更多”菜单中提供复制全部过程；为 null 时不显示该项。 */
     onCopyAllProcess: (() -> Unit)? = null,
@@ -1759,7 +1762,8 @@ internal fun AssistantActionRow(
                     Box {
                         InfinityIconButton(
                             onClick = { showMore = true },
-                            enabled = onBranch != null || onDelete != null || onCopyAllProcess != null,
+                            enabled = onBranch != null || onDelete != null || onCopyAllProcess != null ||
+                                onSelectText != null || onEdit != null || extraMenuItems != null,
                             variant = InfinityIconButtonVariant.Ghost,
                             size = InfinityIconButtonSize.Standard,
                             contentDescription = stringResource(R.string.chat_step_more_actions),
@@ -1768,6 +1772,23 @@ internal fun AssistantActionRow(
                             Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         }
                         InfinityDropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                            if (onSelectText != null) {
+                                InfinityMenuItem(
+                                    text = { Text(stringResource(R.string.chat_action_select_text)) },
+                                    leadingIcon = { Icon(Icons.Rounded.TextFields, null, modifier = Modifier.size(18.dp)) },
+                                    onClick = { onSelectText(); showMore = false },
+                                )
+                            }
+                            if (onEdit != null) {
+                                InfinityMenuItem(
+                                    text = { Text(stringResource(R.string.chat_action_edit)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp)) },
+                                    onClick = { onEdit(); showMore = false },
+                                )
+                            }
+                            if (extraMenuItems != null) {
+                                extraMenuItems { showMore = false }
+                            }
                             if (onCopyAllProcess != null) {
                                 InfinityMenuItem(
                                     text = { Text(stringResource(R.string.turn_collapse_copy_all_process)) },
@@ -2715,6 +2736,7 @@ fun UserMessageBubble(
     onBranch: (() -> Unit)? = null,
     onEditSubmit: ((EditedUserMessagePayload) -> Unit)? = null,
     onBranchWithEdit: ((EditedUserMessagePayload) -> Unit)? = null,
+    extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -2868,7 +2890,8 @@ fun UserMessageBubble(
                         onEdit = if (onEditSubmit != null) ({ isEditing = true }) else null,
                         onRegenerate = onRegenerate,
                         onBranch = onBranch,
-                        onDelete = { onDelete?.invoke(); showMenu = false },
+                        onDelete = onDelete?.let { handler -> { handler(); showMenu = false } },
+                        extraMenuItems = extraMenuItems,
                         isUser = true,
                         timestamp = timestamp,
                     )
@@ -3257,7 +3280,7 @@ private fun EditableUserQuoteCard(
 
 /** 用户气泡的长按留给消息菜单，自由选字放进底部面板：长按或双击文字即可选择；选中后可以引用，引用后面板收起。 */
 @Composable
-private fun MessageTextSelectionSheet(show: Boolean, text: String, sourceMessageId: String, fontSize: Int, onDismiss: () -> Unit) {
+internal fun MessageTextSelectionSheet(show: Boolean, text: String, sourceMessageId: String, fontSize: Int, onDismiss: () -> Unit) {
     InfinityBottomSheet(
         show = show,
         onDismiss = onDismiss,
@@ -3498,7 +3521,8 @@ fun MessageContextMenu(
     onEdit: (() -> Unit)? = null,
     onRegenerate: (() -> Unit)? = null,
     onBranch: (() -> Unit)? = null,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     isUser: Boolean = false,
     offset: DpOffset = DpOffset.Zero,
     timestamp: String? = null,
@@ -3617,28 +3641,34 @@ fun MessageContextMenu(
             )
         }
 
-        InfinityMenuDivider()
-        InfinityMenuItem(
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            text = { 
-                Text(
-                    text = stringResource(R.string.chat_action_delete),
-                    style = InfinityTypography.labelLarge,
-                    color = MaterialTheme.colorScheme.error
-                ) 
-            },
-            onClick = {
-                onDelete()
-                onDismiss()
-            }
-        )
+        if (extraMenuItems != null) {
+            extraMenuItems(onDismiss)
+        }
+
+        if (onDelete != null) {
+            InfinityMenuDivider()
+            InfinityMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                text = { 
+                    Text(
+                        text = stringResource(R.string.chat_action_delete),
+                        style = InfinityTypography.labelLarge,
+                        color = MaterialTheme.colorScheme.error
+                    ) 
+                },
+                onClick = {
+                    onDelete()
+                    onDismiss()
+                }
+            )
+        }
     }
 }
 

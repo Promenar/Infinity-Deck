@@ -26,7 +26,6 @@
     <string name="theater_create_quick_char_pick_avatar">Avatar</string>
     <string name="theater_create_quick_char_pick_portrait">Portrait</string>
     <string name="theater_create_quick_char_media_hint">Selected images or videos open the crop &amp; trim editor automatically.</string>
-    <string name="theater_create_quick_char_gm_toggle">Act as Game Master (GM)</string>
     <string name="theater_create_quick_char_save_library">Also save to Character Library</string>
     <string name="theater_create_quick_char_confirm_add">Add to Cast</string>
     <string name="theater_create_quick_char_confirm_save">Save Changes</string>

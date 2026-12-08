@@ -175,9 +175,10 @@ internal fun CreateTheaterRoomScreen(
 
     val selectedCast = remember { mutableStateListOf<SelectedCastEntry>() }
     val stagedPortraits = remember { mutableStateListOf<StoryPortraitAsset>() }
+    var enableHost by remember { mutableStateOf(true) }
     var selectedLorebookIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedRoomModelId by remember { mutableStateOf<String?>(null) }
-    var scheduling by remember { mutableStateOf(StoryScheduling.MANUAL) }
+    var scheduling by remember { mutableStateOf(StoryScheduling.GM_LED) }
     var maxAutoReplies by remember { mutableIntStateOf(3) }
     var allowBackstage by remember { mutableStateOf(false) }
     var allowSelfState by remember { mutableStateOf(false) }
@@ -196,7 +197,6 @@ internal fun CreateTheaterRoomScreen(
     var quickCharDescription by remember { mutableStateOf("") }
     var quickCharAvatarPath by remember { mutableStateOf<String?>(null) }
     var quickCharPortrait by remember { mutableStateOf<StoryPortraitAsset?>(null) }
-    var quickCharIsGm by remember { mutableStateOf(false) }
     var quickCharSaveToLibrary by remember { mutableStateOf(false) }
     var quickCharCanSaveToLibrary by remember { mutableStateOf(true) }
 
@@ -239,7 +239,6 @@ internal fun CreateTheaterRoomScreen(
         quickCharDescription = ""
         quickCharAvatarPath = null
         quickCharPortrait = null
-        quickCharIsGm = false
         quickCharSaveToLibrary = false
         quickCharCanSaveToLibrary = true
         showQuickCharSheet = true
@@ -252,7 +251,6 @@ internal fun CreateTheaterRoomScreen(
         quickCharDescription = entry.draft.description.ifBlank { entry.draft.personality }
         quickCharAvatarPath = entry.draft.avatarPath
         quickCharPortrait = entry.draft.portraitManifest?.default
-        quickCharIsGm = entry.draft.kind == StoryActorKind.GM
         quickCharSaveToLibrary = entry.draft.saveToLibrary
         quickCharCanSaveToLibrary = entry.draft.characterCardId == null
         showQuickCharSheet = true
@@ -269,7 +267,7 @@ internal fun CreateTheaterRoomScreen(
         onNavigateBack()
     }
 
-    val hasGm = selectedCast.any { it.draft.kind == StoryActorKind.GM }
+    val hasGm = enableHost
     LaunchedEffect(hasGm) {
         if (!hasGm && scheduling == StoryScheduling.GM_LED) {
             scheduling = StoryScheduling.NATURAL
@@ -417,6 +415,51 @@ internal fun CreateTheaterRoomScreen(
                                 enabled = playerName.isNotBlank(),
                             )
                         }
+                    }
+                }
+
+                // 戏外主持人独立开关卡片（无角色人设，不与剧中“系统/GM”重叠）
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (enableHost) scheme.primary.copy(alpha = 0.35f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TheaterActorAvatar(
+                            name = stringResource(R.string.theater_host_display_name),
+                            isGm = true,
+                            size = 34.dp,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.theater_create_host_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.theater_create_host_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        InfinitySwitch(
+                            checked = enableHost,
+                            onCheckedChange = { enableHost = it },
+                        )
                     }
                 }
 
@@ -772,11 +815,17 @@ internal fun CreateTheaterRoomScreen(
                                     saveToLibrary = savePlayerToLibrary,
                                 )
                             }
+                            val participants = buildList {
+                                if (enableHost) {
+                                    add(StoryParticipantDraft.host())
+                                }
+                                addAll(selectedCast.map { it.draft })
+                            }
                             withContext(Dispatchers.IO) {
                                 app.storyRoomManager.createRoom(
                                     StoryRoomDraft(
                                         title = title.trim(),
-                                        participants = selectedCast.map { it.draft },
+                                        participants = participants,
                                         playerPersonaId = null,
                                         lorebookIds = selectedLorebookIds.toList(),
                                         perspective = perspective,
@@ -801,7 +850,7 @@ internal fun CreateTheaterRoomScreen(
                         }
                     }
                 },
-                enabled = title.isNotBlank() && selectedCast.isNotEmpty() && !creating,
+                enabled = title.isNotBlank() && (enableHost || selectedCast.isNotEmpty()) && !creating,
                 variant = InfinityButtonVariant.Primary,
                 size = if (embeddedInWidePane) InfinityButtonSize.Compact else InfinityButtonSize.Large,
                 icon = Icons.Rounded.TheaterComedy,
@@ -868,7 +917,7 @@ internal fun CreateTheaterRoomScreen(
                             name = quickCharName.ifBlank { "?" },
                             avatarPath = quickCharAvatarPath,
                             seed = quickCharName.ifBlank { "new" },
-                            isGm = quickCharIsGm,
+                            isGm = false,
                             size = 36.dp,
                         )
                         InfinityButton(
@@ -911,28 +960,8 @@ internal fun CreateTheaterRoomScreen(
                 compact = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            BettboxListGroup {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = InfinitySpacing.RowTwoLineHeight)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    InfinityScrollingLine(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.theater_create_quick_char_gm_toggle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    InfinitySwitch(checked = quickCharIsGm, onCheckedChange = { quickCharIsGm = it })
-                }
-                if (quickCharCanSaveToLibrary) {
-                    InfinityGroupDivider()
+            if (quickCharCanSaveToLibrary) {
+                BettboxListGroup {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -970,16 +999,6 @@ internal fun CreateTheaterRoomScreen(
                     onClick = {
                         val trimmedName = quickCharName.trim()
                         if (trimmedName.isBlank()) return@InfinityButton
-                        val kind = if (quickCharIsGm) StoryActorKind.GM else StoryActorKind.CHARACTER
-                        if (kind == StoryActorKind.GM) {
-                            for (i in selectedCast.indices) {
-                                if (i != editingCastIndex && selectedCast[i].draft.kind == StoryActorKind.GM) {
-                                    selectedCast[i] = selectedCast[i].copy(
-                                        draft = selectedCast[i].draft.copy(kind = StoryActorKind.CHARACTER),
-                                    )
-                                }
-                            }
-                        }
                         val editIdx = editingCastIndex
                         if (editIdx != null && editIdx in selectedCast.indices) {
                             val existing = selectedCast[editIdx]
@@ -989,7 +1008,7 @@ internal fun CreateTheaterRoomScreen(
                             selectedCast[editIdx] = existing.copy(
                                 draft = existing.draft.copy(
                                     name = trimmedName,
-                                    kind = kind,
+                                    kind = StoryActorKind.CHARACTER,
                                     avatarPath = quickCharAvatarPath,
                                     description = quickCharDescription.trim(),
                                     portraitManifest = nextManifest,
@@ -1000,7 +1019,7 @@ internal fun CreateTheaterRoomScreen(
                             val manifest = quickCharPortrait?.let { StoryPortraitManifest(default = it) }
                             val draft = StoryParticipantDraft(
                                 name = trimmedName,
-                                kind = kind,
+                                kind = StoryActorKind.CHARACTER,
                                 avatarPath = quickCharAvatarPath,
                                 description = quickCharDescription.trim(),
                                 portraitManifest = manifest,

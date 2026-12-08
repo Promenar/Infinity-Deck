@@ -20,7 +20,7 @@ class ChatRenderStateContractTest {
             "src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt",
         ).readText()
         val inputBar = source.substringAfter("fun ChatInputBar(")
-            .substringBefore("private fun GenerationStatusButton(")
+            .substringBefore("internal fun GenerationStatusButton(")
 
         assertThat(source).contains("isGenerating = uiState.isGenerating")
         assertThat(inputBar).contains("isGenerating: Boolean")
@@ -58,9 +58,13 @@ class ChatRenderStateContractTest {
         val source = moduleRoot.resolve(
             "src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt",
         ).readText()
+        val shellSource = moduleRoot.resolve(
+            "src/main/java/com/promenar/infinity/ui/chat/ComposerIslandShell.kt",
+        ).readText()
         val composer = source.substringAfter("fun ChatInputBar(")
-            .substringBefore("private fun GenerationStatusButton(")
+            .substringBefore("internal fun GenerationStatusButton(") + "\n" + shellSource
         assertThat(source).doesNotContain("ChatInputTopBar(")
+        assertThat(composer).contains("ChatComposerIslandShell(")
         assertThat(composer).contains(".height(40.dp)")
         assertThat(composer).contains("ChatModelSelector(")
         assertThat(composer).contains("TokenIndicator(")

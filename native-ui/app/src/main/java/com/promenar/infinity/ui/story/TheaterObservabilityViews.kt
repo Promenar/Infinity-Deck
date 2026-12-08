@@ -78,6 +78,8 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.obsidianTopGlint
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityObsidianGlassTint
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.text.NumberFormat
@@ -488,11 +490,22 @@ internal fun TheaterQuickChoicesStrip(
     ) {
         choices.forEach { choice ->
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.chip.copy(alpha = 0.92f),
-                border = BorderStroke(0.8.dp, scheme.primary.copy(alpha = 0.36f)),
+                shape = RoundedCornerShape(16.dp),
+                color = if (palette.isDark) {
+                    InfinityObsidianGlassTint.copy(alpha = 0.80f)
+                } else {
+                    InfinityPureWhite.copy(alpha = 0.84f)
+                },
+                border = BorderStroke(
+                    0.75.dp,
+                    if (palette.isDark) {
+                        InfinityPureWhite.copy(alpha = 0.14f)
+                    } else {
+                        scheme.outlineVariant.copy(alpha = 0.55f)
+                    },
+                ),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(enabled = enabled, role = Role.Button) { onSelectChoice(choice) },
             ) {
                 Row(

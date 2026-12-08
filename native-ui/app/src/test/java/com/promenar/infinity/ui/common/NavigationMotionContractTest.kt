@@ -95,8 +95,10 @@ class NavigationMotionContractTest {
         assertThat(pipeline).doesNotContain("if (isGenerating) return")
 
         val chat = source("chat/ChatScreen.kt")
+        val composerShell = source("chat/ComposerIslandShell.kt")
         assertThat(chat).contains("label = \"chat_send_icon\"")
-        assertThat(chat).contains("visible = runDockVisible,")
+        assertThat(chat).contains("ChatComposerIslandShell(")
+        assertThat(composerShell).contains("visible = runDockVisible,")
 
     }
 
@@ -187,8 +189,9 @@ class NavigationMotionContractTest {
         // 用时取生成任务自身的开始时间；用户消息时间可能早于本次运行（定时触发、继续处理、旧会话）。
         assertThat(chat).contains("state.generationStartedAt?.takeIf { uiState.isGenerating }")
         assertThat(source("chat/ChatRoute.kt")).contains("generationStartedAt = generationProgress?.startedAt")
-        // 生成中输入框仍可编辑。
-        assertThat(chat).contains("enabled = true")
+        // 生成中输入框仍可编辑（共享浮岛外壳与智能体会话共用）。
+        assertThat(chat).contains("ChatComposerIslandShell(")
+        assertThat(source("chat/ComposerIslandShell.kt")).contains("enabled = true")
         // 宽屏检视器与竖屏 93% 熏黑上滑抽屉共用同一份 RunDetailContent 与外层 HorizontalPager 大页签左右滑动。
         assertThat(chat).contains("com.promenar.infinity.ui.common.LocalInfinityInspectorLayout.current")
         assertThat(chat).contains("runDockVisible = dock != null,")

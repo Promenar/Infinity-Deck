@@ -26,7 +26,6 @@
     <string name="theater_create_quick_char_pick_avatar">选头像</string>
     <string name="theater_create_quick_char_pick_portrait">选立绘</string>
     <string name="theater_create_quick_char_media_hint">选择图片或视频后自动进入裁切与时长裁剪</string>
-    <string name="theater_create_quick_char_gm_toggle">担任本局主持人 (GM)</string>
     <string name="theater_create_quick_char_save_library">同时保存到角色库</string>
     <string name="theater_create_quick_char_confirm_add">加入阵容</string>
     <string name="theater_create_quick_char_confirm_save">保存修改</string>
