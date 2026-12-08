@@ -32,12 +32,22 @@ internal class SessionTraceExporter(
     private val snapshotTransaction: suspend (suspend () -> TraceSnapshot?) -> TraceSnapshot? = { it() },
     private val clock: () -> Long = System::currentTimeMillis,
     private val mode: DiagnosticTraceMode = DiagnosticTraceMode.STRICT_SHAREABLE,
+    private val adbPolicy: AdbTracePolicy = AdbTracePolicy(),
+    private val rich: RichSessionTrace? = null,
+    private val adbDeadline: AdbTraceDeadline? = null,
 ) {
+    suspend fun exportRich(
+        session: String, target: RichTraceTarget, format: RichTraceFormat, deadline: AdbTraceDeadline,
+    ): List<String>? = if (mode == DiagnosticTraceMode.ADB_LOCAL) {
+        rich?.export(session, target, format, deadline, ::resolveSession, diagnostics)
+    } else null
+
     suspend fun listRecentSessions(limit: Int): List<String> =
         recentSessions(limit).map { session ->
+            val locked = mode == DiagnosticTraceMode.ADB_LOCAL && adbPolicy.spoilerLocked(session)
             traceLine("trace.session") {
                 put("sessionId", DiagnosticRedactor.correlationId(session.id))
-                put("title", traceTitle(session))
+                put("title", traceTitle(session, locked))
                 put("runMode", SessionRunMode.fromStored(session.runMode)?.name)
                 put("updatedAt", session.updatedAt)
             }
@@ -77,21 +87,29 @@ internal class SessionTraceExporter(
             add(traceLine("trace.header") {
                 diagnosticBuildFields().forEach { (key, value) -> put(key, value) }
                 put("sessionId", safeSessionId)
-                put("title", traceTitle(session))
+                put("title", traceTitle(session, snapshot.spoilerLocked))
                 put("runMode", SessionRunMode.fromStored(session.runMode)?.name)
                 put("exportedAt", clock())
                 put("appDiagnosticsIncluded", page == null)
             })
             for (turn in snapshot.turns) {
                 context.ensureActive()
-                add(turnLine(turn.message))
+                adbDeadline?.check()
+                val protected = snapshot.spoilerLocked || turn.privacy.spoilerLocked
+                add(turnLine(turn.message, protected, turn.privacy.receiptOmission))
                 val calls = decodeList<ToolCall>(boundedStoredJson(turn.message.toolCalls)).associateBy(ToolCall::id)
                 val entries = turn.ledger.associateBy(ToolExecutionLedgerEntity::toolCallId)
                 val messageKey = DiagnosticRedactor.correlationId(turn.message.id)
                 for (callId in calls.keys + entries.keys) {
                     context.ensureActive()
                     val related = toolEvents[messageKey to DiagnosticRedactor.correlationId(callId)].orEmpty()
-                    add(toolLine(turn.message, callId, calls[callId], entries[callId], related))
+                    val omission = when {
+                        protected -> TRACE_SPOILER_LOCKED
+                        callId in turn.privacy.secretIds -> TRACE_SECRET_TOOL
+                        callId in turn.privacy.unverifiedIds -> "unverified_source"
+                        else -> null
+                    }
+                    add(toolLine(turn.message, callId, calls[callId], entries[callId], related, omission))
                 }
             }
             if (page == null) {
@@ -112,13 +130,17 @@ internal class SessionTraceExporter(
         return sessions.getAll().asSequence().filterNot(::isSystemSession).take(limit).toList()
     }
 
+    private suspend fun resolveSession(sessionId: String): SessionEntity? = when {
+        sessionId == "latest" -> recentSessions(1).firstOrNull()
+        DiagnosticRedactor.isReference(sessionId) ->
+            sessions.getAll().firstOrNull { DiagnosticRedactor.correlationId(it.id) == sessionId }
+        else -> sessions.getById(sessionId)
+    }?.takeUnless(::isSystemSession)
+
     private suspend fun loadSnapshot(sessionId: String, page: TracePage?): TraceSnapshot? {
-        val session = when {
-            sessionId == "latest" -> recentSessions(1).firstOrNull()
-            DiagnosticRedactor.isReference(sessionId) ->
-                sessions.getAll().firstOrNull { DiagnosticRedactor.correlationId(it.id) == sessionId }
-            else -> sessions.getById(sessionId)
-        }?.takeUnless(::isSystemSession) ?: return null
+        val session = resolveSession(sessionId) ?: return null
+        val adb = mode == DiagnosticTraceMode.ADB_LOCAL
+        val locked = adb && adbPolicy.spoilerLocked(session)
         val rows = if (page == null) {
             messages.getBySession(session.id)
         } else {
@@ -130,12 +152,19 @@ internal class SessionTraceExporter(
         val next = if (hasOlder) DiagnosticRedactor.correlationId(selected.first().id) else null
         val turns = selected.map { message ->
             coroutineContext.ensureActive()
+            adbDeadline?.check()
             val entries = if (message.role == "assistant") ledger.getForAssistant(session.id, message.id)
                 .sortedWith(compareBy(ToolExecutionLedgerEntity::createdAt, ToolExecutionLedgerEntity::toolCallId))
             else emptyList()
-            TraceTurn(message, entries)
+            val privacy = when {
+                !adb || locked -> LegacyTracePrivacy()
+                rich != null && adbDeadline != null -> rich.legacyPrivacy(session, message, entries, adbDeadline)
+                isSecretReceipt(message) -> LegacyTracePrivacy(receiptOmission = TRACE_SECRET_TOOL)
+                else -> LegacyTracePrivacy()
+            }
+            TraceTurn(message, entries, privacy)
         }
-        return TraceSnapshot(session, turns, nextBeforeMessageId = next)
+        return TraceSnapshot(session, turns, nextBeforeMessageId = next, spoilerLocked = locked)
     }
 
     private suspend fun findMessageCursor(sessionId: String, reference: String): String? =
@@ -145,9 +174,11 @@ internal class SessionTraceExporter(
             messages.getById(reference)?.takeIf { it.sessionId == sessionId }?.id
         }
 
-    private fun traceTitle(session: SessionEntity): String = when (mode) {
-        DiagnosticTraceMode.STRICT_SHAREABLE -> DiagnosticRedactor.traceTitle(session.title, session.id)
-        DiagnosticTraceMode.ADB_LOCAL -> AdbTraceRedactor.title(session.title)
+    private fun traceTitle(session: SessionEntity, locked: Boolean): String = when {
+        mode == DiagnosticTraceMode.STRICT_SHAREABLE -> DiagnosticRedactor.traceTitle(session.title, session.id)
+        locked -> traceOmitted(TRACE_SPOILER_LOCKED)
+        !adbPolicy.allowText -> traceOmitted(TRACE_DISTRIBUTION)
+        else -> AdbTraceRedactor.title(session.title)
     }
 
     private fun boundedStoredJson(value: String?): String? =
@@ -156,7 +187,7 @@ internal class SessionTraceExporter(
                 (it.length > MAX_ADB_STORED_JSON_CHARS || !AdbTraceRedactor.hasBoundedNesting(it))
         }
 
-    private fun turnLine(message: MessageEntity): String = traceLine("trace.turn") {
+    private fun turnLine(message: MessageEntity, locked: Boolean, receiptOmission: String?): String = traceLine("trace.turn") {
         put("messageId", DiagnosticRedactor.correlationId(message.id))
         put("role", message.role.takeIf { it in setOf("user", "assistant", "tool", "system", "function", "developer") })
         put("modelId", message.modelId?.let(DiagnosticRedactor::safeLabel))
@@ -176,7 +207,12 @@ internal class SessionTraceExporter(
             }
         }
         if (mode == DiagnosticTraceMode.ADB_LOCAL && message.isError != 0) {
-            put("errorPreview", AdbTraceRedactor.errorPreview(message.content))
+            val reason = when {
+                locked -> TRACE_SPOILER_LOCKED
+                !adbPolicy.allowText -> TRACE_DISTRIBUTION
+                else -> receiptOmission
+            }
+            put("errorPreview", reason?.let(::traceOmitted) ?: AdbTraceRedactor.errorPreview(message.content))
         }
     }
 
@@ -186,6 +222,7 @@ internal class SessionTraceExporter(
         call: ToolCall?,
         entry: ToolExecutionLedgerEntity?,
         events: List<UnifiedDiagnosticRecord>,
+        sourceOmission: String?,
     ): String = traceLine("trace.tool_call") {
         val approval = events.lastOrNull { it.event == "tool.approval" }
         val completed = events.lastOrNull {
@@ -195,7 +232,12 @@ internal class SessionTraceExporter(
         put("callId", DiagnosticRedactor.correlationId(callId))
         put("messageId", DiagnosticRedactor.correlationId(message.id))
         put("toolName", (entry?.toolName ?: call?.name)?.let(DiagnosticRedactor::safeLabel))
-        put("arguments", traceArguments(call?.arguments))
+        val omission = if (mode != DiagnosticTraceMode.ADB_LOCAL) null else sourceOmission ?: when {
+            isSecretTraceTool(entry?.toolName) || isSecretTraceTool(call?.name) ||
+                isSecretTraceCapture(parseArgumentObject(call?.arguments)) -> TRACE_SECRET_TOOL
+            else -> null
+        }
+        put("arguments", if (omission != null) JsonPrimitive(traceOmitted(omission)) else traceArguments(call?.arguments))
         put("requiresApproval", entry?.let { JsonPrimitive(it.requiresApproval) } ?: JsonNull)
         put("approvalOutcome", entry?.approvalOutcome() ?: approval?.fieldText("approvalOutcome"))
         put("ledgerStatus", entry?.status?.name)
@@ -204,22 +246,23 @@ internal class SessionTraceExporter(
             ?: approval?.takeIf { it.fieldText("status") == entry?.status?.name }?.fieldText("errorCode")
             ?: entry?.status?.takeIf { it in failedStates }?.name)
         put("errorSummary", entry?.error?.let {
-            when (mode) {
-                DiagnosticTraceMode.STRICT_SHAREABLE -> DiagnosticRedactor.traceError(it)
-                DiagnosticTraceMode.ADB_LOCAL -> AdbTraceRedactor.error(it)
+            when {
+                mode == DiagnosticTraceMode.STRICT_SHAREABLE -> DiagnosticRedactor.traceError(it)
+                omission != null -> traceOmitted(omission)
+                !adbPolicy.allowText -> traceOmitted(TRACE_DISTRIBUTION)
+                else -> AdbTraceRedactor.error(it)
             }
         })
         val measured = completed?.takeIf { it.fieldText("status") in measuredStates }
         put("durationMs", measured?.fields?.get("elapsedMs") ?: JsonNull)
     }
 
-    private fun traceArguments(source: String?) = when (mode) {
-        DiagnosticTraceMode.STRICT_SHAREABLE -> {
-            val arguments = source?.let { runCatching { diagnosticJson.parseToJsonElement(it) }.getOrNull() }
-            if (arguments is JsonObject) DiagnosticRedactor.toolArgumentSummary(arguments) else JsonNull
-        }
-        DiagnosticTraceMode.ADB_LOCAL -> AdbTraceRedactor.arguments(source)
-    }
+    private fun parseArgumentObject(source: String?): JsonObject? =
+        boundedStoredJson(source)?.let { runCatching { diagnosticJson.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+
+    private fun traceArguments(source: String?) =
+        if (mode == DiagnosticTraceMode.ADB_LOCAL && adbPolicy.allowText) AdbTraceRedactor.arguments(source)
+        else parseArgumentObject(source)?.let(DiagnosticRedactor::toolArgumentSummary) ?: JsonNull
 
     private fun ToolExecutionLedgerEntity.approvalOutcome(): String? = when {
         !requiresApproval -> "NOT_REQUIRED"
@@ -251,9 +294,14 @@ data class TraceSessionSummary(
 
 internal data class TraceSnapshot(
     val session: SessionEntity, val turns: List<TraceTurn>, val nextBeforeMessageId: String?,
+    val spoilerLocked: Boolean = false,
 )
 
-internal data class TraceTurn(val message: MessageEntity, val ledger: List<ToolExecutionLedgerEntity>)
+internal data class TraceTurn(
+    val message: MessageEntity,
+    val ledger: List<ToolExecutionLedgerEntity>,
+    val privacy: LegacyTracePrivacy = LegacyTracePrivacy(),
+)
 
 private fun traceLine(event: String, fields: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String =
     buildJsonObject {
@@ -261,7 +309,7 @@ private fun traceLine(event: String, fields: kotlinx.serialization.json.JsonObje
         fields()
     }.toString()
 
-private fun UnifiedDiagnosticRecord.fieldText(key: String): String? =
+internal fun UnifiedDiagnosticRecord.fieldText(key: String): String? =
     (fields[key] as? JsonPrimitive)?.contentOrNull?.takeUnless { it == "[omitted]" }
 
 private inline fun <reified T> decodeList(value: String?): List<T> =
