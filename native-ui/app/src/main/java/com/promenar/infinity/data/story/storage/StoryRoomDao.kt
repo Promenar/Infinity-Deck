@@ -111,6 +111,18 @@ abstract class StoryRoomDao {
         cardId: String, previousPath: String?, nextPath: String?, updatedAt: Long, excludeParticipantId: String?,
     )
 
+    @Query("""SELECT * FROM session_participants WHERE character_card_id = :cardId AND kind != 'GM'
+        AND session_id IN ($STORY_ROOM_SESSION_IDS)""")
+    abstract suspend fun getCharacterPortraitParticipants(cardId: String): List<SessionParticipantEntity>
+
+    @Query("""SELECT * FROM session_participants WHERE character_card_id IS NOT NULL AND kind != 'GM'
+        AND session_id IN ($STORY_ROOM_SESSION_IDS)""")
+    abstract suspend fun getLinkedPortraitParticipants(): List<SessionParticipantEntity>
+
+    @Query("""UPDATE session_participants SET character_snapshot_json = :snapshotJson, updated_at = :updatedAt
+        WHERE id = :participantId AND kind != 'GM' AND session_id IN ($STORY_ROOM_SESSION_IDS)""")
+    abstract suspend fun updateParticipantPortraitSnapshot(participantId: String, snapshotJson: String, updatedAt: Long): Int
+
     @Query("""UPDATE story_rooms SET player_avatar_path = :nextPath, updated_at = :updatedAt
         WHERE source_player_persona_id = :personaId
           AND session_id IN ($STORY_ROOM_SESSION_IDS)

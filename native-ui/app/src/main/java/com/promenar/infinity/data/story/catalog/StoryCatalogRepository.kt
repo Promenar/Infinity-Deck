@@ -13,8 +13,12 @@ import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -45,6 +49,8 @@ class StoryCatalogRepository(
     private val books = db.lorebookDao()
     private val rooms = db.storyRoomDao()
     private val avatars = StoryAvatarStore(avatarDirectory)
+    private val roomPortraitBackfillMutex = Mutex()
+    @Volatile private var roomPortraitsBackfilled = false
 
     internal suspend fun validateAvatarPath(path: String?) {
         path?.let { avatars.requireFile(it) }
@@ -54,11 +60,12 @@ class StoryCatalogRepository(
 
     suspend fun saveCharacter(card: CharacterCardEntity): CharacterCardEntity = changePortraitReferences { removed ->
         val previous = cards.getById(card.id)
-        val paths = previous?.portraitManifest()?.allPaths().orEmpty()
-        val nextPaths = card.readPortraitManifest().allPaths()
-        portraits.validatePaths(nextPaths - paths)
-        removed += paths - nextPaths
-        saveCharacterWithAvatar(card, previous?.avatarPath)
+        val previousManifest = previous?.portraitManifest() ?: StoryPortraitManifest()
+        val nextManifest = card.readPortraitManifest()
+        validatePortraitChange(previousManifest, nextManifest, removed)
+        saveCharacterWithAvatar(card, previous?.avatarPath).also { saved ->
+            syncChangedRoomPortraits(saved, previousManifest, nextManifest, removed)
+        }
     }
 
     internal suspend fun saveCharacterWithAvatar(
@@ -264,9 +271,113 @@ class StoryCatalogRepository(
         val card = requireNotNull(cards.getById(cardId))
         val previous = card.readPortraitManifest()
         val next = transform(previous)
-        portraits.validatePaths(next.allPaths() - previous.allPaths())
-        removed += previous.allPaths() - next.allPaths()
-        saveCharacterRow(card.withPortraitManifest(next))
+        validatePortraitChange(previous, next, removed)
+        saveCharacterRow(card.withPortraitManifest(next)).also { saved ->
+            syncChangedRoomPortraits(saved, previous, next, removed)
+        }
+    }
+
+    private suspend fun validatePortraitChange(
+        previous: StoryPortraitManifest, next: StoryPortraitManifest, removed: MutableSet<String>,
+    ) {
+        val previousPaths = previous.allPaths()
+        val nextPaths = next.allPaths()
+        portraits.validatePaths(nextPaths - previousPaths)
+        removed += previousPaths - nextPaths
+    }
+
+    private suspend fun syncChangedRoomPortraits(
+        card: CharacterCardEntity, previous: StoryPortraitManifest, next: StoryPortraitManifest, removed: MutableSet<String>,
+    ) {
+        if (previous == next) return
+        val changedAssets = StoryPortraitManifest(
+            default = next.default.takeUnless { it == previous.default },
+            expressions = next.expressions.filter { (key, asset) ->
+                StoryMood.fromKey(key) != null && asset != previous.expressions[key]
+            },
+        )
+        val changes = portraitSlotChanges(previous, next, portraits.availableManifest(changedAssets))
+        if (changes.isEmpty()) return
+        for (seat in rooms.getCharacterPortraitParticipants(card.id)) {
+            updateRoomPortraitSlots(seat, changes, card.updatedAt, removed)
+        }
+    }
+
+    suspend fun syncMissingRoomPortraitsFromLibrary(): Int {
+        requireIndependentMediaTransaction()
+        return db.withTransaction {
+            val empty = StoryPortraitManifest()
+            val changesByCard = mutableMapOf<String, List<PortraitSlotChange>>()
+            val updatedAt = clock()
+            rooms.getLinkedPortraitParticipants().count { seat ->
+                val cardId = seat.characterCardId ?: return@count false
+                val changes = changesByCard.getOrPut(cardId) {
+                    val available = portraits.availableManifest(cards.getById(cardId)?.portraitManifest() ?: empty)
+                    portraitSlotChanges(empty, available, available)
+                }
+                updateRoomPortraitSlots(seat, changes, updatedAt)
+            }
+        }
+    }
+
+    suspend fun ensureRoomPortraitsBackfilled() {
+        if (roomPortraitsBackfilled) return
+        roomPortraitBackfillMutex.withLock {
+            if (roomPortraitsBackfilled) return
+            syncMissingRoomPortraitsFromLibrary()
+            currentCoroutineContext().ensureActive()
+            roomPortraitsBackfilled = true
+        }
+    }
+
+    private data class PortraitSlotChange(
+        val mood: StoryMood?, val previous: StoryPortraitAsset?, val next: StoryPortraitAsset?,
+    )
+
+    private fun portraitSlotChanges(
+        previous: StoryPortraitManifest, next: StoryPortraitManifest, available: StoryPortraitManifest,
+    ): List<PortraitSlotChange> = buildList {
+        fun record(
+            mood: StoryMood?, old: StoryPortraitAsset?, requested: StoryPortraitAsset?, safe: StoryPortraitAsset?,
+        ) {
+            // 历史路径无法安全复制时跳过该槽。只有显式清除才移除旧值。
+            if (old != requested && (requested == null || safe != null) && old != safe) {
+                add(PortraitSlotChange(mood, old, safe))
+            }
+        }
+        record(null, previous.default, next.default, available.default)
+        for (mood in StoryMood.entries) {
+            record(mood, previous.expressions[mood.key], next.expressions[mood.key], available.expressions[mood.key])
+        }
+    }
+
+    private suspend fun updateRoomPortraitSlots(
+        seat: SessionParticipantEntity, changes: List<PortraitSlotChange>, updatedAt: Long,
+        removed: MutableSet<String>? = null,
+    ): Boolean {
+        if (changes.isEmpty()) return false
+        // 严格校验快照，再在原 JSON 上逐槽修改，保留未识别的字段及损坏快照原文。
+        val (json, stored) = runCatching {
+            val original = StoryJson.decode(seat.characterSnapshotJson).jsonObject
+            original to storySnapshotJson.decodeFromJsonElement<StoryActorSnapshot>(original).portraitManifest
+        }.getOrNull() ?: return false
+        val manifest = (json["portraitManifest"] as? JsonObject).orEmpty().toMutableMap()
+        val expressions = (manifest["expressions"] as? JsonObject).orEmpty().toMutableMap()
+        var updated = false
+        for ((mood, previous, next) in changes) {
+            val current = if (mood == null) stored?.default else stored?.expressions?.get(mood.key)
+            if (current != previous) continue
+            val slots = if (mood == null) manifest else expressions
+            val key = mood?.key ?: "default"
+            if (next == null) slots.remove(key) else slots[key] = storySnapshotJson.encodeToJsonElement(next)
+            if (mood != null) manifest["expressions"] = JsonObject(expressions)
+            removed?.addAll(previous?.paths().orEmpty())
+            updated = true
+        }
+        if (!updated) return false
+        val snapshot = JsonObject(json + ("portraitManifest" to JsonObject(manifest)))
+        check(rooms.updateParticipantPortraitSnapshot(seat.id, snapshot.toString(), updatedAt) == 1)
+        return true
     }
 
     suspend fun updateCharacterAvatar(cardId: String, imageBytes: ByteArray?): CharacterCardEntity =

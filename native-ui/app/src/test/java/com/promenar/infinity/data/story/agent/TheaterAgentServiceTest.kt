@@ -10,9 +10,14 @@ import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryTestRoom
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.orchestration.StoryToolBridge
+import com.promenar.infinity.data.story.orchestration.StoryToolBuffer
+import com.promenar.infinity.data.story.orchestration.StoryToolContext
+import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.domain.media.*
@@ -244,6 +249,10 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(portraitDir.listFiles()!!.size).isEqualTo(pathCount)
         assertThat(repo.getCharacter(cardId)!!.portraitManifest().default).isEqualTo(image)
 
+        val seat = manager.getCast(roomId).single()
+        manager.updateParticipant(roomId, seat.id, StoryParticipantPatch(
+            roomPortraitOverride = image, updateRoomPortraitOverride = true,
+        ))
         run("media", """{"action":"bind_portrait","character_id":"$cardId","workspace_path":"/media/source.bin"}""")
         val video = repo.getCharacter(cardId)!!.portraitManifest().default!!
         assertThat(video.mediaKind).isEqualTo(StoryPortraitMediaKind.LOOP_VIDEO)
@@ -255,6 +264,80 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(File(video.path).exists()).isFalse()
         assertThat(File(video.posterPath!!).exists()).isFalse()
         assertThat(assets.root.listFiles()!!.filter { it.name.startsWith("theater-media-") }).isEmpty()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `媒体兼容输入归一为 nervous 并立即开放房内表情`() = runBlocking<Unit> {
+        val source = File(assets.root.canonicalFile, "立绘输入").apply { writeBytes(portraitPng()) }
+        val tools = service(resolver(source))
+        suspend fun call(tool: String, body: String) = tools.execute("theater_$tool", json(body), "普通会话")
+        val cardId = call("character", """{"action":"create","name":"向导"}""").getValue("id").jsonPrimitive.content
+        val room = room(cast = listOf(catalog.buildCharacterParticipantSnapshot(cardId), actor("主持", gm = true)))
+        val dao = db.storyRoomDao()
+        val gm = dao.getParticipants(room.sessionId).single { it.kind == "GM" }
+        suspend fun bind(mood: String? = null) = call("media", buildJsonObject {
+            put("action", "bind_portrait")
+            put("character_id", cardId)
+            put("workspace_path", "/media/portrait.png")
+            mood?.let { put("mood", it) }
+        }.toString())
+        val bridge = StoryToolBridge()
+        val castBefore = manager.getCast(room.sessionId)
+        val actorBefore = castBefore.single { it.kind == "CHARACTER" }
+        assertThat(bridge.tools(StoryToolContext(actorBefore, castBefore, null)).map { it.function.name })
+            .doesNotContain("set_expression")
+        bind()
+        bind("neutral")
+        for (input in listOf("shy", "nervous")) {
+            bind(input)
+            val card = catalog.getCharacter(cardId)!!.portraitManifest()
+            assertThat(card.expressions.keys).containsExactly("neutral", "nervous")
+            val character = call("query", """{"action":"get_character","character_id":"$cardId"}""")
+            assertThat(character["moods"]!!.jsonArray.map { it.jsonPrimitive.content })
+                .containsExactly("nervous", "neutral").inOrder()
+            assertThat(character["has_portrait"]!!.jsonPrimitive.boolean).isTrue()
+            card.allPaths().forEach { assertThat(character.toString()).doesNotContain(it) }
+
+            val cast = manager.getCast(room.sessionId)
+            val actor = cast.single { it.kind == "CHARACTER" }
+            val context = StoryToolContext(actor, cast, null)
+            val schema = bridge.tools(context).single { it.function.name == "set_expression" }.function.parameters
+            val moods = json(schema).getValue("properties").jsonObject.getValue("mood").jsonObject
+                .getValue("enum").jsonArray.map { it.jsonPrimitive.content }
+            assertThat(moods).containsExactly("neutral", "nervous").inOrder()
+            val buffer = StoryToolBuffer(StoryStateBoardEnvelope(cards = emptyList()))
+            assertThat(bridge.execute(context, buffer,
+                ProtocolToolCall("expression", "set_expression", """{"mood":"nervous"}""")).ok).isTrue()
+            assertThat(buffer.expressionMood).isEqualTo("nervous")
+            assertThat(bridge.execute(context, buffer,
+                ProtocolToolCall("legacy", "set_expression", """{"mood":"shy"}""")).ok).isFalse()
+        }
+
+        val manifest = catalog.getCharacter(cardId)!!.portraitManifest()
+        dao.saveParticipant(gm.copy(characterCardId = cardId, characterSnapshotJson =
+            storySnapshotJson.encodeToString(StoryActorSnapshot(portraitManifest = manifest))))
+        val legacy = room(cast = listOf(catalog.buildCharacterParticipantSnapshot(cardId)))
+        val legacySeat = dao.getParticipants(legacy.sessionId).single()
+        dao.saveParticipant(legacySeat.copy(characterSnapshotJson = "{}"))
+        val firstRead = call("query",
+            """{"action":"get_room","room_id":"${legacy.sessionId}","include_history":false}""")
+        val inherited = firstRead.getValue("participants").jsonArray.single().jsonObject
+        assertThat(inherited.getValue("has_portrait").jsonPrimitive.boolean).isTrue()
+        assertThat(inherited.getValue("moods").jsonArray.map { it.jsonPrimitive.content })
+            .containsExactly("nervous")
+        val detail = call("query", """{"action":"get_room","room_id":"${room.sessionId}","include_history":false}""")
+        val participants = detail.getValue("participants").jsonArray.map { it.jsonObject }
+            .associateBy { it.getValue("kind").jsonPrimitive.content }
+        val character = participants.getValue("CHARACTER")
+        assertThat(character.getValue("has_portrait").jsonPrimitive.boolean).isTrue()
+        assertThat(character.getValue("moods").jsonArray.map { it.jsonPrimitive.content })
+            .containsExactly("nervous")
+        val host = participants.getValue("GM")
+        assertThat(host.getValue("has_portrait").jsonPrimitive.boolean).isFalse()
+        assertThat(host.getValue("moods").jsonArray).isEmpty()
+        manifest.allPaths().forEach { assertThat(firstRead.toString()).doesNotContain(it) }
+        manifest.allPaths().forEach { assertThat(detail.toString()).doesNotContain(it) }
+        assertThat(dao.getParticipants(legacy.sessionId).single().effectivePortraitManifest()).isEqualTo(manifest)
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

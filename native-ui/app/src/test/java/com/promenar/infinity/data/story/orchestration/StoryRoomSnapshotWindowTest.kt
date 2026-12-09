@@ -19,10 +19,13 @@ import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantDraft
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.StoryRoomDraft
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.portraitPng
+import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.external.StoryExternalTestLibrary
 import com.promenar.infinity.data.story.graph.StoryGraphFact
 import com.promenar.infinity.data.story.graph.StoryGraphService
@@ -117,7 +120,10 @@ class StoryRoomSnapshotWindowTest {
             val neutral = catalog.importPortraitAsset(portraitPng(96, 96))
             catalog.setCharacterExpressionPortrait(cardId, StoryMood.NEUTRAL, neutral)
             assertEquals(listOf(File(neutral.path).canonicalPath), paths())
-            assertEquals(actor, rooms.getParticipants(room.sessionId).single { it.kind == "CHARACTER" })
+            val synced = rooms.getParticipants(room.sessionId).single { it.kind == "CHARACTER" }
+            assertEquals(StoryPortraitManifest(default, mapOf(StoryMood.NEUTRAL.key to neutral)), synced.effectivePortraitManifest())
+            assertEquals(actor.snapshot(), synced.snapshot().copy(portraitManifest = actor.snapshot().portraitManifest))
+            assertEquals(actor, synced.copy(characterSnapshotJson = actor.characterSnapshotJson, updatedAt = actor.updatedAt))
         } finally {
             observer.cancel()
         }

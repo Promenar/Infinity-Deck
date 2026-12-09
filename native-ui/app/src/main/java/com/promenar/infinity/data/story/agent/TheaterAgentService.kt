@@ -34,9 +34,13 @@ internal class TheaterAgentService(
         val args = TheaterArgs(arguments)
         val action = args.required("action")
         when (tool) {
-            "theater_query" -> if (action == "probe_workspace_media") {
-                workspace.stage(sessionId, args.required("workspace_path")) { _, _, probe -> probe.toJson() }
-            } else db.withTransaction { queries.execute(action, args) }
+            "theater_query" -> when (action) {
+                "probe_workspace_media" -> {
+                    workspace.stage(sessionId, args.required("workspace_path")) { _, _, probe -> probe.toJson() }
+                }
+                "get_room" -> queries.execute(action, args)
+                else -> db.withTransaction { queries.execute(action, args) }
+            }
             "theater_character" -> character(action, args)
             "theater_persona" -> persona(action, args)
             "theater_lorebook" -> lorebook(action, args)

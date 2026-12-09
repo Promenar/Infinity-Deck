@@ -141,6 +141,7 @@ class StoryRoomSnapshotService(
     private val gateway: StoryLlmGateway? = null,
     private val modelChanges: Flow<Long> = flowOf(0L),
     private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
+    private val catalog: StoryCatalogRepository? = null,
 ) {
     private val rooms = db.storyRoomDao()
     private val cards = db.characterCardDao()
@@ -192,7 +193,7 @@ class StoryRoomSnapshotService(
                         )
                     }
                 }
-            }.distinctUntilChanged().flowOn(Dispatchers.IO)
+            }.onStart { catalog?.ensureRoomPortraitsBackfilled() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun observeRoomSnapshot(sessionId: String, viewer: StoryReader): Flow<StoryRoomSnapshot?> =
         observeRoomSnapshot(sessionId, viewer, flowOf(Int.MAX_VALUE))
@@ -248,7 +249,10 @@ class StoryRoomSnapshotService(
                 }
                 emit(StoryRoomSnapshotWindow(inputs.limit, previous?.snapshot))
             }
-    }.onStart { loreIndex?.ensureIndexed(sessionId) }.distinctUntilChanged().flowOn(Dispatchers.IO)
+    }.onStart {
+        catalog?.ensureRoomPortraitsBackfilled()
+        loreIndex?.ensureIndexed(sessionId)
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     private suspend fun projectSnapshot(
         scope: StoryScope,

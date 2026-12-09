@@ -2779,6 +2779,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         StoryRoomSnapshotService(
             database, storyAccessPolicy, storyGraphService, storyRoomOrchestrator.liveState, storyDefaultModelStore.state,
             storyLoreEmbeddingService, storyLlmGateway, providerConfigurationVersion, storyExternalKnowledgeService,
+            catalog = storyCatalogRepository,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.agent
 
+import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
@@ -119,6 +120,11 @@ internal class TheaterAgentQueries(
         else StoryReader.Player
 
     private suspend fun getRoom(id: String, history: Boolean, limit: Int): JsonObject {
+        catalog.ensureRoomPortraitsBackfilled()
+        return db.withTransaction { readRoom(id, history, limit) }
+    }
+
+    private suspend fun readRoom(id: String, history: Boolean, limit: Int): JsonObject {
         val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val session = rooms.getSession(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
         val viewer = viewer(room)
@@ -130,6 +136,10 @@ internal class TheaterAgentQueries(
                 put("name", seat.displayName)
                 put("kind", seat.kind)
                 put("has_avatar", seat.avatarPath != null)
+                put("has_portrait", seat.kind != "GM" && seat.resolvePortrait() != null)
+                val moods = if (seat.kind == "GM") emptyList()
+                else seat.effectivePortraitManifest().configuredExpressionMoods().sorted()
+                put("moods", JsonArray(moods.map(::JsonPrimitive)))
                 put("present", seat.presence == "PRESENT")
                 put("description", profile.description)
                 if (director) {
@@ -243,7 +253,9 @@ internal class TheaterAgentQueries(
             put("has_avatar", avatarPath != null)
             val manifest = portraitManifest()
             put("has_portrait", manifest.default != null)
-            putJsonArray("moods") { manifest.expressions.keys.forEach { add(if (it == "nervous") "shy" else it) } }
+            val neutral = StoryMood.NEUTRAL.key.takeIf { it in manifest.expressions }
+            val moods = (manifest.configuredExpressionMoods() + listOfNotNull(neutral)).sorted()
+            put("moods", JsonArray(moods.map(::JsonPrimitive)))
         }
     }
 
