@@ -51,6 +51,10 @@ abstract class StoryRoomDao {
         WHERE id = :sessionId AND id IN ($STORY_ROOM_SESSION_IDS)""")
     abstract suspend fun updateSessionModel(sessionId: String, modelId: String?, updatedAt: Long): Int
 
+    @Query("""UPDATE sessions SET draft = :draft
+        WHERE id = :sessionId AND id IN ($STORY_ROOM_SESSION_IDS)""")
+    abstract suspend fun updateSessionDraft(sessionId: String, draft: String?): Int
+
     @Transaction
     open suspend fun createRoom(session: SessionEntity, room: StoryRoomEntity) {
         require(session.id == room.sessionId && room.activeHeadMessageId == null)

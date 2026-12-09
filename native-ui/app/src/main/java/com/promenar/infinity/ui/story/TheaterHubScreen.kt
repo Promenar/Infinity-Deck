@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -372,6 +373,11 @@ internal fun TheaterHubScreen(
         if (widePaneMode && maxWidth >= 680.dp) {
             val activeRoomId = selectedRoomId?.takeIf { id -> state.rooms.any { it.sessionId == id } }
                 ?: state.rooms.firstOrNull()?.sessionId
+            LaunchedEffect(activeRoomId, selectedRoomId) {
+                if (activeRoomId != null && selectedRoomId != activeRoomId) {
+                    onSelectRoomInPane(activeRoomId)
+                }
+            }
             val showListPane = listPaneExpanded || activeRoomId == null || detailTarget != null
             val basePage = remember(activeRoomId) {
                 if (activeRoomId != null) TheaterWidePanePage.Room(activeRoomId) else TheaterWidePanePage.Empty

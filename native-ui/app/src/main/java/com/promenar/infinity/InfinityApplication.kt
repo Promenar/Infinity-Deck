@@ -2782,6 +2782,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             catalog = storyCatalogRepository,
         )
     }
+    internal val theaterComposerDraftStore = com.promenar.infinity.ui.story.TheaterComposerDraftStore()
+    internal val theaterDraftPersistScope: CoroutineScope get() = generationScope
 
     private var _unifiedLlmClient: com.promenar.infinity.data.remote.UnifiedLlmClient? = null
     val unifiedLlmClient: com.promenar.infinity.data.remote.UnifiedLlmClient?

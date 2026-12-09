@@ -145,7 +145,7 @@ class TheaterSkillsTest : StoryTestRoom() {
         val roomTool = definitions.getValue("theater_room")
         val roomProperties = Json.parseToJsonElement(roomTool.parametersSchema).jsonObject.getValue("properties").jsonObject
         assertThat(roomProperties.getValue("initial_state").jsonObject.getValue("properties").jsonObject.keys)
-            .containsExactly("shared_title", "shared_fields", "cards")
+            .containsExactly("shared_title", "shared_fields", "player_title", "player_fields", "cards")
         val media = Json.parseToJsonElement(definitions.getValue("theater_media").parametersSchema).jsonObject
         val moods = media.getValue("properties").jsonObject.getValue("mood").jsonObject.getValue("enum").jsonArray
         assertThat(moods.map { it.jsonPrimitive.content }).containsExactlyElementsIn(StoryMood.entries.map { it.key }).inOrder()
@@ -164,8 +164,10 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(first.source).isEqualTo("INITIAL")
         assertThat(initial.shared.board.fields.single().value).isEqualTo(JsonArray(listOf(JsonPrimitive("潮汐图"))))
         val cast = manager.getCast(id)
-        assertThat(initial.cards.map { it.ownerId }).containsExactlyElementsIn(cast.map { it.id }).inOrder()
-        assertThat(initial.cards.map { it.board.fields.single().key }).containsExactly("role", "clock").inOrder()
+        val actorCards = initial.cards.filterNot { it.ownerId == com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID }
+        assertThat(initial.cards.first().ownerId).isEqualTo(com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID)
+        assertThat(actorCards.map { it.ownerId }).containsExactlyElementsIn(cast.map { it.id }).inOrder()
+        assertThat(actorCards.map { it.board.fields.single().key }).containsExactly("role", "clock").inOrder()
         assertThat(run("""{"action":"update_draft","room_id":"$id","initial_state":{"shared_fields":[
             {"key":"coins","label":"金币","type":"number","value":2}]}}""").idFromContent()).isEqualTo(id)
         val updated = artifacts.getStateVersions(id).single()
@@ -230,6 +232,7 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(tool.execute(args, context(false, null)).status).isNotEqualTo("error")
         val snapshot = db.storyArtifactDao().getStateVersions(room.sessionId).single().snapshotJson
         val cards = Json.decodeFromString<StoryStateBoardEnvelope>(snapshot).cards
+            .filterNot { it.ownerId == com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID }
         assertThat(cards[0].board.fields.single().value).isEqualTo(JsonPrimitive("领航"))
         assertThat(cards[1].board.fields).isEmpty()
     }

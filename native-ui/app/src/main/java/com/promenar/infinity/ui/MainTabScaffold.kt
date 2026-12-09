@@ -333,6 +333,10 @@ fun MainTabScaffold(
             if (detail != null) {
                 state.theaterDetailRoute = null
                 onNavigateToSecondary(detail)
+            } else {
+                state.theaterRoomId?.let { roomId ->
+                    onNavigateToSecondary(com.promenar.infinity.navigation.NavDestinations.theaterRoom(roomId))
+                }
             }
         }
         wasTheaterWidePane = theaterWidePane

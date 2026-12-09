@@ -110,6 +110,8 @@ import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
+import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
@@ -375,8 +377,27 @@ internal fun TheaterRoomRoute(
             onRemoveParticipant = { id -> vm.removeParticipant(id, showError) },
             onAddCharacter = { cardId -> vm.addCharacterFromLibrary(cardId, onError = showError) },
             onAddGuestAgent = { agent -> vm.addGuestAgent(agent, showError) },
-            onAddManualStateField = { ownerId, key, label, type, rawValue, maxVal, secret ->
-                vm.addOrEditManualStateField(ownerId, key, label, type, rawValue, maxVal, secret, showError)
+            onAddManualStateField = { target, key, label, type, rawValue, maxVal, visibility ->
+                vm.addManualStateField(target, key, label, type, rawValue, maxVal, visibility, showError)
+            },
+            onMoveSharedFieldsToPlayer = { fieldIds ->
+                vm.moveSharedFieldsToPlayer(
+                    fieldIds = fieldIds,
+                    onSuccess = { count ->
+                        showSuccess(resources.getString(R.string.theater_state_migrate_success, count))
+                    },
+                    onError = showError,
+                )
+            },
+            onUpdateStateFieldVisibility = { sourceTarget, fieldId, destTarget, visibility ->
+                vm.updateManualStateFieldVisibility(
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    destTarget = destTarget,
+                    visibility = visibility,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_perm_saved)) },
+                    onError = showError,
+                )
             },
             onUpdateRoomModel = { modelId -> vm.updateRoomModel(modelId, showError) },
             onBindLorebook = { bookId, title ->
@@ -509,7 +530,9 @@ private fun TheaterStageScreen(
     onRemoveParticipant: (String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
-    onAddManualStateField: (String?, String, String, String, String, Double?, Boolean) -> Unit,
+    onAddManualStateField: (StoryStateTarget, String, String, String, String, Double?, StoryStateFieldVisibility) -> Unit,
+    onMoveSharedFieldsToPlayer: (List<String>) -> Unit,
+    onUpdateStateFieldVisibility: (StoryStateTarget, String, StoryStateTarget, StoryStateFieldVisibility) -> Unit,
     onUpdateRoomModel: (String?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
     onUnbindLorebook: (bindingId: String, title: String) -> Unit,
@@ -992,6 +1015,8 @@ private fun TheaterStageScreen(
                             onAddCharacter = onAddCharacter,
                             onAddGuestAgent = onAddGuestAgent,
                             onAddManualStateField = onAddManualStateField,
+                            onMoveSharedFieldsToPlayer = onMoveSharedFieldsToPlayer,
+                            onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                             onUpdateRoomModel = onUpdateRoomModel,
                             onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                             onBindLorebook = onBindLorebook,
