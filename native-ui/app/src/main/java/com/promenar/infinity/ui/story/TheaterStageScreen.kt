@@ -113,6 +113,7 @@ import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
 import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
+import com.promenar.infinity.ui.chat.ChatAutoFollowState
 import com.promenar.infinity.ui.chat.ChatComposerHeightCache
 import com.promenar.infinity.ui.chat.ChatGeneratingExtraBottom
 import com.promenar.infinity.ui.chat.ChatItemKind
@@ -627,7 +628,8 @@ private fun TheaterStageScreen(
     }
 
     var initialSettled by remember(roomScrollKey) { mutableStateOf(inInspection) }
-    var autoFollowEnabled by remember(roomScrollKey) { mutableStateOf(true) }
+    var autoFollowState by remember(roomScrollKey) { mutableStateOf(ChatAutoFollowState.FOLLOWING) }
+    val autoFollowEnabled = autoFollowState.enabled
     var petIslandBounds by remember { mutableStateOf(Rect.Zero) }
     val generatingExtraBottom by animateDpAsState(
         targetValue = if (isActive) ChatGeneratingExtraBottom else 0.dp,
@@ -657,8 +659,8 @@ private fun TheaterStageScreen(
         }
     }
     val userScrollConnection = rememberTimelineAutoFollowConnection(
-        isAutoFollowEnabled = { autoFollowEnabled },
-        onAutoFollowChange = { autoFollowEnabled = it },
+        state = { autoFollowState },
+        onStateChange = { autoFollowState = it },
     )
 
     suspend fun snapTailToBottom(targetIndex: Int) {
@@ -716,21 +718,23 @@ private fun TheaterStageScreen(
     LaunchedEffect(
         roomScrollKey,
         initialSettled,
-        autoFollowEnabled,
         tailItemIndex,
         tailItemKey,
         isActive,
         state.liveState.streamingText.length,
     ) {
-        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+        if (!initialSettled || !autoFollowState.enabled || tailItemIndex < 0) return@LaunchedEffect
         withFrameNanos { }
-        snapTailToBottom(tailItemIndex)
+        if (autoFollowState.enabled && !listState.isScrollInProgress) {
+            snapTailToBottom(tailItemIndex)
+        }
     }
 
-    // 与 ChatScreen 一致：监听输入区高度、软键盘 IME 高度与尾项几何变化，.conflate() 平滑跟随
+    // 与 ChatScreen 一致：监听输入区高度、软键盘 IME 高度与尾项几何变化，.conflate() 平滑跟随；
+    // 不把 autoFollowState 作为 effect key，避免松手后被动恢复跟随瞬间把视口强行弹回底部。
     val imeInsets = WindowInsets.ime
-    LaunchedEffect(roomScrollKey, initialSettled, autoFollowEnabled, tailItemIndex) {
-        if (!initialSettled || !autoFollowEnabled || tailItemIndex < 0) return@LaunchedEffect
+    LaunchedEffect(roomScrollKey, initialSettled, tailItemIndex) {
+        if (!initialSettled || tailItemIndex < 0) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             val target = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
@@ -744,28 +748,30 @@ private fun TheaterStageScreen(
                 target?.size ?: 0,
             )
         }.conflate().collect { geometry ->
+            if (!autoFollowState.enabled || listState.isScrollInProgress) return@collect
             if (geometry[2] <= 0 || geometry[4] == 0) return@collect
             withFrameNanos { }
-            if (autoFollowEnabled) snapTailToBottom(tailItemIndex)
+            if (autoFollowState.enabled && !listState.isScrollInProgress) {
+                snapTailToBottom(tailItemIndex)
+            }
         }
     }
 
     LaunchedEffect(roomScrollKey, tailItemIndex) {
         if (tailItemIndex < 0) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling || autoFollowEnabled) return@collect
+            if (scrolling || autoFollowState.enabled) return@collect
             val layout = listState.layoutInfo
             val contentEdge = layout.viewportEndOffset - layout.afterContentPadding
             val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == tailItemIndex }
                 ?.let { it.offset + it.size - contentEdge }
-            if (ChatAutoFollowPolicy.resumesWhenSettled(
-                    tailOverflowPx = tailOverflow,
-                    canScrollForward = listState.canScrollForward,
-                    tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
-                )
-            ) {
-                autoFollowEnabled = true
-            }
+            val next = ChatAutoFollowPolicy.afterScrollSettled(
+                state = autoFollowState,
+                tailOverflowPx = tailOverflow,
+                canScrollForward = listState.canScrollForward,
+                tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
+            )
+            if (next != autoFollowState) autoFollowState = next
         }
     }
 
@@ -1200,7 +1206,7 @@ private fun TheaterStageScreen(
                                                     onReroll = { onReroll(item.messageId) },
                                                     onRegeneratePlayer = { onRegenerateFromPlayer(item.messageId) },
                                                     onEditPlayerSubmit = { newContent ->
-                                                        autoFollowEnabled = true
+                                                        autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onEditAndRegeneratePlayer(item.messageId, newContent)
                                                     },
                                                     onEditInlineSubmit = { newContent ->
@@ -1208,7 +1214,7 @@ private fun TheaterStageScreen(
                                                     },
                                                     onRequestDelete = { deleteMessageTarget = item },
                                                     onSettleWorldEffects = {
-                                                        autoFollowEnabled = true
+                                                        autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onSettleWorldEffects(item.messageId)
                                                     },
                                                     onSwitchBranch = onSwitchBranch,
@@ -1313,7 +1319,7 @@ private fun TheaterStageScreen(
                                         onToggleSettleWorldEffects = onToggleSettleWorldEffects,
                                         onCueActor = onCueActor,
                                         onTriggerNarratorAdvance = {
-                                            autoFollowEnabled = true
+                                            autoFollowState = ChatAutoFollowState.FOLLOWING
                                             onTriggerNarratorAdvance()
                                         },
                                         onCompactContextNow = onCompactContextNow,
@@ -1321,11 +1327,11 @@ private fun TheaterStageScreen(
                                         onOpenRunInspector = { openInspectorAt(TheaterInspectorTab.STATE) },
                                         onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                                         onSelectQuickChoice = {
-                                            autoFollowEnabled = true
+                                            autoFollowState = ChatAutoFollowState.FOLLOWING
                                             onSelectQuickChoice(it)
                                         },
                                         onSend = {
-                                            autoFollowEnabled = true
+                                            autoFollowState = ChatAutoFollowState.FOLLOWING
                                             onSend()
                                         },
                                         onCancelRun = onCancelRun,
@@ -1376,7 +1382,7 @@ private fun TheaterStageScreen(
                                         icon = Icons.Rounded.ArrowDownward,
                                         contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
                                         onClick = {
-                                            autoFollowEnabled = true
+                                            autoFollowState = ChatAutoFollowState.FOLLOWING
                                             uiScope.launch { snapTailToBottom(tailItemIndex) }
                                         },
                                         primary = false,

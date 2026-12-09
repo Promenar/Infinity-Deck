@@ -187,8 +187,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -811,25 +809,13 @@ private fun ChatScreenContentBody(
     //  用户往回看 → 切断追踪 → 推到底、滑回尾部停下或点 FAB → 恢复追踪
     // ═══════════════════════════════════════════════════════════
 
-    var autoFollowEnabled by remember { mutableStateOf(true) }
+    var autoFollowState by remember(activeSessionId) { mutableStateOf(ChatAutoFollowState.FOLLOWING) }
+    val autoFollowEnabled = autoFollowState.enabled
 
-    val userScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    autoFollowEnabled = ChatAutoFollowPolicy.afterUserDrag(autoFollowEnabled, available.y)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && ChatAutoFollowPolicy.resumesOnOverscroll(available.y)) {
-                    autoFollowEnabled = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
+    val userScrollConnection = rememberTimelineAutoFollowConnection(
+        state = { autoFollowState },
+        onStateChange = { autoFollowState = it },
+    )
 
     val approvalIdentity = visibleApproval?.let { it.identityHash ?: it.hashCode().toString() }
     // 具备全站顶部悬浮胶囊宿主时，上下文压缩终态（无可压缩/失败/无锚点）交由顶部胶囊自动消退，列表尾部仅保留进行中微行。
@@ -854,7 +840,7 @@ private fun ChatScreenContentBody(
     val approvalItemIndex = trailingIndices.approval
 
     suspend fun scrollItemAboveComposer(activeIndex: Int, force: Boolean = false) {
-        if (activeIndex < 0 || (!force && !autoFollowEnabled)) return
+        if (activeIndex < 0 || (!force && !autoFollowState.enabled)) return
         val preserveTop = approvalIdentity != null && activeIndex == approvalItemIndex
 
         val liveComposerInsets = chatComposerInsets(
@@ -866,7 +852,7 @@ private fun ChatScreenContentBody(
         // 基于最新一次布局读取目标 item，做像素级遮挡校正。
         // 目标 item 不在组成窗口内时直接返回，由调用方先粗滚再重新校正。
         suspend fun correctActiveOverlap() {
-            if (!force && !autoFollowEnabled) return
+            if (!force && !autoFollowState.enabled) return
             val layoutInfo = listState.layoutInfo
             val activeItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
                 ?: return
@@ -899,7 +885,7 @@ private fun ChatScreenContentBody(
     val latestUserMsgId = uiState.messages.lastOrNull { it.role == MessageRole.USER }?.id ?: ""
     LaunchedEffect(latestUserMsgId) {
         if (latestUserMsgId.isNotEmpty()) {
-            autoFollowEnabled = true
+            autoFollowState = ChatAutoFollowState.FOLLOWING
             delay(32)
             scrollToStreamingTail()
         }
@@ -940,7 +926,7 @@ private fun ChatScreenContentBody(
     var inlineRevealTarget by remember(activeSessionId) { mutableStateOf<ChatInlineInputTarget?>(null) }
     var inlineRevealNonce by remember(activeSessionId) { mutableIntStateOf(0) }
     fun requestInlineReveal(target: ChatInlineInputTarget) {
-        autoFollowEnabled = true
+        autoFollowState = ChatAutoFollowState.FOLLOWING
         inlineRevealTarget = target
         inlineRevealNonce++
     }
@@ -974,14 +960,13 @@ private fun ChatScreenContentBody(
     // spacer 往往不在 LazyColumn 组成窗口内，bringIntoView 会退化成 no-op。
     LaunchedEffect(
         uiState.isGenerating,
-        autoFollowEnabled,
         focusedInlineTarget,
         latestAssistantMsg?.id,
         followContentLength,
         ragPhases.size,
         composerHeightPx,
     ) {
-        if (uiState.isGenerating && autoFollowEnabled && focusedInlineTarget == null) {
+        if (uiState.isGenerating && autoFollowState.enabled && !listState.isScrollInProgress && focusedInlineTarget == null) {
             scrollToStreamingTail()
         }
     }
@@ -995,7 +980,7 @@ private fun ChatScreenContentBody(
         val target = focusedInlineTarget ?: return@LaunchedEffect
         var previousImeBottom = imeInsets.getBottom(density)
         snapshotFlow { imeInsets.getBottom(density) }.collect { imeBottom ->
-            if (shouldRevealInlineInputOnImeChange(previousImeBottom, imeBottom, autoFollowEnabled)) {
+            if (shouldRevealInlineInputOnImeChange(previousImeBottom, imeBottom, autoFollowState.enabled)) {
                 requestInlineReveal(target)
             }
             previousImeBottom = imeBottom
@@ -1017,8 +1002,8 @@ private fun ChatScreenContentBody(
     LaunchedEffect(activeSessionId, followTargetIndex) {
         if (followTargetIndex < 0) initialWindowSettled = true
     }
-    LaunchedEffect(autoFollowEnabled, followTargetIndex, approvalIdentity) {
-        if (!autoFollowEnabled || followTargetIndex < 0) return@LaunchedEffect
+    LaunchedEffect(activeSessionId, followTargetIndex, approvalIdentity) {
+        if (followTargetIndex < 0) return@LaunchedEffect
 
         snapshotFlow {
             val layout = listState.layoutInfo
@@ -1030,12 +1015,18 @@ private fun ChatScreenContentBody(
             )
         }.conflate().collect { geometry ->
             if (geometry[0] <= 0 || geometry[2] <= 0 || geometry[4] == 0) return@collect
+            if (!autoFollowState.enabled || listState.isScrollInProgress) {
+                if (!autoFollowState.enabled) initialWindowSettled = true
+                return@collect
+            }
             // 布局状态变化可能在测量过程中交给收集方，只让出调度时仍可能在测量中途恢复（发行设备测试 API 31 复现
             // performMeasureAndLayout called during measure layout）。等到下一帧的帧回调再滚动：这里一定不在测量布局中，
             // 与 Compose 自带滚动动画调用 scrollBy 的时机一致，校正最多晚一帧。
             withFrameNanos { }
-            scrollItemAboveComposer(followTargetIndex)
-            initialWindowSettled = true
+            if (autoFollowState.enabled && !listState.isScrollInProgress) {
+                scrollItemAboveComposer(followTargetIndex)
+                initialWindowSettled = true
+            }
         }
     }
 
@@ -1053,11 +1044,11 @@ private fun ChatScreenContentBody(
         onLoadOlder = actions.onLoadOlderHistory,
     )
 
-    // 用户滑回尾部（含惯性）停下时恢复追踪；程序滚动只在追踪开启时发生，不会误触发。
-    LaunchedEffect(followTargetIndex) {
+    // 用户主动滑回尾部（含惯性）停下时恢复追踪；若最近手势是在下拉看顶部且下方仍有余量，保持停留在阅读位置不弹回。
+    LaunchedEffect(activeSessionId, followTargetIndex) {
         if (followTargetIndex < 0) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling || autoFollowEnabled) return@collect
+            if (scrolling || autoFollowState.enabled) return@collect
             val layout = listState.layoutInfo
             val overlapPx = with(density) {
                 chatComposerInsets(
@@ -1067,14 +1058,13 @@ private fun ChatScreenContentBody(
             }
             val tailOverflow = layout.visibleItemsInfo.firstOrNull { it.index == followTargetIndex }
                 ?.let { it.offset + it.size - (layout.viewportEndOffset - overlapPx) }
-            if (ChatAutoFollowPolicy.resumesWhenSettled(
-                    tailOverflowPx = tailOverflow,
-                    canScrollForward = listState.canScrollForward,
-                    tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
-                )
-            ) {
-                autoFollowEnabled = true
-            }
+            val next = ChatAutoFollowPolicy.afterScrollSettled(
+                state = autoFollowState,
+                tailOverflowPx = tailOverflow,
+                canScrollForward = listState.canScrollForward,
+                tolerancePx = with(density) { ChatAutoFollowResumeTolerance.roundToPx() },
+            )
+            if (next != autoFollowState) autoFollowState = next
         }
     }
 
@@ -1498,7 +1488,7 @@ private fun ChatScreenContentBody(
                 val index = pipelineGroups.indexOfFirst { group -> group.messages.any { it.id == targetId } }
                 if (index >= 0) {
                     pendingQuoteLocateId = null
-                    autoFollowEnabled = false
+                    autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
                     listState.animateScrollToItem(leadingItemCount + index)
                 }
             }
@@ -1509,10 +1499,10 @@ private fun ChatScreenContentBody(
                         val index = latestPipelineGroups.indexOfFirst { group -> group.messages.any { it.id == sourceId } }
                         // 先停掉自动跟随，否则尾部几何监听会立刻把列表拉回输入区上方，看起来像没跳。
                         if (index >= 0) {
-                            autoFollowEnabled = false
+                            autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
                             scope.launch { listState.animateScrollToItem(latestLeadingItemCount + index) }
                         } else if (latestFullSessionMessages.any { it.id == sourceId }) {
-                            autoFollowEnabled = false
+                            autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
                             pendingQuoteLocateId = sourceId
                             latestEnsureVisible(sourceId)
                         } else {
@@ -1783,7 +1773,7 @@ private fun ChatScreenContentBody(
                                         }
                                     },
                                     onCustomInputInteract = {
-                                        if (!autoFollowEnabled) {
+                                        if (!autoFollowState.enabled) {
                                             requestInlineReveal(ChatInlineInputTarget.QUESTION)
                                         }
                                     },
@@ -1815,7 +1805,7 @@ private fun ChatScreenContentBody(
                                     }
                                 },
                                 onInputInteract = {
-                                    if (!autoFollowEnabled) {
+                                    if (!autoFollowState.enabled) {
                                         requestInlineReveal(ChatInlineInputTarget.SECRET_INPUT)
                                     }
                                 },
@@ -2325,7 +2315,7 @@ private fun ChatScreenContentBody(
                     icon = Icons.Rounded.ArrowDownward,
                     contentDescription = stringResource(R.string.chat_cd_scroll_bottom),
                     onClick = {
-                        autoFollowEnabled = true
+                        autoFollowState = ChatAutoFollowState.FOLLOWING
                         scope.launch {
                             scrollItemAboveComposer(
                                 if (followTargetIndex >= 0) followTargetIndex else lastGroupListIndex,

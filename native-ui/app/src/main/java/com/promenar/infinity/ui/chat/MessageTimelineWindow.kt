@@ -32,9 +32,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.domain.chat.HistoryWindowState
 import com.promenar.infinity.ui.common.InfinityMetaLine
@@ -96,29 +98,45 @@ internal fun shouldAutoLoadOlderHistory(
     !historyWindow.loadingOlder &&
     firstVisibleItemIndex in 0..threshold
 
-/** 共享用户滑动拦截器：对齐 [ChatAutoFollowPolicy]，上滑查看历史立即暂停自动跟随，推到底部自动恢复。 */
+/** 共享用户滑动拦截器：对齐 [ChatAutoFollowPolicy]，下拉查看顶部立即暂停并记录回看意图，推到底部或主动滑回后恢复。 */
 @Composable
 internal fun rememberTimelineAutoFollowConnection(
-    isAutoFollowEnabled: () -> Boolean,
-    onAutoFollowChange: (Boolean) -> Unit,
+    state: () -> ChatAutoFollowState,
+    onStateChange: (ChatAutoFollowState) -> Unit,
 ): NestedScrollConnection {
-    val currentEnabled by rememberUpdatedState(isAutoFollowEnabled)
-    val currentOnChange by rememberUpdatedState(onAutoFollowChange)
-    return remember {
+    val currentState by rememberUpdatedState(state)
+    val currentOnChange by rememberUpdatedState(onStateChange)
+    val density = LocalDensity.current
+    val forwardIntentThresholdPx = with(density) { ChatAutoFollowForwardIntentThreshold.toPx() }
+    return remember(forwardIntentThresholdPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    val next = ChatAutoFollowPolicy.afterUserDrag(currentEnabled(), available.y)
-                    if (next != currentEnabled()) currentOnChange(next)
+                    val current = currentState()
+                    val next = ChatAutoFollowPolicy.afterUserDrag(
+                        state = current,
+                        deltaY = available.y,
+                        forwardIntentThresholdPx = forwardIntentThresholdPx,
+                    )
+                    if (next != current) currentOnChange(next)
                 }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && ChatAutoFollowPolicy.resumesOnOverscroll(available.y)) {
-                    if (!currentEnabled()) currentOnChange(true)
+                if (source == NestedScrollSource.UserInput) {
+                    val current = currentState()
+                    val next = ChatAutoFollowPolicy.afterUserOverscroll(current, available.y)
+                    if (next != current) currentOnChange(next)
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val current = currentState()
+                val next = ChatAutoFollowPolicy.afterUserFling(current, available.y)
+                if (next != current) currentOnChange(next)
+                return Velocity.Zero
             }
         }
     }

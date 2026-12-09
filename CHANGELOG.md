@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.106.3-beta] - 2026-12-09
+
+- **修复单条超长旁白或消息仅略超一屏（或小幅下拉查看顶部文字）时松手自动向上弹回底部的滚动跟随缺陷（[ChatAutoFollowPolicy.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatAutoFollowPolicy.kt)、[MessageTimelineWindow.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/MessageTimelineWindow.kt)、[TheaterStageScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageScreen.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)）**：
+  - **方向感知且抗指尖回抖的自动跟随状态机**：引入 `ChatAutoFollowState` 并扩展 `ChatAutoFollowPolicy`（`afterUserDrag`、`afterUserFling`、`afterUserOverscroll`、`afterScrollSettled`）与共享 `rememberTimelineAutoFollowConnection`（剧场与智能体会话统一复用，消除重复手势监听）：下拉查看顶部立即暂停并记录 `lastDragBackward`，屏蔽松手前 `< 8dp` 的微小指尖反向回抖；当下方仍可继续滚（`canScrollForward == true`）且最近有效手势为回看方向时，即便尾部溢出量小于 `48dp` 容差（如单条旁白仅超出一屏约 `40dp`），停稳后也绝不误恢复跟随；主动滑回底部（累计向前拖动 `≥ 8dp`、快速向上甩动或真正滑至底端/越界）时恢复自动跟随。
+  - **被动恢复零弹回**：移除 `TheaterStageScreen` 与 `ChatScreen` 中尾部/几何跟随 `LaunchedEffect` 对 `autoFollowEnabled` 的 key 依赖，改为在事件与几何变化回调内部检查实时 `autoFollowState.enabled && !listState.isScrollInProgress`，确保松手停稳恢复跟随时绝不强制把视口弹回底部，仅在后续新消息、流式输出、输入区增高或软键盘抬升时平滑追踪；引用原文定位跳转同步以 `PAUSED_BY_USER` 锁定，避免定位到邻近历史消息时被拉回尾部。
+
 ## [0.106.2-beta] - 2026-12-09
 
 - **系统性清理会话与弹层中常驻底部的临时提示卡片，统一收口至顶部单行跑马灯悬浮胶囊（[InfinityNoticeHost.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinityNoticeHost.kt)、[ChatSecretIo.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatSecretIo.kt)、[ChatScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatScreen.kt)、[ChatRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatRoute.kt)、[ChatViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatViewModel.kt)、[InteractiveSubmissionState.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/InteractiveSubmissionState.kt)、[ChatInlineComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/ChatInlineComponents.kt)、[SessionSettingsSheet.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/SessionSettingsSheet.kt)、[ExternalFoldersPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/chat/components/ExternalFoldersPanel.kt)）**：
