@@ -35,6 +35,7 @@ internal data class StoryToolContext(
     val worldSettlement: StoryWorldSettlement? = null,
     val hostStage: StoryHostStage? = null,
     val backstagePlanning: Boolean = false,
+    val publicEffectGuard: StoryWorldSettlement? = worldSettlement,
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
         else actor.effectivePortraitManifest().configuredExpressionMoods()
@@ -196,7 +197,7 @@ class StoryToolBridge(
             } else if (context.hostStage != null && context.worldSettlement == null) {
                 StoryJson.decode(call.arguments) as? JsonObject ?: invalid()
             } else Json.parseToJsonElement(call.arguments).jsonObject
-            if (context.worldSettlement != null && args.containsPrivateText(context.worldSettlement)) {
+            if (context.publicEffectGuard?.let { args.exposesPrivateText(it) } == true) {
                 buffer.unsafeSettlementOutput = true
                 return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
             }
@@ -238,8 +239,9 @@ class StoryToolBridge(
         for ((index, call) in calls.withIndex()) {
             currentCoroutineContext().ensureActive()
             val result = execute(ctx, snapshot, call)
-            if (!result.ok) return calls.indices.map {
-                if (it == index) result else skipped(StoryToolCode.BATCH_REJECTED)
+            if (!result.ok) {
+                buffer.unsafeSettlementOutput = buffer.unsafeSettlementOutput || snapshot.unsafeSettlementOutput
+                return calls.indices.map { if (it == index) result else skipped(StoryToolCode.BATCH_REJECTED) }
             }
             receipts += result
         }
@@ -730,6 +732,15 @@ private val settlementActions = worldSettlementTools + "propose_player_choices"
 private val planStepFields = setOf("participant_id", "audience", "visible_to")
 private val diceInteger = Regex("[0-9]+")
 private val splitDiceInteger = Regex("[0-9][\\s\\p{Z}]+[0-9]")
+
+internal fun JsonElement.exposesPrivateText(guard: StoryWorldSettlement): Boolean =
+    containsPrivateText(guard) || guard.repeatsPrivateText(textValues().joinToString(" "))
+
+private fun JsonElement.textValues(): Sequence<String> = when (this) {
+    is JsonObject -> values.asSequence().flatMap { it.textValues() }
+    is JsonArray -> asSequence().flatMap { it.textValues() }
+    is JsonPrimitive -> if (this == JsonNull) emptySequence() else sequenceOf(content)
+}
 
 private fun JsonElement.containsPrivateText(settlement: StoryWorldSettlement): Boolean = when (this) {
     is JsonObject -> any { (key, value) -> settlement.repeatsPrivateText(key) || value.containsPrivateText(settlement) }

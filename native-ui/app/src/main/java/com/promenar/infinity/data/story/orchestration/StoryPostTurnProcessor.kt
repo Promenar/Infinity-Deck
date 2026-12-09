@@ -78,7 +78,7 @@ class StoryPostTurnProcessor(
                     "CHARACTER" -> StoryReader.Character(requireNotNull(message.storyParticipantId))
                     else -> StoryReader.Player
                 }
-                process(message, reader, audience, scope.headRevision - (scope.activeChain.lastIndex - index))
+                process(message, reader, audience, scope.headRevision - scope.activeChain.revisionsAfter(index))
             }
         }
     }
@@ -134,8 +134,8 @@ class StoryPostTurnProcessor(
                 return null
             }
             val position = current.chainOrder[message.id] ?: return null
-            val distance = current.activeChain.lastIndex - position
-            if (current.headRevision - headRevision != distance.toLong() || current.messagesById[message.id] != message) return null
+            val distance = current.activeChain.revisionsAfter(position)
+            if (current.headRevision - headRevision != distance || current.messagesById[message.id] != message) return null
             val anchored = store.scopeFromParent(current, message.id)
             if (audience == null) return anchored
             return try {

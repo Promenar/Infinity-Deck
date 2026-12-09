@@ -12,6 +12,8 @@ import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.ToolCall
+import com.promenar.infinity.data.story.orchestration.StorySyncSegmentContext
+import com.promenar.infinity.data.story.orchestration.StorySyncTurnCodec
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -240,6 +242,42 @@ class RichSessionTraceExporterTest {
             .doesNotContain("status")
     }
 
+    @Test fun `同步分轨正文在 ADB 时间线及单条查询保持省略`() = runBlocking {
+        val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
+            updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
+        val rooms = db.storyRoomDao()
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        rooms.createRoom(session, room)
+        val ordinary = MessageEntity("root", session.id, "user", "原有公开消息", storyAuthorKind = "PLAYER", createdAt = 1)
+        val public = ordinary.copy(id = "sync-public", content = "同步公开分轨样本", parentMessageId = ordinary.id,
+            turnContext = StorySyncTurnCodec.encode(StorySyncSegmentContext("sync-group", 0, 2)), createdAt = 2)
+        val private = public.copy(id = "sync-private", content = "同步私聊分轨样本", parentMessageId = public.id,
+            visibleToJson = """["PLAYER","GM"]""",
+            turnContext = StorySyncTurnCodec.encode(StorySyncSegmentContext("sync-group", 1, 2)), createdAt = 3)
+        val reply = ordinary.copy(id = "sync-reply", role = "assistant", storyAuthorKind = "NARRATOR",
+            content = "公开回复复述：${public.content}", parentMessageId = private.id,
+            turnContext = StorySyncTurnCodec.encodeReply(public.id), createdAt = 4)
+        for (row in listOf(ordinary, public, private, reply)) db.messageDao().insert(row)
+        rooms.updateRoom(room.copy(activeHeadMessageId = reply.id))
+
+        val timeline = records("--trace", session.id, "--format", "rich-jsonl")
+        val detail = records("--message", session.id, public.id)
+        val legacy = records("--trace", session.id, "--format", "jsonl")
+        assertThat(timeline.single { it.field("messageId") == ordinary.id }.field("content"))
+            .isEqualTo(ordinary.content)
+        for (rows in listOf(timeline, detail)) {
+            assertThat(rows.single { it.field("messageId") == public.id }.field("content"))
+                .isEqualTo("[omitted:sync_turn]")
+        }
+        assertThat(timeline.single { it.field("messageId") == reply.id }.field("content"))
+            .isEqualTo("[omitted:sync_turn]")
+        assertThat(legacy.single { it.field("messageId") == public.id }.keys).doesNotContain("contentLength")
+        assertThat((timeline + detail + legacy).toString()).doesNotContain(private.id)
+        assertThat((timeline + detail + legacy).toString()).doesNotContain(private.content)
+        assertThat((timeline + detail + legacy).toString()).doesNotContain(public.content)
+    }
+
     @Test fun `ADB 剧场轨迹首页导出各阶段事件且二次过滤落盘字段`() = runBlocking {
         val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
             updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
@@ -276,7 +314,14 @@ class RichSessionTraceExporterTest {
             "sessionId" to JsonPrimitive(session.id), "toolName" to JsonPrimitive("roll_dice"),
             "callId" to JsonPrimitive("provider-call-private"),
         )))
-        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool) })
+        val sync = event.copy(event = "theater.sync_turn", fields = JsonObject(event.fields + mapOf(
+            "operation" to JsonPrimitive("EDIT_REGENERATE_SYNC_TURN"), "outcome" to JsonPrimitive("COMPLETED"),
+            "segmentCount" to JsonPrimitive(2), "publicCount" to JsonPrimitive(1),
+            "privateCount" to JsonPrimitive(1), "narratorCount" to JsonPrimitive(0),
+            "hasWorldSettlement" to JsonPrimitive(false), "content" to JsonPrimitive("同步玩家正文样本"),
+            "audienceNames" to JsonPrimitive("同步隐藏角色样本"),
+        )))
+        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync) })
         val legacy = dump.lines(arrayOf("--trace", session.id))
         val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
         val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
@@ -294,7 +339,16 @@ class RichSessionTraceExporterTest {
             assertThat(lines.toString()).doesNotContain("工具参数私密值")
             assertThat(lines.toString()).doesNotContain("未脱敏异常内容")
             assertThat(lines.toString()).doesNotContain("provider-call-private")
+            val syncLine = lines.single { "\"event\":\"theater.sync_turn\"" in it }
+            assertThat(syncLine).contains("\"operation\":\"EDIT_REGENERATE_SYNC_TURN\"")
+            assertThat(syncLine).contains("\"privateCount\":1")
+            assertThat(syncLine).doesNotContain("同步玩家正文样本")
+            assertThat(syncLine).doesNotContain("同步隐藏角色样本")
+            assertThat(syncLine).doesNotContain("\"stage\"")
+            assertThat(syncLine).doesNotContain("\"reasonCode\"")
         }
+        assertThat(dump.lines(arrayOf("--trace", session.id, "--format", "text")).toString())
+            .contains("EDIT_REGENERATE_SYNC_TURN")
         assertThat(dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--before", "root")).toString())
             .doesNotContain("theater.host_outcome")
     }

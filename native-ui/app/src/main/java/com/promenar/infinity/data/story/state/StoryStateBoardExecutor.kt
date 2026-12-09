@@ -256,7 +256,7 @@ object StoryStateBoardExecutor {
         if (acl.visibility == StoryVisibility.PUBLIC) PublicStoryField
         else acl.copy(visibleTo = acl.visibleTo.orEmpty().distinct().sorted().ifEmpty { null })
 
-    private fun allocateKey(logicalKey: String, occupied: Set<String>): String {
+    internal fun allocateKey(logicalKey: String, occupied: Set<String>): String {
         if (logicalKey !in occupied) return logicalKey
         var suffix = 1
         while ("story-field-$suffix" in occupied) suffix++

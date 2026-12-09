@@ -4,7 +4,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
-from unittest import TestCase, mock
+from unittest import TestCase, main, mock
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -142,3 +142,23 @@ class AdbSessionTraceTest(TestCase):
         self.assertEqual(code, 0)
         self.assertIn("工具 theater_room · call_ref_42 · FAILED", output)
         self.assertIn("INVALID_STATE_VALUE", output)
+
+    def test_sync_turn_metadata_is_visible_in_failed_timeline_without_extra_fields(self):
+        event = {
+            "event": "theater.sync_turn", "operation": "SYNC_TURN", "outcome": "FAILED",
+            "segmentCount": 3, "publicCount": 1, "privateCount": 2, "narratorCount": 0,
+            "hasWorldSettlement": True, "content": "私密正文样本", "audience": "隐藏角色样本",
+        }
+        success = dict(event, outcome="COMPLETED")
+        args = ["timeline", "chat", "--format", "text", "--failed-only"]
+        code, output, _, _ = self.invoke(args, page("m1", None, event, success))
+        self.assertEqual(code, 0)
+        self.assertIn("同步回合 SYNC_TURN · FAILED", output)
+        self.assertIn("3 轨（公开 1 · 私聊 2 · 旁白 0）", output)
+        self.assertIn("世界结算 是", output)
+        for hidden in ("COMPLETED", "私密正文样本", "隐藏角色样本"):
+            self.assertNotIn(hidden, output)
+
+
+if __name__ == "__main__":
+    main()

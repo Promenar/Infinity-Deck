@@ -22,7 +22,7 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
     suspend fun roomRows(sessionId: String, externalMounts: StoryExternalKnowledgeConfig?): String =
         Digest().apply {
             rows(
-                """SELECT id, parent_message_id, role, story_author_kind, story_participant_id, visible_to_json, content, created_at
+                """SELECT id, parent_message_id, role, story_author_kind, story_participant_id, visible_to_json, content, created_at, turn_context
                     FROM messages WHERE session_id = ? ORDER BY id""",
                 listOf(sessionId),
             )

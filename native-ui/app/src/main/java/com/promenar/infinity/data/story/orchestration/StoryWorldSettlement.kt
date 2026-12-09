@@ -11,18 +11,25 @@ internal const val WORLD_SETTLEMENT_KIND = "WORLD_SETTLEMENT"
 
 internal class StoryPrivateEchoBlocked(message: String) : StoryModelFailure(message)
 
-internal data class StoryWorldSettlement(
+internal class StoryWorldSettlement(
     val originMessageId: String,
     val exchange: List<MessageEntity>,
     val anchor: MessageEntity,
+    protectedMessages: List<MessageEntity> = exchange,
+    hiddenIdentities: Set<String> = emptySet(),
+    val artifactAudienceJson: String? = exchange.firstOrNull()?.visibleToJson,
 ) {
-    private val privateText = exchange.map { it.content.take(2_000) }
+    private val privateText = protectedMessages.map { it.content }
 
     fun instruction(): String {
-        val excerpt = JsonArray(exchange.zip(privateText).map { (message, content) ->
+        val trackNumbers = exchange.filter { StorySyncTurnCodec.isTagged(it.turnContext) }
+            .mapIndexed { index, source -> source.id to index + 1 }.toMap()
+        val excerpt = JsonArray(exchange.map { message ->
             buildJsonObject {
+                val sourceId = StorySyncTurnCodec.replySource(message.turnContext) ?: message.id
+                trackNumbers[sourceId]?.let { put("分轨", it) }
                 put("发言方", if (message.storyAuthorKind == "PLAYER") "玩家" else "私聊对方")
-                put("内容", content)
+                put("内容", message.content.take(2_000))
             }
         })
         return """
@@ -35,6 +42,7 @@ internal data class StoryWorldSettlement(
         """.trimIndent()
     }
 
+    private val normalizedIdentities = hiddenIdentities.map(::normalized).filter(String::isNotEmpty)
     private val privatePhrases = privateText.flatMap { it.split(Regex("[\\n\\r。！？；]+")) }
         .map(::normalized).filter { it.length >= 4 }.distinct()
     private val privateNumbers = privateText.flatMap { numberTokens(it).toList() }.toSet()
@@ -55,7 +63,8 @@ internal data class StoryWorldSettlement(
 
     fun repeatsPrivateText(output: String): Boolean {
         val candidate = normalized(output)
-        if (numberTokens(output).any { it in privateNumbers } || privateHanPhrases.any { it in candidate }) return true
+        if (normalizedIdentities.any { it in candidate }) return true
+        if (privateNumbers.any { it in candidate } || privateHanPhrases.any { it in candidate }) return true
         if (output.isNotBlank() && privateText.any { it.trim().equals(output.trim(), ignoreCase = true) }) return true
         return privatePhrases.any { secret ->
             val length = minOf(secret.length, 12)

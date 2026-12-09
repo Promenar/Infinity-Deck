@@ -94,6 +94,8 @@ sealed interface StoryTimelineItem {
         val canEdit: Boolean = false,
         val canRegenerate: Boolean = canReroll,
         val canSettleWorldEffects: Boolean = false,
+        val syncGroupId: String? = null,
+        val syncSegments: List<StorySyncSegmentSnapshot> = emptyList(),
     ) : StoryTimelineItem
 
     data class HiddenPrivateEvent(
@@ -271,26 +273,53 @@ class StoryRoomSnapshotService(
             scope.access.isVisibleToReader(it.visibleToJson, viewer) }
             .mapTo(hashSetOf()) { it.id }
         val rowsById = all.associateBy { it.id }
+        val groups = StorySyncGroups(all)
+        val visibleGroupRows = mutableMapOf<String, List<MessageEntity>>()
+        fun visibleRows(group: StorySyncGroup): List<MessageEntity> = visibleGroupRows.getOrPut(group.id) {
+            val touchesActive = group.messages.any { it.id in scope.activeAncestorIds }
+            group.messages.filter { it.id in visibleIds && (!touchesActive || it.id in scope.activeAncestorIds) }
+        }
+        fun representative(message: MessageEntity): MessageEntity? {
+            val group = groups[message]
+            return if (group == null) message.takeIf { it.id in visibleIds } else visibleRows(group).firstOrNull()
+        }
+
         val visibleParents = mutableMapOf<String, String?>()
         fun visibleParent(message: MessageEntity): String? {
-            var parent = message.parentMessageId
+            var parent = (groups[message]?.root ?: message).parentMessageId
             val skipped = mutableSetOf<String>()
-            while (parent != null && parent !in visibleIds) {
+            while (parent != null) {
                 if (parent in visibleParents) {
                     parent = visibleParents[parent]
                     break
                 }
                 if (!skipped.add(parent)) return null
-                parent = rowsById[parent]?.parentMessageId
+                val row = rowsById[parent] ?: return null
+                val visible = representative(row)
+                if (visible != null) {
+                    parent = visible.id
+                    break
+                }
+                parent = (groups[row]?.root ?: row).parentMessageId
             }
-            skipped.forEach { visibleParents[it] = parent }
-            return parent
+            // 不缓存可见代表本身，后续调用仍需要解析其父级。
+            val resolved = parent
+            skipped.forEach { id ->
+                if (rowsById[id]?.let(::representative) == null) visibleParents[id] = resolved
+            }
+            return resolved
         }
-        val siblings = all.filter { it.id in visibleIds }.groupBy(::visibleParent)
-        val candidates = scope.activeChain.filter { scope.isTimelineCandidate(it, it.id in visibleIds) }
+
+        val siblings = all.mapNotNull(::representative).distinctBy { it.id }.groupBy(::visibleParent)
+        val candidates = scope.activeChain.mapNotNull { row ->
+            if (groups[row] == null) row.takeIf { scope.isTimelineCandidate(it, it.id in visibleIds) } else representative(row)
+        }.distinctBy { it.id }
         val window = candidates.takeLast(inputs.limit)
+        fun windowMembers(message: MessageEntity): List<MessageEntity> =
+            groups[message]?.let(::visibleRows) ?: listOf(message)
+        val windowMemberRows = window.flatMap(::windowMembers)
         val effectTargets = mutableMapOf<String, String>()
-        val windowSet = window.mapTo(hashSetOf()) { it.id }
+        val windowSet = windowMemberRows.mapTo(hashSetOf()) { it.id }
         val pendingEffects = mutableListOf<String>()
         var lastPublic: String? = null
         for (message in scope.activeChain) {
@@ -303,7 +332,10 @@ class StoryRoomSnapshotService(
             }
         }
         lastPublic?.takeIf { it in windowSet }?.let { target -> pendingEffects.forEach { effectTargets[it] = target } }
-        val anchors = StoryRoomWindowAnchors(window.map { it.id } + effectTargets.keys, window.mapNotNull { it.id.takeIf(visibleIds::contains) })
+        val anchors = StoryRoomWindowAnchors(
+            windowMemberRows.map { it.id } + effectTargets.keys,
+            windowMemberRows.mapNotNull { it.id.takeIf(visibleIds::contains) },
+        )
         val rolls = anchors.timeline.chunked(STORY_WINDOW_QUERY_BATCH_SIZE)
             .flatMap { artifacts.getWindowDiceRolls(sessionId, it) }
             .filterNot { viewer == StoryReader.Player && it.visibleToJson != null && it.anchorMessageId in effectTargets }
@@ -332,34 +364,83 @@ class StoryRoomSnapshotService(
         val rawExternal = player.roomConfig.externalKnowledge
         val config = player.roomConfig.copy(externalKnowledge = rawExternal.forViewer(director, scope.room.spoilerLocked))
         val backstage = director || viewer == StoryReader.Gm
+        val canOperateSync = viewer == StoryReader.Player || director
+        fun seesWholeGroup(group: StorySyncGroup) = canOperateSync && visibleRows(group).size == group.messages.size
         val timeline = window.map { message ->
-            timelineItem(
-                scope, message, visibleIds, visibleParent(message), siblings[visibleParent(message)].orEmpty(),
-                rolls[message.id].orEmpty(),
-                commits[message.id], presenceEvents[message.id].orEmpty().filterNotNull().sortedBy { it.participantId },
+            val group = groups[message]
+            val members = windowMembers(message)
+            val parent = visibleParent(message)
+            val branches = siblings[parent].orEmpty().filter { sibling ->
+                if (sibling.id == message.id) return@filter true
+                val alternative = groups[sibling]
+                val sameParent = group == null ||
+                    seesWholeGroup(group) && (alternative?.root ?: sibling).parentMessageId == group.root.parentMessageId
+                sameParent && (alternative == null || seesWholeGroup(alternative))
+            }
+            val item = timelineItem(
+                scope, message, visibleIds, parent, branches,
+                members.flatMap { rolls[it.id].orEmpty() },
+                commits[message.id], members.flatMap { presenceEvents[it.id].orEmpty() }.filterNotNull().sortedBy { it.participantId },
                 presenceHistory, inputs.defaults.speechModelId,
                 message.storyParticipantId?.let { expressionHistory.moodAtMessage(message.id, it) },
                 traceByMessage[message.id]?.let {
                     (if (backstage) it.directorTrace else it.publicTrace)
                         .forExternalViewer(rawExternal.enabled, backstage)
                 },
-                initialAnchor = message.id in initialAnchors,
+                initialAnchor = (group?.root?.id ?: message.id) in initialAnchors,
+                branchSortAnchor = { groups[it]?.root ?: it },
             )
+            if (group != null && item is StoryTimelineItem.Visible) {
+                val author = members.firstOrNull { it.storyAuthorKind == "PLAYER" } ?: message
+                val canManage = seesWholeGroup(group) && group.root.parentMessageId != null && group.root.id !in initialAnchors
+                val segments = members.map { row ->
+                    val meta = checkNotNull(StorySyncTurnCodec.decode(row.turnContext))
+                    val audience = scope.access.decode(row.visibleToJson)?.filterNot { it == "PLAYER" }?.sorted()
+                    StorySyncSegmentSnapshot(row.id, checkNotNull(row.syncChannel), row.content, audience,
+                        audience?.mapNotNull(scope::audienceDisplayName), meta.settleWorldEffects)
+                }
+                item.copy(
+                    authorKind = checkNotNull(author.storyAuthorKind),
+                    authorName = scope.authorDisplayName(author),
+                    avatarPath = scope.room.playerAvatarPath.takeIf { author.storyAuthorKind == "PLAYER" },
+                    content = segments.joinToString("\n\n") { it.content },
+                    privateAudienceNames = segments.singleOrNull()?.audienceNames,
+                    canReroll = false, canDelete = canManage, canEdit = canManage,
+                    canRegenerate = canManage && members.any { it.storyAuthorKind == "PLAYER" },
+                    canSettleWorldEffects = false,
+                    syncGroupId = if (group.id == group.root.id && message.id != group.root.id) message.id else group.id,
+                    syncSegments = segments,
+                )
+            } else item
         }
         val scenario = if (director) player.scenario else player.scenario.publicView()
-        val presentedRoom = if (director) scope.room else scope.room.copy(
-            activeHeadMessageId = scope.activeChain.lastOrNull()?.let {
-                when {
-                    it.id in visibleIds -> it.id
-                    it.storyAuthorKind == "GM" && it.visibleToJson == null && it.content.isBlank() -> visibleParent(it)
-                    else -> null
-                }
-            },
+        val rawHead = scope.activeChain.lastOrNull()
+        val projectedHead = rawHead?.let { head ->
+            val group = groups[head]
+            when {
+                group != null -> representative(head)?.id ?: visibleParent(head)
+                head.id in visibleIds -> head.id
+                StorySyncTurnCodec.isReply(head.turnContext) -> visibleParent(head)
+                head.storyAuthorKind == "GM" && head.visibleToJson == null && head.content.isBlank() -> visibleParent(head)
+                else -> null
+            }
+        }
+        val hiddenSyncRevisions = scope.activeChain.count { row ->
+            val group = groups[row]
+            if (group == null) StorySyncTurnCodec.isReply(row.turnContext) && row.id !in visibleIds
+            else row.id == group.root.id && visibleRows(group).isEmpty()
+        }
+        val presentedRoom = if (director) {
+            if (rawHead != null && groups[rawHead] != null) scope.room.copy(activeHeadMessageId = projectedHead) else scope.room
+        }
+        else scope.room.copy(
+            activeHeadMessageId = projectedHead,
+            headRevision = (scope.headRevision - hiddenSyncRevisions).coerceAtLeast(0),
             playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
         )
         // 当前可见的玩家子分支仍存在时视为已使用，删除该子分支后自然恢复。
         val head = scope.activeChain.lastOrNull()
-        val visibleHead = head?.let { if (it.id in visibleIds) it.id else visibleParent(it) }
+        val visibleHead = head?.let { representative(it)?.id ?: visibleParent(it) }
         val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null &&
             siblings[visibleHead].orEmpty().none { it.storyAuthorKind == "PLAYER" }
         ) {
@@ -373,7 +454,9 @@ class StoryRoomSnapshotService(
         val snapshot = StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
             scope.participants.values.map { it.forViewer(viewer) }, bindings,
             timeline, projectBoard(scope), if (config.graphEnabled) projectGraph(scope) else emptyGraph,
-            hasStoryTurns = hasStartedStoryTurns(all),
+            hasStoryTurns = hasStartedStoryTurns(all.filter { row ->
+                if (groups[row] != null || StorySyncTurnCodec.isReply(row.turnContext)) representative(row) != null else true
+            }),
             lorebookInfos = bindings.mapNotNull {
                 it.info(inputs.indexes[it.id].takeIf { _ -> config.ragEnabled }, viewer)
             },
@@ -485,6 +568,7 @@ class StoryRoomSnapshotService(
         expressionMood: String?,
         retrievalTrace: StoryRetrievalTrace?,
         initialAnchor: Boolean,
+        branchSortAnchor: (MessageEntity) -> MessageEntity,
     ): StoryTimelineItem {
         val author = scope.authorDisplayName(message)
         val names = scope.access.decode(message.visibleToJson)?.mapNotNull(scope::audienceDisplayName)?.distinct()
@@ -503,10 +587,11 @@ class StoryRoomSnapshotService(
             StorySpeechOverride(speechModelId, commit?.voiceId)
         } else null
         val orderedBranches = siblings.asSequence().filter { it.id in visibleIds && it.content.isNotBlank() }
-            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .sortedWith(compareBy({ branchSortAnchor(it).createdAt }, { branchSortAnchor(it).id }))
             .map { it.id }.toList()
-        val canModify = message.parentMessageId != null && !initialAnchor
-        val canReroll = if (message.storyAuthorKind == "NARRATOR") {
+        val syncMessage = StorySyncTurnCodec.isSyncMessage(message.turnContext)
+        val canModify = message.parentMessageId != null && !initialAnchor && !StorySyncTurnCodec.isTagged(message.turnContext)
+        val canReroll = !syncMessage && if (message.storyAuthorKind == "NARRATOR") {
             canModify && message.role == "assistant" && message.visibleToJson == null
         } else actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId) &&
             (actor.kind != "GM" || message.visibleToJson != null || canModify)
@@ -525,9 +610,9 @@ class StoryRoomSnapshotService(
             branchCount = orderedBranches.size.coerceAtLeast(1),
             retrievalTrace = retrievalTrace,
             canDelete = canModify,
-            canEdit = canModify && message.storyAuthorKind in editableStoryAuthors,
-            canRegenerate = message.storyAuthorKind == "PLAYER" || canReroll,
-            canSettleWorldEffects = message.visibleToJson != null &&
+            canEdit = canModify && !syncMessage && message.storyAuthorKind in editableStoryAuthors,
+            canRegenerate = (message.storyAuthorKind == "PLAYER" && !syncMessage) || canReroll,
+            canSettleWorldEffects = message.visibleToJson != null && !syncMessage &&
                 message.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") && scope.gmSeat != null &&
                 scope.access.isVisibleToReader(message.visibleToJson, StoryReader.Player),
         )

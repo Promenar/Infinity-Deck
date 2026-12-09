@@ -211,13 +211,14 @@ internal class SessionTraceExporter(
         }
 
     private fun turnLine(message: MessageEntity, locked: Boolean, receiptOmission: String?): String = traceLine("trace.turn") {
+        val syncMessage = message.isSyncTurnTraceMessage()
         put("messageId", DiagnosticRedactor.correlationId(message.id))
         put("role", message.role.takeIf { it in setOf("user", "assistant", "tool", "system", "function", "developer") })
         message.storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }
             ?.let { put("storyAuthorKind", it) }
         put("modelId", message.modelId?.let(DiagnosticRedactor::safeLabel))
         put("createdAt", message.createdAt)
-        put("contentLength", message.content.length)
+        if (!syncMessage) put("contentLength", message.content.length)
         val steps = boundedStoredJson(message.executionSteps)?.let {
             runCatching { diagnosticJson.parseToJsonElement(it) }.getOrNull()
         }
@@ -235,6 +236,7 @@ internal class SessionTraceExporter(
             val reason = when {
                 locked -> TRACE_SPOILER_LOCKED
                 !adbPolicy.allowText -> TRACE_DISTRIBUTION
+                syncMessage -> TRACE_SYNC_TURN
                 else -> receiptOmission
             }
             put("errorPreview", reason?.let(::traceOmitted) ?: AdbTraceRedactor.errorPreview(message.content))

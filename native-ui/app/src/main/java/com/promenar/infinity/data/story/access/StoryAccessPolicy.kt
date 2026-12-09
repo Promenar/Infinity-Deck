@@ -72,7 +72,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         validateSpeaker(speaker, scope.participants)
         return StoryScope(scope.room, scope.activeChain, scope.participants.values.toList(), speaker, speaker,
             scope.access.normalize(audience), scope.access, scope.storedParticipants,
-            presence(scope.room, scope.activeAncestorIds, speaker, speaker))
+            presence(scope.room, scope.activeAncestorIds, speaker, speaker), scope.excludedStageMessageIds)
     }
 
     internal suspend fun onBranch(
@@ -80,7 +80,14 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
     ): StoryScope = StoryScope(
         scope.room, chain, cast, scope.viewer, scope.speaker, scope.outputAudience, scope.access,
         scope.storedParticipants, presence(scope.room, chain.mapTo(hashSetOf()) { it.id }, scope.viewer, scope.speaker),
+        scope.excludedStageMessageIds,
     )
+
+    internal fun excludingStageMessages(scope: StoryScope, ids: Set<String>): StoryScope =
+        if (scope.excludedStageMessageIds == ids) scope else StoryScope(
+            scope.room, scope.activeChain, scope.participants.values.toList(), scope.viewer, scope.speaker,
+            scope.outputAudience, scope.access, scope.storedParticipants, scope.presenceByMessage, ids,
+        )
 
     private suspend fun presence(
         room: StoryRoomEntity, ids: Set<String>,

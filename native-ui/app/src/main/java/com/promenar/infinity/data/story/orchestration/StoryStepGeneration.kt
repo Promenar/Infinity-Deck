@@ -51,6 +51,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         onStreaming: () -> Unit,
         onText: (String) -> Unit,
         onTools: () -> Unit,
+        publicGuard: StoryWorldSettlement? = null,
         stageTrace: StoryHostTrace,
     ): StoryGeneratedStep {
         val policy = StoryGenerationPolicy.forContext(context)
@@ -161,6 +162,17 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 total += it.total
             }
             val reasoning = thinking.toString().takeIf(String::isNotBlank)
+            if (publicGuard != null && policy != StoryGenerationPolicy.WORLD_SETTLEMENT) {
+                val draft = if (policy.boundedHost) text.toString() else outputText.toString()
+                val blocked = publicGuard.repeatsPrivateText(draft) ||
+                    publicGuard.repeatsPrivateText(reasoning.orEmpty()) || calls.values.any { call ->
+                        publicGuard.repeatsPrivateText(call.name) || publicGuard.repeatsPrivateText(call.id) ||
+                            publicGuard.repeatsPrivateText(call.arguments) ||
+                            runCatching { Json.parseToJsonElement(call.arguments) }.getOrNull()?.exposesPrivateText(publicGuard) == true
+                    }
+                // 草稿、思考及工具调用都会进入续轮请求，先检查再交给协议层重放。
+                if (blocked) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的内容")
+            }
             if (calls.isEmpty()) {
                 return finish(reasoning, StoryHostEnd.NO_TOOLS.takeIf { policy.boundedHost })
             }
@@ -194,6 +206,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 currentCoroutineContext().ensureActive()
                 bridge.execute(context, pending, call, "${round - 1}:${call.id}").also { stageTrace.tool(call.name, it) }
             }
+            if (pending.unsafeSettlementOutput) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的工具动作")
             if (policy.boundedHost) {
                 if (receipts.any { it.terminal }) return finish(null, if (policy == StoryGenerationPolicy.HOST_PLANNING) {
                     StoryHostEnd.PLAN_ACCEPTED

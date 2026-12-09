@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.startup.diagnostics.DiagnosticRedactor
 import kotlinx.coroutines.CancellationException
@@ -107,4 +108,55 @@ internal class StoryHostTrace(private val sessionId: String, private val stage: 
     private fun record(event: String, vararg fields: Pair<String, Any>) = AppDiagnostics.record(
         event, mapOf("sessionId" to sessionId, "stage" to stage.name, *fields),
     )
+}
+
+internal enum class StorySyncOperation { SYNC_TURN, EDIT_REGENERATE_SYNC_TURN, REGENERATE_SYNC_TURN }
+
+internal val syncStoryRunKinds = StorySyncOperation.entries.mapTo(hashSetOf()) { it.name }
+
+internal data class StorySyncCounts(
+    val segmentCount: Int,
+    val publicCount: Int,
+    val privateCount: Int,
+    val narratorCount: Int,
+    val hasWorldSettlement: Boolean,
+) {
+    companion object {
+        fun from(actions: List<StorySyncActionInput>) = StorySyncCounts(
+            actions.size,
+            actions.count { it.channel == StorySyncActionChannel.PUBLIC },
+            actions.count { it.channel == StorySyncActionChannel.PRIVATE },
+            actions.count { it.channel == StorySyncActionChannel.NARRATOR },
+            actions.any { it.channel == StorySyncActionChannel.PRIVATE && it.settleWorldEffects },
+        )
+    }
+
+    fun fields(sessionId: String, operation: StorySyncOperation, outcome: String): Map<String, Any> = mapOf(
+        "sessionId" to sessionId,
+        "operation" to operation.name,
+        "segmentCount" to segmentCount,
+        "publicCount" to publicCount,
+        "privateCount" to privateCount,
+        "narratorCount" to narratorCount,
+        "hasWorldSettlement" to hasWorldSettlement,
+        "outcome" to outcome,
+    )
+}
+
+internal class StorySyncTurnTrace(private val sessionId: String, private val operation: StorySyncOperation) {
+    var counts = StorySyncCounts(0, 0, 0, 0, false)
+    var replayed = false
+
+    suspend fun track(run: suspend () -> StoryRunEntity) = try {
+        run().also { record(if (replayed) "REPLAYED" else it.status) }
+    } catch (cancelled: CancellationException) {
+        record("CANCELLED")
+        throw cancelled
+    } catch (failure: Exception) {
+        record(operationFailure(failure))
+        throw failure
+    }
+
+    private fun record(outcome: String) =
+        AppDiagnostics.record("theater.sync_turn", counts.fields(sessionId, operation, outcome))
 }

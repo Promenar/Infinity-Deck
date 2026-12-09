@@ -13,6 +13,7 @@ import sys
 
 PROVIDER = "com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider"
 FAILED = {"FAILED", "REJECTED", "DENIED", "ERROR", "CANCELLED", "TIMED_OUT"}
+SYNC_TURN_FAILURES = FAILED | {"BUSY", "STALE_RUN"}
 
 
 class TraceError(Exception):
@@ -117,6 +118,7 @@ def failed_context(rows):
     return [
         row for row in rows
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
+        or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
     ]
 
 
@@ -218,6 +220,16 @@ def text_lines(rows):
             yield f"工具 {row.get('toolName') or row.get('callId', '')}{call_ref} · {status}{elapsed}{attempt}"
         elif event == "trace.end":
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
+        elif event == "theater.sync_turn":
+            settlement = {True: "是", False: "否"}.get(row.get("hasWorldSettlement"), "未知")
+            yield (
+                f"同步回合 {row.get('operation', '未知')} · {row.get('outcome', '未知')}"
+                f" · {row.get('segmentCount', '未知')} 轨"
+                f"（公开 {row.get('publicCount', '未知')} · 私聊 {row.get('privateCount', '未知')}"
+                f" · 旁白 {row.get('narratorCount', '未知')}）"
+                f" · 世界结算 {settlement}"
+            )
+            continue
         for key, label in fields.items():
             value = row.get(key)
             if value is not None:

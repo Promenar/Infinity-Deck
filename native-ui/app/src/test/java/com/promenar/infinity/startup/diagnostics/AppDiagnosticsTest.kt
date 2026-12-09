@@ -14,6 +14,25 @@ import org.junit.rules.TemporaryFolder
 class AppDiagnosticsTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
+    @Test fun `同步回合落盘及近期事件保留严格类型的安全字段`() = runTest {
+        AppDiagnostics.initialize(temporaryFolder.newFolder())
+        AppDiagnostics.record("theater.sync_turn", mapOf(
+            "sessionId" to "story-session", "operation" to "REGENERATE_SYNC_TURN",
+            "outcome" to "FAILED", "segmentCount" to 2,
+            "publicCount" to 1, "privateCount" to 1, "narratorCount" to 0, "hasWorldSettlement" to true,
+            "playerText" to "合成私聊正文", "privateName" to "合成隐藏席位", "secret" to "合成秘密字段",
+        ))
+        val event = AppDiagnostics.readRecentEvents("story-session", limit = 1).single()
+        assertThat(event.event).isEqualTo("theater.sync_turn")
+        assertThat(event.fields.keys).containsExactly(
+            "sessionId", "operation", "outcome", "segmentCount", "publicCount",
+            "privateCount", "narratorCount", "hasWorldSettlement",
+        )
+        assertThat(event.fields["segmentCount"].toString()).isEqualTo("2")
+        assertThat(event.fields["hasWorldSettlement"].toString()).isEqualTo("true")
+        assertThat(event.toJsonLine()).doesNotContain("合成")
+    }
+
     @Test fun `新鲜度检查的读取错误使用固定代码且不落盘异常内容`() = runTest {
         AppDiagnostics.initialize(temporaryFolder.newFolder())
         val trace = StoryHostTrace("story-session", StoryLiveStage.HOST_SETTLEMENT)

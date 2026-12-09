@@ -5,6 +5,7 @@ import com.promenar.infinity.data.story.orchestration.StoryHostFailure
 import com.promenar.infinity.data.story.orchestration.StoryHostOutcome
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryStageSuccess
+import com.promenar.infinity.data.story.orchestration.StorySyncOperation
 import com.promenar.infinity.data.story.orchestration.StoryToolCode
 import com.promenar.infinity.data.story.orchestration.StoryToolOutcome
 import com.promenar.infinity.data.story.orchestration.STORY_HOST_REPAIR_LIMIT
@@ -197,6 +198,7 @@ object DiagnosticRedactor {
         "recording.scheduler_failed" to keys("cause"),
         "recording.summary_ready" to keys("segments duration_ms"),
         "theater.message_operation" to keys("sessionId operation status headRevision"),
+        "theater.sync_turn" to keys("sessionId operation segmentCount publicCount privateCount narratorCount hasWorldSettlement outcome"),
         "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed textOnly"),
         "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode"),
         "theater.host_outcome" to keys("sessionId stage requests repairs outcome reasonCode"),
@@ -239,7 +241,8 @@ object DiagnosticRedactor {
 
     internal fun isStructuredEvent(event: String): Boolean = event in structuredFields
 
-    internal fun isTheaterEvent(event: String): Boolean = event == "theater.message_operation" || event in theaterHostEvents
+    internal fun isTheaterEvent(event: String): Boolean =
+        event == "theater.message_operation" || event == "theater.sync_turn" || event in theaterHostEvents
 
     internal fun diagnosticFieldNames(event: String): Set<String> = structuredFields[event].orEmpty()
 
@@ -253,6 +256,7 @@ object DiagnosticRedactor {
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
+                event == "theater.sync_turn" -> theaterSyncTurnField(key, value, projected)
                 value == JsonNull -> value
                 key in numericFields -> value.longOrNull?.takeIf { validNumber(key, it) }?.let(::JsonPrimitive)
                 key in booleanFields -> value.booleanOrNull?.let(::JsonPrimitive)
@@ -280,6 +284,8 @@ object DiagnosticRedactor {
         "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER",
     )
     private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "INSUFFICIENT_MESSAGES")
+    private val theaterSyncTurnOperations = StorySyncOperation.entries.mapTo(hashSetOf()) { it.name }
+    private val theaterSyncTurnOutcomes = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "STALE_RUN", "REPLAYED")
     private val theaterHostEvents = setOf("theater.host_round", "theater.host_tool_result", "theater.host_outcome")
     private val theaterStages = StoryLiveStage.entries.mapTo(hashSetOf()) { it.name }
     private val theaterTools = setOf(
@@ -297,6 +303,21 @@ object DiagnosticRedactor {
     }
 
     internal fun theaterToolName(name: String): String = name.takeIf { it in theaterTools } ?: "UNKNOWN_TOOL"
+
+    private fun theaterSyncTurnField(key: String, value: JsonPrimitive, projected: Boolean): JsonPrimitive? {
+        if (value == JsonNull) return null
+        return when (key) {
+            "sessionId" -> value.takeIf { it.isString && it.content.isNotBlank() }?.let {
+                JsonPrimitive(if (projected) resolveReference(it.content) else correlationId(it.content))
+            }
+            "operation" -> value.takeIf { it.isString && it.content in theaterSyncTurnOperations }
+            "outcome" -> value.takeIf { it.isString && it.content in theaterSyncTurnOutcomes }
+            "segmentCount", "publicCount", "privateCount", "narratorCount" ->
+                value.longOrNull?.takeIf { !value.isString && it in 0L..Int.MAX_VALUE.toLong() }?.let(::JsonPrimitive)
+            "hasWorldSettlement" -> value.booleanOrNull?.takeIf { !value.isString }?.let(::JsonPrimitive)
+            else -> null
+        }
+    }
 
     private fun theaterHostField(
         event: String, key: String, value: JsonPrimitive, projected: Boolean, stage: JsonPrimitive?,

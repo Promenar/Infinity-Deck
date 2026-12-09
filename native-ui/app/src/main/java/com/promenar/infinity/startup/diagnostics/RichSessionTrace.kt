@@ -326,6 +326,7 @@ internal class RichSessionTrace(
                 sessionLocked || owner.calls.values.any { it.spoiler } -> TRACE_SPOILER_LOCKED
                 !policy.allowText -> TRACE_DISTRIBUTION
                 isSecretReceipt(row) -> TRACE_SECRET_TOOL
+                session.isTheaterTrace() && row.isSyncTurnTraceMessage() -> TRACE_SYNC_TURN
                 receiptRole -> if (receiptCall == null) "unverified_receipt" else payloadPolicy(receiptCall.second)
                 else -> null
             }
@@ -641,7 +642,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                     (row["attempt"] as? JsonPrimitive)?.longOrNull?.let { append(" · 尝试 $it") }
                 }
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")
-                in THEATER_TEXT_EVENTS -> append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })
+                else -> if (row.text("event")?.let(DiagnosticRedactor::isTheaterEvent) == true) {
+                    append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })
+                }
             }
             for ((field, label) in TEXT_FIELDS) {
                 val value = row[field]?.takeUnless { it === JsonNull } ?: continue
@@ -651,7 +654,6 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
     }
 
     private companion object {
-        val THEATER_TEXT_EVENTS = setOf("theater.message_operation", "theater.host_round", "theater.host_tool_result", "theater.host_outcome")
         val TEXT_FIELDS = mapOf(
             "content" to "正文", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
             "steps" to "步骤", "errorSummary" to "错误", "errorCode" to "错误码",

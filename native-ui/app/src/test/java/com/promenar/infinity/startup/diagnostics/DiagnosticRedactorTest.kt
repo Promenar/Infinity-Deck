@@ -6,6 +6,32 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `同步回合诊断只保留关联标识、计数、布尔值和固定枚举`() {
+        val event = "theater.sync_turn"
+        val fields = mapOf(
+            "sessionId" to JsonPrimitive("story-session"), "operation" to JsonPrimitive("SYNC_TURN"),
+            "outcome" to JsonPrimitive("COMPLETED"), "segmentCount" to JsonPrimitive(3),
+            "publicCount" to JsonPrimitive(1), "privateCount" to JsonPrimitive(2),
+            "narratorCount" to JsonPrimitive(0), "hasWorldSettlement" to JsonPrimitive(true),
+        )
+        val privateFields = mapOf(
+            "content" to JsonPrimitive("玩家正文样本"), "audience" to JsonPrimitive("隐藏角色样本"),
+            "arguments" to JsonPrimitive("秘密字段样本"), "messageId" to JsonPrimitive("private-message-id"),
+        )
+        assertThat(DiagnosticRedactor.isTheaterEvent(event)).isTrue()
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, fields + privateFields))
+            .containsExactlyEntriesIn(fields)
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, mapOf(
+            "operation" to JsonPrimitive("private-operation"),
+            "outcome" to JsonPrimitive("private-error"),
+            "segmentCount" to JsonPrimitive(-1),
+            "publicCount" to JsonPrimitive("1"),
+            "privateCount" to JsonPrimitive(Int.MAX_VALUE.toLong() + 1),
+            "narratorCount" to JsonArray(emptyList()),
+            "hasWorldSettlement" to JsonPrimitive("true"),
+        ))).isEmpty()
+    }
+
     @Test fun `主持诊断只允许固定事件字段和严格标量`() {
         val privateFields = mapOf(
             "content" to "剧场私密正文", "playerInput" to "玩家秘密口令", "thinking" to "幕后思考",

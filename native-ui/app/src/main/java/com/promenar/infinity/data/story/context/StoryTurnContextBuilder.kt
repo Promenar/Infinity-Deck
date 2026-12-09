@@ -89,6 +89,7 @@ class StoryTurnContextBuilder(
             val publicScope = if (scope.outputAudience == null) scope else StoryScope(
                 scope.room, scope.activeChain, scope.participants.values.toList(),
                 StoryReader.Player, scope.speaker, null, scope.access, presenceByMessage = scope.presenceByMessage,
+                excludedStageMessageIds = scope.excludedStageMessageIds,
             )
             val historyScope = if (options.publicPlanningHistory) publicScope else scope
             val history = projector.attributed(historyScope)

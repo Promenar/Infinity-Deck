@@ -2,7 +2,9 @@ package com.promenar.infinity.startup.diagnostics
 
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.story.orchestration.StorySyncTurnCodec
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,9 +12,13 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val TRACE_SECRET_TOOL = "secret_tool"
 internal const val TRACE_SPOILER_LOCKED = "spoiler_locked"
 internal const val TRACE_DISTRIBUTION = "distribution_policy"
+internal const val TRACE_SYNC_TURN = "sync_turn"
 
 internal fun SessionEntity.isTheaterTrace(): Boolean =
     sessionMode == THEATER_SESSION_MODE || agentId == THEATER_SENTINEL_AGENT_ID
+
+internal fun MessageEntity.isSyncTurnTraceMessage(): Boolean =
+    StorySyncTurnCodec.isSyncMessage(turnContext)
 
 internal fun traceOmitted(reason: String) = "[omitted:$reason]"
 

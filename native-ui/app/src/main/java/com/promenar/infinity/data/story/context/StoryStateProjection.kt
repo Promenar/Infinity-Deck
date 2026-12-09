@@ -18,7 +18,7 @@ class StoryStateProjection(private val db: InfinityDatabase) {
         offeredStateTools: Set<String>? = null,
     ): String = db.withTransaction {
         access.requireCurrent(scope)
-        val version = if (boardOverride != null) null else scope.activeChain.asReversed().asSequence().filter { scope.allows(it.visibleToJson) }
+        val version = if (boardOverride != null) null else scope.activeChain.asReversed().asSequence().filter { scope.allows(it.visibleToJson) && it.id !in scope.excludedStageMessageIds }
             .firstNotNullOfOrNull { message ->
                 val stored = artifacts.getStateVersion(scope.sessionId, message.id) ?: return@firstNotNullOfOrNull null
                 val live = db.storyRoomDao().getMessage(scope.sessionId, message.id)

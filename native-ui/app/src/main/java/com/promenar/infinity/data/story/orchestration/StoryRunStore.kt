@@ -109,6 +109,54 @@ internal class StoryRunStore(
         (message.storyAuthorKind != "GM" || message.content.isNotBlank()) && scope.access.isVisibleToReader(message.visibleToJson, scope.viewer) &&
             scopeAtMessage(scope, message).knows(message, scope.viewer)
 
+    suspend fun syncTarget(sessionId: String, messageId: String, viewer: StoryReader): List<MessageEntity> {
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        val target = visibleMessage(scope, messageId)
+        val group = StorySyncGroups(rooms.getMessages(sessionId)).requireComplete(target)
+        if (group != null) {
+            requireSyncMutationAccess(scope, group)
+            requireNonInitial(group.root)
+            return group.messages
+        }
+        require(target.storyAuthorKind == "PLAYER") { "仅可操作同步回合或玩家消息" }
+        requireNonInitial(target)
+        return listOf(target)
+    }
+
+    suspend fun matchesCommittedSyncInput(
+        run: StoryRunEntity, base: StoryScope, actions: List<StorySyncActionInput>,
+    ): Boolean {
+        if (run.kind !in syncStoryRunKinds) return false
+        val inputs = artifacts.getRunCommits(run.sessionId, run.id).mapNotNull { commit ->
+            rooms.getMessage(run.sessionId, commit.messageId)?.takeIf { StorySyncTurnCodec.isTagged(it.turnContext) }
+        }
+        if (inputs.isEmpty()) return false
+        val group = StorySyncGroups(inputs).requireComplete(inputs.first())
+        val hostId = base.storedParticipants.values.singleOrNull { it.kind == "GM" }?.id
+        require(group != null && group.messages.size == actions.size &&
+            group.messages.zip(actions).all { (row, action) ->
+                val content = if (action.channel == StorySyncActionChannel.NARRATOR) action.content else action.content.trim()
+                val audience = action.audience?.map { if (it == hostId) "GM" else it }?.plus("PLAYER")
+                row.syncChannel == action.channel && row.content == content &&
+                    row.visibleToJson == base.access.encode(audience) &&
+                    StorySyncTurnCodec.decode(row.turnContext)?.settleWorldEffects == action.settleWorldEffects
+            }) { "请求标识已用于其他同步内容" }
+        return true
+    }
+
+    suspend fun requireSyncBoundary(scope: StoryScope) {
+        val head = scope.activeChain.lastOrNull() ?: return
+        if (!StorySyncTurnCodec.isTagged(head.turnContext)) return
+        val group = StorySyncGroups(rooms.getMessages(scope.sessionId)).requireComplete(head)
+        require(head.id == group?.tail?.id) { "同步回合分支数据无效" }
+    }
+
+    private suspend fun requireSyncMutationAccess(scope: StoryScope, group: StorySyncGroup) {
+        // 局部视角统一使用只读权限，控件状态与操作结果均不暴露其它轨道。
+        require(scope.viewer in setOf(StoryReader.Player, StoryReader.Director) &&
+            group.messages.all { isVisible(scope, it) }) { "剧场消息不存在或当前视角不可操作" }
+    }
+
     suspend fun projectRun(run: StoryRunEntity, viewer: StoryReader): StoryRunEntity = db.withTransaction {
         val base = run.baseMessageId ?: return@withTransaction run
         try {
@@ -129,6 +177,7 @@ internal class StoryRunStore(
     suspend fun editedMessage(target: MessageEntity, content: String): Pair<MessageEntity, StoryScope> {
         require(content.isNotBlank()) { "剧场消息不能为空" }
         requireNonInitial(target)
+        require(!StorySyncTurnCodec.isSyncMessage(target.turnContext)) { "请使用同步回合编辑" }
         require(target.storyAuthorKind in editableStoryAuthors) { "当前消息类型不可编辑" }
         val parent = checkNotNull(rooms.getMessage(target.sessionId, checkNotNull(target.parentMessageId)))
         val base = access.openScope(target.sessionId, StoryReader.Player, StoryReader.Player)
@@ -137,6 +186,7 @@ internal class StoryRunStore(
             storyId(), target.sessionId, target.role, content, status = "completed",
             parentMessageId = parent.id, createdAt = clock(), storyAuthorKind = target.storyAuthorKind,
             storyParticipantId = target.storyParticipantId, visibleToJson = target.visibleToJson,
+            turnContext = target.turnContext.takeIf(StorySyncTurnCodec::isReply),
         ) to branch
     }
 
@@ -153,10 +203,18 @@ internal class StoryRunStore(
     suspend fun deleteMessage(sessionId: String, messageId: String, viewer: StoryReader): StoryMessageDeleteResult =
         db.withTransaction {
             val scope = access.openScope(sessionId, viewer, StoryReader.Player)
-            val target = visibleMessage(scope, messageId)
+            val selected = visibleMessage(scope, messageId)
+            val all = rooms.getMessages(sessionId)
+            val groups = StorySyncGroups(all)
+            val group = groups.requireComplete(selected)
+            if (group != null) requireSyncMutationAccess(scope, group)
+            val target = group?.root ?: selected
             requireNonInitial(target)
             val room = scope.room
-            val subtree = rooms.getSubtreeIds(sessionId, messageId).toHashSet()
+            val subtree = rooms.getSubtreeIds(sessionId, target.id).toHashSet()
+            val affectedGroups = all.asSequence().filter { it.id in subtree }
+                .mapNotNull(groups::requireComplete).distinctBy { it.id }
+            for (affected in affectedGroups) requireSyncMutationAccess(scope, affected)
             require(artifacts.getStateVersions(sessionId).none { it.source == "INITIAL" && it.anchorMessageId in subtree }) {
                 "开场锚点不可修改"
             }
@@ -169,10 +227,10 @@ internal class StoryRunStore(
                 saveBranchCast(cast.associateBy { it.id }, branch, clock())
             }
             // 先查源再级联，避免仍锚定存活节点的摘要失去来源后被误用。
-            artifacts.deleteDerivedArtifactsForSubtree(sessionId, messageId)
+            artifacts.deleteDerivedArtifactsForSubtree(sessionId, target.id)
             val visibleTip = tip?.id?.takeIf { isVisible(scope, tip) }
             val next = moveHead(room, tip)
-            check(rooms.deleteMessage(sessionId, messageId) == 1)
+            check(rooms.deleteMessage(sessionId, target.id) == 1)
             StoryMessageDeleteResult(visibleTip, next.headRevision)
         }
 
@@ -195,6 +253,38 @@ internal class StoryRunStore(
         }
         if (replacement != null && rooms.getMessage(scope.sessionId, replacement.id) != replacement) {
             throw StoryRunStale("待重说的发言已变化")
+        }
+    }
+
+    suspend fun commitSyncInputs(
+        lease: StoryRunEntity, messages: List<MessageEntity>, scope: StoryScope,
+    ): StoryRunEntity = db.withTransaction {
+        val persisted = checked(lease)
+        verifyScope(scope, replacement = null)
+        val room = scope.room
+        val first = messages.first()
+        check(first.parentMessageId == scope.activeHeadMessageId)
+        val present = scope.participants.values.filter { it.isAvailable() }
+        for ((index, message) in messages.withIndex()) {
+            rooms.insertMessage(message)
+            artifacts.insertArtifact(message.presenceSnapshot(present))
+            artifacts.insertTurnCommit(StoryTurnCommitEntity(
+                message.id, message.sessionId, lease.id, persisted.committedSteps + index,
+                null, null, message.createdAt,
+            ))
+        }
+        if (first.parentMessageId != room.activeHeadMessageId) {
+            saveBranchCast(scope.storedParticipants, scope.participants.values, first.createdAt)
+        }
+        val tail = messages.last()
+        val next = moveHead(room, tail)
+        persisted.copy(
+            expectedHeadRevision = next.headRevision,
+            committedSteps = persisted.committedSteps + messages.size,
+            updatedAt = next.updatedAt,
+        ).also {
+            check(rooms.updateRun(it) == 1)
+            currentCoroutineContext().ensureActive()
         }
     }
 
@@ -256,9 +346,13 @@ internal class StoryRunStore(
             ))
         }
         if (buffer != null && (replacement != null || buffer.board != buffer.initialBoard)) {
+            val board = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.board else {
+                val full = boardFor(access.excludingStageMessages(scope, emptySet()))
+                StoryStateBoardHistory.mergeTrackChanges(full, buffer.initialBoard, buffer.board)
+            }
             artifacts.insertStateVersion(StoryStateBoardVersionEntity(
                 storyId(), message.sessionId, message.id, "TURN",
-                Json.encodeToString(buffer.board), message.createdAt,
+                Json.encodeToString(board), message.createdAt,
             ))
         }
         if (branch != null) saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
@@ -281,6 +375,12 @@ internal class StoryRunStore(
     suspend fun worldSettlement(
         sessionId: String, source: MessageEntity, tip: MessageEntity? = null, replyRunId: String? = null,
     ): StoryWorldSettlement {
+        require(!StorySyncTurnCodec.isSyncMessage(source.turnContext)) {
+            "同步回合的世界效果须整组处理"
+        }
+        val sourceCommit = artifacts.getTurnCommit(sessionId, source.id)
+        val sourceKind = sourceCommit?.runId?.let { rooms.getRun(sessionId, it)?.kind }
+        require(sourceKind !in syncStoryRunKinds) { "同步回合的世界效果须整组处理" }
         val base = access.openScope(sessionId, StoryReader.Player, StoryReader.Player)
         require(source.visibleToJson != null && base.access.isVisibleToReader(source.visibleToJson, StoryReader.Player)) {
             "剧场消息不存在或当前视角不可操作"
@@ -344,7 +444,7 @@ internal class StoryRunStore(
         val id = storyId()
         artifacts.insertArtifact(StoryArtifactEntity(
             id, message.sessionId, message.id, WORLD_SETTLEMENT_KIND, "INTERNAL",
-            settlement.originMessageId, visibleToJson = settlement.exchange.first().visibleToJson, payloadJson = "{}", createdAt = message.createdAt,
+            settlement.originMessageId, visibleToJson = settlement.artifactAudienceJson, payloadJson = "{}", createdAt = message.createdAt,
         ), settlement.exchange.mapIndexed { index, source ->
             StoryArtifactSourceEntity(id, message.sessionId, source.id, index)
         })
@@ -402,12 +502,65 @@ internal class StoryRunStore(
         val room = room(sessionId)
         val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director
             else StoryReader.Player
-        val target = visibleMessage(sessionId, targetId, viewer)
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        val selected = visibleMessage(scope, targetId)
+        val all = rooms.getMessages(sessionId)
+        val groups = StorySyncGroups(all)
+        val group = groups.requireComplete(selected)
+        val target = if (group == null) selected else {
+            requireSyncMutationAccess(scope, group)
+            preferredSyncHead(scope, group, all, groups)
+        }
         val chain = ancestry(target)
+        for ((index, row) in chain.withIndex()) {
+            val rowGroup = groups.requireComplete(row) ?: continue
+            val meta = checkNotNull(StorySyncTurnCodec.decode(row.turnContext))
+            if (row.id != rowGroup.tail.id) {
+                require(chain.getOrNull(index + 1)?.id == rowGroup.messages[meta.order + 1].id) {
+                    "同步回合分支数据无效"
+                }
+            }
+        }
         val cast = rooms.getParticipants(sessionId)
         val projected = castForBranch(sessionId, chain, cast)
         saveBranchCast(cast.associateBy { it.id }, projected, clock())
         moveHead(room, target)
+    }
+
+    private fun preferredSyncHead(
+        scope: StoryScope, group: StorySyncGroup, all: List<MessageEntity>, groups: StorySyncGroups,
+    ): MessageEntity {
+        fun canSelect(row: MessageEntity) = (row.storyAuthorKind != "GM" || row.content.isNotBlank()) &&
+            scope.access.isVisibleToReader(row.visibleToJson, scope.viewer)
+
+        val current = scope.activeChain.lastOrNull()
+        if (current != null && group.tail.id in scope.activeAncestorIds && canSelect(current) &&
+            (groups[current]?.tail?.id ?: current.id) == current.id) return current
+
+        val children = all.groupBy { it.parentMessageId }
+        val order = all.mapIndexed { index, row -> row.id to index }.toMap()
+        val pending = ArrayDeque(listOf(group.tail to 0))
+        val visited = hashSetOf<String>()
+        var newest = group.tail
+        var newestDepth = 0
+        while (pending.isNotEmpty()) {
+            val (row, depth) = pending.removeFirst()
+            if (!visited.add(row.id)) continue
+            if (canSelect(row) && (depth > newestDepth ||
+                    depth == newestDepth && order.getValue(row.id) > order.getValue(newest.id))) {
+                newest = row
+                newestDepth = depth
+            }
+            for (child in children[row.id].orEmpty()) {
+                val next = groups[child]
+                if (next == null) {
+                    if (!StorySyncTurnCodec.isTagged(child.turnContext)) pending.addLast(child to depth + 1)
+                } else if (next.root.id == child.id && next.messages.all(::canSelect)) {
+                    pending.addLast(next.tail to depth + 1)
+                }
+            }
+        }
+        return newest
     }
 
     private suspend fun ancestry(target: MessageEntity): List<MessageEntity> {

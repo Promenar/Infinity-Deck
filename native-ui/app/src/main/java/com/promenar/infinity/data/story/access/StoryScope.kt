@@ -31,6 +31,7 @@ class StoryScope internal constructor(
     val access: StoryAccessPolicy.AudiencePolicy,
     storedParticipants: Map<String, SessionParticipantEntity>? = null,
     internal val presenceByMessage: Map<String, Set<String>> = emptyMap(),
+    internal val excludedStageMessageIds: Set<String> = emptySet(),
 ) {
     val sessionId: String get() = room.sessionId
     val activeHeadMessageId: String? get() = activeChain.lastOrNull()?.id
@@ -48,6 +49,7 @@ class StoryScope internal constructor(
 
     fun allows(visibleToJson: String?): Boolean = access.isAllowedForStage(visibleToJson, speaker, outputAudience)
     internal fun knows(message: MessageEntity, reader: StoryReader = speaker): Boolean {
+        if (message.id in excludedStageMessageIds) return false
         val character = reader as? StoryReader.Character ?: return true
         val present = presenceByMessage[message.id] ?: return true
         return character.participantId in present || (message.visibleToJson != null &&
