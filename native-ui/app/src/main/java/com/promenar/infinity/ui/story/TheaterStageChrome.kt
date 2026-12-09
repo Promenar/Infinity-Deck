@@ -1564,7 +1564,7 @@ internal fun TheaterStageInspectorStrip(
     onOpenTab: (TheaterInspectorTab) -> Unit,
     onExpand: () -> Unit,
     backgroundSignal: TheaterBackgroundSignal,
-    isDirectorView: Boolean = false,
+    isDirectorView: Boolean,
     backdrop: BackdropSource?,
     onLockTouch: (() -> Unit)?,
     modifier: Modifier = Modifier,
