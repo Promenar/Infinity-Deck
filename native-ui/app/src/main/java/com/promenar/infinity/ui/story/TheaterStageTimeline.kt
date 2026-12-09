@@ -12,6 +12,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,8 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InlineEditorKeyAction
 import com.promenar.infinity.ui.common.MarkdownText
@@ -242,7 +245,7 @@ internal fun TheaterStageVisibleRow(
     onEditInlineSubmit: (String) -> Unit,
     onRequestDelete: () -> Unit,
     onSettleWorldEffects: () -> Unit,
-    onSwitchBranch: (String) -> Unit,
+    onSwitchBranch: (targetMessageId: String, direction: Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -932,16 +935,19 @@ private fun TheaterInlineMessageEditorCard(
     }
 }
 
-/** 极简内联分支切换：与 AssistantActionRow 时间戳同权重、同字号、零沉重外框。 */
+/** 极简内联分支切换：与 AssistantActionRow 时间戳同权重、同字号、零沉重外框，带轻触觉与按压反馈。 */
 @Composable
 private fun TheaterInlineBranchStepper(
     branchIds: List<String>,
     currentIndex: Int,
     totalBranches: Int,
     busy: Boolean,
-    onSwitchBranch: (String) -> Unit,
+    onSwitchBranch: (targetMessageId: String, direction: Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val haptics = LocalInfinityHaptics.current
+    val prevInteraction = remember { MutableInteractionSource() }
+    val nextInteraction = remember { MutableInteractionSource() }
     val currentIdx = currentIndex.coerceIn(0, totalBranches - 1)
     val hasPrev = currentIdx > 0 && !busy
     val hasNext = currentIdx < totalBranches - 1 && !busy
@@ -954,8 +960,17 @@ private fun TheaterInlineBranchStepper(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(enabled = hasPrev, role = Role.Button) {
-                    branchIds.getOrNull(currentIdx - 1)?.let(onSwitchBranch)
+                .pressFeedback(prevInteraction, CircleShape)
+                .clickable(
+                    interactionSource = prevInteraction,
+                    indication = null,
+                    enabled = hasPrev,
+                    role = Role.Button,
+                ) {
+                    branchIds.getOrNull(currentIdx - 1)?.let { targetId ->
+                        haptics.select(true)
+                        onSwitchBranch(targetId, -1)
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -977,8 +992,17 @@ private fun TheaterInlineBranchStepper(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(enabled = hasNext, role = Role.Button) {
-                    branchIds.getOrNull(currentIdx + 1)?.let(onSwitchBranch)
+                .pressFeedback(nextInteraction, CircleShape)
+                .clickable(
+                    interactionSource = nextInteraction,
+                    indication = null,
+                    enabled = hasNext,
+                    role = Role.Button,
+                ) {
+                    branchIds.getOrNull(currentIdx + 1)?.let { targetId ->
+                        haptics.select(true)
+                        onSwitchBranch(targetId, 1)
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {

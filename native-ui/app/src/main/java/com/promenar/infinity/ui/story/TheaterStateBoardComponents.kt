@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -507,6 +509,13 @@ internal fun TheaterStateBoardTab(
                     else -> actorCards.filter { it.ownerId == selectedFilter }
                 }
 
+                val cardMotionModifier = if (animationsEnabled) {
+                    Modifier.animateContentSize(
+                        tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                    )
+                } else {
+                    Modifier
+                }
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -515,24 +524,28 @@ internal fun TheaterStateBoardTab(
                 ) {
                     if (showShared) {
                         item(key = "shared-board") {
-                            WorldPublicStateCard(
-                                title = sharedTitle,
-                                fields = stateBoard.shared.fields,
-                                hiddenFieldCount = stateBoard.shared.hiddenFieldCount,
-                                isDirectorView = isDirectorView,
-                                palette = palette,
-                            )
+                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                                WorldPublicStateCard(
+                                    title = sharedTitle,
+                                    fields = stateBoard.shared.fields,
+                                    hiddenFieldCount = stateBoard.shared.hiddenFieldCount,
+                                    isDirectorView = isDirectorView,
+                                    palette = palette,
+                                )
+                            }
                         }
                     }
 
                     if (showPlayer) {
                         item(key = "player-board") {
-                            PlayerPrivateStateCard(
-                                title = playerCardTitle,
-                                card = requireNotNull(playerCard),
-                                isDirectorView = isDirectorView,
-                                palette = palette,
-                            )
+                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                                PlayerPrivateStateCard(
+                                    title = playerCardTitle,
+                                    card = requireNotNull(playerCard),
+                                    isDirectorView = isDirectorView,
+                                    palette = palette,
+                                )
+                            }
                         }
                     }
 
@@ -540,14 +553,16 @@ internal fun TheaterStateBoardTab(
                         val seat = participantsById[card.ownerId]
                         val isGm = seat?.kind == "GM"
                         val cardTitle = seat?.displayName ?: card.partition.title
-                        ActorTieredStateCard(
-                            title = cardTitle,
-                            card = card,
-                            participant = seat,
-                            isGm = isGm,
-                            isDirectorView = isDirectorView,
-                            palette = palette,
-                        )
+                        Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                            ActorTieredStateCard(
+                                title = cardTitle,
+                                card = card,
+                                participant = seat,
+                                isGm = isGm,
+                                isDirectorView = isDirectorView,
+                                palette = palette,
+                            )
+                        }
                     }
 
                     val allEmpty = stateBoard.shared.fields.isEmpty() &&
@@ -1891,6 +1906,15 @@ private fun ProjectedStateFieldItem(
             val cur = obj?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
             val max = (obj?.get("max")?.jsonPrimitive?.doubleOrNull ?: 100.0).coerceAtLeast(1.0)
             val ratio = (cur / max).toFloat().coerceIn(0f, 1f)
+            val animationsEnabled = rememberAnimationsEnabled()
+            val animatedRatio by animateFloatAsState(
+                targetValue = ratio,
+                animationSpec = tween(
+                    durationMillis = if (animationsEnabled) InfinityMotion.DurationMedium else 0,
+                    easing = InfinityMotion.EmphasizedDecelerate,
+                ),
+                label = "theater_state_meter_ratio",
+            )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1915,7 +1939,7 @@ private fun ProjectedStateFieldItem(
                     )
                 }
                 InfinityLinearProgressIndicator(
-                    progress = { ratio },
+                    progress = { animatedRatio },
                     modifier = Modifier.fillMaxWidth(),
                     color = accentColor,
                     trackColor = palette.hairline,

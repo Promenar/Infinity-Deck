@@ -84,7 +84,7 @@ Infinity Deck 不是又一个把聊天接口套壳进手机的客户端。它把
 - **完整性校验**：
 
 ```bash
-sha256sum infinity-v0.109.3-beta.apk
+sha256sum infinity-v0.109.4-beta.apk
 ```
 
 安装后进入首次引导，配置任一模型服务商（支持 OpenAI、Anthropic、Gemini、DeepSeek、智谱、MiniMax、OpenRouter 一键 OAuth 登录或自托管兼容端点）即可开始使用。详细渠道差异与迁移方法见 [安装、升级与数据迁移](docs/guide/install-and-upgrade.md)。

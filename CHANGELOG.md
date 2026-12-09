@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.109.4-beta] - 2026-12-10
+
+- **剧场分叉切换升级为方向感 Shared-Axis-X 过渡动画与分叉锚点保稳（[TheaterBranchTransition.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterBranchTransition.kt)、[TheaterStageScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageScreen.kt)、[TheaterStageTimeline.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageTimeline.kt)、[TheaterStateBoardComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStateBoardComponents.kt)、[TheaterBranchTransitionTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/story/TheaterBranchTransitionTest.kt)）**：
+  - **方向感平滑过渡与首帧零闪**：新增纯函数过渡引擎 `TheaterBranchTransitionPolicy`，在点击 `< 1/2 >` 切换分叉时保持分叉点以上的共享历史绝对静止，旧分支经 `90ms` 短促淡出退场，新分支分叉消息及其后续消息按切换方向（`<` 自左、`>` 自右）执行 `28dp` Shared-Axis-X 水平滑入淡入与前 4 条微级联（`300ms`，`EmphasizedDecelerate`）；通过 Frame-0 同步匹配分叉索引杜绝 1 帧硬闪，并在淡入起步阶段静默锁定分叉点纵坐标防止按钮位置跳跑；全面遵循系统减少动态效果设置。
+  - **切换按钮触觉反馈与状态板联动**：为 `TheaterInlineBranchStepper` 的 `<` / `>` 按钮补齐轻触觉与圆形按压反馈；右侧状态面板卡片与进度条（`meter`）同步接入平滑尺寸过渡与数值插值，切分支时状态数值与卡片高度自然衔接不硬跳。
+
 ## [0.109.3-beta] - 2026-12-10
 
 - **修复剧场重新编辑发送或重新生成后切换分支导致分叉点之后消息记录消失缺陷（[StoryBranchHeadResolver.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryBranchHeadResolver.kt)、[StoryRunStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRunStore.kt)、[StoryRoomOrchestrator.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomOrchestrator.kt)、[StoryRoomSnapshotService.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomSnapshotService.kt)、[StorySyncTurn.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StorySyncTurn.kt)、[StoryRoomDao.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/storage/StoryRoomDao.kt)、[TheaterRoomViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomViewModel.kt)、[DiagnosticRedactor.kt](native-ui/app/src/main/java/com/promenar/infinity/startup/diagnostics/DiagnosticRedactor.kt)、[adb_session_trace.py](scripts/dev/adb_session_trace.py)、[StoryBranchSwitchTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/story/orchestration/StoryBranchSwitchTest.kt)）**：

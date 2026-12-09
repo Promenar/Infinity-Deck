@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -55,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -174,11 +177,13 @@ import com.promenar.infinity.ui.theme.TouchLockUnlock
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.wallpaper.ChatWallpaperLayer
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 private val TheaterItemFadeIn = tween<Float>(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)
+private val TheaterItemFadeOut = tween<Float>(InfinityMotion.DurationFadeOut, easing = FastOutLinearInEasing)
 
 internal fun storyGenerationMotionPhase(phase: StoryOrchestratorPhase): GenerationMotionPhase? = when (phase) {
     StoryOrchestratorPhase.IDLE -> null
@@ -746,6 +751,74 @@ private fun TheaterStageScreen(
     var initialSettled by remember(roomScrollKey) { mutableStateOf(inInspection) }
     var autoFollowState by remember(roomScrollKey) { mutableStateOf(ChatAutoFollowState.FOLLOWING) }
     val autoFollowEnabled = autoFollowState.enabled
+    var branchSwitchNonce by remember(roomScrollKey) { mutableLongStateOf(0L) }
+    var pendingBranchSwitch by remember(roomScrollKey) { mutableStateOf<TheaterBranchSwitchRequest?>(null) }
+    var activeBranchTransition by remember(roomScrollKey) { mutableStateOf<TheaterActiveBranchTransition?>(null) }
+    val branchAnimProgress = remember(roomScrollKey) { Animatable(1f) }
+    val branchSlideDistancePx = with(density) { TheaterBranchTransitionPolicy.SLIDE_DISTANCE_DP.dp.toPx() }
+    val matchedPendingForkIndex = pendingBranchSwitch?.let { req ->
+        TheaterBranchTransitionPolicy.resolveForkIndex(timelineItems, req.targetMessageId)
+    }
+    LaunchedEffect(pendingBranchSwitch?.id, matchedPendingForkIndex, animationsEnabled) {
+        val req = pendingBranchSwitch ?: return@LaunchedEffect
+        val forkIdx = matchedPendingForkIndex
+        if (forkIdx == null) {
+            // 若数据库切分支失败或被拦截，超时自动清理挂起状态，避免悬挂影响后续切换
+            delay(1_500L)
+            if (pendingBranchSwitch?.id == req.id) pendingBranchSwitch = null
+            return@LaunchedEffect
+        }
+        val transition = TheaterActiveBranchTransition(req.id, forkIdx, req.direction)
+        activeBranchTransition = transition
+        pendingBranchSwitch = null
+        try {
+            if (animationsEnabled) {
+                branchAnimProgress.snapTo(0f)
+            } else {
+                branchAnimProgress.snapTo(1f)
+            }
+            // 在新分支淡入起步阶段（alpha = 0）静默对齐分叉点纵坐标，避免手指点按位置跳跑
+            if (req.anchorOffsetPx != null) {
+                withFrameNanos { }
+                val newItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == req.targetMessageId }
+                if (newItem != null) {
+                    val delta = newItem.offset - req.anchorOffsetPx
+                    if (abs(delta) > 2) listState.scrollBy(delta.toFloat())
+                } else {
+                    listState.scrollToItem((leadingItemCount + forkIdx).coerceAtLeast(0), 0)
+                }
+            }
+            if (animationsEnabled) {
+                branchAnimProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+                )
+            }
+        } finally {
+            if (activeBranchTransition?.id == transition.id) {
+                branchAnimProgress.snapTo(1f)
+                activeBranchTransition = null
+            }
+        }
+    }
+    val handleSwitchBranchWithTransition: (fromMessageId: String, targetMessageId: String, direction: Int) -> Unit =
+        { fromMessageId, targetMessageId, direction ->
+            if (targetMessageId != fromMessageId) {
+                val anchorOffset = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.key == fromMessageId }
+                    ?.offset
+                autoFollowState = ChatAutoFollowState.PAUSED_BY_USER
+                branchSwitchNonce += 1L
+                pendingBranchSwitch = TheaterBranchSwitchRequest(
+                    id = branchSwitchNonce,
+                    fromMessageId = fromMessageId,
+                    targetMessageId = targetMessageId,
+                    direction = direction,
+                    anchorOffsetPx = anchorOffset,
+                )
+                onSwitchBranch(targetMessageId)
+            }
+        }
     var petIslandBounds by remember { mutableStateOf(Rect.Zero) }
     val generatingExtraBottom by animateDpAsState(
         targetValue = if (isActive) ChatGeneratingExtraBottom else 0.dp,
@@ -1294,9 +1367,49 @@ private fun TheaterStageScreen(
                                         prevKind == ChatItemKind.ASSISTANT && currentKind == ChatItemKind.ASSISTANT -> 18.dp
                                         else -> chatItemSpacing(prevKind, currentKind).beforeDp.dp
                                     }
+                                    // Frame-0 同步匹配待执行分叉：首帧即以 progress=0 渲染分叉后代，杜绝 1 帧硬闪
+                                    val liveBranchTransition = activeBranchTransition
+                                    val effectiveForkIndex = when {
+                                        matchedPendingForkIndex != null && pendingBranchSwitch != null -> matchedPendingForkIndex
+                                        liveBranchTransition != null -> liveBranchTransition.forkIndex
+                                        else -> null
+                                    }
+                                    val effectiveDirection = when {
+                                        matchedPendingForkIndex != null && pendingBranchSwitch != null -> pendingBranchSwitch!!.direction
+                                        liveBranchTransition != null -> liveBranchTransition.direction
+                                        else -> 0
+                                    }
+                                    val effectiveProgress = if (matchedPendingForkIndex != null && pendingBranchSwitch != null) {
+                                        0f
+                                    } else {
+                                        branchAnimProgress.value
+                                    }
+                                    val inBranchTransition = effectiveForkIndex != null && idx >= effectiveForkIndex
+                                    val branchMotion = if (inBranchTransition) {
+                                        TheaterBranchTransitionPolicy.computeItemMotion(
+                                            itemIndex = idx,
+                                            forkIndex = effectiveForkIndex,
+                                            direction = effectiveDirection,
+                                            progress = effectiveProgress,
+                                            slideDistancePx = branchSlideDistancePx,
+                                            animationsEnabled = animationsEnabled,
+                                        )
+                                    } else {
+                                        null
+                                    }
                                     Column(
                                         modifier = Modifier
-                                            .animateItem(fadeInSpec = TheaterItemFadeIn, placementSpec = null, fadeOutSpec = null)
+                                            .animateItem(
+                                                fadeInSpec = if (inBranchTransition || !animationsEnabled) null else TheaterItemFadeIn,
+                                                placementSpec = null,
+                                                fadeOutSpec = if (animationsEnabled) TheaterItemFadeOut else null,
+                                            )
+                                            .graphicsLayer {
+                                                if (branchMotion != null) {
+                                                    alpha = branchMotion.alpha
+                                                    translationX = branchMotion.translationX
+                                                }
+                                            }
                                             .padding(top = spacingBefore),
                                     ) {
                                         when (item) {
@@ -1340,7 +1453,9 @@ private fun TheaterStageScreen(
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onSettleWorldEffects(item.messageId)
                                                     },
-                                                    onSwitchBranch = onSwitchBranch,
+                                                    onSwitchBranch = { targetId, direction ->
+                                                        handleSwitchBranchWithTransition(item.messageId, targetId, direction)
+                                                    },
                                                 )
                                             }
                                         }
