@@ -21,8 +21,8 @@ class ChatItemSpacingTest {
         assertThat(chatItemSpacing(ChatItemKind.ASSISTANT, ChatItemKind.ASSISTANT).beforeDp).isEqualTo(0)
     }
 
-    @Test fun `末项距输入区十六 dp且不叠加相邻项下边距`() {
-        assertThat(chatItemSpacing(ChatItemKind.USER, ChatItemKind.ASSISTANT, isLast = true).afterDp).isEqualTo(16)
+    @Test fun `末项距输入区八 dp且不叠加相邻项下边距`() {
+        assertThat(chatItemSpacing(ChatItemKind.USER, ChatItemKind.ASSISTANT, isLast = true).afterDp).isEqualTo(8)
         assertThat(chatItemSpacing(ChatItemKind.USER, ChatItemKind.ASSISTANT).afterDp).isEqualTo(0)
     }
 }

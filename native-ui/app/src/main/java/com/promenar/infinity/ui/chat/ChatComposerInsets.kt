@@ -5,15 +5,15 @@ import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinitySpacing
 
 internal data class ChatComposerInsets(
-    /** 静止时列表底部内边距：输入区高度加 [ChatTailReserve]；末尾留白条目再隔开 16dp。 */
+    /** 静止时列表底部内边距：输入区高度加 [ChatTailReserve]；末尾留白条目再隔开 8dp。 */
     val contentBottom: Dp,
-    /** 自动跟随时目标条目底边距视口底部的距离，即在尾部留白上方再留出 32dp。 */
+    /** 自动跟随时目标条目底边距视口底部的距离，即在尾部留白上方再留出 16dp（距输入区 32dp）。 */
     val streamingOverlap: Dp,
     val fabBottom: Dp,
 )
 
-/** 最后一条消息与输入浮岛之间的呼吸空间，与末尾留白条目的 16dp 合计 48dp。 */
-internal val ChatTailReserve: Dp = 32.dp
+/** 最后一条消息与输入浮岛之间的呼吸空间，与末尾留白条目的 8dp 合计 24dp。 */
+internal val ChatTailReserve: Dp = 16.dp
 
 /** 生成中列表底部额外的内边距，使 [ChatComposerInsets.streamingOverlap] 在滚动到底时也能达到。 */
 internal val ChatGeneratingExtraBottom: Dp = InfinitySpacing.Large
@@ -36,7 +36,7 @@ internal fun chatComposerInsets(
     val measuredHeight = if (composerHeight > 0.dp) composerHeight else estimatedFallback
     return ChatComposerInsets(
         contentBottom = measuredHeight + ChatTailReserve,
-        streamingOverlap = measuredHeight + ChatTailReserve + InfinitySpacing.XXLarge,
+        streamingOverlap = measuredHeight + ChatTailReserve + InfinitySpacing.Large,
         fabBottom = measuredHeight + InfinitySpacing.Large,
     )
 }

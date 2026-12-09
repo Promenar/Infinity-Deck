@@ -1235,7 +1235,15 @@ private fun TheaterStageScreen(
                                 }
 
                                 item(key = "theater_bottom_spacer", contentType = "bottom_spacer") {
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(
+                                        modifier = Modifier.height(
+                                            chatItemSpacing(
+                                                previous = null,
+                                                current = ChatItemKind.ASSISTANT,
+                                                isLast = true,
+                                            ).afterDp.dp,
+                                        ),
+                                    )
                                 }
                             }
                         }

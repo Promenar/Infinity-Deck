@@ -156,6 +156,7 @@ internal fun TheaterCharacterEditorScreen(
     var lightboxMood by remember(cardId) { mutableStateOf<String?>(null) }
     var showLightbox by remember(cardId) { mutableStateOf(false) }
     val stagedPortraits = remember(cardId) { mutableStateListOf<StoryPortraitAsset>() }
+    val stagedAvatars = remember(cardId) { mutableStateListOf<String>() }
     var description by remember(cardId) { mutableStateOf("") }
     var personality by remember(cardId) { mutableStateOf("") }
     var scenario by remember(cardId) { mutableStateOf("") }
@@ -210,6 +211,7 @@ internal fun TheaterCharacterEditorScreen(
                 }
             }.onSuccess { savedPath ->
                 AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                stagedAvatars += savedPath
                 avatarPath = savedPath
             }.onFailure { err ->
                 AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
@@ -311,9 +313,12 @@ internal fun TheaterCharacterEditorScreen(
     val discardStagedAndBack: () -> Unit = {
         val toClean = stagedPortraits.toList()
         stagedPortraits.clear()
-        if (toClean.isNotEmpty()) {
+        val avatarsToClean = stagedAvatars.toList()
+        stagedAvatars.clear()
+        if (toClean.isNotEmpty() || avatarsToClean.isNotEmpty()) {
             scope.launch {
                 toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                avatarsToClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
             }
         }
         onNavigateBack()
@@ -587,58 +592,101 @@ internal fun TheaterCharacterEditorScreen(
                         }
                     }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TheaterActorAvatar(
-                            name = name.ifBlank { "?" },
-                            avatarPath = avatarPath,
-                            seed = loaded?.id ?: name,
-                            size = 36.dp,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.theater_portrait_avatar_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TheaterActorAvatar(
+                                name = name.ifBlank { "?" },
+                                avatarPath = avatarPath,
+                                seed = loaded?.id ?: name,
+                                size = 44.dp,
                             )
-                            Text(
-                                text = stringResource(R.string.theater_portrait_avatar_crop_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (mainPortrait != null) {
-                            val portraitImageSource = mainPortrait.posterPath ?: mainPortrait.path
-                            InfinityButton(
-                                text = stringResource(R.string.theater_portrait_avatar_from_portrait),
-                                onClick = {
-                                    val file = File(portraitImageSource)
-                                    if (file.isFile) {
-                                        avatarFromPortraitCropLauncher.launch(Uri.fromFile(file))
-                                    } else {
-                                        avatarCropLauncher.launch()
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.theater_portrait_avatar_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!avatarPath.isNullOrBlank()) {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_portrait_avatar_configured_badge),
+                                            accent = scheme.primary,
+                                        )
                                     }
-                                },
-                                enabled = !importingPortrait,
-                                variant = InfinityButtonVariant.Surface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Crop,
-                            )
+                                }
+                                Text(
+                                    text = stringResource(R.string.theater_portrait_avatar_sync_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        InfinityButton(
-                            text = stringResource(R.string.theater_portrait_avatar_choose),
-                            onClick = { avatarCropLauncher.launch() },
-                            variant = InfinityButtonVariant.AccentSurface,
-                            size = InfinityButtonSize.Compact,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (mainPortrait != null) {
+                                val portraitImageSource = mainPortrait.posterPath ?: mainPortrait.path
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_avatar_from_portrait),
+                                    onClick = {
+                                        val file = File(portraitImageSource)
+                                        if (file.isFile) {
+                                            avatarFromPortraitCropLauncher.launch(Uri.fromFile(file))
+                                        } else {
+                                            avatarCropLauncher.launch()
+                                        }
+                                    },
+                                    enabled = !importingPortrait,
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Crop,
+                                )
+                            }
+                            InfinityButton(
+                                text = stringResource(
+                                    if (!avatarPath.isNullOrBlank()) {
+                                        R.string.theater_portrait_avatar_change
+                                    } else {
+                                        R.string.theater_portrait_avatar_choose_new
+                                    },
+                                ),
+                                onClick = { avatarCropLauncher.launch() },
+                                variant = InfinityButtonVariant.AccentSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Image,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!avatarPath.isNullOrBlank()) {
+                                InfinityIconButton(
+                                    onClick = { avatarPath = null },
+                                    size = InfinityIconButtonSize.Compact,
+                                    contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -949,9 +997,12 @@ internal fun TheaterCharacterEditorScreen(
                                 val keptPaths = portraitManifest.allPaths()
                                 val unused = stagedPortraits.filter { it.path !in keptPaths }
                                 unused.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                                val unusedAvatars = stagedAvatars.filter { it != avatarPath }
+                                unusedAvatars.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
                             }
                         }.onSuccess {
                             stagedPortraits.clear()
+                            stagedAvatars.clear()
                             saving = false
                             onNavigateBack()
                         }.onFailure { err ->
@@ -1178,6 +1229,7 @@ internal fun TheaterPersonaEditorSheet(
     var loaded by remember(show, personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
     var name by remember(show, personaId) { mutableStateOf("") }
     var avatarPath by remember(show, personaId) { mutableStateOf<String?>(null) }
+    val stagedAvatars = remember(show, personaId) { mutableStateListOf<String>() }
     var description by remember(show, personaId) { mutableStateOf("") }
     var secretNotes by remember(show, personaId) { mutableStateOf("") }
     var isDefault by remember(show, personaId) { mutableStateOf(false) }
@@ -1208,6 +1260,7 @@ internal fun TheaterPersonaEditorSheet(
                     }
                 }.onSuccess { savedPath ->
                     AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
                     AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
@@ -1220,9 +1273,20 @@ internal fun TheaterPersonaEditorSheet(
         },
     )
 
+    val discardStagedAndDismiss: () -> Unit = {
+        val toClean = stagedAvatars.toList()
+        stagedAvatars.clear()
+        if (toClean.isNotEmpty()) {
+            scope.launch {
+                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+            }
+        }
+        onDismiss()
+    }
+
     TheaterCompactOptionSheet(
         show = show,
-        onDismiss = onDismiss,
+        onDismiss = discardStagedAndDismiss,
         title = stringResource(
             if (personaId == null) R.string.theater_editor_persona_new else R.string.theater_editor_persona_edit,
         ),
@@ -1246,15 +1310,31 @@ internal fun TheaterPersonaEditorSheet(
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 50.dp)
                 InfinityButton(
-                    text = stringResource(R.string.theater_pick_avatar),
+                    text = stringResource(
+                        if (!avatarPath.isNullOrBlank()) {
+                            R.string.theater_portrait_avatar_change
+                        } else {
+                            R.string.theater_portrait_avatar_choose_new
+                        },
+                    ),
                     onClick = { avatarCropLauncher.launch() },
-                    variant = InfinityButtonVariant.Surface,
+                    variant = InfinityButtonVariant.AccentSurface,
                     size = InfinityButtonSize.Compact,
                     icon = Icons.Rounded.Image,
+                    modifier = Modifier.weight(1f),
                 )
+                if (!avatarPath.isNullOrBlank()) {
+                    InfinityIconButton(
+                        onClick = { avatarPath = null },
+                        size = InfinityIconButtonSize.Compact,
+                        contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
             InfinityTextField(
                 value = name,
@@ -1300,7 +1380,7 @@ internal fun TheaterPersonaEditorSheet(
             ) {
                 InfinityButton(
                     text = stringResource(R.string.common_btn_cancel),
-                    onClick = onDismiss,
+                    onClick = discardStagedAndDismiss,
                     variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
                     modifier = Modifier.weight(0.8f),
@@ -1329,8 +1409,12 @@ internal fun TheaterPersonaEditorSheet(
                                     app.storyCatalogRepository.savePersona(row)
                                     if (isDefault) app.storyCatalogRepository.setDefaultPersona(targetId)
                                     else if (loaded?.defaultSlot == 1) app.storyCatalogRepository.setDefaultPersona(null)
+                                    stagedAvatars.filter { it != avatarPath }.forEach {
+                                        runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) }
+                                    }
                                 }
                             }.onSuccess {
+                                stagedAvatars.clear()
                                 saving = false
                                 onDismiss()
                             }.onFailure { err ->
@@ -1383,6 +1467,7 @@ internal fun TheaterPersonaEditorScreen(
     var loaded by remember(personaId) { mutableStateOf<PlayerPersonaEntity?>(null) }
     var name by remember(personaId) { mutableStateOf("") }
     var avatarPath by remember(personaId) { mutableStateOf<String?>(null) }
+    val stagedAvatars = remember(personaId) { mutableStateListOf<String>() }
     var description by remember(personaId) { mutableStateOf("") }
     var secretNotes by remember(personaId) { mutableStateOf("") }
     var isDefault by remember(personaId) { mutableStateOf(false) }
@@ -1414,6 +1499,7 @@ internal fun TheaterPersonaEditorScreen(
                     }
                 }.onSuccess { savedPath ->
                     AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                    stagedAvatars += savedPath
                     avatarPath = savedPath
                 }.onFailure { err ->
                     AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
@@ -1425,6 +1511,17 @@ internal fun TheaterPersonaEditorScreen(
             notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
         },
     )
+
+    val discardStagedAndBack: () -> Unit = {
+        val toClean = stagedAvatars.toList()
+        stagedAvatars.clear()
+        if (toClean.isNotEmpty()) {
+            scope.launch {
+                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
+            }
+        }
+        onNavigateBack()
+    }
 
     Column(
         modifier = Modifier
@@ -1441,7 +1538,7 @@ internal fun TheaterPersonaEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            InfinityIconButton(onClick = onNavigateBack, contentDescription = stringResource(R.string.common_cd_back)) {
+            InfinityIconButton(onClick = discardStagedAndBack, contentDescription = stringResource(R.string.common_cd_back)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
             }
             InfinityHeaderTitle(
@@ -1477,15 +1574,31 @@ internal fun TheaterPersonaEditorScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TheaterActorAvatar(name = name.ifBlank { "?" }, avatarPath = avatarPath, seed = loaded?.id ?: name, size = 56.dp)
                     InfinityButton(
-                        text = stringResource(R.string.theater_pick_avatar),
+                        text = stringResource(
+                            if (!avatarPath.isNullOrBlank()) {
+                                R.string.theater_portrait_avatar_change
+                            } else {
+                                R.string.theater_portrait_avatar_choose_new
+                            },
+                        ),
                         onClick = { avatarCropLauncher.launch() },
-                        variant = InfinityButtonVariant.Surface,
+                        variant = InfinityButtonVariant.AccentSurface,
                         size = InfinityButtonSize.Compact,
                         icon = Icons.Rounded.Image,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (!avatarPath.isNullOrBlank()) {
+                        InfinityIconButton(
+                            onClick = { avatarPath = null },
+                            size = InfinityIconButtonSize.Compact,
+                            contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
                 InfinityTextField(
                     value = name,
@@ -1557,8 +1670,12 @@ internal fun TheaterPersonaEditorScreen(
                                 app.storyCatalogRepository.savePersona(row)
                                 if (isDefault) app.storyCatalogRepository.setDefaultPersona(targetId)
                                 else if (loaded?.defaultSlot == 1) app.storyCatalogRepository.setDefaultPersona(null)
+                                stagedAvatars.filter { it != avatarPath }.forEach {
+                                    runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) }
+                                }
                             }
                         }.onSuccess {
+                            stagedAvatars.clear()
                             saving = false
                             onNavigateBack()
                         }.onFailure { err ->

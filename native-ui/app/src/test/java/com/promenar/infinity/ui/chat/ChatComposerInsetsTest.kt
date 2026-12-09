@@ -9,8 +9,8 @@ class ChatComposerInsetsTest {
     fun `输入区高度统一驱动列表流式尾部与回底按钮避让`() {
         val insets = chatComposerInsets(132.dp)
 
-        assertThat(insets.contentBottom).isEqualTo(164.dp)
-        assertThat(insets.streamingOverlap).isEqualTo(196.dp)
+        assertThat(insets.contentBottom).isEqualTo(148.dp)
+        assertThat(insets.streamingOverlap).isEqualTo(164.dp)
         assertThat(insets.fabBottom).isEqualTo(148.dp)
     }
 
@@ -18,8 +18,8 @@ class ChatComposerInsetsTest {
     fun `未完成首次测量时仍提供安全避让`() {
         val insets = chatComposerInsets(0.dp)
 
-        assertThat(insets.contentBottom).isEqualTo(148.dp)
-        assertThat(insets.streamingOverlap).isEqualTo(180.dp)
+        assertThat(insets.contentBottom).isEqualTo(132.dp)
+        assertThat(insets.streamingOverlap).isEqualTo(148.dp)
         assertThat(insets.fabBottom).isEqualTo(132.dp)
     }
 
@@ -27,8 +27,8 @@ class ChatComposerInsetsTest {
     fun `未完成首次测量且带运行坞时叠加运行坞估算高度`() {
         val insets = chatComposerInsets(0.dp, runDockVisible = true)
 
-        assertThat(insets.contentBottom).isEqualTo(196.dp)
-        assertThat(insets.streamingOverlap).isEqualTo(228.dp)
+        assertThat(insets.contentBottom).isEqualTo(180.dp)
+        assertThat(insets.streamingOverlap).isEqualTo(196.dp)
         assertThat(insets.fabBottom).isEqualTo(180.dp)
     }
 
@@ -45,9 +45,9 @@ class ChatComposerInsetsTest {
     }
 
     @Test
-    fun `最后一条消息与浮岛之间常驻 48dp 呼吸空间`() {
+    fun `最后一条消息与浮岛之间常驻 24dp 呼吸空间`() {
         val insets = chatComposerInsets(132.dp)
         val tailSpacer = chatItemSpacing(previous = null, current = ChatItemKind.ASSISTANT, isLast = true).afterDp.dp
-        assertThat(insets.contentBottom - 132.dp + tailSpacer).isEqualTo(48.dp)
+        assertThat(insets.contentBottom - 132.dp + tailSpacer).isEqualTo(24.dp)
     }
 }

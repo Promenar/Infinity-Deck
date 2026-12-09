@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
@@ -927,6 +928,15 @@ internal fun CreateTheaterRoomScreen(
                             size = InfinityButtonSize.Compact,
                             icon = Icons.Rounded.Image,
                         )
+                        if (quickCharAvatarPath != null) {
+                            InfinityIconButton(
+                                onClick = { quickCharAvatarPath = null },
+                                size = InfinityIconButtonSize.Compact,
+                                contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
                         InfinityButton(
                             text = stringResource(R.string.theater_create_quick_char_pick_portrait),
                             onClick = { quickCharPortraitLauncher.launch() },

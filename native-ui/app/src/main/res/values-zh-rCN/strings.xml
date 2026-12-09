@@ -2125,7 +2125,6 @@
     <string name="theater_lore_entry_roles">可见席位（留空公开，如 主持人）</string>
     <string name="theater_export_png">导出 PNG</string>
     <string name="theater_export_json">导出 JSON</string>
-    <string name="theater_pick_avatar">更换头像</string>
     <string name="theater_select_room_hint">从左侧选择一个剧场房间，或新建房间开演。</string>
     <string name="theater_action_save">保存</string>
     <string name="theater_action_close">关闭</string>
@@ -2174,7 +2173,6 @@
     <string name="theater_seat_profile_changes">角色档案与近期变化</string>
     <string name="theater_seat_secret_director_label">秘密设定（仅导演与本人可见）</string>
     <string name="theater_seat_writeback_title">同时写回角色库</string>
-    <string name="theater_seat_writeback_desc">默认关闭，仅更新本房间副本</string>
     <string name="theater_seat_save_btn">保存本房改动</string>
     <string name="theater_seat_saved_notice">已更新席位「%1$s」</string>
     <string name="theater_room_lorebooks_section">绑定世界书（%1$d）</string>

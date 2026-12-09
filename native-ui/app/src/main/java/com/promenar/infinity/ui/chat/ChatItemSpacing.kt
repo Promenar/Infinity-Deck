@@ -15,5 +15,5 @@ internal fun chatItemSpacing(
         previous == ChatItemKind.ASSISTANT && current == ChatItemKind.USER -> 28
         else -> 0
     },
-    afterDp = if (isLast) 16 else 0,
+    afterDp = if (isLast) 8 else 0,
 )

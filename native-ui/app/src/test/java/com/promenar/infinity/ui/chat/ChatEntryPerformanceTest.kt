@@ -128,7 +128,7 @@ class ChatEntryPerformanceTest {
 
         // 实测高度有效时不受估算开关影响。
         val measured = chatComposerInsets(172.dp, runDockVisible = true)
-        assertThat(measured.contentBottom).isEqualTo(204.dp)
+        assertThat(measured.contentBottom).isEqualTo(188.dp)
     }
 
     @Test

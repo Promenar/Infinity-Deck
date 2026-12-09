@@ -32,9 +32,18 @@
     <string name="theater_portrait_section_title">Character Portrait</string>
     <string name="theater_portrait_replace">Replace Portrait</string>
     <string name="theater_portrait_avatar_title">Circle Avatar</string>
-    <string name="theater_portrait_avatar_crop_hint">Auto 1:1 circle crop</string>
     <string name="theater_portrait_avatar_from_portrait">Frame from Portrait</string>
-    <string name="theater_portrait_avatar_choose">Pick Image</string>
+    <string name="theater_portrait_avatar_configured_badge">Set</string>
+    <string name="theater_portrait_avatar_choose_new">Choose Avatar</string>
+    <string name="theater_portrait_avatar_change">Change Avatar</string>
+    <string name="theater_portrait_avatar_clear">Clear Avatar</string>
+    <string name="theater_portrait_avatar_sync_hint">1:1 crop; syncs uncustomized rooms</string>
+    <string name="theater_seat_avatar_section">Character Avatar</string>
+    <string name="theater_seat_avatar_set_badge">Custom Avatar</string>
+    <string name="theater_seat_avatar_override_badge">Room Avatar</string>
+    <string name="theater_seat_avatar_none">No custom avatar</string>
+    <string name="theater_seat_avatar_hint">Shown in timeline, cast bar, and room list</string>
+    <string name="theater_seat_writeback_avatar_desc">Updates library profile &amp; avatar on save</string>
     <string name="theater_media_crop_title_portrait">Crop Portrait</string>
     <string name="theater_media_crop_title_video">Crop Animated Portrait</string>
     <string name="theater_media_crop_title_animated">Import Animated Portrait</string>
@@ -62,7 +71,7 @@
     <string name="theater_tool_room">Create &amp; Draft Theater Rooms</string>
     <string name="theater_tool_room_desc">Create full Theater rooms with cast, player identity, world books, and openings</string>
     <string name="theater_tool_media">Bind Theater Avatars &amp; Portraits</string>
-    <string name="theater_tool_media_desc">Bind workspace images or videos directly as character avatars, main portraits, and expressions</string>
+    <string name="theater_tool_media_desc">Bind or clear workspace media as character, room seat, or persona avatars and portraits</string>
     <string name="theater_tool_admin">Manage Started Theater Rooms</string>
     <string name="theater_tool_admin_desc">Delete Theater items or update started rooms and cast (requires per-call approval)</string>
 </resources>

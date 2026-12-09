@@ -1,5 +1,6 @@
 package com.promenar.infinity.ui.story
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -46,6 +47,8 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
@@ -73,6 +76,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -83,6 +87,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +99,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
@@ -111,10 +117,16 @@ import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.roomPortraitOverride
 import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
+import com.promenar.infinity.ui.avatar.AvatarCropFiles
+import com.promenar.infinity.ui.avatar.rememberAvatarCropFromUriLauncher
+import com.promenar.infinity.ui.avatar.rememberAvatarCropLauncher
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySwitch
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
@@ -1450,18 +1462,30 @@ private fun TheaterInPaneSeatEditor(
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
     val context = LocalContext.current
+    val resources = LocalResources.current
     val app = context.applicationContext as InfinityApplication
     val scope = rememberCoroutineScope()
     val notice = LocalInfinityNoticeController.current
+    val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
     val profile = remember(seat.id, seat.characterSnapshotJson) { seat.profile() }
     val manifest = remember(seat.id, seat.characterSnapshotJson) { seat.effectivePortraitManifest() }
     val initialOverride = remember(seat.id, seat.characterSnapshotJson) { seat.roomPortraitOverride() }
     val initialOverrideLabel = remember(seat.id, seat.characterSnapshotJson) { seat.roomPortraitOverrideLabel().orEmpty() }
     val isGm = seat.kind == "GM"
+    val libraryAvatarPath by produceState<String?>(initialValue = null, seat.characterCardId) {
+        value = seat.characterCardId?.let { cardId ->
+            withContext(Dispatchers.IO) {
+                runCatching { app.storyCatalogRepository.getCharacter(cardId)?.avatarPath }.getOrNull()
+            }
+        }
+    }
 
     var displayName by remember(seat.id) { mutableStateOf(seat.displayName) }
     var isPresent by remember(seat.id) { mutableStateOf(seat.presence == "PRESENT") }
     var absenceNote by remember(seat.id) { mutableStateOf(profile.absenceNote) }
+    var avatarPath by remember(seat.id) { mutableStateOf(seat.avatarPath) }
+    var avatarDirty by remember(seat.id) { mutableStateOf(false) }
+    val stagedAvatars = remember(seat.id) { mutableStateListOf<String>() }
     var portraitOverride by remember(seat.id) { mutableStateOf<StoryPortraitAsset?>(initialOverride) }
     var portraitOverrideLabel by remember(seat.id) { mutableStateOf(initialOverrideLabel) }
     var portraitOverrideDirty by remember(seat.id) { mutableStateOf(false) }
@@ -1479,6 +1503,40 @@ private fun TheaterInPaneSeatEditor(
     var secretNotes by remember(seat.id) { mutableStateOf(seat.secretNotes) }
     var writeBackToLibrary by remember(seat.id) { mutableStateOf(false) }
 
+    val saveCroppedAvatar: (Uri) -> Unit = { croppedUri ->
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
+                        ?: error("无法读取裁切后的头像")
+                    avatarStore.saveImage(bytes)
+                }
+            }.onSuccess { savedPath ->
+                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                stagedAvatars += savedPath
+                avatarPath = savedPath
+                avatarDirty = true
+            }.onFailure { err ->
+                AvatarCropFiles.deleteIfOwned(context.cacheDir, croppedUri)
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    val avatarCropLauncher = rememberAvatarCropLauncher(
+        onCropped = saveCroppedAvatar,
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
+
+    val avatarFromPortraitCropLauncher = rememberAvatarCropFromUriLauncher(
+        onCropped = saveCroppedAvatar,
+        onFailure = {
+            notice?.show(InfinityNoticeSeverity.ERROR, resources.getString(R.string.avatar_editor_replace_failed))
+        },
+    )
+
     val portraitCropLauncher = rememberTheaterPortraitCropLauncher(
         onImported = { imported ->
             stagedPortraits += imported
@@ -1493,9 +1551,12 @@ private fun TheaterInPaneSeatEditor(
     val discardStagedAndBack: () -> Unit = {
         val toClean = stagedPortraits.toList()
         stagedPortraits.clear()
-        if (toClean.isNotEmpty()) {
+        val avatarsToClean = stagedAvatars.toList()
+        stagedAvatars.clear()
+        if (toClean.isNotEmpty() || avatarsToClean.isNotEmpty()) {
             scope.launch {
                 toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                avatarsToClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
             }
         }
         onBack()
@@ -1632,10 +1693,134 @@ private fun TheaterInPaneSeatEditor(
                 }
             }
 
-            // In-room Temporary Portrait / Wardrobe Override (PortraitV2-06, non-Host only)
+            // 角色头像与房内临时立绘（非主持人席位）
             if (!isGm) {
                 val previewAsset = portraitOverride ?: manifest.default ?: manifest.expressions.values.firstOrNull()
                 val exprCount = manifest.configuredExpressionMoods().size
+                val isRoomAvatarOverride = !avatarPath.isNullOrBlank() &&
+                    !libraryAvatarPath.isNullOrBlank() &&
+                    avatarPath != libraryAvatarPath
+
+                Text(
+                    text = stringResource(R.string.theater_seat_avatar_section),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = InfinityShapeTokens.Large,
+                    color = palette.card,
+                    border = BorderStroke(0.75.dp, palette.hairline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TheaterActorAvatar(
+                                name = displayName.ifBlank { seat.displayName },
+                                avatarPath = avatarPath,
+                                seed = seat.id,
+                                isGm = false,
+                                size = 48.dp,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                when {
+                                    isRoomAvatarOverride -> {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_seat_avatar_override_badge),
+                                            accent = domain.warning,
+                                        )
+                                    }
+                                    !avatarPath.isNullOrBlank() -> {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_seat_avatar_set_badge),
+                                            accent = scheme.primary,
+                                        )
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = stringResource(R.string.theater_seat_avatar_none),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.theater_seat_avatar_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (previewAsset != null) {
+                                val portraitImageSource = previewAsset.posterPath ?: previewAsset.path
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_portrait_avatar_from_portrait),
+                                    onClick = {
+                                        val file = File(portraitImageSource)
+                                        if (file.isFile) {
+                                            avatarFromPortraitCropLauncher.launch(Uri.fromFile(file))
+                                        } else {
+                                            avatarCropLauncher.launch()
+                                        }
+                                    },
+                                    enabled = !importingPortrait,
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Crop,
+                                )
+                            }
+                            InfinityButton(
+                                text = stringResource(
+                                    if (!avatarPath.isNullOrBlank()) {
+                                        R.string.theater_portrait_avatar_change
+                                    } else {
+                                        R.string.theater_portrait_avatar_choose_new
+                                    },
+                                ),
+                                onClick = { avatarCropLauncher.launch() },
+                                variant = InfinityButtonVariant.AccentSurface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Image,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!avatarPath.isNullOrBlank()) {
+                                InfinityIconButton(
+                                    onClick = {
+                                        avatarPath = null
+                                        avatarDirty = true
+                                    },
+                                    size = InfinityIconButtonSize.Compact,
+                                    contentDescription = stringResource(R.string.theater_portrait_avatar_clear),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Text(
                     text = stringResource(R.string.theater_seat_portrait_section),
                     style = MaterialTheme.typography.labelMedium,
@@ -1919,9 +2104,11 @@ private fun TheaterInPaneSeatEditor(
                                     color = scheme.onSurface,
                                 )
                                 Text(
-                                    text = stringResource(R.string.theater_seat_writeback_desc),
+                                    text = stringResource(R.string.theater_seat_writeback_avatar_desc),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             InfinitySwitch(checked = writeBackToLibrary, onCheckedChange = { writeBackToLibrary = it })
@@ -1969,13 +2156,18 @@ private fun TheaterInPaneSeatEditor(
                             roomPortraitOverride = portraitOverride,
                             roomPortraitOverrideLabel = portraitOverrideLabel.trim().takeIf(String::isNotBlank),
                             updateRoomPortraitOverride = portraitOverrideDirty,
+                            avatarPath = avatarPath,
+                            updateAvatarPath = avatarDirty,
                         )
                     }
                     val unusedStaged = stagedPortraits.filter { it != portraitOverride }
                     stagedPortraits.clear()
-                    if (unusedStaged.isNotEmpty()) {
+                    val unusedAvatars = stagedAvatars.filter { it != avatarPath }
+                    stagedAvatars.clear()
+                    if (unusedStaged.isNotEmpty() || unusedAvatars.isNotEmpty()) {
                         scope.launch {
                             unusedStaged.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
+                            unusedAvatars.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
                         }
                     }
                     onSave(patch, !isGm && canWriteBackToLibrary && writeBackToLibrary)

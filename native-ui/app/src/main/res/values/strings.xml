@@ -2133,7 +2133,6 @@
     <string name="theater_lore_entry_roles">Visible Roles (blank = public, e.g. Host)</string>
     <string name="theater_export_png">Export PNG</string>
     <string name="theater_export_json">Export JSON</string>
-    <string name="theater_pick_avatar">Change Portrait</string>
     <string name="theater_select_room_hint">Select a theater room on the left, or create a new one.</string>
     <string name="theater_action_save">Save</string>
     <string name="theater_action_close">Close</string>
@@ -2182,7 +2181,6 @@
     <string name="theater_seat_profile_changes">Profile &amp; Recent Changes</string>
     <string name="theater_seat_secret_director_label">Secret Notes (Director &amp; Actor Only)</string>
     <string name="theater_seat_writeback_title">Also Update Character Library</string>
-    <string name="theater_seat_writeback_desc">Off by default; updates only this room\'s copy</string>
     <string name="theater_seat_save_btn">Save Room Changes</string>
     <string name="theater_seat_saved_notice">Updated seat \"%1$s\"</string>
     <string name="theater_room_lorebooks_section">Bound World Books (%1$d)</string>
