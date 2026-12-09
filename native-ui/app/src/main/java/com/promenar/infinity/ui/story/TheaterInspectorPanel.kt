@@ -217,8 +217,10 @@ internal fun TheaterInspectorTabContent(
     onRemoveParticipant: (String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
-    onAddManualStateField: (target: StoryStateTarget, key: String, label: String, type: String, rawValue: String, meterMax: Double?, visibility: StoryStateFieldVisibility) -> Unit,
-    onMoveSharedFieldsToPlayer: (fieldIds: List<String>) -> Unit = {},
+    onAddManualStateField: (target: StoryStateTarget, key: String, label: String, type: String, rawValue: String, meterMax: Double?, unit: String?, listItems: List<String>?, visibility: StoryStateFieldVisibility) -> Unit,
+    onUpdateManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, label: String, type: String, rawValue: String, meterMax: Double?, unit: String?, listItems: List<String>?, destTarget: StoryStateTarget?, visibility: StoryStateFieldVisibility?) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onDeleteManualStateField: (sourceTarget: StoryStateTarget, fieldId: String) -> Unit = { _, _ -> },
+    onReorderOrMoveManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, targetIndex: Int, visibility: StoryStateFieldVisibility?, onFailureRollback: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateStateFieldVisibility: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, visibility: StoryStateFieldVisibility) -> Unit = { _, _, _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
@@ -294,9 +296,13 @@ internal fun TheaterInspectorTabContent(
                         participants = activeCast,
                         playerDisplayName = snapshot.room.playerProfile().name,
                         isDirectorView = isDirectorView,
+                        isSpoilerLocked = isSpoilerLocked,
                         palette = palette,
+                        onTogglePerspective = onTogglePerspective,
                         onAddManualStateField = onAddManualStateField,
-                        onMoveSharedFieldsToPlayer = onMoveSharedFieldsToPlayer,
+                        onUpdateManualStateField = onUpdateManualStateField,
+                        onDeleteManualStateField = onDeleteManualStateField,
+                        onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                         onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -335,8 +341,6 @@ internal fun TheaterInspectorTabContent(
                         palette = palette,
                         settingsSectionTarget = settingsSectionTarget,
                         settingsSectionNonce = settingsSectionNonce,
-                        onTogglePerspective = onTogglePerspective,
-                        onRequestUnlock = onRequestUnlock,
                         onUpdateRoomModel = onUpdateRoomModel,
                         onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                         onBindLorebook = onBindLorebook,
@@ -375,8 +379,10 @@ internal fun TheaterInspectorPanel(
     onRemoveParticipant: (String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
-    onAddManualStateField: (target: StoryStateTarget, key: String, label: String, type: String, rawValue: String, meterMax: Double?, visibility: StoryStateFieldVisibility) -> Unit,
-    onMoveSharedFieldsToPlayer: (fieldIds: List<String>) -> Unit = {},
+    onAddManualStateField: (target: StoryStateTarget, key: String, label: String, type: String, rawValue: String, meterMax: Double?, unit: String?, listItems: List<String>?, visibility: StoryStateFieldVisibility) -> Unit,
+    onUpdateManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, label: String, type: String, rawValue: String, meterMax: Double?, unit: String?, listItems: List<String>?, destTarget: StoryStateTarget?, visibility: StoryStateFieldVisibility?) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onDeleteManualStateField: (sourceTarget: StoryStateTarget, fieldId: String) -> Unit = { _, _ -> },
+    onReorderOrMoveManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, targetIndex: Int, visibility: StoryStateFieldVisibility?, onFailureRollback: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateStateFieldVisibility: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, visibility: StoryStateFieldVisibility) -> Unit = { _, _, _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
@@ -491,9 +497,13 @@ internal fun TheaterInspectorPanel(
                                 participants = activeCast,
                                 playerDisplayName = snapshot.room.playerProfile().name,
                                 isDirectorView = isDirectorView,
+                                isSpoilerLocked = isSpoilerLocked,
                                 palette = palette,
+                                onTogglePerspective = {},
                                 onAddManualStateField = onAddManualStateField,
-                                onMoveSharedFieldsToPlayer = onMoveSharedFieldsToPlayer,
+                                onUpdateManualStateField = onUpdateManualStateField,
+                                onDeleteManualStateField = onDeleteManualStateField,
+                                onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                                 onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1712,8 +1722,6 @@ private fun TheaterRoomSettingsTab(
     palette: TheaterObsidianPalette,
     settingsSectionTarget: TheaterSettingsSectionTarget = TheaterSettingsSectionTarget.NONE,
     settingsSectionNonce: Int = 0,
-    onTogglePerspective: () -> Unit = {},
-    onRequestUnlock: () -> Unit = {},
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
@@ -1816,39 +1824,6 @@ private fun TheaterRoomSettingsTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 0. 阅读视角（从输入浮岛迁入房间设置，低频设置更克制）
-        Text(
-            text = stringResource(R.string.theater_settings_perspective_section),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.primary,
-            fontWeight = FontWeight.SemiBold,
-        )
-        InfinitySegmentedControl(
-            segments = listOf(
-                InfinitySegment(StoryPerspective.PLAYER, stringResource(R.string.theater_badge_player)),
-                InfinitySegment(StoryPerspective.DIRECTOR, stringResource(R.string.theater_badge_director)),
-            ),
-            selected = if (isDirectorView) StoryPerspective.DIRECTOR else StoryPerspective.PLAYER,
-            onSelect = { chosen ->
-                val wantDirector = chosen == StoryPerspective.DIRECTOR
-                if (wantDirector != isDirectorView) {
-                    onTogglePerspective()
-                }
-            },
-            fillWidth = true,
-            compact = true,
-        )
-        if (isSpoilerLocked && !isDirectorView) {
-            InfinityButton(
-                text = stringResource(R.string.theater_menu_conclude_unlock),
-                onClick = onRequestUnlock,
-                variant = InfinityButtonVariant.AccentSurface,
-                size = InfinityButtonSize.Compact,
-                icon = Icons.Rounded.LockOpen,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
         // 0.25 剧本大纲
         Text(
             text = stringResource(R.string.theater_room_scenario_section),

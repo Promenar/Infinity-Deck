@@ -1090,33 +1090,146 @@ internal class TheaterRoomViewModel(
         type: String,
         rawValue: String,
         meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
         visibility: StoryStateFieldVisibility,
+        onSuccess: () -> Unit = {},
         onError: (String) -> Unit,
     ) {
         val viewer = uiState.value.viewer
         viewModelScope.launch {
             runCatching {
                 val now = System.currentTimeMillis()
-                val value: JsonElement = when (type) {
-                    "number" -> JsonPrimitive(rawValue.trim().toDouble())
-                    "meter" -> buildJsonObject {
-                        val cur = rawValue.trim().toDouble()
-                        val max = (meterMax ?: maxOf(cur, 100.0)).coerceAtLeast(1.0)
-                        put("current", cur.coerceIn(0.0, max))
-                        put("max", max)
-                    }
-                    "list" -> Json.parseToJsonElement(
-                        rawValue.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty)
-                            .joinToString(",", "[", "]") { JsonPrimitive(it).toString() },
-                    )
-                    else -> JsonPrimitive(rawValue.trim())
-                }
-                val newField = StateField(key = key.trim(), label = label.trim(), type = type, value = value, updatedAt = now)
+                val value = buildManualStateFieldValue(type, rawValue, meterMax, listItems)
+                val normalizedUnit = unit?.trim()?.takeIf { it.isNotEmpty() }
+                val newField = StateField(
+                    key = key.trim(),
+                    label = label.trim(),
+                    type = type,
+                    value = value,
+                    unit = normalizedUnit,
+                    updatedAt = now,
+                )
                 orchestrator.addManualStateField(sessionId, target, newField, visibility, viewer)
+            }.onSuccess {
+                onSuccess()
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
+    }
+
+    fun updateManualStateField(
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        label: String,
+        type: String,
+        rawValue: String,
+        meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
+        destTarget: StoryStateTarget?,
+        visibility: StoryStateFieldVisibility?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                val value = buildManualStateFieldValue(type, rawValue, meterMax, listItems)
+                val normalizedUnit = unit?.trim()?.takeIf { it.isNotEmpty() }
+                orchestrator.updateManualStateField(
+                    sessionId = sessionId,
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    label = label.trim(),
+                    value = value,
+                    unit = normalizedUnit,
+                    destTarget = destTarget,
+                    visibility = visibility,
+                    viewer = viewer,
+                )
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteManualStateField(
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.deleteManualStateField(
+                    sessionId = sessionId,
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    viewer = viewer,
+                )
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun reorderOrMoveManualStateField(
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        destTarget: StoryStateTarget,
+        targetIndex: Int,
+        visibility: StoryStateFieldVisibility? = null,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.reorderOrMoveManualStateField(
+                    sessionId = sessionId,
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    destTarget = destTarget,
+                    targetIndex = targetIndex,
+                    visibility = visibility,
+                    viewer = viewer,
+                )
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    private fun buildManualStateFieldValue(
+        type: String,
+        rawValue: String,
+        meterMax: Double?,
+        listItems: List<String>?,
+    ): JsonElement = when (type) {
+        "number" -> JsonPrimitive(rawValue.trim().toDouble())
+        "meter" -> buildJsonObject {
+            val cur = rawValue.trim().toDouble()
+            val max = (meterMax ?: maxOf(cur, 100.0)).coerceAtLeast(1.0)
+            put("current", cur.coerceIn(0.0, max))
+            put("max", max)
+        }
+        "list" -> {
+            val items = listItems
+                ?.map(String::trim)
+                ?.filter(String::isNotEmpty)
+                ?: rawValue.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty)
+            kotlinx.serialization.json.JsonArray(items.map(::JsonPrimitive))
+        }
+        else -> JsonPrimitive(rawValue.trim())
     }
 
     fun moveSharedFieldsToPlayer(

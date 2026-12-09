@@ -377,16 +377,56 @@ internal fun TheaterRoomRoute(
             onRemoveParticipant = { id -> vm.removeParticipant(id, showError) },
             onAddCharacter = { cardId -> vm.addCharacterFromLibrary(cardId, onError = showError) },
             onAddGuestAgent = { agent -> vm.addGuestAgent(agent, showError) },
-            onAddManualStateField = { target, key, label, type, rawValue, maxVal, visibility ->
-                vm.addManualStateField(target, key, label, type, rawValue, maxVal, visibility, showError)
-            },
-            onMoveSharedFieldsToPlayer = { fieldIds ->
-                vm.moveSharedFieldsToPlayer(
-                    fieldIds = fieldIds,
-                    onSuccess = { count ->
-                        showSuccess(resources.getString(R.string.theater_state_migrate_success, count))
-                    },
+            onAddManualStateField = { target, key, label, type, rawValue, maxVal, unit, listItems, visibility ->
+                vm.addManualStateField(
+                    target = target,
+                    key = key,
+                    label = label,
+                    type = type,
+                    rawValue = rawValue,
+                    meterMax = maxVal,
+                    unit = unit,
+                    listItems = listItems,
+                    visibility = visibility,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_added)) },
                     onError = showError,
+                )
+            },
+            onUpdateManualStateField = { sourceTarget, fieldId, label, type, rawValue, maxVal, unit, listItems, destTarget, visibility ->
+                vm.updateManualStateField(
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    label = label,
+                    type = type,
+                    rawValue = rawValue,
+                    meterMax = maxVal,
+                    unit = unit,
+                    listItems = listItems,
+                    destTarget = destTarget,
+                    visibility = visibility,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_saved)) },
+                    onError = showError,
+                )
+            },
+            onDeleteManualStateField = { sourceTarget, fieldId ->
+                vm.deleteManualStateField(
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_state_field_deleted)) },
+                    onError = showError,
+                )
+            },
+            onReorderOrMoveManualStateField = { sourceTarget, fieldId, destTarget, targetIndex, visibility, onRollback ->
+                vm.reorderOrMoveManualStateField(
+                    sourceTarget = sourceTarget,
+                    fieldId = fieldId,
+                    destTarget = destTarget,
+                    targetIndex = targetIndex,
+                    visibility = visibility,
+                    onError = { msg ->
+                        onRollback()
+                        showError(msg)
+                    },
                 )
             },
             onUpdateStateFieldVisibility = { sourceTarget, fieldId, destTarget, visibility ->
@@ -530,8 +570,10 @@ private fun TheaterStageScreen(
     onRemoveParticipant: (String) -> Unit,
     onAddCharacter: (String) -> Unit,
     onAddGuestAgent: (AgentEntity) -> Unit,
-    onAddManualStateField: (StoryStateTarget, String, String, String, String, Double?, StoryStateFieldVisibility) -> Unit,
-    onMoveSharedFieldsToPlayer: (List<String>) -> Unit,
+    onAddManualStateField: (StoryStateTarget, String, String, String, String, Double?, String?, List<String>?, StoryStateFieldVisibility) -> Unit,
+    onUpdateManualStateField: (StoryStateTarget, String, String, String, String, Double?, String?, List<String>?, StoryStateTarget?, StoryStateFieldVisibility?) -> Unit,
+    onDeleteManualStateField: (StoryStateTarget, String) -> Unit,
+    onReorderOrMoveManualStateField: (StoryStateTarget, String, StoryStateTarget, Int, StoryStateFieldVisibility?, () -> Unit) -> Unit,
     onUpdateStateFieldVisibility: (StoryStateTarget, String, StoryStateTarget, StoryStateFieldVisibility) -> Unit,
     onUpdateRoomModel: (String?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
@@ -1015,7 +1057,9 @@ private fun TheaterStageScreen(
                             onAddCharacter = onAddCharacter,
                             onAddGuestAgent = onAddGuestAgent,
                             onAddManualStateField = onAddManualStateField,
-                            onMoveSharedFieldsToPlayer = onMoveSharedFieldsToPlayer,
+                            onUpdateManualStateField = onUpdateManualStateField,
+                            onDeleteManualStateField = onDeleteManualStateField,
+                            onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                             onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                             onUpdateRoomModel = onUpdateRoomModel,
                             onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,

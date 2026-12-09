@@ -144,4 +144,35 @@ class TheaterStateBoardUiMappingTest {
         assertThat(isWideningToPublic(TheaterStateFieldBucket.ACTOR_SECRET, StoryStateFieldVisibility.PUBLIC)).isTrue()
         assertThat(isWideningToPublic(TheaterStateFieldBucket.GM_ONLY, StoryStateFieldVisibility.PUBLIC)).isTrue()
     }
+
+    @Test
+    fun `各分区合法可见域与编辑态快捷切换循环准确`() {
+        assertThat(allowedFieldVisibilities(StoryStateTarget.Shared))
+            .containsExactly(StoryStateFieldVisibility.PUBLIC)
+        assertThat(nextQuickFieldVisibility(StoryStateTarget.Shared, StoryStateFieldVisibility.PUBLIC))
+            .isNull()
+
+        val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+        assertThat(allowedFieldVisibilities(playerTarget)).containsExactly(
+            StoryStateFieldVisibility.PLAYER_PRIVATE,
+            StoryStateFieldVisibility.GM_ONLY,
+        ).inOrder()
+        assertThat(nextQuickFieldVisibility(playerTarget, StoryStateFieldVisibility.PLAYER_PRIVATE))
+            .isEqualTo(StoryStateFieldVisibility.GM_ONLY)
+        assertThat(nextQuickFieldVisibility(playerTarget, StoryStateFieldVisibility.GM_ONLY))
+            .isEqualTo(StoryStateFieldVisibility.PLAYER_PRIVATE)
+
+        val npcTarget = StoryStateTarget.Card("npc-1")
+        assertThat(allowedFieldVisibilities(npcTarget)).containsExactly(
+            StoryStateFieldVisibility.ACTOR_SECRET,
+            StoryStateFieldVisibility.PUBLIC,
+            StoryStateFieldVisibility.GM_ONLY,
+        ).inOrder()
+        assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.ACTOR_SECRET))
+            .isEqualTo(StoryStateFieldVisibility.PUBLIC)
+        assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.PUBLIC))
+            .isEqualTo(StoryStateFieldVisibility.GM_ONLY)
+        assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.GM_ONLY))
+            .isEqualTo(StoryStateFieldVisibility.ACTOR_SECRET)
+    }
 }

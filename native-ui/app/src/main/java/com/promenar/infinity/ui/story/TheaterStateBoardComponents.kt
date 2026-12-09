@@ -1,38 +1,50 @@
 package com.promenar.infinity.ui.story
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,19 +52,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.promenar.infinity.R
 import com.promenar.infinity.data.story.state.STORY_PLAYER_CARD_ID
 import com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID
@@ -68,14 +91,21 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
 import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityHapticEvent
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityModalSheet
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,6 +146,13 @@ internal fun classifyProjectedStateField(
     }
 }
 
+internal fun TheaterStateFieldBucket.toFieldVisibility(): StoryStateFieldVisibility = when (this) {
+    TheaterStateFieldBucket.PUBLIC -> StoryStateFieldVisibility.PUBLIC
+    TheaterStateFieldBucket.PLAYER_PRIVATE -> StoryStateFieldVisibility.PLAYER_PRIVATE
+    TheaterStateFieldBucket.ACTOR_SECRET -> StoryStateFieldVisibility.ACTOR_SECRET
+    TheaterStateFieldBucket.GM_ONLY -> StoryStateFieldVisibility.GM_ONLY
+}
+
 internal fun isWideningToPublic(
     currentBucket: TheaterStateFieldBucket,
     targetVisibility: StoryStateFieldVisibility,
@@ -125,6 +162,29 @@ internal fun defaultManualFieldVisibility(target: StoryStateTarget): StoryStateF
     StoryStateTarget.Shared -> StoryStateFieldVisibility.PUBLIC
     StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> StoryStateFieldVisibility.PLAYER_PRIVATE
     is StoryStateTarget.Card -> StoryStateFieldVisibility.ACTOR_SECRET
+}
+
+internal fun allowedFieldVisibilities(target: StoryStateTarget): List<StoryStateFieldVisibility> = when (target) {
+    StoryStateTarget.Shared -> listOf(StoryStateFieldVisibility.PUBLIC)
+    StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> listOf(
+        StoryStateFieldVisibility.PLAYER_PRIVATE,
+        StoryStateFieldVisibility.GM_ONLY,
+    )
+    is StoryStateTarget.Card -> listOf(
+        StoryStateFieldVisibility.ACTOR_SECRET,
+        StoryStateFieldVisibility.PUBLIC,
+        StoryStateFieldVisibility.GM_ONLY,
+    )
+}
+
+internal fun nextQuickFieldVisibility(
+    target: StoryStateTarget,
+    current: StoryStateFieldVisibility,
+): StoryStateFieldVisibility? {
+    val options = allowedFieldVisibilities(target)
+    if (options.size <= 1) return null
+    val idx = options.indexOf(current)
+    return options[(idx + 1) % options.size]
 }
 
 internal fun formatStateFieldCompactSummary(field: StoryProjectedField): String = when (field.type) {
@@ -150,12 +210,28 @@ internal fun formatStateFieldCompactSummary(field: StoryProjectedField): String 
 private fun formatStateNumber(v: Double): String =
     if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.US, "%.1f", v)
 
-private data class PermissionEditContext(
+private data class FieldEditorRequest(
+    val isCreate: Boolean,
     val sourceTarget: StoryStateTarget,
-    val cardTitle: String,
-    val cardOwnerId: String?,
-    val actorName: String?,
-    val fields: List<StoryProjectedField>,
+    val field: StoryProjectedField? = null,
+    val currentBucket: TheaterStateFieldBucket? = null,
+)
+
+private data class DeleteFieldConfirm(
+    val sourceTarget: StoryStateTarget,
+    val fieldId: String,
+    val label: String,
+)
+
+private data class WidenDropConfirm(
+    val result: TheaterStateDragDropResult,
+    val fieldLabel: String,
+)
+
+private data class WidenVisibilityConfirm(
+    val sourceTarget: StoryStateTarget,
+    val field: StoryProjectedField,
+    val targetVisibility: StoryStateFieldVisibility,
 )
 
 @Composable
@@ -164,7 +240,9 @@ internal fun TheaterStateBoardTab(
     participants: List<SessionParticipantEntity>,
     playerDisplayName: String,
     isDirectorView: Boolean,
+    isSpoilerLocked: Boolean,
     palette: TheaterObsidianPalette,
+    onTogglePerspective: () -> Unit,
     onAddManualStateField: (
         target: StoryStateTarget,
         key: String,
@@ -172,9 +250,31 @@ internal fun TheaterStateBoardTab(
         type: String,
         rawValue: String,
         meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
         visibility: StoryStateFieldVisibility,
     ) -> Unit,
-    onMoveSharedFieldsToPlayer: (fieldIds: List<String>) -> Unit,
+    onUpdateManualStateField: (
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        label: String,
+        type: String,
+        rawValue: String,
+        meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
+        destTarget: StoryStateTarget?,
+        visibility: StoryStateFieldVisibility?,
+    ) -> Unit,
+    onDeleteManualStateField: (sourceTarget: StoryStateTarget, fieldId: String) -> Unit,
+    onReorderOrMoveManualStateField: (
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        destTarget: StoryStateTarget,
+        targetIndex: Int,
+        visibility: StoryStateFieldVisibility?,
+        onFailureRollback: () -> Unit,
+    ) -> Unit,
     onUpdateStateFieldVisibility: (
         sourceTarget: StoryStateTarget,
         fieldId: String,
@@ -184,16 +284,14 @@ internal fun TheaterStateBoardTab(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
+    val animationsEnabled = rememberAnimationsEnabled()
     val participantsById = remember(participants) { participants.associateBy { it.id } }
+    val nonGmSeats = remember(participants) { participants.filter { it.kind != "GM" } }
     val playerCard = remember(stateBoard.cards) {
         stateBoard.cards.firstOrNull { it.ownerId == STORY_PLAYER_OWNER_ID }
     }
     val actorCards = remember(stateBoard.cards) {
         stateBoard.cards.filterNot { it.ownerId == STORY_PLAYER_OWNER_ID }
-    }
-    val publicSharedFields = remember(stateBoard.shared.fields) {
-        stateBoard.shared.fields.filter { it.acl.visibility == StoryVisibility.PUBLIC }
     }
     val playerCardDefaultTitle = stringResource(R.string.theater_state_player_card_default)
     val playerCardTitle = if (playerDisplayName.isNotBlank()) {
@@ -201,11 +299,27 @@ internal fun TheaterStateBoardTab(
     } else {
         playerCardDefaultTitle
     }
+    val sharedDefaultTitle = stringResource(R.string.theater_state_shared_title)
+    val sharedTitle = stateBoard.shared.title
+        .takeUnless { it.isBlank() || it == "公共状态" || it == "公共场景" }
+        ?: sharedDefaultTitle
 
     var selectedFilter by remember { mutableStateOf("ALL") }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var showMigrateSheet by remember { mutableStateOf(false) }
-    var permissionContext by remember { mutableStateOf<PermissionEditContext?>(null) }
+    var isEditMode by remember { mutableStateOf(false) }
+    var editorRequest by remember { mutableStateOf<FieldEditorRequest?>(null) }
+    var deleteConfirm by remember { mutableStateOf<DeleteFieldConfirm?>(null) }
+    var widenDropConfirm by remember { mutableStateOf<WidenDropConfirm?>(null) }
+    var widenVisConfirm by remember { mutableStateOf<WidenVisibilityConfirm?>(null) }
+
+    LaunchedEffect(isDirectorView) {
+        if (!isDirectorView) {
+            isEditMode = false
+            editorRequest = null
+            deleteConfirm = null
+            widenDropConfirm = null
+            widenVisConfirm = null
+        }
+    }
 
     LaunchedEffect(playerCard?.id, actorCards) {
         val validFilters = buildSet {
@@ -217,7 +331,531 @@ internal fun TheaterStateBoardTab(
         if (selectedFilter !in validFilters) selectedFilter = "ALL"
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    val dragState = remember { TheaterStateDragReorderState() }
+
+    AnimatedContent(
+        targetState = isDirectorView && isEditMode,
+        transitionSpec = {
+            if (animationsEnabled) {
+                fadeIn() togetherWith fadeOut()
+            } else {
+                fadeIn(androidx.compose.animation.core.snap()) togetherWith
+                    fadeOut(androidx.compose.animation.core.snap())
+            }
+        },
+        label = "theater-state-board-mode",
+        modifier = modifier.fillMaxSize(),
+    ) { editing ->
+        if (editing) {
+            TheaterStateEditModeContent(
+                stateBoard = stateBoard,
+                sharedTitle = sharedTitle,
+                playerCardTitle = playerCardTitle,
+                nonGmSeats = nonGmSeats,
+                participantsById = participantsById,
+                palette = palette,
+                dragState = dragState,
+                onDone = {
+                    dragState.cancelDrag()
+                    isEditMode = false
+                },
+                onAddField = { target ->
+                    editorRequest = FieldEditorRequest(isCreate = true, sourceTarget = target)
+                },
+                onEditField = { sourceTarget, field, bucket ->
+                    editorRequest = FieldEditorRequest(
+                        isCreate = false,
+                        sourceTarget = sourceTarget,
+                        field = field,
+                        currentBucket = bucket,
+                    )
+                },
+                onQuickCycleVisibility = { sourceTarget, field, currentBucket ->
+                    val next = nextQuickFieldVisibility(sourceTarget, currentBucket.toFieldVisibility())
+                        ?: return@TheaterStateEditModeContent
+                    if (isWideningToPublic(currentBucket, next)) {
+                        widenVisConfirm = WidenVisibilityConfirm(sourceTarget, field, next)
+                    } else {
+                        onUpdateStateFieldVisibility(sourceTarget, field.id, sourceTarget, next)
+                    }
+                },
+                onRequestDelete = { sourceTarget, field ->
+                    deleteConfirm = DeleteFieldConfirm(sourceTarget, field.id, field.label)
+                },
+                onDropCompleted = { result, fieldLabel ->
+                    if (isCrossSectionWideningToPublic(result.sourceTarget, result.destTarget)) {
+                        widenDropConfirm = WidenDropConfirm(result, fieldLabel)
+                    } else {
+                        onReorderOrMoveManualStateField(
+                            result.sourceTarget,
+                            result.fieldId,
+                            result.destTarget,
+                            result.destIndex,
+                            null,
+                            { dragState.clearPending() },
+                        )
+                    }
+                },
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.theater_state_board_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isDirectorView) {
+                            StateHeaderPillButton(
+                                label = stringResource(R.string.theater_state_action_edit),
+                                icon = Icons.Rounded.Edit,
+                                accent = scheme.primary,
+                                onClick = { isEditMode = true },
+                            )
+                        }
+                        DirectorModeTogglePill(
+                            active = isDirectorView,
+                            locked = isSpoilerLocked && !isDirectorView,
+                            palette = palette,
+                            onClick = onTogglePerspective,
+                        )
+                    }
+                }
+
+                val filterScroll = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalFadingEdges(filterScroll)
+                        .horizontalScroll(filterScroll)
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    InfinityFilterChip(
+                        selected = selectedFilter == "ALL",
+                        onClick = { selectedFilter = "ALL" },
+                        label = { Text(stringResource(R.string.theater_state_filter_all), maxLines = 1, softWrap = false) },
+                    )
+                    InfinityFilterChip(
+                        selected = selectedFilter == "SCENE",
+                        onClick = { selectedFilter = "SCENE" },
+                        label = { Text(stringResource(R.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
+                    )
+                    if (playerCard != null) {
+                        InfinityFilterChip(
+                            selected = selectedFilter == STORY_PLAYER_CARD_ID,
+                            onClick = { selectedFilter = STORY_PLAYER_CARD_ID },
+                            label = { Text(stringResource(R.string.theater_state_filter_player), maxLines = 1, softWrap = false) },
+                        )
+                    }
+                    actorCards.forEach { card ->
+                        val title = participantsById[card.ownerId]?.displayName ?: card.partition.title
+                        InfinityFilterChip(
+                            selected = selectedFilter == card.ownerId,
+                            onClick = { selectedFilter = card.ownerId },
+                            label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+
+                val showShared = selectedFilter == "ALL" || selectedFilter == "SCENE"
+                val showPlayer = playerCard != null && (selectedFilter == "ALL" || selectedFilter == STORY_PLAYER_CARD_ID)
+                val filteredActorCards = when (selectedFilter) {
+                    "ALL" -> actorCards
+                    "SCENE", STORY_PLAYER_CARD_ID -> emptyList()
+                    else -> actorCards.filter { it.ownerId == selectedFilter }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (showShared) {
+                        item(key = "shared-board") {
+                            WorldPublicStateCard(
+                                title = sharedTitle,
+                                fields = stateBoard.shared.fields,
+                                hiddenFieldCount = stateBoard.shared.hiddenFieldCount,
+                                isDirectorView = isDirectorView,
+                                palette = palette,
+                            )
+                        }
+                    }
+
+                    if (showPlayer) {
+                        item(key = "player-board") {
+                            PlayerPrivateStateCard(
+                                title = playerCardTitle,
+                                card = requireNotNull(playerCard),
+                                isDirectorView = isDirectorView,
+                                palette = palette,
+                            )
+                        }
+                    }
+
+                    items(filteredActorCards, key = { it.id }) { card ->
+                        val seat = participantsById[card.ownerId]
+                        val isGm = seat?.kind == "GM"
+                        val cardTitle = seat?.displayName ?: card.partition.title
+                        ActorTieredStateCard(
+                            title = cardTitle,
+                            card = card,
+                            participant = seat,
+                            isGm = isGm,
+                            isDirectorView = isDirectorView,
+                            palette = palette,
+                        )
+                    }
+
+                    val allEmpty = stateBoard.shared.fields.isEmpty() &&
+                        stateBoard.shared.hiddenFieldCount == 0 &&
+                        stateBoard.cards.all { it.partition.fields.isEmpty() && it.partition.hiddenFieldCount == 0 }
+                    if (allEmpty) {
+                        item(key = "state-empty") {
+                            Text(
+                                text = stringResource(
+                                    if (isDirectorView) R.string.theater_state_empty
+                                    else R.string.theater_state_empty_player,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val activeEditor = editorRequest
+    if (isDirectorView && activeEditor != null) {
+        TheaterStateFieldEditorSheet(
+            request = activeEditor,
+            participants = nonGmSeats,
+            playerCardTitle = playerCardTitle,
+            sharedTitle = sharedTitle,
+            palette = palette,
+            onDismiss = { editorRequest = null },
+            onSaveCreate = { target, key, label, type, rawValue, meterMax, unit, listItems, visibility ->
+                editorRequest = null
+                onAddManualStateField(target, key, label, type, rawValue, meterMax, unit, listItems, visibility)
+            },
+            onSaveEdit = { sourceTarget, fieldId, label, type, rawValue, meterMax, unit, listItems, destTarget, visibility ->
+                editorRequest = null
+                onUpdateManualStateField(
+                    sourceTarget, fieldId, label, type, rawValue, meterMax, unit, listItems, destTarget, visibility,
+                )
+            },
+            onRequestDelete = { sourceTarget, field ->
+                editorRequest = null
+                deleteConfirm = DeleteFieldConfirm(sourceTarget, field.id, field.label)
+            },
+        )
+    }
+
+    val pendingDelete = deleteConfirm
+    if (isDirectorView && pendingDelete != null) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_state_delete_confirm_title),
+            message = stringResource(R.string.theater_state_delete_confirm_message, pendingDelete.label),
+            confirmText = stringResource(R.string.theater_state_delete_confirm_btn),
+            isDestructive = true,
+            onConfirm = {
+                deleteConfirm = null
+                onDeleteManualStateField(pendingDelete.sourceTarget, pendingDelete.fieldId)
+            },
+            onCancel = { deleteConfirm = null },
+        )
+    }
+
+    val pendingWidenDrop = widenDropConfirm
+    if (isDirectorView && pendingWidenDrop != null) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_state_widen_drop_title),
+            message = stringResource(R.string.theater_state_widen_drop_message, pendingWidenDrop.fieldLabel),
+            confirmText = stringResource(R.string.theater_state_widen_drop_confirm),
+            onConfirm = {
+                val res = pendingWidenDrop.result
+                widenDropConfirm = null
+                onReorderOrMoveManualStateField(
+                    res.sourceTarget,
+                    res.fieldId,
+                    res.destTarget,
+                    res.destIndex,
+                    StoryStateFieldVisibility.PUBLIC,
+                    { dragState.clearPending() },
+                )
+            },
+            onCancel = {
+                widenDropConfirm = null
+                dragState.clearPending()
+            },
+        )
+    }
+
+    val pendingWidenVis = widenVisConfirm
+    if (isDirectorView && pendingWidenVis != null) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_state_widen_drop_title),
+            message = stringResource(R.string.theater_state_widen_drop_message, pendingWidenVis.field.label),
+            confirmText = stringResource(R.string.theater_state_widen_drop_confirm),
+            onConfirm = {
+                widenVisConfirm = null
+                onUpdateStateFieldVisibility(
+                    pendingWidenVis.sourceTarget,
+                    pendingWidenVis.field.id,
+                    pendingWidenVis.sourceTarget,
+                    pendingWidenVis.targetVisibility,
+                )
+            },
+            onCancel = { widenVisConfirm = null },
+        )
+    }
+}
+
+@Composable
+private fun DirectorModeTogglePill(
+    active: Boolean,
+    locked: Boolean,
+    palette: TheaterObsidianPalette,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val accent = when {
+        active -> scheme.primary
+        locked -> domain.warning
+        else -> scheme.onSurfaceVariant
+    }
+    val bg = when {
+        active -> scheme.primary.copy(alpha = 0.18f)
+        locked -> domain.warning.copy(alpha = 0.12f)
+        else -> palette.chip
+    }
+    val stroke = when {
+        active -> scheme.primary.copy(alpha = 0.50f)
+        locked -> domain.warning.copy(alpha = 0.36f)
+        else -> palette.hairline
+    }
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = bg,
+        border = BorderStroke(0.75.dp, stroke),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = if (locked) Icons.Rounded.Lock else Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = stringResource(R.string.theater_state_director_mode),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StateHeaderPillButton(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    filled: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bg = if (filled) accent else accent.copy(alpha = 0.13f)
+    val content = if (filled) scheme.onPrimary else accent
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = bg,
+        border = if (filled) null else BorderStroke(0.75.dp, accent.copy(alpha = 0.36f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(13.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = content,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TheaterStateEditModeContent(
+    stateBoard: StoryProjectedStateBoard,
+    sharedTitle: String,
+    playerCardTitle: String,
+    nonGmSeats: List<SessionParticipantEntity>,
+    participantsById: Map<String, SessionParticipantEntity>,
+    palette: TheaterObsidianPalette,
+    dragState: TheaterStateDragReorderState,
+    onDone: () -> Unit,
+    onAddField: (StoryStateTarget) -> Unit,
+    onEditField: (StoryStateTarget, StoryProjectedField, TheaterStateFieldBucket) -> Unit,
+    onQuickCycleVisibility: (StoryStateTarget, StoryProjectedField, TheaterStateFieldBucket) -> Unit,
+    onRequestDelete: (StoryStateTarget, StoryProjectedField) -> Unit,
+    onDropCompleted: (TheaterStateDragDropResult, String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalInfinityHaptics.current
+    val density = LocalDensity.current
+    val listState = rememberLazyListState()
+
+    val spacingPx = with(density) { 6.dp.toPx() }
+    LaunchedEffect(spacingPx) { dragState.updateSpacing(spacingPx) }
+
+    // 构建包含「世界公开 / 主角面板 / 全部非主持人角色」的完整分区列表（含空分区）
+    val cardsByOwner = remember(stateBoard.cards) { stateBoard.cards.associateBy { it.ownerId } }
+    val cardsById = remember(stateBoard.cards) { stateBoard.cards.associateBy { it.id } }
+
+    data class SectionMeta(
+        val target: StoryStateTarget,
+        val title: String,
+        val ownerId: String?,
+        val seat: SessionParticipantEntity?,
+    )
+
+    val sectionMetas = remember(stateBoard, sharedTitle, playerCardTitle, nonGmSeats, participantsById) {
+        buildList {
+            add(SectionMeta(StoryStateTarget.Shared, sharedTitle, null, null))
+            add(SectionMeta(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), playerCardTitle, STORY_PLAYER_OWNER_ID, null))
+            val addedOwnerIds = mutableSetOf(STORY_PLAYER_OWNER_ID)
+            nonGmSeats.forEach { seat ->
+                addedOwnerIds += seat.id
+                val existingCard = cardsByOwner[seat.id]
+                val target = StoryStateTarget.Card(existingCard?.id ?: seat.id)
+                add(SectionMeta(target, seat.displayName, seat.id, seat))
+            }
+            stateBoard.cards.forEach { card ->
+                if (card.ownerId !in addedOwnerIds) {
+                    val seat = participantsById[card.ownerId]
+                    if (seat?.kind != "GM") {
+                        add(SectionMeta(StoryStateTarget.Card(card.id), seat?.displayName ?: card.partition.title, card.ownerId, seat))
+                    }
+                }
+            }
+        }
+    }
+
+    val fieldLookup = remember(stateBoard, sectionMetas) {
+        buildMap<String, Pair<StoryProjectedField, TheaterStateFieldBucket>> {
+            stateBoard.shared.fields.forEach { field ->
+                val token = "${statePartitionKey(StoryStateTarget.Shared)}::${field.id}"
+                put(token, field to classifyProjectedStateField(field, null, isDirectorView = true))
+            }
+            stateBoard.cards.forEach { card ->
+                val target = StoryStateTarget.Card(card.id)
+                card.partition.fields.forEach { field ->
+                    val token = "${statePartitionKey(target)}::${field.id}"
+                    put(token, field to classifyProjectedStateField(field, card.ownerId, isDirectorView = true))
+                }
+            }
+        }
+    }
+
+    val persistedSections = remember(stateBoard, sectionMetas, cardsById, cardsByOwner) {
+        sectionMetas.map { meta ->
+            val fields = when (meta.target) {
+                StoryStateTarget.Shared -> stateBoard.shared.fields
+                is StoryStateTarget.Card -> {
+                    val card = cardsById[meta.target.participantId]
+                        ?: meta.ownerId?.let { cardsByOwner[it] }
+                    card?.partition?.fields.orEmpty()
+                }
+            }
+            TheaterStateEditSection(
+                target = meta.target,
+                items = fields.map { f ->
+                    TheaterStateDragItem(
+                        token = "${statePartitionKey(meta.target)}::${f.id}",
+                        originTarget = meta.target,
+                        fieldId = f.id,
+                    )
+                },
+            )
+        }
+    }
+
+    LaunchedEffect(persistedSections) {
+        dragState.reconcilePersisted(persistedSections)
+    }
+
+    val displaySections = dragState.displaySections(persistedSections)
+    val metaByTarget = remember(sectionMetas) { sectionMetas.associateBy { it.target } }
+    val latestPersisted by rememberUpdatedState(persistedSections)
+    val latestFieldLookup by rememberUpdatedState(fieldLookup)
+    val latestOnDrop by rememberUpdatedState(onDropCompleted)
+
+    // 边缘自动滚动支持：拖拽项贴近可视区上下沿时平滑跟滚
+    var listTopInWindow by remember { mutableFloatStateOf(0f) }
+    var listHeightPx by remember { mutableFloatStateOf(0f) }
+    var draggedTopInWindow by remember { mutableFloatStateOf(0f) }
+    var draggedHeightPx by remember { mutableFloatStateOf(0f) }
+    val edgeZonePx = with(density) { 56.dp.toPx() }
+    val maxAutoScrollStepPx = with(density) { 12.dp.toPx() }
+
+    LaunchedEffect(dragState.draggingToken) {
+        if (dragState.draggingToken == null) return@LaunchedEffect
+        while (dragState.draggingToken != null) {
+            if (listHeightPx > 0f && draggedHeightPx > 0f) {
+                val centerY = draggedTopInWindow + draggedHeightPx * 0.5f + dragState.dragOffsetY
+                val topDist = centerY - listTopInWindow
+                val bottomDist = (listTopInWindow + listHeightPx) - centerY
+                val scrollDelta = when {
+                    topDist < edgeZonePx -> -maxAutoScrollStepPx * ((edgeZonePx - topDist) / edgeZonePx).coerceIn(0.2f, 1f)
+                    bottomDist < edgeZonePx -> maxAutoScrollStepPx * ((edgeZonePx - bottomDist) / edgeZonePx).coerceIn(0.2f, 1f)
+                    else -> 0f
+                }
+                if (scrollDelta != 0f) {
+                    val consumed = listState.scrollBy(scrollDelta)
+                    if (consumed != 0f && dragState.onDragDelta(consumed)) {
+                        haptics.perform(InfinityHapticEvent.SELECTION)
+                    }
+                }
+            }
+            delay(16L)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 顶栏：编辑状态面板 + 新增 + 完成
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -225,238 +863,574 @@ internal fun TheaterStateBoardTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = stringResource(R.string.theater_state_board_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-            )
-            TheaterTagBadge(
-                text = stringResource(
-                    if (isDirectorView) R.string.theater_state_director_badge
-                    else R.string.theater_state_player_badge,
-                ),
-                accent = if (isDirectorView) scheme.primary else domain.warning,
-                icon = if (isDirectorView) Icons.Rounded.Shield else Icons.Rounded.Lock,
-            )
-        }
-
-        val filterScroll = rememberScrollState()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalFadingEdges(filterScroll)
-                .horizontalScroll(filterScroll)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            InfinityFilterChip(
-                selected = selectedFilter == "ALL",
-                onClick = { selectedFilter = "ALL" },
-                label = { Text(stringResource(R.string.theater_state_filter_all), maxLines = 1, softWrap = false) },
-            )
-            InfinityFilterChip(
-                selected = selectedFilter == "SCENE",
-                onClick = { selectedFilter = "SCENE" },
-                label = { Text(stringResource(R.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
-            )
-            if (playerCard != null) {
-                InfinityFilterChip(
-                    selected = selectedFilter == STORY_PLAYER_CARD_ID,
-                    onClick = { selectedFilter = STORY_PLAYER_CARD_ID },
-                    label = { Text(stringResource(R.string.theater_state_filter_player), maxLines = 1, softWrap = false) },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.theater_state_edit_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            actorCards.forEach { card ->
-                val title = participantsById[card.ownerId]?.displayName ?: card.partition.title
-                InfinityFilterChip(
-                    selected = selectedFilter == card.ownerId,
-                    onClick = { selectedFilter = card.ownerId },
-                    label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StateHeaderPillButton(
+                    label = stringResource(R.string.theater_state_action_add_short),
+                    icon = Icons.Rounded.Add,
+                    accent = scheme.primary,
+                    filled = false,
+                    onClick = { onAddField(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) },
+                )
+                StateHeaderPillButton(
+                    label = stringResource(R.string.theater_state_action_done),
+                    icon = Icons.Rounded.Check,
+                    accent = scheme.primary,
+                    filled = true,
+                    onClick = onDone,
                 )
             }
         }
-
-        val showShared = selectedFilter == "ALL" || selectedFilter == "SCENE"
-        val showPlayer = playerCard != null && (selectedFilter == "ALL" || selectedFilter == STORY_PLAYER_CARD_ID)
-        val filteredActorCards = when (selectedFilter) {
-            "ALL" -> actorCards
-            "SCENE", STORY_PLAYER_CARD_ID -> emptyList()
-            else -> actorCards.filter { it.ownerId == selectedFilter }
-        }
+        Text(
+            text = stringResource(R.string.theater_state_edit_guide),
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+        )
+        HorizontalDivider(color = palette.hairline.copy(alpha = 0.8f))
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    listTopInWindow = coords.positionInWindow().y
+                    listHeightPx = coords.size.height.toFloat()
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (showShared) {
-                item(key = "shared-board") {
-                    val sharedDefaultTitle = stringResource(R.string.theater_state_shared_title)
-                    WorldPublicStateCard(
-                        title = stateBoard.shared.title
-                            .takeUnless { it.isBlank() || it == "公共状态" || it == "公共场景" }
-                            ?: sharedDefaultTitle,
-                        fields = stateBoard.shared.fields,
-                        hiddenFieldCount = stateBoard.shared.hiddenFieldCount,
-                        canOrganize = publicSharedFields.isNotEmpty(),
-                        isDirectorView = isDirectorView,
+            displaySections.forEach { section ->
+                val meta = metaByTarget[section.target] ?: return@forEach
+                val sectionKey = statePartitionKey(section.target)
+                val isDropHovered = dragState.isCrossSectionActive() && dragState.currentTarget() == section.target
+
+                item(key = "sec-hdr-$sectionKey") {
+                    val dropHintLabel = when {
+                        !isDropHovered -> null
+                        section.target == StoryStateTarget.Shared -> stringResource(R.string.theater_state_drop_hint_public)
+                        section.target == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) ->
+                            stringResource(R.string.theater_state_drop_hint_player)
+                        else -> stringResource(R.string.theater_state_drop_hint_actor, meta.title)
+                    }
+                    StateEditSectionHeader(
+                        title = meta.title,
+                        count = section.items.size,
+                        dropHintLabel = dropHintLabel,
                         palette = palette,
-                        onOrganizeClick = { showMigrateSheet = true },
-                        onAdjustPermissions = if (isDirectorView && stateBoard.shared.fields.isNotEmpty()) {
-                            {
-                                permissionContext = PermissionEditContext(
-                                    sourceTarget = StoryStateTarget.Shared,
-                                    cardTitle = sharedDefaultTitle,
-                                    cardOwnerId = null,
-                                    actorName = null,
-                                    fields = stateBoard.shared.fields,
+                        leading = {
+                            when {
+                                section.target == StoryStateTarget.Shared -> Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.onSurface.copy(alpha = 0.08f))
+                                        .border(0.75.dp, palette.hairline, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                section.target == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.primary.copy(alpha = 0.14f))
+                                        .border(0.75.dp, scheme.primary.copy(alpha = 0.42f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                else -> TheaterActorAvatar(
+                                    name = meta.title,
+                                    avatarPath = meta.seat?.avatarPath,
+                                    isGm = false,
+                                    size = 22.dp,
                                 )
                             }
-                        } else null,
+                        },
+                        onQuickAdd = { onAddField(section.target) },
+                        modifier = Modifier.onSizeChanged { sz ->
+                            dragState.updateHeaderHeight(section.target, sz.height.toFloat())
+                        },
                     )
                 }
-            }
 
-            if (showPlayer) {
-                item(key = "player-board") {
-                    PlayerPrivateStateCard(
-                        title = playerCardTitle,
-                        card = requireNotNull(playerCard),
-                        isDirectorView = isDirectorView,
-                        palette = palette,
-                        onAdjustPermissions = if (isDirectorView && playerCard.partition.fields.isNotEmpty()) {
-                            {
-                                permissionContext = PermissionEditContext(
-                                    sourceTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID),
-                                    cardTitle = playerCardTitle,
-                                    cardOwnerId = STORY_PLAYER_OWNER_ID,
-                                    actorName = null,
-                                    fields = playerCard.partition.fields,
-                                )
-                            }
-                        } else null,
-                    )
-                }
-            }
-
-            items(filteredActorCards, key = { it.id }) { card ->
-                val seat = participantsById[card.ownerId]
-                val isGm = seat?.kind == "GM"
-                val cardTitle = seat?.displayName ?: card.partition.title
-                ActorTieredStateCard(
-                    title = cardTitle,
-                    card = card,
-                    participant = seat,
-                    isGm = isGm,
-                    isDirectorView = isDirectorView,
-                    palette = palette,
-                    onAdjustPermissions = if (isDirectorView && card.partition.fields.isNotEmpty()) {
-                        {
-                            permissionContext = PermissionEditContext(
-                                sourceTarget = StoryStateTarget.Card(card.id),
-                                cardTitle = cardTitle,
-                                cardOwnerId = card.ownerId,
-                                actorName = cardTitle,
-                                fields = card.partition.fields,
-                            )
+                if (section.items.isEmpty()) {
+                    item(key = "sec-empty-$sectionKey") {
+                        StateEmptyPartitionDropSlot(
+                            palette = palette,
+                            modifier = Modifier.onSizeChanged { sz ->
+                                dragState.updateEmptySlotHeight(sz.height.toFloat())
+                            },
+                        )
+                    }
+                } else {
+                    items(section.items, key = { it.token }) { dragItem ->
+                        val resolved = fieldLookup[dragItem.token] ?: return@items
+                        val field = resolved.first
+                        val rawBucket = resolved.second
+                        val isDraggingThis = dragState.draggingToken == dragItem.token
+                        val previewVisibility = if (isDraggingThis && dragState.isCrossSectionActive()) {
+                            defaultManualFieldVisibility(section.target)
+                        } else {
+                            rawBucket.toFieldVisibility()
                         }
-                    } else null,
-                )
-            }
+                        val actorShortName = if (section.target != StoryStateTarget.Shared &&
+                            section.target != StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+                        ) {
+                            meta.title.take(3)
+                        } else {
+                            null
+                        }
 
-            val allEmpty = stateBoard.shared.fields.isEmpty() &&
-                stateBoard.shared.hiddenFieldCount == 0 &&
-                stateBoard.cards.all { it.partition.fields.isEmpty() && it.partition.hiddenFieldCount == 0 }
-            if (allEmpty) {
-                item(key = "state-empty") {
-                    Text(
-                        text = stringResource(
-                            if (isDirectorView) R.string.theater_state_empty
-                            else R.string.theater_state_empty_player,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-            }
-
-            if (isDirectorView) {
-                item(key = "add-state-btn") {
-                    InfinityButton(
-                        text = stringResource(R.string.theater_state_add_field),
-                        onClick = { showAddDialog = true },
-                        variant = InfinityButtonVariant.Surface,
-                        size = InfinityButtonSize.Compact,
-                        icon = Icons.Rounded.Add,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        StateEditCompactFieldRow(
+                            field = field,
+                            visibility = previewVisibility,
+                            actorShortName = actorShortName,
+                            dragging = isDraggingThis,
+                            dragOffsetY = if (isDraggingThis) dragState.dragOffsetY else 0f,
+                            palette = palette,
+                            onMeasured = { topY, heightPx ->
+                                dragState.updateItemHeight(dragItem.token, heightPx)
+                                if (isDraggingThis) {
+                                    draggedTopInWindow = topY
+                                    draggedHeightPx = heightPx
+                                }
+                            },
+                            onDragStart = {
+                                if (dragState.startDrag(dragItem.token, latestPersisted)) {
+                                    haptics.perform(InfinityHapticEvent.SELECTION)
+                                }
+                            },
+                            onDragDelta = { dy ->
+                                if (dragState.draggingToken == dragItem.token && dragState.onDragDelta(dy)) {
+                                    haptics.perform(InfinityHapticEvent.SELECTION)
+                                }
+                            },
+                            onDragEnd = {
+                                val result = dragState.finishDrag()
+                                if (result != null) {
+                                    val label = latestFieldLookup[dragItem.token]?.first?.label ?: field.label
+                                    latestOnDrop(result, label)
+                                }
+                            },
+                            onDragCancel = { dragState.cancelDrag() },
+                            onEditClick = {
+                                if (!dragState.isDragging) {
+                                    onEditField(section.target, field, rawBucket)
+                                }
+                            },
+                            onVisibilityClick = {
+                                if (!dragState.isDragging) {
+                                    onQuickCycleVisibility(section.target, field, rawBucket)
+                                }
+                            },
+                            onDeleteClick = {
+                                if (!dragState.isDragging) {
+                                    onRequestDelete(section.target, field)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
     }
+}
 
-    if (showMigrateSheet && publicSharedFields.isNotEmpty()) {
-        TheaterStateMigrationSheet(
-            publicFields = publicSharedFields,
-            palette = palette,
-            onDismiss = { showMigrateSheet = false },
-            onConfirmMove = { selectedIds ->
-                showMigrateSheet = false
-                onMoveSharedFieldsToPlayer(selectedIds)
-            },
+@Composable
+private fun StateEditSectionHeader(
+    title: String,
+    count: Int,
+    dropHintLabel: String?,
+    palette: TheaterObsidianPalette,
+    leading: @Composable () -> Unit,
+    onQuickAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val highlighted = dropHintLabel != null
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (highlighted) {
+                    Modifier
+                        .clip(shape)
+                        .background(scheme.primary.copy(alpha = 0.12f))
+                        .border(0.75.dp, scheme.primary.copy(alpha = 0.45f), shape)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                } else {
+                    Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 2.dp)
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        leading()
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlighted) scheme.primary else scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
-    }
-
-    val editingPerm = permissionContext
-    if (isDirectorView && editingPerm != null && editingPerm.fields.isNotEmpty()) {
-        TheaterStatePermissionSheet(
-            context = editingPerm,
-            palette = palette,
-            onDismiss = { permissionContext = null },
-            onApply = { fieldId, destTarget, visibility ->
-                permissionContext = null
-                onUpdateStateFieldVisibility(editingPerm.sourceTarget, fieldId, destTarget, visibility)
-            },
-        )
-    }
-
-    if (showAddDialog) {
-        AddManualStateFieldDialog(
-            participants = participants.filter { it.kind != "GM" },
-            playerCardTitle = playerCardTitle,
-            onDismiss = { showAddDialog = false },
-            onConfirm = { target, key, label, type, value, maxVal, visibility ->
-                onAddManualStateField(target, key, label, type, value, maxVal, visibility)
-                showAddDialog = false
-            },
+        if (dropHintLabel != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(scheme.primary.copy(alpha = 0.16f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = dropHintLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(palette.chip)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        InfinityIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = stringResource(R.string.theater_state_add_to_section_cd),
+            onClick = onQuickAdd,
+            variant = InfinityIconButtonVariant.Surface,
+            size = InfinityIconButtonSize.Compact,
         )
     }
 }
 
 @Composable
-private fun StateCardHeaderPill(
+private fun StateEmptyPartitionDropSlot(
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(shape)
+            .background(palette.card.copy(alpha = 0.55f))
+            .border(0.75.dp, palette.hairline, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.theater_state_edit_empty_drop),
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StateEditCompactFieldRow(
+    field: StoryProjectedField,
+    visibility: StoryStateFieldVisibility,
+    actorShortName: String?,
+    dragging: Boolean,
+    dragOffsetY: Float,
+    palette: TheaterObsidianPalette,
+    onMeasured: (topInWindow: Float, heightPx: Float) -> Unit,
+    onDragStart: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onEditClick: () -> Unit,
+    onVisibilityClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val shape = RoundedCornerShape(12.dp)
+    val accent = when (visibility) {
+        StoryStateFieldVisibility.PUBLIC -> scheme.primary
+        StoryStateFieldVisibility.PLAYER_PRIVATE -> scheme.primary
+        StoryStateFieldVisibility.ACTOR_SECRET -> domain.warning
+        StoryStateFieldVisibility.GM_ONLY -> scheme.error
+    }
+    val rowBg = if (dragging) {
+        if (palette.isDark) palette.chrome else scheme.surfaceContainerHigh
+    } else {
+        palette.card
+    }
+    val borderColor = if (dragging) scheme.primary else palette.hairline
+    val borderWidth = if (dragging) 1.5.dp else 0.75.dp
+
+    val latestStart by rememberUpdatedState(onDragStart)
+    val latestDelta by rememberUpdatedState(onDragDelta)
+    val latestEnd by rememberUpdatedState(onDragEnd)
+    val latestCancel by rememberUpdatedState(onDragCancel)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (dragging) 10f else 0f)
+            .graphicsLayer {
+                translationY = if (dragging) dragOffsetY else 0f
+                val s = if (dragging) 1.015f else 1f
+                scaleX = s
+                scaleY = s
+            }
+            .onGloballyPositioned { coords ->
+                onMeasured(coords.positionInWindow().y, coords.size.height.toFloat())
+            }
+            .then(if (dragging) Modifier.shadow(10.dp, shape) else Modifier)
+            .clip(shape)
+            .background(rowBg)
+            .border(borderWidth, borderColor, shape)
+            .padding(start = 4.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // 1. 左侧即时拖拽手柄
+        Box(
+            modifier = Modifier
+                .size(width = 28.dp, height = 38.dp)
+                .pointerInput(field.id) {
+                    detectDragGestures(
+                        onDragStart = { latestStart() },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            latestDelta(dragAmount.y)
+                        },
+                        onDragEnd = { latestEnd() },
+                        onDragCancel = { latestCancel() },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DragIndicator,
+                contentDescription = stringResource(R.string.theater_state_drag_handle_cd),
+                tint = if (dragging) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.58f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        // 2. 中间双行统一紧凑内容区（轻点进入字段编辑抽屉）
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onEditClick)
+                .padding(vertical = 1.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = field.label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (field.type) {
+                    "meter" -> {
+                        val obj = field.value as? JsonObject
+                        val cur = obj?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
+                        val max = (obj?.get("max")?.jsonPrimitive?.doubleOrNull ?: 100.0).coerceAtLeast(1.0)
+                        val ratio = (cur / max).toFloat().coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .size(width = 30.dp, height = 5.dp)
+                                .clip(CircleShape)
+                                .background(palette.hairline.copy(alpha = 0.75f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(ratio.coerceAtLeast(0.08f))
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(accent),
+                            )
+                        }
+                        Text(
+                            text = "${formatStateNumber(cur)}/${formatStateNumber(max)}${field.unit.orEmpty()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    "number" -> {
+                        StateMicroTypeTag(stringResource(R.string.theater_state_type_number), palette)
+                        Text(
+                            text = formatStateFieldCompactSummary(field),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    "list" -> {
+                        val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                        StateMicroTypeTag(stringResource(R.string.theater_state_list_count_tag, items.size), palette)
+                        Text(
+                            text = items.joinToString("、").ifBlank { "—" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    else -> {
+                        StateMicroTypeTag(stringResource(R.string.theater_state_type_text), palette)
+                        Text(
+                            text = formatStateFieldCompactSummary(field).ifBlank { "—" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. 右侧可见域快捷胶囊 + 单键删除按钮
+        StateEditVisibilityBadgePill(
+            visibility = visibility,
+            actorShortName = actorShortName,
+            onClick = onVisibilityClick,
+        )
+        InfinityIconButton(
+            icon = Icons.Rounded.DeleteOutline,
+            contentDescription = stringResource(R.string.theater_state_delete_field_cd),
+            onClick = onDeleteClick,
+            variant = InfinityIconButtonVariant.DestructiveSurface,
+            size = InfinityIconButtonSize.Compact,
+        )
+    }
+}
+
+@Composable
+private fun StateMicroTypeTag(
     label: String,
-    icon: ImageVector,
-    accent: Color,
+    palette: TheaterObsidianPalette,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(palette.chip)
+            .border(0.5.dp, palette.hairline, RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun StateEditVisibilityBadgePill(
+    visibility: StoryStateFieldVisibility,
+    actorShortName: String?,
     onClick: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val (accent, icon, label) = when (visibility) {
+        StoryStateFieldVisibility.PUBLIC -> Triple(
+            scheme.onSurfaceVariant,
+            Icons.Rounded.Public,
+            stringResource(R.string.theater_state_vis_short_public),
+        )
+        StoryStateFieldVisibility.PLAYER_PRIVATE -> Triple(
+            scheme.primary,
+            Icons.Rounded.Lock,
+            stringResource(R.string.theater_state_vis_short_player),
+        )
+        StoryStateFieldVisibility.ACTOR_SECRET -> Triple(
+            domain.warning,
+            Icons.Rounded.Lock,
+            stringResource(R.string.theater_state_vis_short_actor, actorShortName.orEmpty()),
+        )
+        StoryStateFieldVisibility.GM_ONLY -> Triple(
+            scheme.error,
+            Icons.Rounded.Shield,
+            stringResource(R.string.theater_state_vis_short_gm),
+        )
+    }
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.34f)),
+        border = BorderStroke(0.6.dp, accent.copy(alpha = 0.30f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -470,57 +1444,45 @@ private fun StateCardHeaderPill(
 }
 
 @Composable
-private fun StatePartitionShell(
+private fun WorldPublicStateCard(
     title: String,
-    subtitle: String,
-    subtitleIcon: ImageVector,
-    accent: Color,
-    leadingIcon: ImageVector? = null,
-    participant: SessionParticipantEntity? = null,
-    borderAccent: Color? = null,
-    headerActionLabel: String? = null,
-    headerActionIcon: ImageVector? = null,
-    onHeaderAction: (() -> Unit)? = null,
+    fields: List<StoryProjectedField>,
+    hiddenFieldCount: Int,
+    isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
-    content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = InfinityShapeTokens.Large,
         color = palette.card,
-        border = BorderStroke(0.85.dp, borderAccent ?: palette.hairline),
+        border = BorderStroke(0.75.dp, palette.hairline),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (participant != null) {
-                    TheaterActorAvatar(
-                        name = participant.displayName,
-                        avatarPath = participant.avatarPath,
-                        seed = participant.id,
-                        isGm = participant.kind == "GM",
-                        size = 26.dp,
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurface.copy(alpha = 0.08f))
+                        .border(0.75.dp, palette.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
                     )
-                } else if (leadingIcon != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.15f))
-                            .border(0.75.dp, accent.copy(alpha = 0.35f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(leadingIcon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
-                    }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
@@ -533,93 +1495,41 @@ private fun StatePartitionShell(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(subtitleIcon, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(11.dp),
+                        )
                         Text(
-                            text = subtitle,
+                            text = stringResource(R.string.theater_state_shared_scope_note),
                             style = MaterialTheme.typography.labelSmall,
-                            color = accent,
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (headerActionLabel != null && headerActionIcon != null && onHeaderAction != null) {
-                    StateCardHeaderPill(
-                        label = headerActionLabel,
-                        icon = headerActionIcon,
-                        accent = scheme.primary,
-                        onClick = onHeaderAction,
-                    )
+            }
+
+            if (fields.isEmpty() && hiddenFieldCount == 0) {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                fields.forEach { field ->
+                    ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
                 }
             }
-            content()
-        }
-    }
-}
 
-@Composable
-private fun WorldPublicStateCard(
-    title: String,
-    fields: List<StoryProjectedField>,
-    hiddenFieldCount: Int,
-    canOrganize: Boolean,
-    isDirectorView: Boolean,
-    palette: TheaterObsidianPalette,
-    onOrganizeClick: () -> Unit,
-    onAdjustPermissions: (() -> Unit)?,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val publicFields = fields.filter { classifyProjectedStateField(it, null, isDirectorView) == TheaterStateFieldBucket.PUBLIC }
-    val playerScopedFields = fields.filter { classifyProjectedStateField(it, null, isDirectorView) == TheaterStateFieldBucket.PLAYER_PRIVATE }
-    val gmOnlyFields = fields.filter { classifyProjectedStateField(it, null, isDirectorView) == TheaterStateFieldBucket.GM_ONLY }
-
-    val actionLabel = when {
-        canOrganize -> stringResource(R.string.theater_state_action_organize)
-        onAdjustPermissions != null -> stringResource(R.string.theater_state_action_permissions)
-        else -> null
-    }
-    val actionIcon = if (canOrganize) Icons.Rounded.SwapHoriz else Icons.Rounded.Tune
-    val actionClick = if (canOrganize) onOrganizeClick else onAdjustPermissions
-
-    StatePartitionShell(
-        title = title,
-        subtitle = stringResource(R.string.theater_state_shared_scope_note),
-        subtitleIcon = Icons.Rounded.Public,
-        accent = scheme.onSurfaceVariant,
-        leadingIcon = Icons.Rounded.Public,
-        headerActionLabel = actionLabel,
-        headerActionIcon = actionIcon,
-        onHeaderAction = actionClick,
-        palette = palette,
-    ) {
-        if (fields.isEmpty() && hiddenFieldCount == 0) {
-            Text(text = "—", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
-        publicFields.forEach { field ->
-            ProjectedStateFieldRow(field = field, accent = scheme.primary)
-        }
-        if (playerScopedFields.isNotEmpty()) {
-            VisibilityFieldGroupBox(
-                label = stringResource(R.string.theater_state_group_player_private),
-                icon = Icons.Rounded.Lock,
-                accent = scheme.primary,
-                fields = playerScopedFields,
-            )
-        }
-        if (isDirectorView && gmOnlyFields.isNotEmpty()) {
-            VisibilityFieldGroupBox(
-                label = stringResource(R.string.theater_state_group_gm_only),
-                icon = Icons.Rounded.Shield,
-                accent = domain.warning,
-                fields = gmOnlyFields,
-            )
-        }
-        if (hiddenFieldCount > 0) {
-            HiddenStateCountBar(
-                text = stringResource(R.string.theater_state_hidden_count, hiddenFieldCount),
-                palette = palette,
-            )
+            if (!isDirectorView && hiddenFieldCount > 0) {
+                HiddenFieldsSummaryBar(
+                    text = stringResource(R.string.theater_state_hidden_count, hiddenFieldCount),
+                    palette = palette,
+                )
+            }
         }
     }
 }
@@ -630,49 +1540,112 @@ private fun PlayerPrivateStateCard(
     card: StoryProjectedCard,
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
-    onAdjustPermissions: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val fields = card.partition.fields
-    val playerFields = fields.filter {
-        classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView) == TheaterStateFieldBucket.PLAYER_PRIVATE
+    val privateFields = remember(card.partition.fields, isDirectorView) {
+        card.partition.fields.filter {
+            classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView) != TheaterStateFieldBucket.GM_ONLY
+        }
     }
-    val gmOnlyFields = fields.filter {
-        classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView) == TheaterStateFieldBucket.GM_ONLY
+    val gmFields = remember(card.partition.fields, isDirectorView) {
+        if (isDirectorView) {
+            card.partition.fields.filter {
+                classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView = true) == TheaterStateFieldBucket.GM_ONLY
+            }
+        } else {
+            emptyList()
+        }
     }
 
-    StatePartitionShell(
-        title = title,
-        subtitle = stringResource(R.string.theater_state_player_scope_note),
-        subtitleIcon = Icons.Rounded.Lock,
-        accent = scheme.primary,
-        leadingIcon = Icons.Rounded.Person,
-        borderAccent = scheme.primary.copy(alpha = 0.36f),
-        headerActionLabel = if (onAdjustPermissions != null) stringResource(R.string.theater_state_action_permissions) else null,
-        headerActionIcon = Icons.Rounded.Tune,
-        onHeaderAction = onAdjustPermissions,
-        palette = palette,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Large,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, scheme.primary.copy(alpha = 0.34f)),
     ) {
-        if (fields.isEmpty() && card.partition.hiddenFieldCount == 0) {
-            Text(text = "—", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
-        playerFields.forEach { field ->
-            ProjectedStateFieldRow(field = field, accent = scheme.primary)
-        }
-        if (isDirectorView && gmOnlyFields.isNotEmpty()) {
-            VisibilityFieldGroupBox(
-                label = stringResource(R.string.theater_state_group_gm_only),
-                icon = Icons.Rounded.Shield,
-                accent = domain.warning,
-                fields = gmOnlyFields,
-            )
-        }
-        if (card.partition.hiddenFieldCount > 0) {
-            HiddenStateCountBar(
-                text = stringResource(R.string.theater_state_hidden_gm_only_count, card.partition.hiddenFieldCount),
-                palette = palette,
-            )
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary.copy(alpha = 0.14f))
+                        .border(0.75.dp, scheme.primary.copy(alpha = 0.42f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.theater_state_player_scope_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (privateFields.isEmpty() && gmFields.isEmpty() && card.partition.hiddenFieldCount == 0) {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                privateFields.forEach { field ->
+                    ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                }
+                if (gmFields.isNotEmpty()) {
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                    StateTierSubsectionHeader(
+                        label = stringResource(R.string.theater_state_group_gm_only),
+                        icon = Icons.Rounded.Shield,
+                        accent = scheme.error,
+                    )
+                    gmFields.forEach { field ->
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.error)
+                    }
+                }
+            }
+
+            if (!isDirectorView && card.partition.hiddenFieldCount > 0) {
+                HiddenFieldsSummaryBar(
+                    text = stringResource(R.string.theater_state_hidden_gm_only_count, card.partition.hiddenFieldCount),
+                    palette = palette,
+                )
+            }
         }
     }
 }
@@ -685,134 +1658,205 @@ private fun ActorTieredStateCard(
     isGm: Boolean,
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
-    onAdjustPermissions: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val accent = theaterActorAccent(card.ownerId, isGm = isGm)
-    val fields = card.partition.fields
-    val publicFields = fields.filter {
-        classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.PUBLIC
+    val publicFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
+        card.partition.fields.filter {
+            classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.PUBLIC
+        }
     }
-    val actorSecretFields = fields.filter {
-        classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.ACTOR_SECRET
+    val actorSecretFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
+        if (isDirectorView) {
+            card.partition.fields.filter {
+                classifyProjectedStateField(it, card.ownerId, isDirectorView = true) == TheaterStateFieldBucket.ACTOR_SECRET
+            }
+        } else {
+            emptyList()
+        }
     }
-    val gmOnlyFields = fields.filter {
-        val bucket = classifyProjectedStateField(it, card.ownerId, isDirectorView)
-        bucket == TheaterStateFieldBucket.GM_ONLY || bucket == TheaterStateFieldBucket.PLAYER_PRIVATE
+    val gmOnlyFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
+        if (isDirectorView) {
+            card.partition.fields.filter {
+                val bucket = classifyProjectedStateField(it, card.ownerId, isDirectorView = true)
+                bucket == TheaterStateFieldBucket.GM_ONLY || bucket == TheaterStateFieldBucket.PLAYER_PRIVATE
+            }
+        } else {
+            emptyList()
+        }
     }
 
-    val subtitle = when {
+    val scopeNote = when {
         isGm -> stringResource(R.string.theater_state_gm_legacy_scope_note)
-        isDirectorView -> stringResource(R.string.theater_state_npc_director_scope_note)
+        isDirectorView -> stringResource(R.string.theater_state_npc_tiered_scope_note)
         else -> stringResource(R.string.theater_state_npc_public_scope_note)
     }
 
-    StatePartitionShell(
-        title = title,
-        subtitle = subtitle,
-        subtitleIcon = if (isDirectorView) Icons.Rounded.Lock else Icons.Rounded.Visibility,
-        accent = accent,
-        participant = participant,
-        headerActionLabel = if (onAdjustPermissions != null) stringResource(R.string.theater_state_action_permissions) else null,
-        headerActionIcon = Icons.Rounded.Tune,
-        onHeaderAction = onAdjustPermissions,
-        palette = palette,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = InfinityShapeTokens.Large,
+        color = palette.card,
+        border = BorderStroke(0.75.dp, palette.hairline),
     ) {
-        if (fields.isEmpty() && card.partition.hiddenFieldCount == 0) {
-            Text(text = "—", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
-        publicFields.forEach { field ->
-            ProjectedStateFieldRow(field = field, accent = accent)
-        }
-        if (isDirectorView && actorSecretFields.isNotEmpty()) {
-            VisibilityFieldGroupBox(
-                label = stringResource(R.string.theater_state_group_actor_secret, title),
-                icon = Icons.Rounded.Lock,
-                accent = domain.info,
-                fields = actorSecretFields,
-            )
-        }
-        if (isDirectorView && gmOnlyFields.isNotEmpty()) {
-            VisibilityFieldGroupBox(
-                label = stringResource(R.string.theater_state_group_gm_only),
-                icon = Icons.Rounded.Shield,
-                accent = domain.warning,
-                fields = gmOnlyFields,
-            )
-        }
-        if (card.partition.hiddenFieldCount > 0) {
-            HiddenStateCountBar(
-                text = stringResource(R.string.theater_state_hidden_count, card.partition.hiddenFieldCount),
-                palette = palette,
-            )
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TheaterActorAvatar(
+                    name = title,
+                    avatarPath = participant?.avatarPath,
+                    isGm = isGm,
+                    size = 28.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isGm) Icons.Rounded.Shield else Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = scopeNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (publicFields.isEmpty() && actorSecretFields.isEmpty() && gmOnlyFields.isEmpty() && card.partition.hiddenFieldCount == 0) {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                if (publicFields.isNotEmpty()) {
+                    if (isDirectorView && (actorSecretFields.isNotEmpty() || gmOnlyFields.isNotEmpty())) {
+                        StateTierSubsectionHeader(
+                            label = stringResource(R.string.theater_state_group_public),
+                            icon = Icons.Rounded.Public,
+                            accent = scheme.onSurfaceVariant,
+                        )
+                    }
+                    publicFields.forEach { field ->
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                    }
+                }
+                if (actorSecretFields.isNotEmpty()) {
+                    if (publicFields.isNotEmpty()) HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                    StateTierSubsectionHeader(
+                        label = stringResource(R.string.theater_state_group_actor_secret, title),
+                        icon = Icons.Rounded.Lock,
+                        accent = domain.warning,
+                    )
+                    actorSecretFields.forEach { field ->
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = domain.warning)
+                    }
+                }
+                if (gmOnlyFields.isNotEmpty()) {
+                    if (publicFields.isNotEmpty() || actorSecretFields.isNotEmpty()) {
+                        HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                    }
+                    StateTierSubsectionHeader(
+                        label = stringResource(R.string.theater_state_group_gm_only),
+                        icon = Icons.Rounded.Shield,
+                        accent = scheme.error,
+                    )
+                    gmOnlyFields.forEach { field ->
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.error)
+                    }
+                }
+            }
+
+            if (!isDirectorView && card.partition.hiddenFieldCount > 0) {
+                HiddenFieldsSummaryBar(
+                    text = stringResource(R.string.theater_state_hidden_count, card.partition.hiddenFieldCount),
+                    palette = palette,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun VisibilityFieldGroupBox(
+private fun StateTierSubsectionHeader(
     label: String,
     icon: ImageVector,
     accent: Color,
-    fields: List<StoryProjectedField>,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(InfinityShapeTokens.Medium)
-            .background(accent.copy(alpha = 0.09f))
-            .border(0.75.dp, accent.copy(alpha = 0.28f), InfinityShapeTokens.Medium)
-            .padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = accent,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        fields.forEach { field ->
-            ProjectedStateFieldRow(field = field, accent = accent)
-        }
-    }
-}
-
-@Composable
-private fun HiddenStateCountBar(
-    text: String,
-    palette: TheaterObsidianPalette,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(InfinityShapeTokens.Medium)
-            .background(palette.chip)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.Rounded.Lock, contentDescription = null, tint = domain.warning, modifier = Modifier.size(13.dp))
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
         Text(
-            text = text,
+            text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
+private fun HiddenFieldsSummaryBar(
+    text: String,
+    palette: TheaterObsidianPalette,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.chip)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ProjectedStateFieldItem(
+    field: StoryProjectedField,
+    palette: TheaterObsidianPalette,
+    accentColor: Color,
+) {
     val scheme = MaterialTheme.colorScheme
     when (field.type) {
         "meter" -> {
@@ -820,11 +1864,10 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
             val cur = obj?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
             val max = (obj?.get("max")?.jsonPrimitive?.doubleOrNull ?: 100.0).coerceAtLeast(1.0)
             val ratio = (cur / max).toFloat().coerceIn(0f, 1f)
-            val unit = field.unit.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -836,26 +1879,24 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "${formatStateNumber(cur)} / ${formatStateNumber(max)}$unit",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent,
+                        text = "${formatStateNumber(cur)} / ${formatStateNumber(max)}${field.unit.orEmpty()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = accentColor,
                         maxLines = 1,
                         softWrap = false,
                     )
                 }
                 InfinityLinearProgressIndicator(
                     progress = { ratio },
-                    color = accent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = accentColor,
+                    trackColor = palette.hairline.copy(alpha = 0.65f),
                 )
             }
         }
         "list" -> {
             val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-            val listScroll = rememberScrollState()
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     text = field.label,
@@ -864,24 +1905,44 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalFadingEdges(listScroll)
-                        .horizontalScroll(listScroll),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items.forEach { item ->
-                        TheaterTagBadge(text = item, accent = scheme.onSurfaceVariant)
+                if (items.isEmpty()) {
+                    Text(
+                        text = "—",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                } else {
+                    val listScroll = rememberScrollState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdges(listScroll)
+                            .horizontalScroll(listScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items.forEach { itemText ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.chip)
+                                    .border(0.5.dp, palette.hairline, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = itemText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
         else -> {
-            val valueStr = when (val v = field.value) {
-                is JsonPrimitive -> v.contentOrNull.orEmpty()
-                else -> v.toString()
-            } + field.unit.orEmpty()
+            val displayValue = formatStateFieldCompactSummary(field).ifBlank { "—" }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -892,17 +1953,16 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .widthIn(max = 112.dp)
-                        .padding(end = 8.dp),
+                    softWrap = false,
                 )
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    text = valueStr,
+                    text = displayValue,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -911,397 +1971,348 @@ private fun ProjectedStateFieldRow(field: StoryProjectedField, accent: Color) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TheaterStateMigrationSheet(
-    publicFields: List<StoryProjectedField>,
-    palette: TheaterObsidianPalette,
-    onDismiss: () -> Unit,
-    onConfirmMove: (List<String>) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val selectedIds = remember(publicFields) { mutableStateListOf<String>() }
-
-    InfinityModalSheet(
-        onDismissRequest = onDismiss,
-        height = InfinitySheetHeight.Content,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.theater_state_migrate_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.theater_state_migrate_guide),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                publicFields.forEach { field ->
-                    val checked = field.id in selectedIds
-                    val rowBg = if (checked) scheme.primary.copy(alpha = 0.11f) else palette.card
-                    val rowBorder = if (checked) scheme.primary.copy(alpha = 0.45f) else palette.hairline
-                    Surface(
-                        onClick = {
-                            if (checked) selectedIds.remove(field.id) else selectedIds.add(field.id)
-                        },
-                        shape = InfinityShapeTokens.Medium,
-                        color = rowBg,
-                        border = BorderStroke(0.85.dp, rowBorder),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = field.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = formatStateFieldCompactSummary(field).ifBlank { "—" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            TheaterTagBadge(
-                                text = stringResource(
-                                    if (checked) R.string.theater_state_migrate_badge_move
-                                    else R.string.theater_state_migrate_badge_keep,
-                                ),
-                                accent = if (checked) scheme.primary else scheme.onSurfaceVariant,
-                                icon = if (checked) Icons.Rounded.Lock else Icons.Rounded.Public,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(InfinityShapeTokens.Medium)
-                    .background(domain.info.copy(alpha = 0.10f))
-                    .border(0.75.dp, domain.info.copy(alpha = 0.25f), InfinityShapeTokens.Medium)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Rounded.Shield, contentDescription = null, tint = domain.info, modifier = Modifier.size(14.dp))
-                Text(
-                    text = stringResource(R.string.theater_state_migrate_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                InfinityButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = onDismiss,
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Standard,
-                    modifier = Modifier.weight(1f),
-                )
-                InfinityButton(
-                    text = stringResource(R.string.theater_state_migrate_confirm, selectedIds.size),
-                    onClick = { onConfirmMove(selectedIds.toList()) },
-                    enabled = selectedIds.isNotEmpty(),
-                    variant = InfinityButtonVariant.Primary,
-                    size = InfinityButtonSize.Standard,
-                    icon = Icons.Rounded.Lock,
-                    modifier = Modifier.weight(1.45f),
-                )
-            }
-        }
-    }
-}
-
-private data class PermissionOption(
-    val destTarget: StoryStateTarget,
-    val visibility: StoryStateFieldVisibility,
-    val label: String,
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TheaterStatePermissionSheet(
-    context: PermissionEditContext,
-    palette: TheaterObsidianPalette,
-    onDismiss: () -> Unit,
-    onApply: (fieldId: String, destTarget: StoryStateTarget, visibility: StoryStateFieldVisibility) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    var selectedFieldId by remember(context.fields) { mutableStateOf(context.fields.first().id) }
-    val selectedField = context.fields.firstOrNull { it.id == selectedFieldId } ?: context.fields.first()
-    val currentBucket = classifyProjectedStateField(selectedField, context.cardOwnerId, isDirectorView = true)
-
-    val labelPublic = stringResource(R.string.theater_state_perm_public)
-    val labelPlayer = stringResource(R.string.theater_state_perm_player)
-    val labelGm = stringResource(R.string.theater_state_perm_gm)
-    val labelActor = context.actorName?.let { stringResource(R.string.theater_state_perm_actor, it) }
-
-    val options = remember(context.sourceTarget, context.cardOwnerId, labelPublic, labelPlayer, labelActor, labelGm) {
-        buildList {
-            when (context.cardOwnerId) {
-                null -> {
-                    add(PermissionOption(StoryStateTarget.Shared, StoryStateFieldVisibility.PUBLIC, labelPublic))
-                    add(PermissionOption(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), StoryStateFieldVisibility.PLAYER_PRIVATE, labelPlayer))
-                    add(PermissionOption(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), StoryStateFieldVisibility.GM_ONLY, labelGm))
-                }
-                STORY_PLAYER_OWNER_ID -> {
-                    add(PermissionOption(StoryStateTarget.Shared, StoryStateFieldVisibility.PUBLIC, labelPublic))
-                    add(PermissionOption(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), StoryStateFieldVisibility.PLAYER_PRIVATE, labelPlayer))
-                    add(PermissionOption(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), StoryStateFieldVisibility.GM_ONLY, labelGm))
-                }
-                else -> {
-                    add(PermissionOption(context.sourceTarget, StoryStateFieldVisibility.PUBLIC, labelPublic))
-                    if (labelActor != null) {
-                        add(PermissionOption(context.sourceTarget, StoryStateFieldVisibility.ACTOR_SECRET, labelActor))
-                    }
-                    add(PermissionOption(context.sourceTarget, StoryStateFieldVisibility.GM_ONLY, labelGm))
-                }
-            }
-        }
-    }
-
-    var selectedOption by remember(selectedFieldId, options) {
-        val currentVis = when (currentBucket) {
-            TheaterStateFieldBucket.PUBLIC -> StoryStateFieldVisibility.PUBLIC
-            TheaterStateFieldBucket.PLAYER_PRIVATE -> StoryStateFieldVisibility.PLAYER_PRIVATE
-            TheaterStateFieldBucket.ACTOR_SECRET -> StoryStateFieldVisibility.ACTOR_SECRET
-            TheaterStateFieldBucket.GM_ONLY -> StoryStateFieldVisibility.GM_ONLY
-        }
-        mutableStateOf(options.firstOrNull { it.visibility == currentVis } ?: options.first())
-    }
-    val wideningToPublic = isWideningToPublic(currentBucket, selectedOption.visibility)
-
-    InfinityModalSheet(
-        onDismissRequest = onDismiss,
-        height = InfinitySheetHeight.Content,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.theater_state_perm_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TheaterTagBadge(text = context.cardTitle, accent = scheme.primary)
-                }
-                Text(
-                    text = stringResource(R.string.theater_state_perm_guide),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.theater_state_perm_field_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                val fieldScroll = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalFadingEdges(fieldScroll)
-                        .horizontalScroll(fieldScroll),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    context.fields.forEach { field ->
-                        InfinityFilterChip(
-                            selected = field.id == selectedField.id,
-                            onClick = { selectedFieldId = field.id },
-                            label = { Text(field.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.theater_state_perm_scope_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                val scopeScroll = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalFadingEdges(scopeScroll)
-                        .horizontalScroll(scopeScroll),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    options.forEach { option ->
-                        InfinityFilterChip(
-                            selected = selectedOption == option,
-                            onClick = { selectedOption = option },
-                            label = { Text(option.label, maxLines = 1, softWrap = false) },
-                        )
-                    }
-                }
-            }
-
-            if (wideningToPublic) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(InfinityShapeTokens.Medium)
-                        .background(domain.warning.copy(alpha = 0.12f))
-                        .border(0.75.dp, domain.warning.copy(alpha = 0.35f), InfinityShapeTokens.Medium)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = domain.warning, modifier = Modifier.size(15.dp))
-                    Text(
-                        text = stringResource(R.string.theater_state_perm_widen_warning),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = domain.warning,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                InfinityButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = onDismiss,
-                    variant = InfinityButtonVariant.Surface,
-                    size = InfinityButtonSize.Standard,
-                    modifier = Modifier.weight(1f),
-                )
-                InfinityButton(
-                    text = stringResource(R.string.theater_action_save),
-                    onClick = { onApply(selectedField.id, selectedOption.destTarget, selectedOption.visibility) },
-                    variant = InfinityButtonVariant.Primary,
-                    size = InfinityButtonSize.Standard,
-                    modifier = Modifier.weight(1.3f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddManualStateFieldDialog(
+private fun TheaterStateFieldEditorSheet(
+    request: FieldEditorRequest,
     participants: List<SessionParticipantEntity>,
     playerCardTitle: String,
+    sharedTitle: String,
+    palette: TheaterObsidianPalette,
     onDismiss: () -> Unit,
-    onConfirm: (
+    onSaveCreate: (
         target: StoryStateTarget,
         key: String,
         label: String,
         type: String,
         rawValue: String,
         meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
         visibility: StoryStateFieldVisibility,
     ) -> Unit,
+    onSaveEdit: (
+        sourceTarget: StoryStateTarget,
+        fieldId: String,
+        label: String,
+        type: String,
+        rawValue: String,
+        meterMax: Double?,
+        unit: String?,
+        listItems: List<String>?,
+        destTarget: StoryStateTarget?,
+        visibility: StoryStateFieldVisibility?,
+    ) -> Unit,
+    onRequestDelete: (StoryStateTarget, StoryProjectedField) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var target by remember { mutableStateOf<StoryStateTarget>(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) }
-    var visibility by remember { mutableStateOf(StoryStateFieldVisibility.PLAYER_PRIVATE) }
-    var label by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("text") }
-    var rawValue by remember { mutableStateOf("") }
-    var maxValue by remember { mutableStateOf("100") }
+    val domain = MaterialTheme.infinityDomainColors
+    val existing = request.field
+    val initialType = existing?.type ?: "text"
+    val initialOwner = request.sourceTarget
+    val initialVisibility = request.currentBucket?.toFieldVisibility()
+        ?: defaultManualFieldVisibility(initialOwner)
 
-    val typeOptions = listOf(
-        "text" to R.string.theater_state_type_text,
-        "number" to R.string.theater_state_type_number,
-        "meter" to R.string.theater_state_type_meter,
-        "list" to R.string.theater_state_type_list,
-    )
+    var selectedType by remember(request) { mutableStateOf(initialType) }
+    var selectedOwner by remember(request) { mutableStateOf(initialOwner) }
+    var selectedVisibility by remember(request) { mutableStateOf(initialVisibility) }
+    var label by remember(request) { mutableStateOf(existing?.label.orEmpty()) }
+    var rawValue by remember(request) {
+        mutableStateOf(
+            when (existing?.type) {
+                "meter" -> {
+                    val cur = (existing.value as? JsonObject)?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
+                    formatStateNumber(cur)
+                }
+                "number" -> (existing.value as? JsonPrimitive)?.contentOrNull.orEmpty()
+                "text" -> (existing.value as? JsonPrimitive)?.contentOrNull.orEmpty()
+                else -> ""
+            },
+        )
+    }
+    var meterMax by remember(request) {
+        mutableStateOf(
+            when (existing?.type) {
+                "meter" -> {
+                    val max = (existing.value as? JsonObject)?.get("max")?.jsonPrimitive?.doubleOrNull ?: 100.0
+                    formatStateNumber(max)
+                }
+                else -> "100"
+            },
+        )
+    }
+    var unit by remember(request) { mutableStateOf(existing?.unit.orEmpty()) }
+    val listItems = remember(request) {
+        mutableStateListOf<String>().apply {
+            if (existing?.type == "list") {
+                (existing.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.let(::addAll)
+            }
+        }
+    }
+    var newListEntry by remember(request) { mutableStateOf("") }
 
-    val selectedActorName = (target as? StoryStateTarget.Card)?.let { cardTarget ->
+    val selectedActorName = (selectedOwner as? StoryStateTarget.Card)?.let { cardTarget ->
         participants.firstOrNull { it.id == cardTarget.participantId }?.displayName
     }
-    val visibilityOptions = when (target) {
-        StoryStateTarget.Shared -> listOf(
-            StoryStateFieldVisibility.PUBLIC to stringResource(R.string.theater_state_perm_public),
-        )
-        StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> listOf(
-            StoryStateFieldVisibility.PLAYER_PRIVATE to stringResource(R.string.theater_state_perm_player),
-            StoryStateFieldVisibility.GM_ONLY to stringResource(R.string.theater_state_perm_gm),
-        )
-        is StoryStateTarget.Card -> listOf(
-            StoryStateFieldVisibility.ACTOR_SECRET to stringResource(
-                R.string.theater_state_perm_actor,
-                selectedActorName.orEmpty(),
-            ),
-            StoryStateFieldVisibility.PUBLIC to stringResource(R.string.theater_state_perm_public),
-            StoryStateFieldVisibility.GM_ONLY to stringResource(R.string.theater_state_perm_gm),
-        )
+    val legalVisibilities = allowedFieldVisibilities(selectedOwner)
+    val wideningWarning = request.currentBucket != null &&
+        isWideningToPublic(request.currentBucket, selectedVisibility)
+
+    val typeLabelRes = when (selectedType) {
+        "number" -> R.string.theater_state_type_number
+        "meter" -> R.string.theater_state_type_meter
+        "list" -> R.string.theater_state_type_list
+        else -> R.string.theater_state_type_text
     }
 
-    InfinityConfirmDialog(
-        title = stringResource(R.string.theater_state_add_field),
-        message = "",
-        confirmText = stringResource(R.string.theater_action_save),
-        onConfirm = {
-            val trimmedLabel = label.trim()
-            if (trimmedLabel.isNotEmpty()) {
-                val generatedKey = generateStateFieldKey(trimmedLabel)
-                onConfirm(target, generatedKey, trimmedLabel, type, rawValue.trim(), maxValue.toDoubleOrNull(), visibility)
+    val numericValid = when (selectedType) {
+        "number" -> rawValue.trim().toDoubleOrNull() != null
+        "meter" -> rawValue.trim().toDoubleOrNull() != null && (meterMax.trim().toDoubleOrNull() ?: 0.0) > 0.0
+        else -> true
+    }
+    val canSave = label.trim().isNotEmpty() && numericValid
+
+    InfinityModalSheet(
+        onDismissRequest = onDismiss,
+        height = InfinitySheetHeight.Content,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (request.isCreate) R.string.theater_state_add_field
+                            else R.string.theater_state_edit_field_title,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!request.isCreate) {
+                        TheaterTagBadge(
+                            text = stringResource(typeLabelRes),
+                            accent = scheme.primary,
+                        )
+                    }
+                }
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.common_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                )
             }
-        },
-        onCancel = onDismiss,
-        confirmEnabled = label.isNotBlank(),
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (request.isCreate) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.theater_state_type_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        val typeScroll = rememberScrollState()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalFadingEdges(typeScroll)
+                                .horizontalScroll(typeScroll),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                "text" to R.string.theater_state_type_text,
+                                "number" to R.string.theater_state_type_number,
+                                "meter" to R.string.theater_state_type_meter,
+                                "list" to R.string.theater_state_type_list,
+                            ).forEach { (keyType, lblRes) ->
+                                InfinityFilterChip(
+                                    selected = selectedType == keyType,
+                                    onClick = { selectedType = keyType },
+                                    label = { Text(stringResource(lblRes), maxLines = 1, softWrap = false) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                InfinityTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text(stringResource(R.string.theater_state_field_name_label)) },
+                    placeholder = { Text(stringResource(R.string.theater_state_field_name_placeholder)) },
+                    singleLine = true,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                when (selectedType) {
+                    "meter" -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InfinityTextField(
+                                value = rawValue,
+                                onValueChange = { rawValue = it },
+                                label = { Text(stringResource(R.string.theater_state_value_label)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityTextField(
+                                value = meterMax,
+                                onValueChange = { meterMax = it },
+                                label = { Text(stringResource(R.string.theater_state_meter_max_label)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        InfinityTextField(
+                            value = unit,
+                            onValueChange = { unit = it },
+                            label = { Text(stringResource(R.string.theater_state_unit_label)) },
+                            placeholder = { Text(stringResource(R.string.theater_state_unit_placeholder)) },
+                            singleLine = true,
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    "number" -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InfinityTextField(
+                                value = rawValue,
+                                onValueChange = { rawValue = it },
+                                label = { Text(stringResource(R.string.theater_state_number_value_label)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.weight(1.3f),
+                            )
+                            InfinityTextField(
+                                value = unit,
+                                onValueChange = { unit = it },
+                                label = { Text(stringResource(R.string.theater_state_unit_label)) },
+                                placeholder = { Text(stringResource(R.string.theater_state_unit_placeholder)) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    "list" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.theater_state_list_items_header, listItems.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            if (listItems.isNotEmpty()) {
+                                val chipsScroll = rememberScrollState()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalFadingEdges(chipsScroll)
+                                        .horizontalScroll(chipsScroll),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    listItems.forEachIndexed { idx, entry ->
+                                        Surface(
+                                            onClick = { listItems.removeAt(idx) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = palette.chip,
+                                            border = BorderStroke(0.75.dp, palette.hairline),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = entry,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = stringResource(R.string.theater_state_list_remove_item_cd),
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                InfinityTextField(
+                                    value = newListEntry,
+                                    onValueChange = { newListEntry = it },
+                                    placeholder = { Text(stringResource(R.string.theater_state_list_item_placeholder)) },
+                                    singleLine = true,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_state_list_add_item),
+                                    onClick = {
+                                        val cleaned = newListEntry.trim()
+                                        if (cleaned.isNotEmpty()) {
+                                            listItems.add(cleaned)
+                                            newListEntry = ""
+                                        }
+                                    },
+                                    enabled = newListEntry.isNotBlank(),
+                                    variant = InfinityButtonVariant.Surface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Add,
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        InfinityTextField(
+                            value = rawValue,
+                            onValueChange = { rawValue = it },
+                            label = { Text(stringResource(R.string.theater_state_text_value_label)) },
+                            singleLine = false,
+                            maxLines = 4,
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(R.string.theater_state_owner_label),
@@ -1317,35 +2328,36 @@ private fun AddManualStateFieldDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         InfinityFilterChip(
-                            selected = target == StoryStateTarget.Shared,
+                            selected = selectedOwner == StoryStateTarget.Shared,
                             onClick = {
-                                target = StoryStateTarget.Shared
-                                visibility = defaultManualFieldVisibility(StoryStateTarget.Shared)
+                                selectedOwner = StoryStateTarget.Shared
+                                selectedVisibility = defaultManualFieldVisibility(StoryStateTarget.Shared)
                             },
-                            label = { Text(stringResource(R.string.theater_state_filter_scene), maxLines = 1, softWrap = false) },
+                            label = { Text(sharedTitle, maxLines = 1, softWrap = false) },
                         )
+                        val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
                         InfinityFilterChip(
-                            selected = target == StoryStateTarget.Card(STORY_PLAYER_CARD_ID),
+                            selected = selectedOwner == playerTarget,
                             onClick = {
-                                val next = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
-                                target = next
-                                visibility = defaultManualFieldVisibility(next)
+                                selectedOwner = playerTarget
+                                selectedVisibility = defaultManualFieldVisibility(playerTarget)
                             },
                             label = { Text(playerCardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                         participants.forEach { seat ->
                             val seatTarget = StoryStateTarget.Card(seat.id)
                             InfinityFilterChip(
-                                selected = target == seatTarget,
+                                selected = selectedOwner == seatTarget,
                                 onClick = {
-                                    target = seatTarget
-                                    visibility = defaultManualFieldVisibility(seatTarget)
+                                    selectedOwner = seatTarget
+                                    selectedVisibility = defaultManualFieldVisibility(seatTarget)
                                 },
                                 label = { Text(seat.displayName, maxLines = 1, softWrap = false) },
                             )
                         }
                     }
                 }
+
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(R.string.theater_state_visibility_label),
@@ -1360,99 +2372,124 @@ private fun AddManualStateFieldDialog(
                             .horizontalScroll(visScroll),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        visibilityOptions.forEach { (option, optionLabel) ->
+                        legalVisibilities.forEach { vis ->
+                            val visLabel = when (vis) {
+                                StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_public)
+                                StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_player)
+                                StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(
+                                    R.string.theater_state_perm_actor,
+                                    selectedActorName.orEmpty(),
+                                )
+                                StoryStateFieldVisibility.GM_ONLY -> stringResource(R.string.theater_state_perm_gm)
+                            }
                             InfinityFilterChip(
-                                selected = visibility == option,
-                                onClick = { visibility = option },
-                                label = { Text(optionLabel, maxLines = 1, softWrap = false) },
+                                selected = selectedVisibility == vis,
+                                onClick = { selectedVisibility = vis },
+                                label = { Text(visLabel, maxLines = 1, softWrap = false) },
                             )
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.theater_state_type_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    val typeScroll = rememberScrollState()
+
+                if (wideningWarning) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalFadingEdges(typeScroll)
-                            .horizontalScroll(typeScroll),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        typeOptions.forEach { (keyType, labelRes) ->
-                            InfinityFilterChip(
-                                selected = type == keyType,
-                                onClick = { type = keyType },
-                                label = { Text(stringResource(labelRes)) },
-                            )
-                        }
-                    }
-                }
-                InfinityTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text(stringResource(R.string.theater_state_field_name_label)) },
-                    placeholder = { Text(stringResource(R.string.theater_state_field_name_placeholder)) },
-                    singleLine = true,
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (type == "meter") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+                            .clip(InfinityShapeTokens.Medium)
+                            .background(domain.warning.copy(alpha = 0.12f))
+                            .border(0.75.dp, domain.warning.copy(alpha = 0.36f), InfinityShapeTokens.Medium)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        InfinityTextField(
-                            value = rawValue,
-                            onValueChange = { rawValue = it },
-                            label = { Text(stringResource(R.string.theater_state_value_label)) },
-                            singleLine = true,
-                            compact = true,
-                            modifier = Modifier.weight(1f),
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = domain.warning,
+                            modifier = Modifier.padding(top = 1.dp).size(15.dp),
                         )
-                        InfinityTextField(
-                            value = maxValue,
-                            onValueChange = { maxValue = it },
-                            label = { Text(stringResource(R.string.theater_state_meter_max_label)) },
-                            singleLine = true,
-                            compact = true,
-                            modifier = Modifier.weight(1f),
+                        Text(
+                            text = stringResource(R.string.theater_state_perm_widen_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = domain.warning,
                         )
                     }
-                } else {
-                    InfinityTextField(
-                        value = rawValue,
-                        onValueChange = { rawValue = it },
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (type == "list") R.string.theater_state_list_value_label
-                                    else R.string.theater_state_value_label,
-                                ),
-                            )
-                        },
-                        placeholder = if (type == "list") {
-                            { Text(stringResource(R.string.theater_state_list_value_placeholder)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
-        },
-    )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!request.isCreate && existing != null) {
+                    InfinityButton(
+                        text = stringResource(R.string.theater_action_delete),
+                        onClick = { onRequestDelete(request.sourceTarget, existing) },
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Standard,
+                        icon = Icons.Rounded.DeleteOutline,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                InfinityButton(
+                    text = stringResource(R.string.common_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.widthIn(min = 76.dp),
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_action_save),
+                    onClick = {
+                        val trimmedLabel = label.trim()
+                        val effectiveList = if (selectedType == "list") {
+                            val pending = newListEntry.trim()
+                            if (pending.isNotEmpty()) listItems.toList() + pending else listItems.toList()
+                        } else {
+                            null
+                        }
+                        val effectiveUnit = if (selectedType == "number" || selectedType == "meter") unit else null
+                        if (request.isCreate) {
+                            onSaveCreate(
+                                selectedOwner,
+                                generateStateFieldKey(trimmedLabel),
+                                trimmedLabel,
+                                selectedType,
+                                rawValue.trim(),
+                                meterMax.trim().toDoubleOrNull(),
+                                effectiveUnit,
+                                effectiveList,
+                                selectedVisibility,
+                            )
+                        } else if (existing != null) {
+                            onSaveEdit(
+                                request.sourceTarget,
+                                existing.id,
+                                trimmedLabel,
+                                existing.type,
+                                rawValue.trim(),
+                                meterMax.trim().toDoubleOrNull(),
+                                effectiveUnit,
+                                effectiveList,
+                                selectedOwner,
+                                selectedVisibility,
+                            )
+                        }
+                    },
+                    enabled = canSave,
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
+                    modifier = Modifier.widthIn(min = 84.dp),
+                )
+            }
+        }
+    }
 }
 
 /** 依据用户输入的中文/英文显示名静默生成合规的状态字段内部键，用户无需手填英文 Key。 */
 private fun generateStateFieldKey(label: String): String {
-    val ascii = label.lowercase()
+    val ascii = label.lowercase(Locale.US)
         .replace(Regex("[^a-z0-9]+"), "_")
         .trim('_')
         .take(24)
