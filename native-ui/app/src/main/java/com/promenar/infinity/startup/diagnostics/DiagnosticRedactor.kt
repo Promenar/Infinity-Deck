@@ -252,7 +252,10 @@ object DiagnosticRedactor {
         event: String, fields: Map<String, JsonElement>, projected: Boolean = false,
     ): JsonObject = buildJsonObject {
         val allowed = if (event == "app.exception") setOf("sessionId") else diagnosticFieldNames(event)
+        val branchSwitch = event == "theater.message_operation" && fields["operation"] == JsonPrimitive("SWITCH_BRANCH")
         for (key in allowed) {
+            // 原始头修订可能反映隐藏分轨提交，切分支事件只保留操作结果。
+            if (branchSwitch && key == "headRevision") continue
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
@@ -281,7 +284,7 @@ object DiagnosticRedactor {
 
     private val theaterMessageOperations = setOf(
         "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
-        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER",
+        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER", "SWITCH_BRANCH",
         "MOVE_STATE_TO_PLAYER", "UPDATE_STATE_VISIBILITY", "COMPACT_CHARACTER_CONTEXT",
         "ADD_STATE_FIELD", "UPDATE_STATE_FIELD", "DELETE_STATE_FIELD", "REORDER_STATE_FIELD",
     )

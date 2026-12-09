@@ -99,7 +99,6 @@ class StoryExpressionOrchestrationTest : StoryTestRoom() {
         text = "仍然难过"
         assertThat(orchestrator.triggerActorTurn(id, seat.id).status).isEqualTo("COMPLETED")
         val original = snapshot()
-        val originalHead = original.lines().last().messageId
         assertThat(original.actorMoods).containsExactly(seat.id, "sad")
         assertThat(original.lines().map { it.expressionMood }).containsExactly("happy", "sad", "sad").inOrder()
 
@@ -109,7 +108,7 @@ class StoryExpressionOrchestrationTest : StoryTestRoom() {
         assertThat(replacement.actorMoods).containsExactly(seat.id, "happy")
         assertThat(replacement.lines().map { it.expressionMood }).containsExactly("happy", "happy").inOrder()
         assertThat(replacement.lines().last().parentMessageId).isEqualTo(first.messageId)
-        orchestrator.switchBranchHead(id, originalHead)
+        orchestrator.switchToBranch(id, target.messageId)
         assertThat(snapshot().actorMoods).containsExactly(seat.id, "sad")
         assertThat(snapshot().lines().last().expressionMood).isEqualTo("sad")
     }

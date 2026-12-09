@@ -525,21 +525,49 @@ internal class StoryRunStore(
         }
     }
 
-    suspend fun switchHead(sessionId: String, targetId: String): StoryRoomEntity = db.withTransaction {
+    suspend fun switchHead(sessionId: String, targetId: String): StoryRoomEntity =
+        switchHead(sessionId, targetId, followBranch = false)
+
+    suspend fun switchToBranch(sessionId: String, targetMessageId: String): StoryRoomEntity =
+        switchHead(sessionId, targetMessageId, followBranch = true)
+
+    private suspend fun switchHead(
+        sessionId: String, targetId: String, followBranch: Boolean,
+    ): StoryRoomEntity = db.withTransaction {
         val room = room(sessionId)
         val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director
             else StoryReader.Player
         val scope = access.openScope(sessionId, viewer, StoryReader.Player)
         val selected = visibleMessage(scope, targetId)
-        val all = rooms.getMessages(sessionId)
+        val all = rooms.getMessagesInInsertionOrder(sessionId)
         val groups = StorySyncGroups(all)
         val group = groups.requireComplete(selected)
-        val target = if (group == null) selected else {
-            requireSyncMutationAccess(scope, group)
-            preferredSyncHead(scope, group, all, groups)
+        val requiredGroups = mutableSetOf<StorySyncGroup>()
+        if (group != null) requiredGroups += group
+        if (followBranch) {
+            if (StorySyncTurnCodec.isReply(selected.turnContext)) {
+                requiredGroups += requireNotNull(groups.replyGroup(selected)) { "剧场消息不存在或当前视角不可操作" }
+            }
+            val parentId = (group?.root ?: selected).parentMessageId
+            val parent = parentId?.let { rooms.getMessage(sessionId, it) }
+            if (parent != null && StorySyncTurnCodec.isSyncMessage(parent.turnContext)) {
+                requiredGroups += requireNotNull(groups.continuationGroup(parent)) { "剧场消息不存在或当前视角不可操作" }
+            }
         }
+        for (required in requiredGroups) requireSyncMutationAccess(scope, required)
+        val entry = group?.tail ?: selected
+        val target = if (followBranch || group != null) {
+            val committedHostAnchors = all.filter { it.isPublicSilentHostAnchor() }.map { it.id }
+                .chunked(STORY_WINDOW_QUERY_BATCH_SIZE).flatMap { artifacts.getWindowTurnCommits(sessionId, it) }
+                .mapTo(hashSetOf()) { it.messageId }
+            StoryBranchHeadResolver(scope, groups, all, committedHostAnchors)
+                .resolve(entry, preferRecentConversation = followBranch)
+        } else entry
         val chain = ancestry(target)
         for ((index, row) in chain.withIndex()) {
+            if (followBranch && StorySyncTurnCodec.isReply(row.turnContext)) {
+                require(groups.replyGroup(row) != null) { "同步回合分支数据无效" }
+            }
             val rowGroup = groups.requireComplete(row) ?: continue
             val meta = checkNotNull(StorySyncTurnCodec.decode(row.turnContext))
             if (row.id != rowGroup.tail.id) {
@@ -551,43 +579,10 @@ internal class StoryRunStore(
         val cast = rooms.getParticipants(sessionId)
         val projected = castForBranch(sessionId, chain, cast)
         saveBranchCast(cast.associateBy { it.id }, projected, clock())
-        moveHead(room, target)
-    }
-
-    private fun preferredSyncHead(
-        scope: StoryScope, group: StorySyncGroup, all: List<MessageEntity>, groups: StorySyncGroups,
-    ): MessageEntity {
-        fun canSelect(row: MessageEntity) = (row.storyAuthorKind != "GM" || row.content.isNotBlank()) &&
-            scope.access.isVisibleToReader(row.visibleToJson, scope.viewer)
-
-        val current = scope.activeChain.lastOrNull()
-        if (current != null && group.tail.id in scope.activeAncestorIds && canSelect(current) &&
-            (groups[current]?.tail?.id ?: current.id) == current.id) return current
-
-        val children = all.groupBy { it.parentMessageId }
-        val order = all.mapIndexed { index, row -> row.id to index }.toMap()
-        val pending = ArrayDeque(listOf(group.tail to 0))
-        val visited = hashSetOf<String>()
-        var newest = group.tail
-        var newestDepth = 0
-        while (pending.isNotEmpty()) {
-            val (row, depth) = pending.removeFirst()
-            if (!visited.add(row.id)) continue
-            if (canSelect(row) && (depth > newestDepth ||
-                    depth == newestDepth && order.getValue(row.id) > order.getValue(newest.id))) {
-                newest = row
-                newestDepth = depth
-            }
-            for (child in children[row.id].orEmpty()) {
-                val next = groups[child]
-                if (next == null) {
-                    if (!StorySyncTurnCodec.isTagged(child.turnContext)) pending.addLast(child to depth + 1)
-                } else if (next.root.id == child.id && next.messages.all(::canSelect)) {
-                    pending.addLast(next.tail to depth + 1)
-                }
-            }
+        if (followBranch && target.id == room.activeHeadMessageId && target.id != entry.id) {
+            return@withTransaction room
         }
-        return newest
+        moveHead(room, target)
     }
 
     private suspend fun ancestry(target: MessageEntity): List<MessageEntity> {

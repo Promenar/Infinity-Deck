@@ -371,7 +371,15 @@ class RichSessionTraceExporterTest {
             "headRevision" to JsonPrimitive(7), "value" to JsonPrimitive("手改字段值样本"),
             "label" to JsonPrimitive("手改字段标签样本"),
         )))
-        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync, manual) })
+        val branchSwitch = manual.copy(fields = JsonObject(manual.fields + mapOf(
+            "operation" to JsonPrimitive("SWITCH_BRANCH"), "status" to JsonPrimitive("BUSY"),
+            "targetMessageId" to JsonPrimitive("切换隐藏节点样本"), "visibleToJson" to JsonPrimitive("切换受众样本"),
+            "content" to JsonPrimitive("切换正文样本"), "hiddenCount" to JsonPrimitive(943),
+        )))
+        val projected = DiagnosticRedactor.projectStructuredFields(branchSwitch.event, branchSwitch.fields)
+        assertThat(projected.keys).containsExactly("sessionId", "operation", "status")
+        assertThat(projected.field("operation")).isEqualTo("SWITCH_BRANCH")
+        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync, manual, branchSwitch) })
         val legacy = dump.lines(arrayOf("--trace", session.id))
         val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
         val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
@@ -396,10 +404,15 @@ class RichSessionTraceExporterTest {
             assertThat(syncLine).doesNotContain("同步隐藏角色样本")
             assertThat(syncLine).doesNotContain("\"stage\"")
             assertThat(syncLine).doesNotContain("\"reasonCode\"")
-            val manualLine = lines.single { "\"event\":\"theater.message_operation\"" in it }
+            val manualLine = lines.single { "\"operation\":\"UPDATE_STATE_FIELD\"" in it }
             assertThat(manualLine).contains("\"operation\":\"UPDATE_STATE_FIELD\"")
             assertThat(manualLine).contains("\"headRevision\":7")
             assertThat(manualLine).doesNotContain("手改字段")
+            val switchLine = lines.single { "\"operation\":\"SWITCH_BRANCH\"" in it }
+            assertThat(switchLine).contains("\"status\":\"BUSY\"")
+            for (field in listOf("headRevision", "targetMessageId", "visibleToJson", "content", "hiddenCount", "切换")) {
+                assertThat(switchLine).doesNotContain(field)
+            }
         }
         assertThat(dump.lines(arrayOf("--trace", session.id, "--format", "text")).toString())
             .contains("EDIT_REGENERATE_SYNC_TURN")

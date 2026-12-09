@@ -193,6 +193,18 @@ class AdbSessionTraceTest(TestCase):
         for hidden in ("COMPLETED", "私密正文样本", "隐藏角色样本"):
             self.assertNotIn(hidden, output)
 
+    def test_branch_switch_shows_status_and_is_included_in_failed_timeline(self):
+        event = {"event": "theater.message_operation", "operation": "SWITCH_BRANCH", "status": "BUSY",
+                 "content": "密谈", "audience": "隐藏受众", "targetMessageId": "隐藏节点", "headRevision": 943}
+        success = dict(event, status="COMPLETED")
+        self.assertEqual(list(trace.text_lines([success])), ["切换剧场分支 · COMPLETED"])
+        args = ["timeline", "chat", "--format", "text", "--failed-only"]
+        code, output, _, _ = self.invoke(args, page("m1", None, event, success))
+        self.assertEqual(code, 0)
+        self.assertIn("切换剧场分支 · BUSY", output)
+        for hidden in ("COMPLETED", "密谈", "隐藏受众", "隐藏节点", "943"):
+            self.assertNotIn(hidden, output)
+
 
 if __name__ == "__main__":
     main()

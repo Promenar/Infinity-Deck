@@ -166,6 +166,10 @@ abstract class StoryRoomDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) ORDER BY created_at, rowid")
     abstract suspend fun getMessages(sessionId: String): List<MessageEntity>
 
+    /** 用插入顺序比较并行状态尾部，避免时间相同或时钟回拨影响结果。 */
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) ORDER BY rowid")
+    abstract suspend fun getMessagesInInsertionOrder(sessionId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS) ORDER BY created_at, rowid")
     abstract fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
 

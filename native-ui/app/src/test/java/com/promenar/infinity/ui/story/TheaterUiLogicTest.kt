@@ -471,7 +471,7 @@ class TheaterUiLogicTest {
         vm.send { sendErr = it }
         val afterPrivateSettle = withTimeout(5_000) {
             vm.uiState.first { s ->
-                s.snapshot?.timeline.orEmpty()
+                s.liveState.activeSessionId == null && s.snapshot?.timeline.orEmpty()
                     .filterIsInstance<StoryTimelineItem.Visible>()
                     .any { it.authorKind == "NARRATOR" && it.content.contains("地面震动") }
             }
@@ -487,7 +487,8 @@ class TheaterUiLogicTest {
 
         // 2. 编辑旁白形成同父分支（branchCount == 2）
         val editedDone = CompletableDeferred<Unit>()
-        vm.editMessage(narratorMsg.messageId, "站台顶灯彻底熄灭，空气里浮起静电。", onSuccess = { editedDone.complete(Unit) }, onError = {})
+        vm.editMessage(narratorMsg.messageId, "站台顶灯彻底熄灭，空气里浮起静电。", onSuccess = { editedDone.complete(Unit) },
+            onError = { editedDone.completeExceptionally(AssertionError(it)) })
         withTimeout(5_000) { editedDone.await() }
         val afterEdit = withTimeout(5_000) {
             vm.uiState.first { s ->

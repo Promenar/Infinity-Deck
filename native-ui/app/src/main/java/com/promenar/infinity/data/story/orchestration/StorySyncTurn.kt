@@ -111,7 +111,30 @@ internal class StorySyncGroups(rows: List<MessageEntity>) {
         else StorySyncGroup(id, messages)
     }.flatMap { group -> group.messages.map { it.id to group } }.toMap()
 
+    /** 同步回复须从完整组的尾节点接出，后续回复可继续引用同组任一分轨。 */
+    private val replyGroups by lazy(LazyThreadSafetyMode.NONE) {
+        val children = rows.filter { StorySyncTurnCodec.isReply(it.turnContext) }.groupBy { it.parentMessageId }
+        val attached = mutableMapOf<String, StorySyncGroup>()
+        val pending = ArrayDeque(groups.values.distinctBy { it.id }.map { it.tail.id })
+        while (pending.isNotEmpty()) {
+            val parentId = pending.removeFirst()
+            val group = checkNotNull(attached[parentId] ?: groups[parentId])
+            for (reply in children[parentId].orEmpty()) {
+                val sourceId = StorySyncTurnCodec.replySource(reply.turnContext)
+                if (groups[sourceId] != group) continue
+                attached[reply.id] = group
+                pending.addLast(reply.id)
+            }
+        }
+        attached
+    }
+
     operator fun get(message: MessageEntity): StorySyncGroup? = groups[message.id]
+
+    fun replyGroup(message: MessageEntity): StorySyncGroup? = replyGroups[message.id]
+
+    fun continuationGroup(message: MessageEntity): StorySyncGroup? =
+        get(message)?.takeIf { it.tail.id == message.id } ?: replyGroup(message)
 
     fun requireComplete(message: MessageEntity): StorySyncGroup? = get(message).also {
         require(it != null || !StorySyncTurnCodec.isTagged(message.turnContext)) { "同步回合数据无效" }

@@ -13,7 +13,7 @@ import sys
 
 PROVIDER = "com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider"
 FAILED = {"FAILED", "REJECTED", "DENIED", "ERROR", "CANCELLED", "TIMED_OUT"}
-STATE_OPERATION_FAILURES = FAILED | {"BUSY"}
+MESSAGE_OPERATION_FAILURES = FAILED | {"BUSY"}
 SYNC_TURN_FAILURES = FAILED | {"BUSY", "STALE_RUN"}
 
 
@@ -103,7 +103,8 @@ def trace_page(rows):
     return header, rows[(1 if header else 0):(-1 if end else None)], end
 
 
-STATE_OPERATIONS = {
+MESSAGE_OPERATIONS = {
+    "SWITCH_BRANCH": "切换剧场分支",
     "MOVE_STATE_TO_PLAYER": "公共字段移入主角状态卡",
     "UPDATE_STATE_VISIBILITY": "调整状态字段可见域",
     "ADD_STATE_FIELD": "新增状态字段",
@@ -131,8 +132,8 @@ def failed_context(rows):
         row for row in rows
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
         or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
-        or (row["event"] == "theater.message_operation" and row.get("operation") in STATE_OPERATIONS
-            and row.get("status") in STATE_OPERATION_FAILURES)
+        or (row["event"] == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS
+            and row.get("status") in MESSAGE_OPERATION_FAILURES)
     ]
 
 
@@ -234,8 +235,8 @@ def text_lines(rows):
             yield f"工具 {row.get('toolName') or row.get('callId', '')}{call_ref} · {status}{elapsed}{attempt}"
         elif event == "trace.end":
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
-        elif event == "theater.message_operation" and row.get("operation") in STATE_OPERATIONS:
-            yield f"{STATE_OPERATIONS[row['operation']]} · {row.get('status', '未知')}"
+        elif event == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS:
+            yield f"{MESSAGE_OPERATIONS[row['operation']]} · {row.get('status', '未知')}"
             continue
         elif event == "theater.sync_turn":
             settlement = {True: "是", False: "否"}.get(row.get("hasWorldSettlement"), "未知")

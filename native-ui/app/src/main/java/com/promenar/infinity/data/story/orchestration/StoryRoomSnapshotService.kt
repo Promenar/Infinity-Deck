@@ -269,16 +269,18 @@ class StoryRoomSnapshotService(
         val all = rooms.getMessages(sessionId)
         val initialAnchors = artifacts.getStateVersions(sessionId)
             .filter { it.source == "INITIAL" }.mapTo(hashSetOf()) { it.anchorMessageId }
-        val visibleIds = all.filter { it.content.isNotBlank() && scope.knows(it, viewer) &&
-            scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+        val readable = all.filter { scope.knows(it, viewer) && scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+        val readableIds = readable.mapTo(hashSetOf()) { it.id }
+        val visibleIds = readable.filter { it.content.isNotBlank() }
             .mapTo(hashSetOf()) { it.id }
         val rowsById = all.associateBy { it.id }
         val groups = StorySyncGroups(all)
-        val visibleGroupRows = mutableMapOf<String, List<MessageEntity>>()
-        fun visibleRows(group: StorySyncGroup): List<MessageEntity> = visibleGroupRows.getOrPut(group.id) {
+        val readableGroupRows = mutableMapOf<String, List<MessageEntity>>()
+        fun readableRows(group: StorySyncGroup): List<MessageEntity> = readableGroupRows.getOrPut(group.id) {
             val touchesActive = group.messages.any { it.id in scope.activeAncestorIds }
-            group.messages.filter { it.id in visibleIds && (!touchesActive || it.id in scope.activeAncestorIds) }
+            group.messages.filter { it.id in readableIds && (!touchesActive || it.id in scope.activeAncestorIds) }
         }
+        fun visibleRows(group: StorySyncGroup) = readableRows(group).filter { it.id in visibleIds }
         fun representative(message: MessageEntity): MessageEntity? {
             val group = groups[message]
             return if (group == null) message.takeIf { it.id in visibleIds } else visibleRows(group).firstOrNull()
@@ -310,7 +312,10 @@ class StoryRoomSnapshotService(
             return resolved
         }
 
-        val siblings = all.mapNotNull(::representative).distinctBy { it.id }.groupBy(::visibleParent)
+        val representatives = all.mapNotNull(::representative).distinctBy { it.id }
+        fun branchParent(message: MessageEntity) = (groups[message]?.root ?: message).parentMessageId
+        // 时间线可跨过隐藏节点显示公开内容，分叉入口须共享实际父节点。
+        val siblings = representatives.groupBy(::branchParent)
         val candidates = scope.activeChain.mapNotNull { row ->
             if (groups[row] == null) row.takeIf { scope.isTimelineCandidate(it, it.id in visibleIds) } else representative(row)
         }.distinctBy { it.id }
@@ -366,16 +371,23 @@ class StoryRoomSnapshotService(
         val backstage = director || viewer == StoryReader.Gm
         val canOperateSync = viewer == StoryReader.Player || director
         fun seesWholeGroup(group: StorySyncGroup) = canOperateSync && visibleRows(group).size == group.messages.size
+        fun readsWholeGroup(group: StorySyncGroup) = canOperateSync && readableRows(group).size == group.messages.size
+        fun canSwitch(message: MessageEntity): Boolean = when {
+            StorySyncTurnCodec.isTagged(message.turnContext) -> groups[message]?.let(::readsWholeGroup) == true
+            StorySyncTurnCodec.isReply(message.turnContext) -> groups.replyGroup(message)?.let(::readsWholeGroup) == true
+            else -> true
+        }
         val timeline = window.map { message ->
             val group = groups[message]
             val members = windowMembers(message)
             val parent = visibleParent(message)
-            val branches = siblings[parent].orEmpty().filter { sibling ->
-                if (sibling.id == message.id) return@filter true
-                val alternative = groups[sibling]
-                val sameParent = group == null ||
-                    seesWholeGroup(group) && (alternative?.root ?: sibling).parentMessageId == group.root.parentMessageId
-                sameParent && (alternative == null || seesWholeGroup(alternative))
+            val branchParentId = branchParent(message)
+            val branchParent = rowsById[branchParentId]
+            val parentAllowsBranch = branchParent == null || !StorySyncTurnCodec.isSyncMessage(branchParent.turnContext) ||
+                groups.continuationGroup(branchParent)?.let(::readsWholeGroup) == true
+            val canSwitchMessage = parentAllowsBranch && canSwitch(message)
+            val branches = siblings[branchParentId].orEmpty().filter { sibling ->
+                sibling.id == message.id || (canSwitchMessage && canSwitch(sibling))
             }
             val item = timelineItem(
                 scope, message, visibleIds, parent, branches,
@@ -443,7 +455,7 @@ class StoryRoomSnapshotService(
         val head = scope.activeChain.lastOrNull { !it.isManualStateAnchor() }
         val visibleHead = head?.let { representative(it)?.id ?: visibleParent(it) }
         val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null &&
-            siblings[visibleHead].orEmpty().none { it.storyAuthorKind == "PLAYER" }
+            representatives.none { it.storyAuthorKind == "PLAYER" && visibleParent(it) == visibleHead }
         ) {
             artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
                 it.anchorMessageId == head.id && it.visibleToJson == null &&

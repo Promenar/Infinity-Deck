@@ -45,6 +45,46 @@ class TheaterRoomHistoryWindowTest : StoryTestRoom() {
     @Before fun installMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun restoreMain() = Dispatchers.resetMain()
 
+    @Test fun switchBranchLoadsTheSelectedBranchesRemainingTimeline() = runBlocking<Unit> {
+        val room = room()
+        val id = room.sessionId
+        val old = message(id, "原分支", room.activeHeadMessageId)
+        val oldTail = message(id, "原分支后续", old.id)
+        val replacement = message(id, "新分支", room.activeHeadMessageId)
+        val replacementTail = message(id, "新分支后续", replacement.id)
+        val gateway = object : StoryLlmGateway {
+            override suspend fun stream(request: StoryLlmRequest) = flowOf(StoryLlmEvent.Completed)
+            override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = null
+        }
+        val vm = TheaterRoomViewModel(id, catalog, manager, StoryRoomSnapshotService(db),
+            StoryRoomOrchestrator(db, gateway), db.storyRoomDao(), db.storyArtifactDao(), loadAgents = { emptyList() })
+        val errors = Channel<String>(Channel.UNLIMITED)
+        val snapshots = Channel<List<String>>(Channel.UNLIMITED)
+        val observer = launch {
+            vm.uiState.collect { state ->
+                state.snapshot?.let { snapshot ->
+                    snapshots.send(snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().map { it.messageId })
+                }
+            }
+        }
+        try {
+            suspend fun awaitTail(tail: String): List<String> = withTimeout(5_000) {
+                var timeline = snapshots.receive()
+                while (timeline.lastOrNull() != tail) timeline = snapshots.receive()
+                timeline
+            }
+            assertEquals(listOf(room.activeHeadMessageId, replacement.id, replacementTail.id), awaitTail(replacementTail.id))
+            vm.switchBranch(old.id) { errors.trySend(it) }
+            assertEquals(listOf(room.activeHeadMessageId, old.id, oldTail.id), awaitTail(oldTail.id))
+            vm.switchBranch(replacement.id) { errors.trySend(it) }
+            assertEquals(listOf(room.activeHeadMessageId, replacement.id, replacementTail.id), awaitTail(replacementTail.id))
+            assertTrue(errors.tryReceive().isFailure)
+        } finally {
+            observer.cancelAndJoin()
+            vm.viewModelScope.cancel()
+        }
+    }
+
     @Test fun `扩窗合并 房内视角切换无空帧热替换 退订清理旧快照 并发追加仍可定位历史`() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("剧场", listOf(actor("演员"))))
         val rooms = db.storyRoomDao()

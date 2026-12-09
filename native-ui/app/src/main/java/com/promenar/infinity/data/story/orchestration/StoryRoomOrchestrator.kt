@@ -22,6 +22,7 @@ import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import java.util.concurrent.atomic.AtomicLong
@@ -448,6 +449,15 @@ class StoryRoomOrchestrator(
                 }
                 store.switchHead(sessionId, targetHeadMessageId)
             }
+        }
+
+    suspend fun switchToBranch(sessionId: String, targetMessageId: String): StoryRoomEntity =
+        mutateMessages(sessionId, "SWITCH_BRANCH") {
+            val room = db.withTransaction {
+                requireIdleMessageMutation(sessionId)
+                store.switchToBranch(sessionId, targetMessageId)
+            }
+            room to room.headRevision
         }
 
     suspend fun applyManualStateBoard(sessionId: String, envelope: StoryStateBoardEnvelope) =

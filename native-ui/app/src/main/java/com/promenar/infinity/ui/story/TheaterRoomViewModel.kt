@@ -858,7 +858,7 @@ internal class TheaterRoomViewModel(
     fun switchBranch(targetMessageId: String, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
-                orchestrator.switchBranchHead(sessionId, targetMessageId)
+                orchestrator.switchToBranch(sessionId, targetMessageId)
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
