@@ -683,7 +683,7 @@ private fun TheaterStageScreen(
         presentPortraitActors.indexOfFirst { it.id == ambientActor?.id }.coerceAtLeast(0)
     }
 
-    val roomScrollKey = "${sessionId.orEmpty()}:${state.viewer.key}"
+    val roomScrollKey = sessionId.orEmpty()
     val listState = remember(roomScrollKey) { LazyListState() }
     val timelineItems = snapshot?.timeline.orEmpty()
     val timelineKeys = remember(timelineItems) {
@@ -1632,6 +1632,7 @@ private fun TheaterStageScreen(
                                         },
                                         onExpand = { inspectorOpen = true },
                                         backgroundSignal = backgroundSignal,
+                                        isDirectorView = state.isDirectorView,
                                         backdrop = stageBackdrop,
                                         onLockTouch = if (isActive) ({ touchLocked = true }) else null,
                                     )

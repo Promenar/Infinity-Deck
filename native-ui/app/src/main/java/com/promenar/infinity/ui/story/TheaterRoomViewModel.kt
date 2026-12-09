@@ -60,7 +60,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,7 +140,6 @@ internal class TheaterRoomViewModel(
             snapshotService.observeRoomSnapshotWindow(sessionId, viewer, timelineWindowLimit),
             snapshotService.observeLiveState(sessionId, viewer),
         ) { window, live -> RoomProjectionBundle(viewer, window.snapshot, live, window.limit) }
-            .onStart { emit(RoomProjectionBundle(viewer, null, StoryOrchestratorLiveState(), null)) }
     }
 
     private val composerStateFlow = combine(

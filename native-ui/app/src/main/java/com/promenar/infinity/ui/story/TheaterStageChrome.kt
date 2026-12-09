@@ -365,31 +365,8 @@ internal fun TheaterStageTopBar(
                                             renderedAny = true
                                         }
 
-                                        // 导演视角激活或防剧透锁定时前置提醒，确保窄屏外屏绝不滚出右缘
-                                        if (isDirectorView) {
-                                            metaSep()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                modifier = Modifier
-                                                    .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = onTogglePerspective),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Visibility,
-                                                    contentDescription = null,
-                                                    tint = scheme.primary,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.theater_header_director_view_short),
-                                                    style = metaStyle,
-                                                    color = scheme.primary,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        } else if (isSpoilerLocked) {
+                                        // 防剧透锁定时前置提醒；导演模式不再插入副行文字以免切换时整段横跳
+                                        if (isSpoilerLocked && !isDirectorView) {
                                             metaSep()
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -572,10 +549,15 @@ internal fun TheaterStageTopBar(
                                 ) {
                                     Box(Modifier.size(40.dp).pressFeedback(hubInteraction, CircleShape))
                                     Box {
+                                        val hubIconTint by animateColorAsState(
+                                            targetValue = if (isDirectorView) scheme.primary else scheme.onSurface,
+                                            animationSpec = tween(InfinityMotion.DurationShort),
+                                            label = "theater_hub_director_tint",
+                                        )
                                         Icon(
                                             imageVector = Icons.Rounded.SpaceDashboard,
                                             contentDescription = null,
-                                            tint = scheme.onSurface,
+                                            tint = hubIconTint,
                                             modifier = Modifier.size(22.dp),
                                         )
                                         when {
@@ -591,6 +573,13 @@ internal fun TheaterStageTopBar(
                                                     .align(Alignment.TopEnd)
                                                     .offset(x = 2.dp, y = (-2).dp)
                                                     .size(8.dp)
+                                                    .background(scheme.primary, CircleShape),
+                                            )
+                                            isDirectorView -> Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 2.dp, y = (-2).dp)
+                                                    .size(6.dp)
                                                     .background(scheme.primary, CircleShape),
                                             )
                                         }
@@ -1575,6 +1564,7 @@ internal fun TheaterStageInspectorStrip(
     onOpenTab: (TheaterInspectorTab) -> Unit,
     onExpand: () -> Unit,
     backgroundSignal: TheaterBackgroundSignal,
+    isDirectorView: Boolean = false,
     backdrop: BackdropSource?,
     onLockTouch: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -1614,6 +1604,12 @@ internal fun TheaterStageInspectorStrip(
                         val interaction = remember { MutableInteractionSource() }
                         val showGraphSpinner = tab == TheaterInspectorTab.GRAPH && backgroundSignal.running
                         val showGraphError = tab == TheaterInspectorTab.GRAPH && backgroundSignal.failed
+                        val showDirectorIndicator = tab == TheaterInspectorTab.STATE && isDirectorView
+                        val tabIconTint by animateColorAsState(
+                            targetValue = if (showDirectorIndicator) scheme.primary else scheme.onSurfaceVariant,
+                            animationSpec = tween(InfinityMotion.DurationShort),
+                            label = "theater_strip_tab_tint",
+                        )
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -1641,17 +1637,24 @@ internal fun TheaterStageInspectorStrip(
                                     Icon(
                                         imageVector = tab.stageIcon(),
                                         contentDescription = null,
-                                        tint = scheme.onSurfaceVariant,
+                                        tint = tabIconTint,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
-                                if (showGraphError) {
-                                    Box(
+                                when {
+                                    showGraphError -> Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .offset(x = 2.dp, y = (-2).dp)
                                             .size(7.dp)
                                             .background(scheme.error, CircleShape),
+                                    )
+                                    showDirectorIndicator -> Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 2.dp, y = (-2).dp)
+                                            .size(6.dp)
+                                            .background(scheme.primary, CircleShape),
                                     )
                                 }
                             }

@@ -2376,7 +2376,6 @@
     <string name="chat_context_leaf_story_graph">Story graph</string>
     <string name="theater_narrator_display_name">Narrator</string>
     <string name="theater_narrator_advance_cd">Advance plot with Narrator</string>
-    <string name="theater_header_director_view_short">Director</string>
     <string name="theater_rename_room_title">Rename Room</string>
     <string name="theater_rename_room_label">Room Title</string>
     <string name="theater_rename_room_hint">Enter room title…</string>

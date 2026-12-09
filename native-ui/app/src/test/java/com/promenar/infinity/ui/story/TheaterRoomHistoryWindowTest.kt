@@ -45,7 +45,7 @@ class TheaterRoomHistoryWindowTest : StoryTestRoom() {
     @Before fun installMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun restoreMain() = Dispatchers.resetMain()
 
-    @Test fun `扩窗合并 视角切换清理旧快照 并发追加仍可定位历史`() = runBlocking<Unit> {
+    @Test fun `扩窗合并 房内视角切换无空帧热替换 退订清理旧快照 并发追加仍可定位历史`() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("剧场", listOf(actor("演员"))))
         val rooms = db.storyRoomDao()
         db.withTransaction {
@@ -85,13 +85,17 @@ class TheaterRoomHistoryWindowTest : StoryTestRoom() {
 
             while (states.tryReceive().isSuccess) Unit
             manager.setPerspective(room.sessionId, StoryPerspective.DIRECTOR)
-            val switching = withTimeout(10_000) {
+            val switched = withTimeout(10_000) {
                 var next = states.receive()
-                while (!(next.loading && next.viewer == StoryReader.Director)) next = states.receive()
+                while (next.viewer != StoryReader.Director) {
+                    assertNotNull("房内切视角不应闪出空快照", next.snapshot)
+                    assertFalse("房内切视角不应闪回加载骨架屏", next.loading)
+                    next = states.receive()
+                }
                 next
             }
-            assertNull(switching.snapshot)
-            val switched = withTimeout(10_000) { vm.uiState.first { !it.loading && it.viewer == StoryReader.Director } }
+            assertFalse(switched.loading)
+            assertNotNull(switched.snapshot)
             assertEquals(120, switched.historyWindow.loadedCount)
 
             vm.ensureMessageVisible("message-25")

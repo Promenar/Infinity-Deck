@@ -1,8 +1,14 @@
 package com.promenar.infinity.ui.story
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -102,6 +108,7 @@ import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
+import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import java.util.Locale
@@ -416,15 +423,36 @@ internal fun TheaterStateBoardTab(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (isDirectorView) {
-                            StateHeaderPillButton(
-                                label = stringResource(R.string.theater_state_action_edit),
-                                icon = Icons.Rounded.Edit,
-                                accent = scheme.primary,
-                                onClick = { isEditMode = true },
-                            )
+                        AnimatedVisibility(
+                            visible = isDirectorView,
+                            enter = if (animationsEnabled) {
+                                fadeIn(tween(InfinityMotion.DurationShort)) +
+                                    expandHorizontally(
+                                        tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedDecelerate),
+                                        expandFrom = Alignment.End,
+                                    )
+                            } else {
+                                EnterTransition.None
+                            },
+                            exit = if (animationsEnabled) {
+                                fadeOut(tween(InfinityMotion.DurationShort)) +
+                                    shrinkHorizontally(
+                                        tween(InfinityMotion.DurationShort, easing = InfinityMotion.EmphasizedAccelerate),
+                                        shrinkTowards = Alignment.End,
+                                    )
+                            } else {
+                                ExitTransition.None
+                            },
+                        ) {
+                            Box(modifier = Modifier.padding(end = 6.dp)) {
+                                StateHeaderPillButton(
+                                    label = stringResource(R.string.theater_state_action_edit),
+                                    icon = Icons.Rounded.Edit,
+                                    accent = scheme.primary,
+                                    onClick = { isEditMode = true },
+                                )
+                            }
                         }
                         DirectorModeTogglePill(
                             active = isDirectorView,

@@ -2368,7 +2368,6 @@
     <string name="chat_context_leaf_story_graph">剧情图谱</string>
     <string name="theater_narrator_display_name">旁白</string>
     <string name="theater_narrator_advance_cd">由旁白推进剧情</string>
-    <string name="theater_header_director_view_short">导演模式</string>
     <string name="theater_rename_room_title">重命名房间</string>
     <string name="theater_rename_room_label">房间标题</string>
     <string name="theater_rename_room_hint">输入房间名称…</string>

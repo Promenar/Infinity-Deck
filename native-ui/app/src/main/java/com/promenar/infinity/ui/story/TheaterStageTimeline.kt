@@ -760,10 +760,7 @@ internal fun TheaterStageVisibleRow(
                             modifier = Modifier.fillMaxWidth(),
                             shape = InfinityShapeTokens.Large,
                             color = palette.card,
-                            border = BorderStroke(
-                                0.75.dp,
-                                if (isBackstage) domain.warning.copy(alpha = 0.45f) else accent.copy(alpha = 0.25f),
-                            ),
+                            border = BorderStroke(0.75.dp, accent.copy(alpha = 0.25f)),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -781,19 +778,6 @@ internal fun TheaterStageVisibleRow(
                                 Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                                     editorialTurn()
                                 }
-                            }
-                        }
-                    }
-
-                    isBackstage -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = InfinityShapeTokens.Large,
-                            color = scheme.surfaceContainerLow.copy(alpha = if (useReadingSurface) 0.82f else 0.72f),
-                            border = BorderStroke(0.75.dp, domain.warning.copy(alpha = 0.42f)),
-                        ) {
-                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                editorialTurn()
                             }
                         }
                     }

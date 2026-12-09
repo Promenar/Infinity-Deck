@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.109.2-beta] - 2026-12-10
+
+- **根治剧场进出导演模式全屏闪烁与多组件跳变（[TheaterRoomViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterRoomViewModel.kt)、[TheaterStageScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageScreen.kt)、[TheaterStageChrome.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageChrome.kt)、[TheaterStageTimeline.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageTimeline.kt)、[TheaterStateBoardComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStateBoardComponents.kt)、[TheaterRoomHistoryWindowTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/story/TheaterRoomHistoryWindowTest.kt)、[TheaterDirectorSeamlessV1Prototype.kt](native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/TheaterDirectorSeamlessV1Prototype.kt)）**：
+  - **房内切换导演模式零黑屏无缝热替换与保滚动（`theater-director-seamless-v2`）**：移除 `TheaterRoomViewModel.snapshotFlow` 房内切视角时主动发射空快照与 `loading = true` 的空窗帧（保留离房/退后台退订自动清理与底层防泄漏 ACL 隔离，并同步更新 `TheaterRoomHistoryWindowTest` 断言），消除切换瞬间顶栏退回「剧场」及高度抖动、`ChatSkeleton` 骨架屏闪现、右侧状态面板黑空、舞台条闪回 `0 在场` 以及输入栏「映影」闪回「融景」等全屏级连锁闪烁；`TheaterStageScreen` 的 `roomScrollKey` 解绑 `viewer.key`，切换时保持当前阅读滚动位置不隐形、不回底。
+  - **取消导演模式私聊橙色外框并稳定立绘卡片本色**：移除 `TheaterStageTimeline` 的 `isBackstage` 橙色描边卡片包装，导演模式下无立绘私聊回复与玩家态一致采用无框编辑式排版（仅靠栏头锁图标与受众元信息区分，消除外框闪现与正文挤窄重排）；有立绘角色在「映影」模式下完整保留圆角卡片与角色专属色彩边框，且在导演模式下不再变色为橙框。
+  - **稳态顶栏与面板收起态微提示**：移除顶栏副行左侧「导演模式」文字段及废弃词条 `theater_header_director_view_short`，使副行恒定零横跳；在窄屏顶栏面板按钮与宽屏右侧收起边缘条「状态」图标上以主色着色 + `6dp` 主色微点轻提示当前处于导演模式；状态面板顶栏「编辑」按钮补齐遵循减少动态效果的水平展开/淡入淡出过渡。
+
 ## [0.109.1-beta] - 2026-12-09
 
 - **剧场导演模式切换保活侧边栏、取消进入二次确认弹窗与状态面板发丝线精修（[TheaterStageScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStageScreen.kt)、[TheaterStateBoardComponents.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterStateBoardComponents.kt)、[strings.xml](native-ui/app/src/main/res/values-zh-rCN/strings.xml)、[strings.xml](native-ui/app/src/main/res/values/strings.xml)）**：
