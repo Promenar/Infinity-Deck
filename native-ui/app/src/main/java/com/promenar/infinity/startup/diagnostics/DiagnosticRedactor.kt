@@ -3,11 +3,14 @@ package com.promenar.infinity.startup.diagnostics
 import com.promenar.infinity.data.story.orchestration.StoryHostEnd
 import com.promenar.infinity.data.story.orchestration.StoryHostFailure
 import com.promenar.infinity.data.story.orchestration.StoryHostOutcome
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
+import com.promenar.infinity.data.story.orchestration.StoryStageSuccess
 import com.promenar.infinity.data.story.orchestration.StoryToolCode
 import com.promenar.infinity.data.story.orchestration.StoryToolOutcome
 import com.promenar.infinity.data.story.orchestration.STORY_HOST_REPAIR_LIMIT
 import com.promenar.infinity.data.story.orchestration.STORY_HOST_REQUEST_LIMIT
 import com.promenar.infinity.data.story.orchestration.STORY_MAX_TOOLS_PER_ROUND
+import com.promenar.infinity.data.story.orchestration.STORY_SPEECH_REQUEST_LIMIT
 import com.promenar.infinity.utils.SensitiveDataRedactor
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
@@ -194,7 +197,7 @@ object DiagnosticRedactor {
         "recording.scheduler_failed" to keys("cause"),
         "recording.summary_ready" to keys("segments duration_ms"),
         "theater.message_operation" to keys("sessionId operation status headRevision"),
-        "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed"),
+        "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed textOnly"),
         "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode"),
         "theater.host_outcome" to keys("sessionId stage requests repairs outcome reasonCode"),
         "session.delete" to keys("sessionId targetId deleted elapsedMs"),
@@ -249,7 +252,7 @@ object DiagnosticRedactor {
         for (key in allowed) {
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
-                event in theaterHostEvents -> theaterHostField(event, key, value, projected)
+                event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
                 value == JsonNull -> value
                 key in numericFields -> value.longOrNull?.takeIf { validNumber(key, it) }?.let(::JsonPrimitive)
                 key in booleanFields -> value.booleanOrNull?.let(::JsonPrimitive)
@@ -278,34 +281,48 @@ object DiagnosticRedactor {
     )
     private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "INSUFFICIENT_MESSAGES")
     private val theaterHostEvents = setOf("theater.host_round", "theater.host_tool_result", "theater.host_outcome")
-    private val theaterStages = setOf("HOST_PLANNING", "HOST_SETTLEMENT")
+    private val theaterStages = StoryLiveStage.entries.mapTo(hashSetOf()) { it.name }
     private val theaterTools = setOf(
         "roll_dice", "propose_next_speakers", "set_actor_presence", "state_define",
         "state_update", "state_remove", "propose_player_choices", "submit_host_settlement",
+        "state_get", "get_actor_presence", "set_expression",
     )
     private val theaterToolOutcomes = StoryToolOutcome.entries.mapTo(hashSetOf()) { it.name }
     private val theaterToolReasons = StoryToolCode.entries.mapTo(hashSetOf()) { it.name }
     private val theaterHostOutcomes = StoryHostOutcome.entries.mapTo(hashSetOf()) { it.name }
-    private val theaterHostReasons = (StoryHostEnd.entries.map { it.name } + StoryHostFailure.entries.map { it.name }).toSet()
+    private val theaterHostReasons = buildSet {
+        StoryHostEnd.entries.forEach { add(it.name) }
+        StoryHostFailure.entries.forEach { add(it.name) }
+        StoryStageSuccess.entries.forEach { add(it.name) }
+    }
 
     internal fun theaterToolName(name: String): String = name.takeIf { it in theaterTools } ?: "UNKNOWN_TOOL"
 
-    private fun theaterHostField(event: String, key: String, value: JsonPrimitive, projected: Boolean): JsonPrimitive? {
+    private fun theaterHostField(
+        event: String, key: String, value: JsonPrimitive, projected: Boolean, stage: JsonPrimitive?,
+    ): JsonPrimitive? {
         if (value == JsonNull) return null
         fun label(allowed: Set<String>) = value.takeIf { it.isString && it.content in allowed }
         fun number(bounds: LongRange) = value.longOrNull?.takeIf { !value.isString && it in bounds }?.let(::JsonPrimitive)
         val toolResult = event == "theater.host_tool_result"
+        val requestLimit = when (stage?.takeIf { it.isString }?.content) {
+            "COMPACTION" -> Int.MAX_VALUE
+            "HOST_PLANNING" -> STORY_HOST_REQUEST_LIMIT
+            // 世界结算沿用七次请求预算。
+            "HOST_SETTLEMENT", "CHARACTER", "NARRATOR", "PRIVATE_HOST" -> STORY_SPEECH_REQUEST_LIMIT
+            else -> 0
+        }.toLong()
         return when (key) {
             "sessionId" -> value.takeIf { it.isString && it.content.isNotBlank() }?.let {
                 JsonPrimitive(if (projected) resolveReference(it.content) else correlationId(it.content))
             }
             "stage" -> label(theaterStages)
-            "round" -> number(1L..STORY_HOST_REQUEST_LIMIT.toLong())
-            "requests" -> number(0L..STORY_HOST_REQUEST_LIMIT.toLong())
+            "round" -> number(1L..requestLimit)
+            "requests" -> number(0L..requestLimit)
             "repairs" -> number(0L..STORY_HOST_REPAIR_LIMIT.toLong())
             "toolCallCount" -> number(0L..STORY_MAX_TOOLS_PER_ROUND.toLong())
             "elapsedMs" -> number(0L..1_000_000_000_000L)
-            "completed" -> value.booleanOrNull?.takeIf { !value.isString }?.let(::JsonPrimitive)
+            "completed", "textOnly" -> value.booleanOrNull?.takeIf { !value.isString }?.let(::JsonPrimitive)
             "toolName" -> if (value.isString) JsonPrimitive(theaterToolName(value.content)) else null
             "outcome" -> label(if (toolResult) theaterToolOutcomes else theaterHostOutcomes)
             "reasonCode" -> label(if (toolResult) theaterToolReasons else theaterHostReasons)

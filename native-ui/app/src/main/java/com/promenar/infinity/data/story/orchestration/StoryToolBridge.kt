@@ -116,7 +116,12 @@ internal enum class StoryToolCode(val reason: String) {
     INVALID_ARGUMENT("参数无效，请按工具定义修正"),
     INVALID_STATE_VALUE("状态值不符合字段类型"),
     STATE_UNAVAILABLE("状态字段不可用或当前阶段无权执行"),
+    SHARED_BOARD_HOST_ONLY("公共状态板由主持人统一结算，角色无权写入 shared。无需重试，请直接输出角色发言。"),
+    UNAUTHORIZED_TARGET("角色只能写入自己的状态卡。无需重试，请直接输出角色发言。"),
     TOOL_NOT_AVAILABLE("当前步骤未开放此工具"),
+    TOOL_ROUND_LIMIT("工具阶段已结束"),
+    STREAM_INCOMPLETE("模型轮次未正常完成"),
+    FRESHNESS_CHECK_FAILED("执行工具前的会话校验未通过"),
     PRIVATE_WORLD_TEXT("世界结算工具参数须为可公开的外在效果"),
     EMPTY_PLAN("接力计划须包含至少一步"),
     STEP_LIMIT_EXCEEDED("接力计划超出剩余步数"),
@@ -449,11 +454,18 @@ class StoryToolBridge(
             "state_remove" -> args.allowOnly("target", "key")
         }
         val board = buffer.board
+        val writingAsCharacter = name in stateWriteTools && !ctx.isGm
         val target = args.requiredString("target").let { id ->
+            if (writingAsCharacter && ctx.hasGm && id == "shared") {
+                return rejected(StoryToolCode.SHARED_BOARD_HOST_ONLY, "/target")
+            }
             if (id == "shared") StoryStateTarget.Shared else {
                 val owner = ctx.cast.firstOrNull { it.id == id }?.id
                     ?: board.cards.singleOrNull { it.id == id && ctx.permits(StoryFieldAcl(it.visibility, it.visibleTo)) }?.ownerId
-                    ?: invalid()
+                if (writingAsCharacter && owner != ctx.actor.id) {
+                    return rejected(StoryToolCode.UNAUTHORIZED_TARGET, "/target")
+                }
+                if (owner == null) invalid()
                 require(ctx.cast.any { it.id == owner })
                 StoryStateTarget.Card(owner)
             }

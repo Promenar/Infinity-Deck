@@ -1,8 +1,8 @@
 package com.promenar.infinity.startup.diagnostics
 
 import com.google.common.truth.Truth.assertThat
-import com.promenar.infinity.data.story.orchestration.StoryHostStage
 import com.promenar.infinity.data.story.orchestration.StoryHostTrace
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -16,7 +16,7 @@ class AppDiagnosticsTest {
 
     @Test fun `新鲜度检查的读取错误使用固定代码且不落盘异常内容`() = runTest {
         AppDiagnostics.initialize(temporaryFolder.newFolder())
-        val trace = StoryHostTrace("story-session", StoryHostStage.SETTLEMENT)
+        val trace = StoryHostTrace("story-session", StoryLiveStage.HOST_SETTLEMENT)
         val failure = IOException("原始数据库读取错误")
         try {
             trace.verifyFresh { throw failure }

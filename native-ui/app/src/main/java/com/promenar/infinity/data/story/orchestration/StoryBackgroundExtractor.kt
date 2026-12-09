@@ -20,28 +20,58 @@ internal class StoryBackgroundExtractor(private val gateway: StoryLlmGateway) {
         return Graph(graph.facts.take(32), graph.nodes.take(48))
     }
 
-    suspend fun summary(sessionId: String, modelId: String?, source: String): String =
-        request(sessionId, modelId, SUMMARY_INSTRUCTION, source, SUMMARY_OUTPUT_TOKENS)
+    suspend fun summary(sessionId: String, modelId: String?, source: String, trace: StoryHostTrace, round: Int): String =
+        request(sessionId, modelId, SUMMARY_INSTRUCTION, source, SUMMARY_OUTPUT_TOKENS, trace, round)
 
-    private suspend fun request(sessionId: String, modelId: String?, prompt: String, source: String, limit: Int): String {
-        val result = withTimeoutOrNull(45_000) {
-            var completed = false
-            val text = StringBuilder()
-            gateway.stream(StoryLlmRequest(sessionId, modelId,
-                listOf(ProtocolMessage("system", prompt), ProtocolMessage("user", source)),
-                maxOutputTokens = limit)).collect { event ->
-                when (event) {
-                    is StoryLlmEvent.TextDelta -> {
-                        check(event.text.length <= 16_384 - text.length) { "后台模型输出超过长度限制" }
-                        text.append(event.text)
+    private suspend fun request(
+        sessionId: String, modelId: String?, prompt: String, source: String, limit: Int,
+        trace: StoryHostTrace? = null, round: Int = 1,
+    ): String {
+        val text = StringBuilder()
+        val calls = mutableListOf<String>()
+        var completed = false
+        var validCompletion = false
+        trace?.request(round)
+        val start = System.nanoTime()
+        try {
+            withTimeoutOrNull(45_000) {
+                gateway.stream(StoryLlmRequest(sessionId, modelId,
+                    listOf(ProtocolMessage("system", prompt), ProtocolMessage("user", source)),
+                    maxOutputTokens = limit)).collect { event ->
+                    if (trace != null) streamCheck(!completed) { "摘要模型返回了重复终态" }
+                    when (event) {
+                        is StoryLlmEvent.TextDelta -> {
+                            streamCheck(event.text.length <= 16_384 - text.length) { "后台模型输出超过长度限制" }
+                            text.append(event.text)
+                        }
+                        is StoryLlmEvent.ToolCall -> if (trace != null) {
+                            streamCheck(calls.size < STORY_MAX_TOOLS_PER_ROUND) { "摘要模型工具调用超限" }
+                            calls += event.call.name
+                        } else Unit
+                        is StoryLlmEvent.Error -> if (trace != null) {
+                            if (event.protocolViolation) throw StoryStreamContractFailure("摘要模型流协议异常")
+                            throw StoryModelFailure("剧场摘要请求失败")
+                        } else Unit
+                        StoryLlmEvent.Completed -> completed = true
+                        else -> Unit
                     }
-                    StoryLlmEvent.Completed -> completed = true
-                    else -> Unit
                 }
+                if (trace != null) streamCheck(completed && calls.isEmpty()) { "摘要模型流未按纯文本完成" }
+                validCompletion = completed
             }
-            text.toString().trim().takeIf { completed && it.isNotBlank() }
+        } catch (failure: StoryStreamContractFailure) {
+            trace?.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+            throw failure
+        } finally {
+            trace?.round(System.nanoTime() - start, calls.size, validCompletion, textOnly = true)
+            calls.forEach { trace?.skipTool(it, StoryToolCode.TOOL_NOT_AVAILABLE) }
         }
-        return checkNotNull(result) { "剧场后台模型未返回有效结果" }
+        check(validCompletion) { "剧场后台模型未返回有效结果" }
+        if (text.isBlank()) {
+            trace?.failureAt(StoryHostFailure.EMPTY_OUTPUT)
+            throw StoryModelFailure("剧场后台模型未返回有效结果")
+        }
+        return text.toString().trim()
     }
 
     private fun String.removeSurroundingFences() =

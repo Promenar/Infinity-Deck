@@ -9,6 +9,8 @@ import kotlinx.serialization.json.put
 
 internal const val WORLD_SETTLEMENT_KIND = "WORLD_SETTLEMENT"
 
+internal class StoryPrivateEchoBlocked(message: String) : StoryModelFailure(message)
+
 internal data class StoryWorldSettlement(
     val originMessageId: String,
     val exchange: List<MessageEntity>,
@@ -42,7 +44,10 @@ internal data class StoryWorldSettlement(
 
     fun publicConsequence(output: String, effects: StoryToolBuffer): String {
         val text = output.trim()
-        if (effects.unsafeSettlementOutput || text.length > 320 || repeatsPrivateText(text) || containsStoryPanel(text)) {
+        if (effects.unsafeSettlementOutput || repeatsPrivateText(text)) {
+            throw StoryPrivateEchoBlocked("主持人结算未生成可公开的外在后果")
+        }
+        if (text.length > 320 || containsStoryPanel(text)) {
             throw StoryModelFailure("主持人结算未生成可公开的外在后果")
         }
         return text

@@ -37,6 +37,19 @@ class DiagnosticRedactorTest {
         assertThat(malformed["toolName"]).isEqualTo(JsonPrimitive("UNKNOWN_TOOL"))
     }
 
+    @Test fun `剧场所有阶段及第七次收口严格验证标量和枚举`() {
+        for (stage in listOf("HOST_PLANNING", "HOST_SETTLEMENT", "CHARACTER", "NARRATOR", "PRIVATE_HOST", "COMPACTION")) {
+            val round = if (stage == "HOST_PLANNING") 6 else 7
+            val fields = mapOf("stage" to JsonPrimitive(stage), "round" to JsonPrimitive(round),
+                "textOnly" to JsonPrimitive(true))
+            assertThat(DiagnosticRedactor.projectStructuredFields("theater.host_round", fields))
+                .containsExactlyEntriesIn(fields)
+        }
+        val malformed = mapOf("round" to JsonPrimitive(1_000), "textOnly" to JsonPrimitive("true"),
+            "stage" to JsonPrimitive("PRIVATE_HOST raw"), "completed" to JsonPrimitive("false"))
+        assertThat(DiagnosticRedactor.projectStructuredFields("theater.host_round", malformed)).isEmpty()
+    }
+
     @Test
     fun `凭据与各种正文形态默认整段省略`() {
         val privateValues = listOf(

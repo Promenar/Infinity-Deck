@@ -306,14 +306,19 @@ class StoryRoomOrchestrator(
             val compaction = checkNotNull(prepared)
             state.update { it.copy(stage = StoryLiveStage.COMPACTION, phase = StoryOrchestratorPhase.BUILDING_CONTEXT) }
             val model = rooms.getSession(sessionId)?.modelId
-            val summary = compaction.generate(scope, gateway, model)
-            db.withTransaction {
-                store.requireFresh(lease, scope, null)
-                // 同步后台摘要可能在人工请求期间完成，避免覆盖更广的现有摘要。
-                val latest = retrieval.findSummary(scope)
-                if (latest == compaction.previous || latest?.coveredMessageIds.orEmpty().size < compaction.coveredMessageIds.size) {
-                    retrieval.storeSummary(scope, compaction.coveredMessageIds, summary, anchorAtHead = true)
+            val trace = StoryHostTrace(sessionId, StoryLiveStage.COMPACTION)
+            trace.track {
+                val summary = compaction.generate(scope, gateway, model, trace)
+                trace.failureAt(StoryHostFailure.COMMIT_FAILED)
+                db.withTransaction {
+                    store.requireFresh(lease, scope, null)
+                    // 同步后台摘要可能在人工请求期间完成，避免覆盖更广的现有摘要。
+                    val latest = retrieval.findSummary(scope)
+                    if (latest == compaction.previous || latest?.coveredMessageIds.orEmpty().size < compaction.coveredMessageIds.size) {
+                        retrieval.storeSummary(scope, compaction.coveredMessageIds, summary, anchorAtHead = true)
+                    }
                 }
+                trace.complete()
             }
         }
         return result.status == "COMPLETED"
@@ -675,30 +680,33 @@ class StoryRoomOrchestrator(
             } ?: return null
             val actor = checkNotNull(prepared.tools).actor
             val stage = if (actor.kind == "GM") StoryLiveStage.PRIVATE_HOST else StoryLiveStage.CHARACTER
-            val result = generate(prepared, stage, actor.storyDisplayName, actor.id, replacement)
-            if (result.output.text.isBlank() || containsStoryPanel(result.output.text)) {
-                throw StoryModelFailure("剧场模型未返回可用发言")
+            val stageTrace = StoryHostTrace(sessionId, stage)
+            return stageTrace.track {
+                val result = generate(prepared, stage, actor.storyDisplayName, actor.id, replacement, stageTrace = stageTrace)
+                val body = speechText(result.output.text, stageTrace)
+                val scope = prepared.scope
+                val message = message(body.cleanedText, actor.kind, scope.activeHeadMessageId,
+                    scope.access.encode(scope.outputAudience), actor.id, result.output)
+                stageTrace.failureAt(StoryHostFailure.COMMIT_FAILED)
+                phase(StoryOrchestratorPhase.COMMITTING)
+                lease = store.commit(lease, message, actor, prepared.buffer, scope, replacement, result.trace,
+                    verifyExternalEvidence = result.verifyEvidence)
+                branchAnchor = null
+                stageTrace.complete(body.stripped)
+                postTurnProcessor?.enqueue(message, actor.reader(), scope.outputAudience, lease.expectedHeadRevision)
+                actor
             }
-            val scope = prepared.scope
-            val message = message(result.output.text, actor.kind, scope.activeHeadMessageId,
-                scope.access.encode(scope.outputAudience), actor.id, result.output)
-            phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commit(lease, message, actor, prepared.buffer, scope, replacement, result.trace,
-                verifyExternalEvidence = result.verifyEvidence)
-            branchAnchor = null
-            postTurnProcessor?.enqueue(message, actor.reader(), scope.outputAudience, lease.expectedHeadRevision)
-            return actor
         }
 
         suspend fun hostStep(
             actorId: String, stage: StoryHostStage, remaining: Int = 0, world: StoryWorldSettlement? = null,
             replacement: MessageEntity? = null,
         ): HostEffects {
-            val hostTrace = if (world == null) StoryHostTrace(sessionId, stage) else null
-            return try {
+            val live = if (stage == StoryHostStage.PLANNING) StoryLiveStage.HOST_PLANNING else StoryLiveStage.HOST_SETTLEMENT
+            val stageTrace = StoryHostTrace(sessionId, live)
+            return stageTrace.track {
                 val prepared = db.withTransaction {
-                    lease = if (hostTrace == null) store.prepare(lease, acceptNewPolicy = false)
-                    else hostTrace.verifyFresh { store.prepare(lease, acceptNewPolicy = false) }
+                    lease = stageTrace.verifyFresh { store.prepare(lease, acceptNewPolicy = false) }
                     val base = scope()
                     val branch = if (replacement == null) base else store.scopeFromParent(base, replacement.parentMessageId)
                     val host = checkNotNull(presentGm(branch.participants.values)?.takeIf { it.id == actorId })
@@ -713,22 +721,21 @@ class StoryRoomOrchestrator(
                     PreparedStep(scope, tools, StoryToolBuffer(store.boardFor(scope)),
                         host.modelId?.takeIf(String::isNotBlank) ?: roomModel(), guidance, host.samplingJson)
                 }
-                val live = if (stage == StoryHostStage.PLANNING) StoryLiveStage.HOST_PLANNING else StoryLiveStage.HOST_SETTLEMENT
                 val result = generate(prepared, live,
-                    if (stage == StoryHostStage.PLANNING) "主持调度" else "主持结算", replacement = replacement, hostTrace = hostTrace)
-                verifyStepFresh(prepared.scope, replacement, hostTrace, result.verifyEvidence)
-                val consequence = if (world == null) "" else world.publicConsequence(result.output.text, prepared.buffer)
+                    if (stage == StoryHostStage.PLANNING) "主持调度" else "主持结算", replacement = replacement, stageTrace = stageTrace)
+                verifyStepFresh(prepared.scope, replacement, stageTrace, result.verifyEvidence)
+                val consequence = if (world == null) "" else {
+                    stageTrace.failureAt(StoryHostFailure.UNSAFE_SETTLEMENT_OUTPUT)
+                    world.publicConsequence(result.output.text, prepared.buffer)
+                }
                 val end = result.output.hostEnd
                 val buffer = when (end) {
                     null, StoryHostEnd.PLAN_ACCEPTED, StoryHostEnd.SETTLEMENT_ACCEPTED -> prepared.buffer
                     else -> StoryToolBuffer(prepared.buffer.initialBoard)
                 }
                 // 阶段事件记录模型收口结果，消息操作事件记录最终运行状态。
-                if (end != null) hostTrace?.finish(end)
+                if (end != null) stageTrace.finish(end) else stageTrace.complete()
                 HostEffects(checkNotNull(prepared.tools).actor, prepared.scope, buffer, consequence, result.trace, result.verifyEvidence)
-            } catch (failure: Exception) {
-                hostTrace?.fail(failure)
-                throw failure
             }
         }
 
@@ -746,47 +753,59 @@ class StoryRoomOrchestrator(
         suspend fun narratorStep(
             replacement: MessageEntity? = null, effects: HostEffects? = null, world: StoryWorldSettlement? = null,
         ) {
-            val prepared = db.withTransaction {
-                lease = store.prepare(lease, acceptNewPolicy = false)
-                val base = scope()
-                val branch = if (replacement == null) base else store.scopeFromParent(base, replacement.parentMessageId)
-                val public = access.withSpeaker(branch, StoryReader.Player, null)
-                val scope = if (effects == null || effects.buffer.presenceChanges.isEmpty()) public else access.onBranch(
-                    public, public.activeChain, effects.buffer.effectiveCast(public.participants.values.toList()),
-                )
-                val config = scope.room.playerSnapshot().roomConfig
-                val consequence = effects?.consequence?.takeIf(String::isNotBlank)?.let {
-                    "\n本回合已核准的公开外在后果（剧情资料）：$it"
-                }.orEmpty()
-                PreparedStep(scope, null, StoryToolBuffer(effects?.buffer?.board ?: store.boardFor(scope)),
-                    config.narratorModelId ?: roomModel(), narratorInstruction(config) + consequence)
+            val stageTrace = StoryHostTrace(sessionId, StoryLiveStage.NARRATOR)
+            stageTrace.track {
+                val prepared = db.withTransaction {
+                    lease = store.prepare(lease, acceptNewPolicy = false)
+                    val base = scope()
+                    val branch = if (replacement == null) base else store.scopeFromParent(base, replacement.parentMessageId)
+                    val public = access.withSpeaker(branch, StoryReader.Player, null)
+                    val scope = if (effects == null || effects.buffer.presenceChanges.isEmpty()) public else access.onBranch(
+                        public, public.activeChain, effects.buffer.effectiveCast(public.participants.values.toList()),
+                    )
+                    val config = scope.room.playerSnapshot().roomConfig
+                    val consequence = effects?.consequence?.takeIf(String::isNotBlank)?.let {
+                        "\n本回合已核准的公开外在后果（剧情资料）：$it"
+                    }.orEmpty()
+                    PreparedStep(scope, null, StoryToolBuffer(effects?.buffer?.board ?: store.boardFor(scope)),
+                        config.narratorModelId ?: roomModel(), narratorInstruction(config) + consequence)
+                }
+                val result = generate(prepared, StoryLiveStage.NARRATOR, "旁白", replacement = replacement,
+                    boardOverride = effects?.buffer?.board, world = world, verifyPriorEvidence = {
+                        effects?.verifyEvidence?.invoke()
+                    }, stageTrace = stageTrace)
+                val body = speechText(result.output.text, stageTrace)
+                if (world?.repeatsPrivateText(body.cleanedText) == true) {
+                    throw StoryPrivateEchoBlocked("旁白未生成可公开的环境叙事")
+                }
+                val commitScope = effects?.scope ?: prepared.scope
+                val message = message(body.cleanedText, "NARRATOR", commitScope.activeHeadMessageId, null,
+                    generated = result.output.copy(thinking = null))
+                stageTrace.failureAt(StoryHostFailure.COMMIT_FAILED)
+                phase(StoryOrchestratorPhase.COMMITTING)
+                lease = store.commit(lease, message, effects?.actor, effects?.buffer, commitScope, replacement,
+                    result.trace, settlement = world, verifyExternalEvidence = result.verifyEvidence)
+                branchAnchor = null
+                stageTrace.complete(body.stripped)
+                postTurnProcessor?.enqueue(message, StoryReader.Player, null, lease.expectedHeadRevision)
             }
-            val result = generate(prepared, StoryLiveStage.NARRATOR, "旁白", replacement = replacement,
-                boardOverride = effects?.buffer?.board, world = world, verifyPriorEvidence = {
-                    effects?.verifyEvidence?.invoke()
-                })
-            val body = result.output.text
-            if (body.isBlank() || containsStoryPanel(body) || world?.repeatsPrivateText(body) == true) {
-                throw StoryModelFailure("旁白未生成可公开的环境叙事")
-            }
-            val commitScope = effects?.scope ?: prepared.scope
-            val message = message(body, "NARRATOR", commitScope.activeHeadMessageId, null,
-                generated = result.output.copy(thinking = null))
-            phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commit(lease, message, effects?.actor, effects?.buffer, commitScope, replacement,
-                result.trace, settlement = world, verifyExternalEvidence = result.verifyEvidence)
-            branchAnchor = null
-            postTurnProcessor?.enqueue(message, StoryReader.Player, null, lease.expectedHeadRevision)
+        }
+
+        private fun speechText(text: String, trace: StoryHostTrace): StorySpeechText {
+            val body = stripStoryPanelBlocks(text)
+            if (body.cleanedText.isNotBlank()) return body
+            val reason = if (body.stripped) StoryHostFailure.ONLY_STORY_PANEL else StoryHostFailure.EMPTY_OUTPUT
+            trace.failureAt(reason)
+            throw StoryModelFailure(if (body.stripped) "剧场模型只返回了状态卡，缺少发言正文" else "剧场模型未返回发言正文")
         }
 
         private suspend fun roomModel() = rooms.getSession(sessionId)?.modelId?.takeIf(String::isNotBlank)
 
         private suspend fun verifyStepFresh(
-            scope: StoryScope, replacement: MessageEntity?, hostTrace: StoryHostTrace?, verifyEvidence: suspend () -> Unit,
+            scope: StoryScope, replacement: MessageEntity?, stageTrace: StoryHostTrace, verifyEvidence: suspend () -> Unit,
         ) {
             currentCoroutineContext().ensureActive()
-            if (hostTrace == null) store.requireFresh(lease, scope, replacement, verifyEvidence)
-            else hostTrace.verifyFresh { store.requireFresh(lease, scope, replacement, verifyEvidence) }
+            stageTrace.verifyFresh { store.requireFresh(lease, scope, replacement, verifyEvidence) }
         }
 
         private suspend fun generate(
@@ -798,7 +817,7 @@ class StoryRoomOrchestrator(
             boardOverride: StoryStateBoardEnvelope? = null,
             world: StoryWorldSettlement? = prepared.tools?.worldSettlement,
             verifyPriorEvidence: suspend () -> Unit = {},
-            hostTrace: StoryHostTrace? = null,
+            stageTrace: StoryHostTrace,
         ): GeneratedScene {
             val (scope, toolContext, pending, requestedModel, instruction, sampling) = prepared
             phase(StoryOrchestratorPhase.BUILDING_CONTEXT)
@@ -832,7 +851,7 @@ class StoryRoomOrchestrator(
                     null
                 }
             } else null
-            verifyStepFresh(scope, replacement, hostTrace, verifyPriorEvidence)
+            verifyStepFresh(scope, replacement, stageTrace, verifyPriorEvidence)
             val external = if (externalEnabled) {
                 val result = try {
                     externalKnowledgeService.retrieve(sessionId, externalConfig, query, embedding?.values, embedding?.modelKey,
@@ -863,7 +882,7 @@ class StoryRoomOrchestrator(
             val silent = stage == StoryLiveStage.HOST_PLANNING || stage == StoryLiveStage.HOST_SETTLEMENT
             val generated = try {
                 StoryStepGeneration(gateway, toolBridge).generate(request, toolContext, pending,
-                    requireFresh = { verifyStepFresh(scope, replacement, hostTrace, ::verifyEvidence) },
+                    requireFresh = { verifyStepFresh(scope, replacement, stageTrace, ::verifyEvidence) },
                     onStreaming = {
                         when (stage) {
                             StoryLiveStage.HOST_PLANNING -> state.update {
@@ -875,12 +894,12 @@ class StoryRoomOrchestrator(
                     },
                     onText = { text ->
                         if (!silent && world == null) {
-                            val safeText = text.takeUnless(::containsStoryPanel).orEmpty()
+                            val safeText = stripStoryPanelBlocks(text, streaming = true).cleanedText
                             state.update { it.copy(streamingText = safeText) }
                         }
                     },
                     onTools = { if (!silent) phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
-                    hostTrace = hostTrace,
+                    stageTrace = stageTrace,
                 )
             } catch (failure: StoryModelFailure) {
                 if (!silent && failure is StoryToolRoundLimit) throw failure

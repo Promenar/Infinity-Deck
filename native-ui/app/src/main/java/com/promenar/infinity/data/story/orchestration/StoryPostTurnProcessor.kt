@@ -226,14 +226,20 @@ class StoryPostTurnProcessor(
             current to candidate
         } ?: return
         runStage(Stage.SUMMARY, "前情摘要生成失败") {
-            val summary = compaction.generate(summaryScope, summaryGateway, model)
-            db.withTransaction {
-                val latest = validScope() ?: return@withTransaction IDLE
-                if (latest.policyRevision != summaryScope.policyRevision || latest.stageMessages() != compaction.visible ||
-                    retrieval.findSummary(latest) != compaction.previous
-                ) return@withTransaction IDLE
-                retrieval.storeSummary(latest, compaction.coveredMessageIds, summary, anchorAtHead = true)
-                SUCCESS
+            val trace = StoryHostTrace(id, StoryLiveStage.COMPACTION)
+            trace.track {
+                val summary = compaction.generate(summaryScope, summaryGateway, model, trace)
+                trace.failureAt(StoryHostFailure.COMMIT_FAILED)
+                val status = db.withTransaction {
+                    val latest = validScope() ?: return@withTransaction IDLE
+                    if (latest.policyRevision != summaryScope.policyRevision || latest.stageMessages() != compaction.visible ||
+                        retrieval.findSummary(latest) != compaction.previous
+                    ) return@withTransaction IDLE
+                    retrieval.storeSummary(latest, compaction.coveredMessageIds, summary, anchorAtHead = true)
+                    SUCCESS
+                }
+                if (status == SUCCESS) trace.complete() else trace.stale()
+                status
             }
         }
     }

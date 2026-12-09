@@ -240,7 +240,7 @@ class RichSessionTraceExporterTest {
             .doesNotContain("status")
     }
 
-    @Test fun `ADB 剧场轨迹首页导出主持事件且二次过滤落盘字段`() = runBlocking {
+    @Test fun `ADB 剧场轨迹首页导出各阶段事件且二次过滤落盘字段`() = runBlocking {
         val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
             updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
         val rooms = db.storyRoomDao()
@@ -255,18 +255,42 @@ class RichSessionTraceExporterTest {
             "outcome" to JsonPrimitive("FALLBACK_NARRATOR"), "reasonCode" to JsonPrimitive("ROUND_LIMIT"),
             "arguments" to JsonPrimitive("工具参数私密值"), "exception" to JsonPrimitive("未脱敏异常内容"),
         )))
+        val stages = listOf("HOST_PLANNING", "HOST_SETTLEMENT", "CHARACTER", "NARRATOR", "PRIVATE_HOST", "COMPACTION")
+        val stageEvents = stages.map { stage ->
+            event.copy(fields = JsonObject(event.fields + ("stage" to JsonPrimitive(stage))))
+        }
+        val round = event.copy(event = "theater.host_round", fields = JsonObject(event.fields + mapOf(
+            "stage" to JsonPrimitive("CHARACTER"), "round" to JsonPrimitive(7),
+            "elapsedMs" to JsonPrimitive(11), "toolCallCount" to JsonPrimitive(0),
+            "completed" to JsonPrimitive(true), "textOnly" to JsonPrimitive(true),
+        )))
+        val tool = event.copy(event = "theater.host_tool_result", fields = JsonObject(event.fields + mapOf(
+            "stage" to JsonPrimitive("PRIVATE_HOST"), "round" to JsonPrimitive(1),
+            "toolName" to JsonPrimitive("get_actor_presence"), "outcome" to JsonPrimitive("ACCEPTED"),
+            "reasonCode" to JsonPrimitive("OK"), "receipt" to JsonPrimitive("私密回执样本"),
+            "audience" to JsonPrimitive("私密受众样本"), "participantId" to JsonPrimitive("私密席位样本"),
+            "thinking" to JsonPrimitive("私密思考样本"), "stateValue" to JsonPrimitive("私密状态值样本"),
+        )))
         val otherSession = event.copy(fields = JsonObject(event.fields + ("sessionId" to JsonPrimitive("chat"))))
         val genericTool = UnifiedDiagnosticRecord(timestampMs = 5, event = "tool.end", fields = JsonObject(mapOf(
             "sessionId" to JsonPrimitive(session.id), "toolName" to JsonPrimitive("roll_dice"),
             "callId" to JsonPrimitive("provider-call-private"),
         )))
-        val dump = dump(diagnostics = { listOf(event, otherSession, genericTool) })
+        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool) })
         val legacy = dump.lines(arrayOf("--trace", session.id))
         val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
         val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
         for (lines in listOf(legacy, legacyPaged, rich)) {
-            assertThat(lines.count { "\"event\":\"theater.host_outcome\"" in it }).isEqualTo(1)
+            assertThat(lines.count { "\"event\":\"theater.host_outcome\"" in it }).isEqualTo(stages.size)
+            for (stage in stages) assertThat(lines.toString()).contains(stage)
             assertThat(lines.toString()).contains("ROUND_LIMIT")
+            assertThat(lines.toString()).contains("get_actor_presence")
+            assertThat(lines.toString()).contains("\"textOnly\":true")
+            assertThat(lines.toString()).doesNotContain("私密回执样本")
+            assertThat(lines.toString()).doesNotContain("私密受众样本")
+            assertThat(lines.toString()).doesNotContain("私密席位样本")
+            assertThat(lines.toString()).doesNotContain("私密思考样本")
+            assertThat(lines.toString()).doesNotContain("私密状态值样本")
             assertThat(lines.toString()).doesNotContain("工具参数私密值")
             assertThat(lines.toString()).doesNotContain("未脱敏异常内容")
             assertThat(lines.toString()).doesNotContain("provider-call-private")

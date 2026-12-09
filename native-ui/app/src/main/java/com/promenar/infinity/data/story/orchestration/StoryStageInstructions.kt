@@ -60,4 +60,117 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
 internal fun containsStoryPanel(text: String): Boolean = storyPanelMarker.containsMatchIn(text)
 
 private val storyPanelMarker = Regex("""【\s*状态卡\s*】|\[\s*状态卡\s*]|(?m)^\s*#{1,6}\s*(?:状态卡|数值面板|状态面板)\s*$""")
+
+internal data class StorySpeechText(val cleanedText: String, val stripped: Boolean)
+
+internal fun stripStoryPanelBlocks(text: String, streaming: Boolean = false): StorySpeechText {
+    val lines = text.lineSequence().iterator()
+    val body = StringBuilder()
+    val narrativeQuotes = ArrayDeque<Char>()
+    var stripped = false
+    var inPanel = false
+    var separated = false
+    var panelLevel: Int? = null
+    var inPanelSubsection = false
+    var fence: String? = null
+    while (lines.hasNext()) {
+        val line = lines.next()
+        val trimmed = line.trim()
+        val openedFence = fence
+        if (openedFence != null) {
+            val delimiter = markdownFence.matchEntire(line.trimEnd())?.groupValues?.get(1)
+            if (delimiter?.startsWith(openedFence) == true) {
+                fence = null
+                separated = true
+            }
+            continue
+        }
+        val bracket = panelBracket.findAll(line).firstOrNull {
+            panelBoundary(line, it.range.first, narrativeQuotes) &&
+                (line[it.range.first] != '[' || line.getOrNull(it.range.last + 1) != '(')
+        }
+        val heading = if (narrativeQuotes.isEmpty()) panelHeading.matchEntire(trimmed) else null
+        if (bracket != null || heading != null) {
+            val prefix = bracket?.let { line.substring(0, it.range.first).trimEnd() }.orEmpty()
+            if ((!inPanel || separated && !panelRow.containsMatchIn(prefix.trim())) && prefix.isNotBlank()) {
+                if (inPanel && body.isNotEmpty() && !body.endsWith("\n\n")) body.appendLine()
+                body.appendLine(prefix)
+            }
+            val level = heading?.groupValues?.get(1)?.length
+            if (!inPanel || level != null) {
+                inPanelSubsection = inPanel && level != null && panelLevel?.let { level > it } == true
+                panelLevel = if (inPanel) panelLevel?.let { minOf(it, level ?: it) } ?: level else level
+            }
+            stripped = true
+            inPanel = true
+            separated = false
+            continue
+        }
+        if (inPanel) {
+            val delimiter = markdownFence.find(line)?.groupValues?.get(1)
+            if (delimiter != null) {
+                fence = delimiter
+                continue
+            }
+            if (trimmed.isEmpty()) {
+                separated = true
+                continue
+            }
+            val nextHeading = markdownHeading.find(trimmed)?.groupValues?.get(1)?.length
+            // Markdown 子标题仍属于面板。带括号的面板支持通过空行恢复普通段落。
+            val endsSection = nextHeading != null && panelLevel?.let { nextHeading <= it } == true
+            if (nextHeading != null && !endsSection && panelLevel != null) inPanelSubsection = true
+            val resumesNarrative = nextHeading == null && !inPanelSubsection && separated &&
+                (!panelRow.containsMatchIn(trimmed) || narrativeDialogue.containsMatchIn(trimmed))
+            if (!endsSection && !resumesNarrative) continue
+            if (streaming && !lines.hasNext()) continue
+            inPanel = false
+            if (separated && body.isNotEmpty() && !body.endsWith("\n\n")) body.appendLine()
+        }
+        if (streaming && !lines.hasNext()) {
+            val headingPrefix = if (narrativeQuotes.isEmpty()) {
+                partialPanelHeading.matchEntire(trimmed)?.groupValues?.get(1)
+            } else null
+            if (headingPrefix != null && panelTitles.any { it.startsWith(headingPrefix) }) break
+            val partial = partialPanelBracket.find(line)?.takeIf { panelBoundary(line, it.range.first, narrativeQuotes) }
+            body.appendLine(if (partial == null) line else line.substring(0, partial.range.first).trimEnd())
+        } else {
+            body.appendLine(line)
+            if (trimmed.isEmpty()) narrativeQuotes.clear() else updateQuotes(line, narrativeQuotes)
+        }
+    }
+    val cleaned = if (!stripped && !streaming) text else body.toString()
+    // 只裁掉首尾空行，保留已有正文的 Markdown 缩进。
+    val paragraphs = cleaned.lineSequence().dropWhile(String::isBlank).toList()
+    return StorySpeechText(paragraphs.dropLastWhile(String::isBlank).joinToString("\n"), stripped)
+}
+
+private fun panelBoundary(line: String, offset: Int, narrativeQuotes: ArrayDeque<Char>): Boolean {
+    val before = line.take(offset).trimEnd()
+    if (before.isEmpty()) return narrativeQuotes.isEmpty()
+    if (before.last() !in "。！？.!?”’」』\"" || before.endsWith("...")) return false
+    val quotes = ArrayDeque(narrativeQuotes)
+    updateQuotes(before, quotes)
+    return quotes.isEmpty()
+}
+
+private fun updateQuotes(text: String, quotes: ArrayDeque<Char>) {
+    for (match in narrativeQuote.findAll(text)) {
+        val char = match.value[0]
+        if (char == quotes.lastOrNull()) quotes.removeLast()
+        else quoteClosers[char]?.let(quotes::addLast)
+    }
+}
+
+private val quoteClosers = mapOf('“' to '”', '‘' to '’', '「' to '」', '『' to '』', '"' to '"')
+private val narrativeQuote = Regex("""[“”‘’「」『』"]""")
+private val panelTitles = listOf("状态卡", "数值面板", "状态面板")
+private val panelBracket = Regex("""【\h*状态卡\h*】|\[\h*状态卡\h*]""")
+private val partialPanelBracket = Regex("""[【\[]\h*(?:状(?:态(?:卡\h*)?)?)?$""")
+private val markdownHeading = Regex("""^(#{1,6})(?:\h+|$)""")
+private val markdownFence = Regex("""^ {0,3}(\x60{3,}|~{3,})""")
+private val panelHeading = Regex("""^(#{1,6})\h*(?:状态卡|数值面板|状态面板)(?:\h+#+)?$""")
+private val partialPanelHeading = Regex("""^#{1,6}\h*(.*)$""")
+private val panelRow = Regex("""^(?:[-+*]\h+|\d+[.)、]\h*|[|•{}\[\]]|[^：:，。！？]{1,40}[:：])""")
+private val narrativeDialogue = Regex("""^[^：:，。！？]+[:：]\h*[“‘「『"].+[”’」』"][。！？…!?]?$""")
 private fun wordTarget(words: Int) = if (words > 0) "篇幅约 $words 字，自然完成当前段落。" else ""

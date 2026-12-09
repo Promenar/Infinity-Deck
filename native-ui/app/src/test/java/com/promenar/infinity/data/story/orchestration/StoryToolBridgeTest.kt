@@ -287,8 +287,12 @@ class StoryToolBridgeTest {
         assertTrue(call(context(a), "state_get", """{"target":"shared"}""").body.contains("公开"))
         assertFalse(call(context(a), "state_define", fields(a.id)).ok)
         assertTrue(call(context(a, self = true), "state_define", fields(a.id)).ok)
-        assertFalse(call(context(a, self = true), "state_define", fields(b.id)).ok)
-        assertFalse(call(context(a, self = true), "state_remove", """{"target":"shared","key":"flag"}""").ok)
+        assertEquals(StoryToolCode.UNAUTHORIZED_TARGET,
+            call(context(a, self = true), "state_define", fields(b.id)).code)
+        assertEquals(StoryToolCode.SHARED_BOARD_HOST_ONLY,
+            call(context(a, self = true), "state_define", fields("shared")).code)
+        assertEquals(StoryToolCode.SHARED_BOARD_HOST_ONLY,
+            call(context(a, self = true), "state_remove", """{"target":"shared","key":"flag"}""").code)
         assertTrue(call(context(a, gmPresent = false), "state_update",
             """{"target":"shared","operations":[{"key":"flag","op":"set","value":"改变"}]}""").ok)
         assertTrue(call(context(a, gmPresent = false), "state_remove", """{"target":"shared","key":"flag"}""").ok)

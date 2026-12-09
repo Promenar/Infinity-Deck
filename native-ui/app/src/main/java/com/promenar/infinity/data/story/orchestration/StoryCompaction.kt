@@ -21,7 +21,7 @@ internal data class StoryCompaction(
 ) {
     val coveredMessageIds: List<String> get() = prefix.map { it.id }
 
-    suspend fun generate(scope: StoryScope, gateway: StoryLlmGateway, modelId: String?): String {
+    suspend fun generate(scope: StoryScope, gateway: StoryLlmGateway, modelId: String?, trace: StoryHostTrace): String {
         val extractor = StoryBackgroundExtractor(gateway)
         val resolved = gateway.resolveModelId(modelId)
         val max = StoryContextBudgetResolver.resolve(gateway.modelContextLength(resolved)).modelContextLength
@@ -29,6 +29,7 @@ internal data class StoryCompaction(
             ApproximateTokenEstimator.estimate(ProtocolMessage("system", StoryBackgroundExtractor.SUMMARY_INSTRUCTION))
         val incremental = prefix.drop(previous?.coveredMessageIds.orEmpty().size)
         var summary = previous?.text
+        var round = 0
         val fragments = mutableListOf<JsonObject>()
         fun payload(messages: List<JsonObject>) = buildJsonObject {
             put("previousSummary", summary)
@@ -38,7 +39,7 @@ internal data class StoryCompaction(
             ApproximateTokenEstimator.estimate(ProtocolMessage("user", payload(messages))) <= budget
         suspend fun flush() {
             if (fragments.isEmpty()) return
-            summary = extractor.summary(scope.sessionId, resolved, payload(fragments))
+            summary = extractor.summary(scope.sessionId, resolved, payload(fragments), trace, ++round)
             fragments.clear()
         }
         for (message in incremental) {

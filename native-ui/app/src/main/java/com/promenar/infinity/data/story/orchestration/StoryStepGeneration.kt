@@ -10,12 +10,14 @@ import com.promenar.infinity.data.story.context.estimateStoryTools
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 internal const val STORY_HOST_REQUEST_LIMIT = 6
 internal const val STORY_HOST_REPAIR_LIMIT = 2
+internal const val STORY_SPEECH_REQUEST_LIMIT = 7
 
 internal enum class StoryGenerationPolicy {
     SPEECH, HOST_PLANNING, HOST_SETTLEMENT, WORLD_SETTLEMENT;
@@ -49,7 +51,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         onStreaming: () -> Unit,
         onText: (String) -> Unit,
         onTools: () -> Unit,
-        hostTrace: StoryHostTrace? = null,
+        stageTrace: StoryHostTrace,
     ): StoryGeneratedStep {
         val policy = StoryGenerationPolicy.forContext(context)
         val messages = request.messages.toMutableList()
@@ -65,7 +67,8 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         var repairs = 0
         var repairPending = false
         var noProgress = 0
-        val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else MAX_TOOL_ROUNDS + 1
+        val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else STORY_SPEECH_REQUEST_LIMIT
+        val readQueries = mutableSetOf<Pair<String, JsonElement>>()
         fun finish(reasoning: String?, end: StoryHostEnd? = null): StoryGeneratedStep {
             val tokens = if (hasUsage) Json.encodeToString(TokenUsage(
                 input.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
@@ -84,20 +87,28 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             var replay: ReasoningReplay? = null
             var completed = false
             var usage: ProtocolUsage? = null
-            val outbound = request.copy(modelId = modelId, messages = messages.toList(), beforeDispatch = requireFresh)
+            val closingSpeech = policy == StoryGenerationPolicy.SPEECH && request.tools.isNotEmpty() &&
+                (round == requestLimit || noProgress >= MAX_NO_PROGRESS)
+            val outboundMessages = if (closingSpeech) messages.mapIndexed { index, message ->
+                if (index == 0 && message.role == "system") {
+                    message.copy(content = message.content + "\n工具阶段已结束，请直接输出当前发言正文。")
+                } else message
+            } else messages.toList()
+            val outbound = request.copy(modelId = modelId, messages = outboundMessages,
+                tools = if (closingSpeech) emptyList() else request.tools, beforeDispatch = requireFresh)
             val window = gateway.modelContextLength(modelId)?.takeIf { it > 0 }
             if (window != null) {
                 val reservedOutput = configuredOutput ?: (window / 4).coerceIn(1, 4_096)
                 val used = outbound.messages.sumOf { ApproximateTokenEstimator.estimate(it).toLong() } +
                     estimateStoryTools(outbound.tools) + reservedOutput
                 if (used > window) {
-                    hostTrace?.failureAt(StoryHostFailure.CONTEXT_WINDOW)
+                    stageTrace.failureAt(StoryHostFailure.CONTEXT_WINDOW)
                     throw StoryModelFailure("当前上下文已超过模型窗口，请先压缩前情")
                 }
             }
             requireFresh()
             if (repairPending) repairs++
-            hostTrace?.request(round, repairs)
+            stageTrace.request(round, repairs)
             val started = System.nanoTime()
             var validCompletion = false
             try {
@@ -128,7 +139,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                             calls[call.id] = call
                         }
                         is StoryLlmEvent.Error -> {
-                            if (event.protocolViolation) hostTrace?.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                            if (event.protocolViolation) stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
                             throw StoryModelFailure(event.message)
                         }
                         StoryLlmEvent.Completed -> completed = true
@@ -137,10 +148,11 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 streamCheck(completed) { "剧场模型流缺少完成事件" }
                 validCompletion = true
             } catch (failure: StoryStreamContractFailure) {
-                hostTrace?.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
                 throw failure
             } finally {
-                hostTrace?.round(System.nanoTime() - started, calls.size, validCompletion)
+                stageTrace.round(System.nanoTime() - started, calls.size, validCompletion, outbound.tools.isEmpty())
+                if (!validCompletion) calls.values.forEach { stageTrace.skipTool(it.name, StoryToolCode.STREAM_INCOMPLETE) }
             }
             usage?.let {
                 hasUsage = true
@@ -152,21 +164,37 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             if (calls.isEmpty()) {
                 return finish(reasoning, StoryHostEnd.NO_TOOLS.takeIf { policy.boundedHost })
             }
-            if (!policy.boundedHost && round == requestLimit) throw StoryToolRoundLimit()
-            requireFresh()
-            onTools()
-            val toolContext = checkNotNull(context) { "当前剧场阶段未开放工具" }
             val confirmedCalls = calls.values.toList()
+            if (!policy.boundedHost && (closingSpeech || round == requestLimit)) {
+                confirmedCalls.forEach { stageTrace.skipTool(it.name, StoryToolCode.TOOL_ROUND_LIMIT) }
+                throw StoryToolRoundLimit()
+            }
+            try {
+                requireFresh()
+            } catch (failure: Exception) {
+                confirmedCalls.forEach { stageTrace.skipTool(it.name, StoryToolCode.FRESHNESS_CHECK_FAILED) }
+                throw failure
+            }
+            if (outbound.tools.isEmpty() || context == null) {
+                confirmedCalls.forEach { stageTrace.skipTool(it.name, StoryToolCode.TOOL_NOT_AVAILABLE) }
+                stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                throw StoryStreamContractFailure("当前剧场阶段未开放工具")
+            }
+            onTools()
             val previousDice = pending.dice.size
             val previousPresence = pending.presenceChanges.associateBy { it.participantId }
-            hostTrace?.failureAt(StoryHostFailure.TOOL_EXECUTION_FAILED)
-            val receipts = if (policy.boundedHost) bridge.executeHostRound(toolContext, pending, confirmedCalls, round - 1)
-            else confirmedCalls.map { call ->
+            val previousBoard = pending.board
+            val previousExpression = pending.expressionMood
+            stageTrace.failureAt(StoryHostFailure.TOOL_EXECUTION_FAILED)
+            val receipts = if (policy.boundedHost) {
+                bridge.executeHostRound(context, pending, confirmedCalls, round - 1).also { results ->
+                    confirmedCalls.zip(results).forEach { (call, receipt) -> stageTrace.tool(call.name, receipt) }
+                }
+            } else confirmedCalls.map { call ->
                 currentCoroutineContext().ensureActive()
-                bridge.execute(toolContext, pending, call, "${round - 1}:${call.id}")
+                bridge.execute(context, pending, call, "${round - 1}:${call.id}").also { stageTrace.tool(call.name, it) }
             }
             if (policy.boundedHost) {
-                confirmedCalls.zip(receipts).forEach { (call, receipt) -> hostTrace?.tool(call.name, receipt) }
                 if (receipts.any { it.terminal }) return finish(null, if (policy == StoryGenerationPolicy.HOST_PLANNING) {
                     StoryHostEnd.PLAN_ACCEPTED
                 } else StoryHostEnd.SETTLEMENT_ACCEPTED)
@@ -177,6 +205,14 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 noProgress = if (progressed) 0 else noProgress + 1
                 if (noProgress >= MAX_NO_PROGRESS) return finish(null, StoryHostEnd.NO_PROGRESS)
                 if (round == requestLimit) return finish(null, StoryHostEnd.ROUND_LIMIT)
+            } else if (policy == StoryGenerationPolicy.SPEECH) {
+                val learned = readQueries.addAll(confirmedCalls.zip(receipts).mapNotNull { (call, receipt) ->
+                    if (receipt.ok && call.name in readTools) call.name to Json.parseToJsonElement(call.arguments)
+                    else null
+                })
+                val progressed = pending.dice.size != previousDice || pending.board != previousBoard ||
+                    pending.expressionMood != previousExpression || learned
+                noProgress = if (progressed) 0 else noProgress + 1
             }
             messages += ProtocolMessage("assistant", text.toString(), reasoning = reasoning,
                 toolCalls = confirmedCalls, reasoningReplay = replay)
@@ -188,8 +224,8 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
     }
 
     private companion object {
-        const val MAX_TOOL_ROUNDS = 6
         const val MAX_NO_PROGRESS = 2
         const val MAX_STEP_CHARS = 64_000
+        val readTools = setOf("state_get", "get_actor_presence")
     }
 }
