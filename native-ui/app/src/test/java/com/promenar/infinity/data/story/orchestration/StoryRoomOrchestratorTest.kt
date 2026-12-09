@@ -12,9 +12,7 @@ import com.promenar.infinity.data.story.graph.StoryGraphFact
 import com.promenar.infinity.data.story.graph.StoryGraphService
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.state.StateField
-import com.promenar.infinity.data.story.state.StoryFieldAcl
-import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
-import com.promenar.infinity.data.story.state.StoryVisibility
+import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.StoryArtifactEntity
 import com.promenar.infinity.data.story.storage.StoryArtifactSourceEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
@@ -38,6 +36,273 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val rooms get() = db.storyRoomDao()
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
+
+    @Test fun `入场与离场旁白记录前后在场并集且历史编辑沿用原快照`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("在场", listOf(
+            actor("主持", true), actor("离场"), actor("入场").copy(present = false), actor("缺席").copy(present = false),
+        ), opening = "隔离开场", roomConfig = StoryRoomConfig(presenceIsolationEnabled = true)))
+        val id = room.sessionId
+        val (_, leaving, entering, absent) = rooms.getParticipants(id)
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.injectNarration(id, "入场之前的独立事件")
+        val earlier = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        gateway.reply = { index, _ ->
+            if (index == 0) tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[
+                {"tool":"set_actor_presence","arguments":{"participant_id":"${leaving.id}","presence":"ABSENT"}},
+                {"tool":"set_actor_presence","arguments":{"participant_id":"${entering.id}","presence":"PRESENT"}}
+            ]}"""))
+            else finish("新角色走进大厅，旧角色前往码头")
+        }
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val narration = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        suspend fun snapshot(messageId: String) = Json.decodeFromString<Set<String>>(
+            artifacts.getWindowArtifacts(id, "PRESENCE_SNAPSHOT", listOf(messageId)).single().payloadJson,
+        )
+        assertTrue(snapshot(narration).containsAll(listOf(leaving.id, entering.id)))
+        assertFalse(absent.id in snapshot(narration))
+        val access = StoryAccessPolicy(db)
+        val reader = StoryReader.Character(entering.id)
+        assertTrue(narration in access.openScope(id, reader, reader).stageMessageIds())
+        val later = manager.addParticipant(id, actor("后来"))
+        val edited = engine.editMessage(id, earlier, "校订后的独立事件", StoryReader.Player)
+        assertEquals(snapshot(earlier), snapshot(edited.id))
+        assertFalse(later.id in snapshot(edited.id))
+        assertFalse(edited.id in access.openScope(id, StoryReader.Character(later.id), StoryReader.Character(later.id)).stageMessageIds())
+    }
+
+    @Test fun `草稿开场编辑清空与增删席位同步维护在场快照`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("在场"), actor("将入场").copy(present = false)))
+        val id = room.sessionId
+        val anchor = requireNotNull(room.activeHeadMessageId)
+        val (first, second) = rooms.getParticipants(id)
+        suspend fun snapshots() = artifacts.getWindowArtifacts(id, "PRESENCE_SNAPSHOT", listOf(anchor))
+        suspend fun present() = Json.decodeFromString<Set<String>>(snapshots().single().payloadJson)
+        assertEquals(setOf(first.id), present())
+        manager.setParticipantPresence(id, second.id, true)
+        assertEquals(setOf(first.id, second.id), present())
+        val added = manager.addParticipant(id, actor("新角色"))
+        manager.removeParticipant(id, first.id)
+        assertEquals(setOf(second.id, added.id), present())
+        val oldSnapshot = snapshots().single().id
+        manager.updateDraftOpening(id, "修改后的开场")
+        assertNotEquals(oldSnapshot, snapshots().single().id)
+        assertEquals(setOf(second.id, added.id), present())
+        assertNotNull(artifacts.getTurnCommit(id, anchor))
+        manager.updateDraftOpening(id, "")
+        assertTrue(snapshots().isEmpty())
+        assertNull(artifacts.getTurnCommit(id, anchor))
+        manager.setParticipantPresence(id, added.id, false)
+        manager.updateDraftOpening(id, "恢复开场")
+        assertEquals(setOf(second.id), present())
+    }
+
+    @Test fun `幕后单次结算持久化三层状态且角色只收到自己的私密字段`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("三层状态", listOf(actor("主持", true), actor("甲"), actor("乙")),
+            opening = "公开开场", perspective = StoryPerspective.DIRECTOR,
+            initialState = StoryInitialStateDraft(playerFields = listOf(StateField("bag", "库存", "text", JsonPrimitive("主角库存内容"))))))
+        val id = room.sessionId
+        val (host, a, b) = rooms.getParticipants(id)
+        val engine = StoryRoomOrchestrator(db, gateway)
+        fun action(target: String, key: String, value: String, visibility: String?) = buildJsonObject {
+            put("tool", "state_define")
+            putJsonObject("arguments") {
+                put("target", target)
+                put("title", if (target == "shared") "公共状态" else "角色状态")
+                visibility?.let { put("visibility", it) }
+                put("fields", JsonArray(listOf(Json.encodeToJsonElement(StateField.serializer(),
+                    StateField(key, key, "text", JsonPrimitive(value))))))
+            }
+        }
+        gateway.reply = { index, request ->
+            val prompt = request.messages.joinToString { it.content }
+            when (index) {
+                0 -> {
+                    assertTrue("主角库存内容" in prompt)
+                    val args = buildJsonObject { put("actions", JsonArray(listOf(
+                        action("shared", "weather", "公共天气内容", null),
+                        action("PLAYER", "system", "主角私密数值", null),
+                        action(a.id, "carry", "甲私密物品内容", null),
+                        action(a.id, "hidden", "主持隐藏数值", "GM_ONLY"),
+                        action(a.id, "clothes", "甲公开披风", "PUBLIC"),
+                    ))) }
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", args.toString()))
+                }
+                1 -> {
+                    assertTrue("公共天气内容" in prompt)
+                    assertTrue("甲公开披风" in prompt)
+                    assertFalse(listOf("主角库存内容", "主角私密数值", "甲私密物品内容", "主持隐藏数值", "\"id\":\"PLAYER\"").any { it in prompt })
+                    finish("雷雨降临")
+                }
+                2 -> {
+                    assertTrue(prompt, "甲私密物品内容" in prompt)
+                    assertFalse(listOf("主角库存内容", "主角私密数值", "主持隐藏数值").any { it in prompt })
+                    finish("甲整理披风")
+                }
+                else -> {
+                    assertTrue("甲公开披风" in prompt)
+                    assertFalse(listOf("主角库存内容", "主角私密数值", "甲私密物品内容", "主持隐藏数值").any { it in prompt })
+                    finish("乙观察天色")
+                }
+            }
+        }
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val version = artifacts.getStateVersion(id, requireNotNull(rooms.getRoom(id)?.activeHeadMessageId))!!
+        assertEquals(StoryStateCommitType.HOST_SETTLEMENT, version.decodeBoard()?.commitMeta?.type)
+        val snapshots = StoryRoomSnapshotService(db)
+        val player = snapshots.observeRoomSnapshot(id, StoryReader.Player).first()!!.stateBoard
+        assertFalse(player.cards.any { it.ownerId == host.id })
+        assertEquals(listOf("bag", "system"), player.cards.single { it.id == "PLAYER" }.partition.fields.map { it.key })
+        assertEquals(2, player.cards.single { it.ownerId == a.id }.partition.hiddenFieldCount)
+        val director = snapshots.observeRoomSnapshot(id, StoryReader.Director).first()!!.stateBoard
+        assertEquals(listOf(a.id, "GM"), director.cards.single { it.ownerId == a.id }.partition.fields.single { it.key == "carry" }.acl.visibleTo)
+        assertEquals(listOf("GM"), director.cards.single { it.ownerId == a.id }.partition.fields.single { it.key == "hidden" }.acl.visibleTo)
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, a.id).status)
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, b.id).status)
+        val late = manager.addParticipant(id, actor("晚到"))
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, late.id).status)
+    }
+
+    @Test fun `玩家迁移在回溯后仍收窄且导演可显式恢复公开`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("老房", listOf(actor("甲")), opening = "开场",
+            perspective = StoryPerspective.DIRECTOR,
+            initialState = StoryInitialStateDraft(sharedFields = listOf(StateField("inventory", "库存", "text", JsonPrimitive("旧公开库存"))))))
+        val id = room.sessionId
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.injectNarration(id, "旧分支")
+        val old = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        val branch = message(id, "平行分支", room.activeHeadMessageId, makeHead = false)
+        val before = rooms.getRoom(id)!!
+        assertTrue(runCatching { engine.moveSharedFieldsToPlayer(id, listOf("inventory", "不存在"), StoryReader.Player) }.isFailure)
+        assertEquals(before, rooms.getRoom(id))
+        val version = engine.moveSharedFieldsToPlayer(id, listOf("inventory"), StoryReader.Player)
+        assertEquals(StoryStateCommitType.MANUAL_MIGRATION, version.decodeBoard()?.commitMeta?.type)
+        assertEquals(before.policyRevision + 1, rooms.getRoom(id)?.policyRevision)
+        val access = StoryAccessPolicy(db)
+        val actorId = rooms.getParticipants(id).single().id
+        suspend fun actorPrompt() = StoryStateProjection(db).format(
+            access.openScope(id, StoryReader.Character(actorId), StoryReader.Character(actorId)), ownActorSecrets = true,
+        )
+        suspend fun playerBoard() = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!.stateBoard
+        for (head in listOf(old, branch.id, requireNotNull(room.activeHeadMessageId))) {
+            engine.switchBranchHead(id, head)
+            assertFalse("旧公开库存" in actorPrompt())
+            assertTrue(playerBoard().shared.fields.isEmpty())
+            assertEquals("inventory", playerBoard().cards.single { it.id == "PLAYER" }.partition.fields.single().id)
+        }
+        engine.updateManualStateFieldVisibility(id, StoryStateTarget.Card("PLAYER"), "inventory",
+            StoryStateTarget.Shared, StoryStateFieldVisibility.PUBLIC, StoryReader.Director)
+        assertTrue("旧公开库存" in actorPrompt())
+        engine.switchBranchHead(id, branch.id)
+        assertTrue("旧公开库存" in actorPrompt())
+    }
+
+    @Test fun `同源公开字段移到别的卡后切换分支仍受最新收窄规则约束`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("旧分支", listOf(actor("甲")), opening = "开场",
+            perspective = StoryPerspective.DIRECTOR,
+            initialState = StoryInitialStateDraft(sharedFields = listOf(StateField("bag", "库存", "text", JsonPrimitive("旧公开值"))))))
+        val id = room.sessionId
+        val seat = rooms.getParticipants(id).single()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.injectNarration(id, "分支一")
+        val original = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        engine.updateManualStateFieldVisibility(id, StoryStateTarget.Shared, "bag", StoryStateTarget.Card(seat.id),
+            StoryStateFieldVisibility.PUBLIC, StoryReader.Director)
+        engine.injectNarration(id, "字段归入角色卡的支线")
+        val other = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        engine.switchBranchHead(id, original)
+        engine.moveSharedFieldsToPlayer(id, listOf("bag"), StoryReader.Player)
+        engine.switchBranchHead(id, other)
+        val player = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!.stateBoard
+        assertTrue(player.cards.single { it.ownerId == seat.id }.partition.fields.isEmpty())
+        assertEquals("旧公开值", player.cards.single { it.id == "PLAYER" }.partition.fields.single().value.jsonPrimitive.content)
+        engine.updateManualStateFieldVisibility(id, StoryStateTarget.Card("PLAYER"), "bag", StoryStateTarget.Card("PLAYER"),
+            StoryStateFieldVisibility.GM_ONLY, StoryReader.Director)
+        engine.updateManualStateFieldVisibility(id, StoryStateTarget.Card("PLAYER"), "bag", StoryStateTarget.Card("PLAYER"),
+            StoryStateFieldVisibility.PLAYER_PRIVATE, StoryReader.Director)
+        engine.switchBranchHead(id, original)
+        val actor = StoryReader.Character(seat.id)
+        val scope = StoryAccessPolicy(db).openScope(id, actor, actor)
+        assertFalse("旧公开值" in StoryStateProjection(db).format(scope, ownActorSecrets = true))
+    }
+
+    @Test fun `导演公开旧 ACL 字段后回放保留唯一字段标识`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("旧权限", listOf(actor("甲")), opening = "开场",
+            perspective = StoryPerspective.DIRECTOR))
+        val id = room.sessionId
+        val anchor = requireNotNull(room.activeHeadMessageId)
+        val seat = rooms.getParticipants(id).single()
+        val original = requireNotNull(artifacts.getStateVersion(id, anchor))
+        val board = requireNotNull(original.decodeBoard())
+        val legacy = board.copy(shared = StoryBoardPartition(
+            board.shared.board.copy(fields = listOf(StateField("clue", "旧线索", "text", JsonPrimitive("待公开线索")))),
+            fieldAcl = mapOf("clue" to StoryFieldAcl(StoryVisibility.PUBLIC, listOf(seat.id))),
+        ))
+        artifacts.updateStateVersion(original.copy(snapshotJson = Json.encodeToString(legacy)))
+        val engine = StoryRoomOrchestrator(db, gateway)
+        engine.injectNarration(id, "开始剧情")
+        engine.updateManualStateFieldVisibility(id, StoryStateTarget.Shared, "clue", StoryStateTarget.Shared,
+            StoryStateFieldVisibility.PUBLIC, StoryReader.Director)
+        val snapshot = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Director).first()!!.stateBoard
+        assertEquals("clue", snapshot.shared.fields.single().id)
+        assertEquals(StoryVisibility.PUBLIC, snapshot.shared.fields.single().acl.visibility)
+    }
+
+    @Test fun `玩家迁移的回执和旧手工写入隔离主持人字段`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("玩家迁移", listOf(actor("甲")), opening = "开场",
+            initialState = StoryInitialStateDraft(
+                sharedFields = listOf(StateField("bag", "库存", "text", JsonPrimitive("旧公开值"))),
+                playerFields = listOf(StateField("bag", "暗线", "text", JsonPrimitive("隐藏内容"))),
+                playerFieldVisibility = mapOf("bag" to StoryStateFieldVisibility.GM_ONLY),
+            )))
+        val id = room.sessionId
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val result = engine.moveSharedFieldsToPlayer(id, listOf("bag"), StoryReader.Player)
+        assertFalse("隐藏内容" in result.snapshotJson)
+        assertTrue("旧公开值" in result.snapshotJson)
+        assertFalse("story-field-" in result.snapshotJson)
+        engine.applyManualStateBoard(id, StoryStateBoardEnvelope(cards = listOf(storyPlayerStateCard())))
+        val actual = artifacts.getLatestStateVersion(id)!!.decodeBoard()!!
+        assertTrue("隐藏内容" in Json.encodeToString(actual))
+        assertFalse(runCatching { engine.applyManualStateBoard(id,
+            StoryStateBoardEnvelope(cards = listOf(storyPlayerStateCard().copy(visibility = StoryVisibility.PUBLIC))))
+        }.isSuccess)
+    }
+
+    @Test fun `手动和自动压缩分别使用后入场角色的可见前缀`() = runBlocking<Unit> {
+        for (automatic in listOf(false, true)) {
+            gateway.requests.clear()
+            val room = manager.createRoom(StoryRoomDraft("视角摘要", listOf(actor("先到"), actor("后到").copy(present = false)),
+                opening = "隔离旧事甲", roomConfig = StoryRoomConfig(
+                    presenceIsolationEnabled = true, keepRecentMessages = 6, ragTopK = 0, autoCompactionThreshold = 0.5)))
+            val id = room.sessionId
+            val access = StoryAccessPolicy(db)
+            val retrieval = StoryRetrievalService(db)
+            val late = rooms.getParticipants(id).last()
+            val seed = StoryRoomOrchestrator(db, gateway)
+            seed.injectNarration(id, "隔离旧事乙")
+            manager.setParticipantPresence(id, late.id, true)
+            repeat(9) { seed.injectNarration(id, "入场后剧情第${it}项") }
+            val background = if (automatic) StoryPostTurnProcessor(db, this, access, retrieval, StoryGraphService(db), gateway = gateway) else null
+            val engine = StoryRoomOrchestrator(db, gateway, postTurnProcessor = background)
+            gateway.contextLength = 16_384
+            gateway.reply = { _, request ->
+                val content = request.messages.last().content
+                finish(if ("隔离旧事" in content) "全局隔离旧事摘要" else "角色入场后专属摘要")
+            }
+            if (automatic) {
+                engine.injectNarration(id, "林".repeat(9_000))
+                coroutineContext.job.children.toList().joinAll()
+            } else assertTrue(engine.compactContextNow(id, StoryReader.Player))
+            val character = StoryReader.Character(late.id)
+            val scope = access.openScope(id, character, character)
+            val summary = requireNotNull(retrieval.findSummary(scope))
+            assertEquals("角色入场后专属摘要", summary.text)
+            assertEquals(scope.stageMessageIds().dropLast(6), summary.coveredMessageIds)
+            val characterRequest = gateway.requests.single { "隔离旧事" !in it.messages.last().content }
+            assertTrue("入场后剧情第0项" in characterRequest.messages.last().content)
+            assertFalse("隔离旧事" in characterRequest.messages.last().content)
+        }
+    }
 
     @Test fun `主持持续调用工具达到请求预算后回到公开旁白且不提交暗骰`() = runBlocking<Unit> {
         val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
@@ -1684,7 +1949,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
             val prompt = request.messages.joinToString { it.content }
             assertFalse("隐藏锚点" in prompt || "玩家专属" in prompt)
             if (index == 0) {
-                assertFalse(request.tools.any { it.function.name == "state_get" })
+                assertTrue(request.tools.any { it.function.name == "state_get" })
                 tools(define())
             } else {
                 assertTrue("旗帜" in prompt)

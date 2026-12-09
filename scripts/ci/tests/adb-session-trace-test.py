@@ -143,6 +143,21 @@ class AdbSessionTraceTest(TestCase):
         self.assertIn("工具 theater_room · call_ref_42 · FAILED", output)
         self.assertIn("INVALID_STATE_VALUE", output)
 
+    def test_state_operations_preserve_only_status_in_text(self):
+        operations = [
+            {"event": "theater.message_operation", "operation": name, "status": status}
+            for name, status in [
+                ("MOVE_STATE_TO_PLAYER", "REJECTED"),
+                ("UPDATE_STATE_VISIBILITY", "COMPLETED"),
+                ("COMPACT_CHARACTER_CONTEXT", "FAILED"),
+            ]
+        ]
+        render = "\n".join(trace.text_lines(operations))
+        self.assertIn("公共字段移入主角状态卡 · REJECTED", render)
+        self.assertIn("调整状态字段可见域 · COMPLETED", render)
+        self.assertIn("压缩角色视角历史 · FAILED", render)
+        self.assertEqual(trace.failed_context(operations), [operations[0], operations[2]])
+
     def test_sync_turn_metadata_is_visible_in_failed_timeline_without_extra_fields(self):
         event = {
             "event": "theater.sync_turn", "operation": "SYNC_TURN", "outcome": "FAILED",

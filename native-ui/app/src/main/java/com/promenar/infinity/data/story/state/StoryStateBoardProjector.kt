@@ -3,20 +3,30 @@ package com.promenar.infinity.data.story.state
 import kotlinx.serialization.json.*
 
 object StoryStateBoardProjector {
-    fun projectForViewer(envelope: StoryStateBoardEnvelope, viewer: StoryStateViewer): StoryProjectedStateBoard {
+    fun projectForViewer(
+        envelope: StoryStateBoardEnvelope, viewer: StoryStateViewer,
+        gmSeatIds: Set<String> = emptySet(), npcSeatIds: Set<String> = emptySet(),
+    ): StoryProjectedStateBoard {
         require(envelope.version == StoryStateBoardEnvelope.VERSION) { "当前状态板版本不受支持。" }
         return StoryProjectedStateBoard(
-            shared = projectPartition(envelope.shared, viewer),
+            shared = projectPartition(envelope.shared, viewer, hiddenCount = viewer == StoryStateViewer.PLAYER),
             cards = envelope.cards.mapNotNull { card ->
+                if (card.isPlayerCard() && !card.hasPlayerCardLock()) return@mapNotNull null
+                if (card.ownerId in gmSeatIds && card.board.fields.isEmpty()) return@mapNotNull null
                 if (!viewer.canSee(card.visibility, card.visibleTo)) return@mapNotNull null
+                val partition = card.toPartition()
+                val publicKeys = if (viewer == StoryStateViewer.PLAYER && card.ownerId in npcSeatIds) {
+                    partition.board.fields.filter { partition.acl(it.key) == PublicStoryField && card.visibility == StoryVisibility.PUBLIC }
+                        .mapTo(hashSetOf()) { it.key }
+                } else null
                 StoryProjectedCard(
                     id = card.id,
                     ownerId = card.ownerId,
                     visibility = card.visibility,
                     visibleTo = card.visibleTo.takeIf { viewer.isPrivileged() },
                     partition = projectPartition(
-                        card.toPartition(), viewer, hiddenCount = viewer == StoryStateViewer.PLAYER,
-                        cardAcl = StoryFieldAcl(card.visibility, card.visibleTo),
+                        partition, viewer, hiddenCount = viewer == StoryStateViewer.PLAYER,
+                        cardAcl = StoryFieldAcl(card.visibility, card.visibleTo), keys = publicKeys,
                     ),
                 )
             },
@@ -32,9 +42,9 @@ object StoryStateBoardProjector {
     ): StoryProjectedPartition {
         val fields = partition.board.fields.mapNotNull { field ->
             if (keys != null && field.key !in keys) return@mapNotNull null
-            val acl = partition.acl(field.key)
+            val acl = partition.acl(field.key).within(cardAcl)
             if (!viewer.canSee(acl.visibility, acl.visibleTo)) return@mapNotNull null
-            val effectiveAcl = acl.within(cardAcl).let {
+            val effectiveAcl = acl.let {
                 if (viewer.isPrivileged()) it else it.copy(visibleTo = null)
             }
             StoryProjectedField(
@@ -67,7 +77,7 @@ object StoryStateBoardProjector {
         fun offered(name: String) = toolsAvailable && (offeredStateTools == null || name in offeredStateTools)
         val instructions = buildList {
             if (offered("state_define")) {
-                add("首次创建字段时调用 state_define，target 填写 \"shared\" 或对应角色状态卡的 cards[].id。")
+                add("首次创建字段时调用 state_define。时间、地点、天气等客观环境使用 shared。主角属性、库存与系统数值使用 PLAYER。角色私密状态使用对应角色卡的 cards[].id。")
             }
             if (offered("state_update")) add("已有字段变更时调用 state_update。")
             if (offered("state_get")) add("可用 state_get 查询完整字段。")

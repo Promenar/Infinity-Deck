@@ -8,6 +8,7 @@ import com.promenar.infinity.data.state.StateOperation
 import com.promenar.infinity.data.state.StateInputException
 import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.snapshot
@@ -45,9 +46,11 @@ internal data class StoryToolContext(
     val isGm = actor.kind == "GM" && present && hasGm
     val phase = if (audience == null) StoryStatePhase.PUBLIC else StoryStatePhase.PRIVATE
     val access = StoryAccessPolicy.AudiencePolicy(cast.map { it.id }.toSet())
+    val crossLaneHostSettlement = isGm && hostStage == StoryHostStage.SETTLEMENT && worldSettlement == null && audience == null
     val stateAccess = StoryStateAccess(
         if (isGm) StoryStateViewer.GM else StoryStateViewer.CHARACTER(actor.id),
-        present, hasGm, allowSelfStateWrite, phase,
+        present, hasGm, allowSelfStateWrite, phase, crossLaneHostSettlement,
+        ownActorSecrets = !isGm && audience == null,
     )
     val canManagePresence: Boolean = isGm && audience == null
     val canPropose = gmRelay && isGm && audience == null
@@ -76,7 +79,10 @@ internal data class StoryPendingPresenceChange(
     val note: String,
 )
 
-internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
+internal class StoryToolBuffer(
+    val initialBoard: StoryStateBoardEnvelope,
+    val crossLaneHostSettlement: Boolean = false,
+) {
     var board = initialBoard
     val dice = mutableListOf<StoryPendingDice>()
     val planningDiceReceipts = mutableMapOf<StoryPlanningDice, String>()
@@ -175,7 +181,8 @@ class StoryToolBridge(
             when {
                 context.worldSettlement != null -> name in worldSettlementTools
                 context.hostStage == StoryHostStage.PLANNING -> name in planningTools
-                context.hostStage == StoryHostStage.SETTLEMENT -> name in settlementActions || name == SETTLEMENT_TOOL
+                context.hostStage == StoryHostStage.SETTLEMENT ->
+                    name in settlementActions || name == SETTLEMENT_TOOL || (context.crossLaneHostSettlement && name == "state_get")
                 !context.isGm && context.hasGm && !context.allowSelfStateWrite -> name !in stateWriteTools
                 else -> true
             }
@@ -246,7 +253,7 @@ class StoryToolBridge(
             receipts += result
         }
         buffer.applySettlement(snapshot)
-        receipts[receipts.lastIndex] = receipts.last().copy(terminal = true)
+        if (calls.any { it.name != "state_get" }) receipts[receipts.lastIndex] = receipts.last().copy(terminal = true)
         return receipts
     }
 
@@ -451,7 +458,7 @@ class StoryToolBridge(
     private fun state(ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, args: JsonObject): StoryToolReceipt {
         when (name) {
             "state_get" -> args.allowOnly("target", "key", "field_id")
-            "state_define" -> args.allowOnly("target", "title", "fields")
+            "state_define" -> args.allowOnly("target", "title", "fields", "visibility")
             "state_update" -> args.allowOnly("target", "operations")
             "state_remove" -> args.allowOnly("target", "key")
         }
@@ -461,7 +468,10 @@ class StoryToolBridge(
             if (writingAsCharacter && ctx.hasGm && id == "shared") {
                 return rejected(StoryToolCode.SHARED_BOARD_HOST_ONLY, "/target")
             }
-            if (id == "shared") StoryStateTarget.Shared else {
+            if (id == "shared") StoryStateTarget.Shared else if (id == STORY_PLAYER_CARD_ID) {
+                if (!ctx.crossLaneHostSettlement) return rejected(StoryToolCode.STATE_UNAVAILABLE)
+                StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+            } else {
                 val owner = ctx.cast.firstOrNull { it.id == id }?.id
                     ?: board.cards.singleOrNull { it.id == id && ctx.permits(StoryFieldAcl(it.visibility, it.visibleTo)) }?.ownerId
                 if (writingAsCharacter && owner != ctx.actor.id) {
@@ -473,9 +483,10 @@ class StoryToolBridge(
             }
         }
         val access = ctx.stateAccess
+        val stageBoard = stateBoardForTools(ctx, board)
         val result = when (name) {
             "state_get" -> StoryStateBoardExecutor.get(
-                filterBoardForStage(board, ctx::permits), access, target, args.string("key"), fieldId = args.string("field_id"),
+                stageBoard, access, target, args.string("key"), fieldId = args.string("field_id"),
             )
             "state_define" -> StoryStateBoardExecutor.define(
                 board, access, target, args.requiredString("title"),
@@ -487,6 +498,12 @@ class StoryToolBridge(
                     }
                 },
                 clock(), visibleTo = ctx.audience,
+                fieldVisibility = args.string("visibility")?.let { StoryStateFieldVisibility.valueOf(it) }
+                    ?: target.defaultFieldVisibility().takeIf {
+                        ctx.crossLaneHostSettlement || (!ctx.isGm && ctx.audience == null) ||
+                            (ctx.audience != null && target is StoryStateTarget.Card &&
+                                ctx.cast.any { it.id == target.participantId && it.kind == "CHARACTER" })
+                    },
             )
             "state_update" -> updateState(ctx, board, target,
                 Json.decodeFromJsonElement<List<StateOperation>>(args.required("operations")))
@@ -498,7 +515,7 @@ class StoryToolBridge(
             is StoryStateResult.Changed -> {
                 buffer.board = result.envelope
                 // 复用读取执行器中的状态板投影，只返回同一阶段可读取的字段。
-                (StoryStateBoardExecutor.get(filterBoardForStage(buffer.board, ctx::permits), access, target)
+                (StoryStateBoardExecutor.get(stateBoardForTools(ctx, buffer.board), access, target)
                     as? StoryStateResult.Read)?.partition
             }
         }
@@ -522,13 +539,14 @@ class StoryToolBridge(
     private fun updateState(
         ctx: StoryToolContext, board: StoryStateBoardEnvelope, target: StoryStateTarget, operations: List<StateOperation>,
     ): StoryStateResult {
-        val visibility = if (ctx.audience == null) StoryVisibility.PUBLIC else StoryVisibility.SECRET
-        val visible = StoryStateBoardExecutor.get(filterBoardForStage(board, ctx::permits),
+        val visibility = StoryVisibility.SECRET.takeIf { ctx.audience != null }
+        val visible = StoryStateBoardExecutor.get(stateBoardForTools(ctx, board),
             ctx.stateAccess, target, visibility = visibility, visibleTo = ctx.audience) as? StoryStateResult.Read
         var issue: StateInputException? = null
         val normalized = operations.mapIndexed { index, raw ->
             val op = if (raw.op == "add") raw.copy(op = "increment") else raw
-            val field = visible?.partition?.fields?.singleOrNull { it.key == op.key || it.id == op.key }
+            val fields = visible?.partition?.fields.orEmpty()
+            val field = fields.singleOrNull { it.id == op.key } ?: fields.singleOrNull { it.key == op.key }
             try {
                 field?.let { StateValueNormalizer.operation(it.type, op) } ?: op
             } catch (invalid: StateInputException) {
@@ -541,6 +559,11 @@ class StoryToolBridge(
         if (result == StoryStateResult.Rejected(StoryStateError.INVALID_STATE)) issue?.let { throw it }
         return result
     }
+
+    private fun stateBoardForTools(ctx: StoryToolContext, board: StoryStateBoardEnvelope): StoryStateBoardEnvelope =
+        filterBoardForStatePrompt(board, ctx.speaker, ctx.audience, publicOnly = false,
+            hostSettlement = ctx.crossLaneHostSettlement, ownActorSecrets = ctx.stateAccess.ownActorSecrets,
+            gmSeatIds = ctx.cast.filter { it.kind == "GM" }.mapTo(hashSetOf()) { it.id }, permits = ctx::permits)
 
     private fun rejectedStateArguments() = StoryToolReceipt(StoryToolOutcome.REJECTED, buildJsonObject {
         put("ok", false)
@@ -581,12 +604,13 @@ class StoryToolBridge(
             }""", "expression")
 
     private val stateTools = listOf(
-        tool("state_get", "读取当前阶段允许访问的状态字段。target 为 shared 或角色席位 ID。",
+        tool("state_get", "读取当前阶段允许访问的状态字段。target 为 shared、PLAYER 或角色席位 ID，访问范围由当前阶段决定。",
             """{"target":{"type":"string"},"key":{"type":"string"},"field_id":{"type":"string"}}""", "target"),
-        tool("state_define", "在公共状态板或角色状态卡中首次定义字段。",
+        tool("state_define", "首次定义字段。时间、地点和天气写入 shared，主角属性、库存、随身空间和系统数值写入 PLAYER，角色私密状态写入对应席位。",
             """{
-                "target":{"type":"string","description":"公共状态板填写 shared，角色卡填写席位 participant_id 或当前状态卡 ID。"},
+                "target":{"type":"string","description":"公共状态板填写 shared，主角卡填写 PLAYER，角色卡填写席位 participant_id 或当前状态卡 ID。"},
                 "title":{"type":"string"},
+                "visibility":{"type":"string","enum":["PUBLIC","PLAYER_PRIVATE","ACTOR_SECRET","GM_ONLY"],"description":"shared 仅支持 PUBLIC。PLAYER 默认 PLAYER_PRIVATE，也可设为 GM_ONLY。角色卡默认 ACTOR_SECRET，外在特征可设 PUBLIC，角色本人未知的数值可设 GM_ONLY。"},
                 "fields":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string","description":"以小写字母开头，使用小写字母、数字和下划线标识字段。"},
                     "label":{"type":"string"},
@@ -597,7 +621,7 @@ class StoryToolBridge(
             }""", "target", "title", "fields"),
         tool("state_update", "按状态字段 ID 或键更新已有字段。",
             """{
-                "target":{"type":"string","description":"公共状态板填写 shared，角色卡填写席位 participant_id 或当前状态卡 ID。"},
+                "target":{"type":"string","description":"公共状态板填写 shared，主角卡填写 PLAYER，角色卡填写席位 participant_id 或当前状态卡 ID。"},
                 "operations":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string","description":"已有字段的 ID 或键。"},
                     "op":{"type":"string","enum":["set","add","append","remove"],
@@ -633,7 +657,7 @@ class StoryToolBridge(
             Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject.entries
         }.associate { it.key to it.value }
         val required = buildList {
-            add("state_define: target、title、fields")
+            add("state_define：target、title、fields，可选 visibility")
             add("state_update: target、operations")
             add("state_remove: target、key")
             add("set_actor_presence: participant_id、presence，note 可省略")
@@ -710,16 +734,49 @@ class StoryToolBridge(
 
 internal fun filterBoardForStage(
     board: StoryStateBoardEnvelope, allows: (StoryFieldAcl) -> Boolean,
+): StoryStateBoardEnvelope = filterStateBoard(board, { allows(StoryFieldAcl(it.visibility, it.visibleTo)) }) { _, acl ->
+    allows(acl)
+}
+
+internal fun filterBoardForStatePrompt(
+    board: StoryStateBoardEnvelope, speaker: StoryReader, audience: List<String>?, publicOnly: Boolean,
+    hostSettlement: Boolean, ownActorSecrets: Boolean, gmSeatIds: Set<String>, permits: (StoryFieldAcl) -> Boolean,
 ): StoryStateBoardEnvelope {
-    fun StoryBoardPartition.filtered() = copy(board = this.board.copy(fields = this.board.fields.filter { field ->
-        val acl = fieldAcl[field.key]
-        val markedSecret = fieldIds[field.key]?.startsWith("secret-") == true
-        (!markedSecret || acl?.visibility == StoryVisibility.SECRET) && allows(acl ?: StoryFieldAcl())
-    }))
+    val canSettle = hostSettlement && speaker == StoryReader.Gm && audience == null && !publicOnly
+    val actorId = (speaker as? StoryReader.Character)?.participantId
+    return filterStateBoard(
+        board,
+        keepCard = { card ->
+            when {
+                card.isPlayerCard() -> canSettle && card.hasPlayerCardLock()
+                card.ownerId in gmSeatIds && card.board.fields.isEmpty() -> false
+                card.visibility == StoryVisibility.PUBLIC && card.visibleTo == null -> true
+                canSettle -> StoryFieldAcl(card.visibility, card.visibleTo).isHostReadable()
+                publicOnly -> false
+                else -> permits(StoryFieldAcl(card.visibility, card.visibleTo))
+            }
+        },
+    ) { card, acl ->
+        when {
+            acl == PublicStoryField -> true
+            canSettle -> acl.isHostReadable()
+            publicOnly -> false
+            actorId != null && card?.ownerId == actorId && ownActorSecrets && audience == null && acl.isActorSecret(actorId) -> true
+            else -> permits(acl)
+        }
+    }
+}
+
+private fun filterStateBoard(
+    board: StoryStateBoardEnvelope, keepCard: (StoryActorStateCard) -> Boolean,
+    permits: (StoryActorStateCard?, StoryFieldAcl) -> Boolean,
+): StoryStateBoardEnvelope {
+    fun StoryBoardPartition.filtered(card: StoryActorStateCard?) = copy(
+        board = this.board.copy(fields = this.board.fields.filter { permits(card, acl(it.key)) }),
+    )
     return board.copy(
-        shared = board.shared.filtered(),
-        cards = board.cards.filter { allows(StoryFieldAcl(it.visibility, it.visibleTo)) }
-            .map { it.withPartition(it.toPartition().filtered()) },
+        shared = board.shared.filtered(null),
+        cards = board.cards.filter(keepCard).map { it.withPartition(it.toPartition().filtered(it)) },
     )
 }
 

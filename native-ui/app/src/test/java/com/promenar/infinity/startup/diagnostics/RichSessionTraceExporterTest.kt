@@ -41,6 +41,34 @@ class RichSessionTraceExporterTest {
 
     @After fun close() = db.close()
 
+    @Test fun `未锁定房间也隐藏状态工具入参和回执正文`() = runBlocking {
+        val arguments = """{"action":"create","initial_state":{"player_fields":[{"value":"主角状态密文"}]}}"""
+        insertAssistant("state-creator", "state-call", arguments, 10, name = "theater_room", reasoning = "隐藏思考正文",
+            steps = """[{"type":"toolResult","toolCallId":"state-call","toolName":"theater_room","content":"隐藏步骤正文"}]""")
+        insertReceipt("state-result", "state-creator", "state-call", 11, "隐藏回执正文")
+        val targets = listOf(
+            arrayOf("--call", "chat", "state-call"),
+            arrayOf("--message", "chat", "state-result"),
+            arrayOf("--trace", "chat", "--format", "rich-jsonl", "--include", "content,reasoning,arguments,results,steps"),
+        )
+        for (target in targets) {
+            val exported = records(*target).joinToString()
+            assertThat(exported).contains("[omitted:theater_state]")
+            assertThat(exported).doesNotContain("主角状态密文")
+            assertThat(exported).doesNotContain("隐藏思考正文")
+            assertThat(exported).doesNotContain("隐藏步骤正文")
+            assertThat(exported).doesNotContain("隐藏回执正文")
+        }
+        val event = DiagnosticRedactor.projectStructuredFields("theater.message_operation", mapOf(
+            "sessionId" to JsonPrimitive("room"),
+            "operation" to JsonPrimitive("MOVE_STATE_TO_PLAYER"),
+            "status" to JsonPrimitive("COMPLETED"),
+            "content" to JsonPrimitive("主角状态密文"),
+        ))
+        assertThat(event["operation"]).isEqualTo(JsonPrimitive("MOVE_STATE_TO_PLAYER"))
+        assertThat(event).doesNotContainKey("content")
+    }
+
     @Test fun `分页与单条查询共享深层参数 预检步骤和真实回执`() = runBlocking {
         val arguments = """{"initial_state":{"shared_fields":[{"value":{"current":"100","item":[{"count":100}]}}]}}"""
         insertAssistant("first", "repeat", arguments, 10)

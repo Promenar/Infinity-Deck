@@ -129,6 +129,7 @@ internal class RichSessionTrace(
             val calls = owner(row, entries).calls.values
             val receiptOmission = when {
                 isSecretReceipt(row) -> TRACE_SECRET_TOOL
+                calls.any { it.theaterState } -> TRACE_THEATER_STATE
                 row.role == "function" -> "unverified_receipt"
                 row.role == "tool" && row.isError != 0 && policy.allowText -> {
                     val link = identifyReceipt(row)
@@ -139,6 +140,7 @@ internal class RichSessionTrace(
             return LegacyTracePrivacy(
                 spoilerLocked = calls.any { it.spoiler },
                 secretIds = calls.filter { it.secret }.mapTo(mutableSetOf()) { it.id },
+                theaterStateIds = calls.filter { it.theaterState }.mapTo(mutableSetOf()) { it.id },
                 unverifiedIds = calls.filter { it.sourceUncertain }.mapTo(mutableSetOf()) { it.id },
                 receiptOmission = receiptOmission,
             )
@@ -306,6 +308,7 @@ internal class RichSessionTrace(
                     it.length > ADB_TRACE_SOURCE_BYTES || it.toByteArray().size > ADB_TRACE_SOURCE_BYTES
                 }
                 val targets = parsed.ifEmpty { listOf(null) }
+                call.theaterState = targets.any { isTheaterStateTracePayload(call.names, it as? JsonObject) }
                 call.spoiler = sessionLocked || targets.any { policy.targetsLockedRoom(call.names, it as? JsonObject, store::storyRoomLock) }
             }
             return TraceOwner(calls, steps, indexIncomplete)
@@ -326,6 +329,7 @@ internal class RichSessionTrace(
                 sessionLocked || owner.calls.values.any { it.spoiler } -> TRACE_SPOILER_LOCKED
                 !policy.allowText -> TRACE_DISTRIBUTION
                 isSecretReceipt(row) -> TRACE_SECRET_TOOL
+                owner.calls.values.any { it.theaterState } -> TRACE_THEATER_STATE
                 session.isTheaterTrace() && row.isSyncTurnTraceMessage() -> TRACE_SYNC_TURN
                 receiptRole -> if (receiptCall == null) "unverified_receipt" else payloadPolicy(receiptCall.second)
                 else -> null
@@ -492,6 +496,8 @@ internal class RichSessionTrace(
             val type = step.text("type")
             val omission = when {
                 isSecretStep(step) -> TRACE_SECRET_TOOL
+                isTheaterStateTracePayload(listOfNotNull(name), traceJson(step.text("toolArgs"), deadline) as? JsonObject) ->
+                    TRACE_THEATER_STATE
                 step.text("toolCallId") == null && (name != null || type?.startsWith("tool") == true) ->
                     "unverified_step"
                 else -> null
@@ -515,6 +521,7 @@ internal class RichSessionTrace(
         private fun payloadPolicy(call: TraceCall): String? = when {
             call.spoiler -> TRACE_SPOILER_LOCKED
             call.secret -> TRACE_SECRET_TOOL
+            call.theaterState -> TRACE_THEATER_STATE
             !policy.allowText -> TRACE_DISTRIBUTION
             call.definitions.size > 1 -> "ambiguous_call"
             call.names.isEmpty() || call.sourceUncertain -> "unverified_source"
@@ -550,6 +557,7 @@ private class TraceCall(val id: String) {
     var sourceUncertain: Boolean = false
     val names = linkedSetOf<String>()
     var secret: Boolean = false
+    var theaterState: Boolean = false
 }
 
 private data class TraceOwner(
@@ -563,6 +571,7 @@ internal data class LegacyTracePrivacy(
     val secretIds: Set<String> = emptySet(),
     val unverifiedIds: Set<String> = emptySet(),
     val receiptOmission: String? = null,
+    val theaterStateIds: Set<String> = emptySet(),
 )
 private data class TraceAssociation(val status: String, val message: MessageEntity? = null)
 

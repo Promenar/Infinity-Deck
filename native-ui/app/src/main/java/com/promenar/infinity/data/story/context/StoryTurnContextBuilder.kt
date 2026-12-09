@@ -38,6 +38,9 @@ data class StoryContextOptions(
     val boardOverride: StoryStateBoardEnvelope? = null,
     val localExternalSearch: Boolean = false,
     val publicPlanningHistory: Boolean = false,
+    val stateBoardPublicOnly: Boolean = false,
+    val hostSettlementBoard: Boolean = false,
+    val ownActorStateSecrets: Boolean = false,
 )
 
 class StoryExternalContext internal constructor(
@@ -130,7 +133,11 @@ class StoryTurnContextBuilder(
             val offeredStateTools = options.tools.map { it.function.name }.filterTo(hashSetOf()) { it.startsWith("state_") }
                 .takeIf { options.tools.isNotEmpty() }
             val stateToolsAvailable = effective.stateToolsAvailable && (offeredStateTools == null || offeredStateTools.isNotEmpty())
-            val stateText = state.format(historyScope, stateToolsAvailable, options.boardOverride, offeredStateTools)
+            val stateText = state.format(
+                historyScope, stateToolsAvailable, options.boardOverride, offeredStateTools,
+                publicOnly = options.stateBoardPublicOnly, hostSettlement = options.hostSettlementBoard,
+                ownActorSecrets = options.ownActorStateSecrets,
+            )
             val seat = when (val speaker = scope.speaker) {
                 StoryReader.Gm -> scope.gmSeat
                 is StoryReader.Character -> scope.participants[speaker.participantId]

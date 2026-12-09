@@ -14,14 +14,12 @@ import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.orchestration.recordMessageOperation
 import com.promenar.infinity.data.story.orchestration.operationFailure
-import com.promenar.infinity.data.story.state.StoryActorStateCard
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import com.promenar.infinity.data.story.state.StoryBoardPartition
-import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.*
 
 class StoryRoomManager(
@@ -110,6 +108,7 @@ class StoryRoomManager(
         val newActor = participant(sessionId, storyId(), order, actor, clock(), "/participant")
         validateCast(all.filterNot { it.snapshot().retired } + newActor, room.scheduling(), room.maxAutoReplies)
         rooms.saveParticipant(newActor)
+        refreshDraftOpeningPresence(room)
         rooms.updateRoom(room.withPolicyChange(clock()))
         newActor
     }
@@ -334,6 +333,9 @@ class StoryRoomManager(
         val now = clock()
         val updated = next.copy(updatedAt = now)
         rooms.saveParticipant(updated)
+        if (old.presence != updated.presence || old.snapshot().retired != updated.snapshot().retired) {
+            refreshDraftOpeningPresence(room)
+        }
         savePolicyChange(room, now)
         updated
     }
@@ -345,19 +347,33 @@ class StoryRoomManager(
             "开场白只能在草稿房间修改"
         }
         val text = opening.takeIf(String::isNotBlank).orEmpty()
-        if (text == anchor.content) return@withTransaction room
         val now = clock()
-        check(db.messageDao().update(anchor.copy(content = text)) == 1)
+        val updated = anchor.copy(content = text)
+        if (text != anchor.content) check(db.messageDao().update(updated) == 1)
         if (text.isBlank()) {
             artifacts.deleteTurnCommit(sessionId, anchor.id)
         } else if (artifacts.getTurnCommit(sessionId, anchor.id) == null) {
             artifacts.insertTurnCommit(StoryTurnCommitEntity(anchor.id, sessionId, createdAt = now))
-            artifacts.getArtifacts(sessionId, "PRESENCE_SNAPSHOT").firstOrNull { it.anchorMessageId == anchor.id }
-                ?.let { artifacts.deleteArtifact(sessionId, it.id) }
-            artifacts.insertArtifact(anchor.presenceSnapshot(getCast(sessionId).filter { it.presence == "PRESENT" }))
         }
+        refreshOpeningPresence(updated)
+        if (text == anchor.content) return@withTransaction room
         check(rooms.updateSessionSummary(sessionId, text.takeIf(String::isNotBlank), now) == 1)
         savePolicyChange(room.copy(headRevision = Math.addExact(room.headRevision, 1)), now)
+    }
+
+    private suspend fun refreshDraftOpeningPresence(room: StoryRoomEntity) {
+        val anchor = rooms.getMessages(room.sessionId).singleOrNull() ?: return
+        if (anchor.id == room.activeHeadMessageId && anchor.parentMessageId == null &&
+            anchor.storyAuthorKind == "NARRATOR" && anchor.content.isNotBlank()) refreshOpeningPresence(anchor)
+    }
+
+    private suspend fun refreshOpeningPresence(anchor: MessageEntity) {
+        val sessionId = anchor.sessionId
+        artifacts.getWindowArtifacts(sessionId, "PRESENCE_SNAPSHOT", listOf(anchor.id))
+            .forEach { artifacts.deleteArtifact(sessionId, it.id) }
+        if (anchor.content.isNotBlank()) {
+            artifacts.insertArtifact(anchor.presenceSnapshot(getCast(sessionId).filter { it.presence == "PRESENT" }))
+        }
     }
 
     internal suspend fun updateDraftInitialState(sessionId: String, draft: StoryInitialStateDraft): StoryRoomEntity =
@@ -396,7 +412,7 @@ class StoryRoomManager(
         fun define(title: String, fields: List<StateField>) =
             if (fields.isEmpty()) StateBoard(title, fields) else StateBoardEngine.define(null, title, fields, now)
 
-        val fieldsByActor = mutableMapOf<String, List<StateField>>()
+        val cardsByActor = mutableMapOf<String, StoryInitialStateCardDraft>()
         for ((cardIndex, card) in draft?.cards.orEmpty().withIndex()) {
             val name = card.actorName
             val index = card.participantIndex
@@ -408,7 +424,8 @@ class StoryRoomManager(
             val actor = if (index != null) participants.getOrNull(index)
             else participants.singleOrNull { it.displayName == name }
             if (actor == null) throw StoryRoomValidationException(path, "角色状态卡须匹配唯一席位", example)
-            if (fieldsByActor.put(actor.id, card.fields) != null) {
+            if (actor.kind == "GM") throw StoryRoomValidationException(path, "戏外主持人没有初始状态卡", example)
+            if (cardsByActor.put(actor.id, card) != null) {
                 throw StoryRoomValidationException(path, "同一席位只能定义一张初始状态卡", example)
             }
             if (card.fields.isNotEmpty() && actor.displayName.length > StateBoardEngine.MAX_TITLE) {
@@ -416,11 +433,31 @@ class StoryRoomManager(
             }
         }
 
+        fun initialPartition(
+            target: StoryStateTarget, title: String, fields: List<StateField>,
+            visibilityByKey: Map<String, StoryStateFieldVisibility>,
+        ): StoryBoardPartition {
+            require(title.isNotBlank() && title.length <= StateBoardEngine.MAX_TITLE) { "状态板标题须为 1～80 字" }
+            val fieldAcl = fields.associate { field ->
+                val visibility = visibilityByKey[field.key] ?: target.defaultFieldVisibility()
+                field.key to requireNotNull(target.fieldAcl(visibility)) { "目标状态板不支持该字段可见域" }
+            }
+            val secrets = fieldAcl.filterValues { it != PublicStoryField }
+            return StoryBoardPartition(define(title, fields), secrets, secrets.mapValues { "secret-${storyId()}" })
+        }
+
+        val player = initialPartition(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), draft?.playerTitle ?: "主角状态",
+            draft?.playerFields.orEmpty(), draft?.playerFieldVisibility.orEmpty())
         return StoryStateBoardEnvelope(
             shared = StoryBoardPartition(define(sharedTitle, draft?.sharedFields.orEmpty())),
-            cards = participants.map {
-                StoryActorStateCard(it.id, it.id, board = define(it.displayName, fieldsByActor[it.id].orEmpty()))
-            },
+            cards = listOf(storyPlayerStateCard(player.board).withPartition(player)) +
+                participants.filter { it.kind == "CHARACTER" }.map { seat ->
+                    val card = cardsByActor[seat.id]
+                    val title = if (card == null) seat.displayName.take(StateBoardEngine.MAX_TITLE) else seat.displayName
+                    val partition = initialPartition(StoryStateTarget.Card(seat.id), title,
+                        card?.fields.orEmpty(), card?.fieldVisibility.orEmpty())
+                    StoryActorStateCard(seat.id, seat.id, board = partition.board).withPartition(partition)
+                },
         )
     }
 

@@ -6,9 +6,14 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.state.inputAt
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.orchestration.stateBoardEditRevision
+import com.promenar.infinity.data.story.orchestration.recordMessageOperation
+import com.promenar.infinity.data.story.orchestration.operationFailure
+import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.*
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
 import java.nio.ByteBuffer
@@ -44,7 +49,11 @@ internal class TheaterAgentService(
             "theater_character" -> character(action, args)
             "theater_persona" -> persona(action, args)
             "theater_lorebook" -> lorebook(action, args)
-            "theater_room" -> room(action, args)
+            "theater_room" -> when (action) {
+                "inspect_state_board" -> db.withTransaction { queries.inspectStateBoard(args.required("room_id"), runs) }
+                "migrate_state_fields" -> migrateStateFields(args)
+                else -> room(action, args)
+            }
             "theater_media" -> media(action, args, sessionId)
             "theater_admin" -> admin(action, args)
             else -> theaterFailure("未知剧场工具", TheaterError.INVALID_ACTION)
@@ -146,6 +155,63 @@ internal class TheaterAgentService(
             else -> theaterFailure("不支持的世界书操作")
         }
         receipt(action, catalog.saveLorebook(changed, previous?.id).id)
+    }
+
+    private suspend fun migrateStateFields(args: TheaterArgs): JsonObject {
+        val id = args.required("room_id")
+        val dryRun = args.flag("dry_run") ?: true
+        val expected = args.long("expected_revision")
+        if (!dryRun && expected == null) args.missing("expected_revision", JsonPrimitive(0))
+        val ids = args.strings("field_ids")
+        if (ids.isNullOrEmpty() || ids.size != ids.distinct().size) {
+            args.invalid("field_ids", "请选择明确且不重复的状态字段 ID", JsonArray(listOf(JsonPrimitive("字段 ID"))))
+        }
+        val source = args.nonBlank("source_target") ?: "shared"
+        val destination = args.nonBlank("dest_target") ?: STORY_PLAYER_CARD_ID
+        fun target(id: String) = if (id == "shared") StoryStateTarget.Shared else StoryStateTarget.Card(id)
+        val from = target(source)
+        val to = target(destination)
+        val visibility = args.nonBlank("visibility")?.let { value ->
+            StoryStateFieldVisibility.entries.find { it.name == value }
+                ?: args.invalid("visibility", "字段可见域无效", JsonPrimitive("PLAYER_PRIVATE"))
+        } ?: to.defaultFieldVisibility()
+        val moveToPlayer = from == StoryStateTarget.Shared && to == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) &&
+            visibility == StoryStateFieldVisibility.PLAYER_PRIVATE
+        val operation = if (moveToPlayer) "MOVE_STATE_TO_PLAYER" else "UPDATE_STATE_VISIBILITY"
+        val (result, headRevision) = try {
+            db.withTransaction {
+                val room = if (dryRun) rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+                    else writableRoom(id)
+                val viewer = queries.viewer(room)
+                if (!moveToPlayer && viewer != StoryReader.Director) {
+                    theaterFailure("当前视角只允许将公开字段移入主角状态卡", TheaterError.ACCESS_DENIED)
+                }
+                if (expected != null && expected != room.stateBoardEditRevision()) {
+                    theaterFailure("状态板已变化，请重新检查和预览", TheaterError.ROOM_PHASE_CONFLICT)
+                }
+                try {
+                    runs.migrateStateFields(id, from, ids, to, visibility, viewer, expected, dryRun)
+                } catch (_: IllegalArgumentException) {
+                    args.invalid("field_ids", "字段不可迁移，请核对字段 ID、目标和可见域", JsonArray(emptyList()))
+                }
+                val latest = if (dryRun) room else runs.room(id)
+                buildJsonObject {
+                    put("action", "migrate_state_fields")
+                    put("room_id", id)
+                    put("dry_run", dryRun)
+                    put("revision", latest.stateBoardEditRevision())
+                    put("field_ids", JsonArray(ids.map(::JsonPrimitive)))
+                    put("source_target", source)
+                    put("dest_target", destination)
+                    put("visibility", visibility.name)
+                } to latest.headRevision
+            }
+        } catch (failure: Exception) {
+            if (!dryRun) recordMessageOperation(id, operation, operationFailure(failure), null)
+            throw failure
+        }
+        if (!dryRun) recordMessageOperation(id, operation, "COMPLETED", headRevision)
+        return result
     }
 
     private suspend fun room(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {

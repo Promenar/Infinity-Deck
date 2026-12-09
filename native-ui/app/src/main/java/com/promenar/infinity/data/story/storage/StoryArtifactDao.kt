@@ -60,7 +60,7 @@ abstract class StoryArtifactDao {
     @Query("SELECT * FROM story_state_board_versions WHERE session_id = :sessionId ORDER BY created_at, rowid")
     abstract fun observeStateVersions(sessionId: String): Flow<List<StoryStateBoardVersionEntity>>
 
-    @Query("SELECT * FROM story_state_board_versions WHERE session_id = :sessionId")
+    @Query("SELECT * FROM story_state_board_versions WHERE session_id = :sessionId ORDER BY created_at, rowid")
     abstract suspend fun getStateVersions(sessionId: String): List<StoryStateBoardVersionEntity>
 
     @Query("SELECT * FROM story_state_board_versions WHERE session_id = :sessionId ORDER BY created_at DESC, rowid DESC LIMIT 1")

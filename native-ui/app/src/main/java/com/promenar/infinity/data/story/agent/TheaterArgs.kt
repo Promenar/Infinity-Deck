@@ -16,6 +16,7 @@ import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
+import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.lore.LorebookCodec
 import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
@@ -34,13 +35,21 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
 
     fun initialState(): StoryInitialStateDraft? = obj("initial_state")?.let { initial ->
         val issues = TheaterIssues()
-        issues.read { initial.allowOnly("shared_title", "shared_fields", "cards") }
+        issues.read { initial.allowOnly("shared_title", "shared_fields", "player_title", "player_fields", "cards") }
         val title = issues.read { initial.text("shared_title")?.also {
             if (it.isBlank() || it.length > StateBoardEngine.MAX_TITLE) {
                 initial.invalid("shared_title", "公共状态板标题须为 1～80 字", JsonPrimitive("公共状态"))
             }
         } }
         val shared = initial.stateFields("shared_fields", issues)
+        val playerTitle = issues.read { initial.text("player_title")?.also {
+            if (it.isBlank() || it.length > StateBoardEngine.MAX_TITLE) {
+                initial.invalid("player_title", "主角状态板标题须为 1～80 字", JsonPrimitive("主角状态"))
+            }
+        } }
+        val playerVisibility = mutableMapOf<String, StoryStateFieldVisibility>()
+        val playerFields = initial.stateFields("player_fields", issues, playerVisibility,
+            setOf(StoryStateFieldVisibility.PLAYER_PRIVATE, StoryStateFieldVisibility.GM_ONLY))
         val cards = issues.read { initial.objects("cards", required = false, issues = issues) }.orEmpty().map { card ->
             issues.read { card.allowOnly("actor_name", "participant_index", "fields") }
             val name = issues.read { card.text("actor_name")?.also {
@@ -50,26 +59,41 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
             if (name == null && index == null || name != null && index != null) {
                 issues.add(card.issue("participant_index", "演员名称与席位索引须提供其中一项", JsonPrimitive(0)))
             }
-            StoryInitialStateCardDraft(name, index, card.stateFields("fields", issues))
+            val visibility = mutableMapOf<String, StoryStateFieldVisibility>()
+            val fields = card.stateFields("fields", issues, visibility,
+                setOf(StoryStateFieldVisibility.ACTOR_SECRET, StoryStateFieldVisibility.PUBLIC, StoryStateFieldVisibility.GM_ONLY))
+            StoryInitialStateCardDraft(name, index, fields, visibility)
         }
         issues.check()
-        StoryInitialStateDraft(title, shared, cards)
+        StoryInitialStateDraft(title, shared, cards, playerTitle, playerFields, playerVisibility)
     }
 
-    private fun stateFields(key: String, issues: TheaterIssues): List<StateField> {
+    private fun stateFields(
+        key: String, issues: TheaterIssues, visibility: MutableMap<String, StoryStateFieldVisibility>? = null,
+        allowedVisibility: Set<StoryStateFieldVisibility> = emptySet(),
+    ): List<StateField> {
         val fields = issues.read { objects(key, required = false, issues = issues) }.orEmpty()
         if (fields.size > StateBoardEngine.MAX_FIELDS) {
             issues.add(issue(key, "状态字段最多 20 项", JsonArray(emptyList())))
         }
         val keys = mutableSetOf<String>()
         return fields.mapNotNull { field ->
-            issues.read { field.allowOnly("key", "label", "type", "value", "unit") }
+            val allowed = listOf("key", "label", "type", "value", "unit") +
+                listOfNotNull("visibility".takeIf { visibility != null })
+            issues.read { field.allowOnly(*allowed.toTypedArray()) }
             val name = issues.read { field.required("key").also {
                 if (!StateBoardEngine.keyPattern.matches(it) || it != field.text("key")) {
                     field.invalid("key", "须以字母开头，使用字母、数字、下划线或短横线，最多 40 字", JsonPrimitive("progress"))
                 }
                 if (!keys.add(it)) field.invalid("key", "同一状态板的字段 key 须唯一", JsonPrimitive("progress_2"))
             } }
+            if (visibility != null && name != null) issues.read {
+                field.text("visibility")?.let { raw ->
+                    val selected = allowedVisibility.find { it.name == raw }
+                        ?: field.invalid("visibility", "目标状态板不支持该字段可见域", JsonPrimitive(allowedVisibility.first().name))
+                    visibility[name] = selected
+                }
+            }
             val label = issues.read {
                 val text = field.text("label") ?: field.missing("label", JsonPrimitive("进度"))
                 if (text.isBlank() || text.length > StateBoardEngine.MAX_LABEL) {
@@ -115,6 +139,10 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
 
     fun integer(key: String): Int? = read(key, JsonPrimitive(0)) {
         (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
+    }
+
+    fun long(key: String): Long? = read(key, JsonPrimitive(0)) {
+        (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.longOrNull
     }
 
     fun number(key: String): Double? = read(key, JsonPrimitive(0.8)) {

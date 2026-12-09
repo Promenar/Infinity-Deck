@@ -17,7 +17,9 @@ import com.promenar.infinity.data.story.context.StoryContextOptions
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.context.StoryTurnContext
 import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
-import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.retrieval.StoryRetrievalService
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
@@ -404,28 +406,31 @@ class StoryRoomOrchestrator(
             access.openScope(sessionId, viewer, StoryReader.Player)
             return access.openScope(sessionId, StoryReader.Player, StoryReader.Player)
         }
-        var prepared: StoryCompaction? = null
-        var base: StoryScope? = null
+        var prepared = emptyList<Pair<StoryScope, StoryCompaction>>()
         val result = run(sessionId, storyId(), "COMPACT_CONTEXT", validate = {
-            val scope = publicScope()
-            prepared = StoryCompaction.prepare(scope, retrieval) ?: throw StoryCompactionInsufficientException()
-            base = scope
+            prepared = StoryCompaction.scopes(publicScope(), access).mapNotNull { scope ->
+                StoryCompaction.prepare(scope, retrieval)?.let { scope to it }
+            }
+            if (prepared.isEmpty()) throw StoryCompactionInsufficientException()
         }) {
-            val scope = checkNotNull(base)
-            val compaction = checkNotNull(prepared)
             state.update { it.copy(stage = StoryLiveStage.COMPACTION, phase = StoryOrchestratorPhase.BUILDING_CONTEXT) }
             val model = rooms.getSession(sessionId)?.modelId
             val trace = StoryHostTrace(sessionId, StoryLiveStage.COMPACTION)
             trace.track {
-                val summary = compaction.generate(scope, gateway, model, trace)
+                val summaries = prepared.map { (scope, compaction) -> compaction.generate(scope, gateway, model, trace) }
                 trace.failureAt(StoryHostFailure.COMMIT_FAILED)
                 db.withTransaction {
-                    store.requireFresh(lease, scope, null)
-                    // 同步后台摘要可能在人工请求期间完成，避免覆盖更广的现有摘要。
-                    val latest = retrieval.findSummary(scope)
-                    if (latest == compaction.previous || latest?.coveredMessageIds.orEmpty().size < compaction.coveredMessageIds.size) {
-                        retrieval.storeSummary(scope, compaction.coveredMessageIds, summary, anchorAtHead = true)
+                    prepared.zip(summaries).forEach { (candidate, summary) ->
+                        val (scope, compaction) = candidate
+                        store.requireFresh(lease, scope, null)
+                        val latest = retrieval.findSummary(scope)
+                        if (latest == compaction.previous || latest?.coveredMessageIds.orEmpty().size < compaction.coveredMessageIds.size) {
+                            retrieval.storeSummary(scope, compaction.coveredMessageIds, summary, anchorAtHead = true)
+                        }
                     }
+                }
+                if (prepared.any { it.first.speaker is StoryReader.Character }) {
+                    recordMessageOperation(sessionId, "COMPACT_CHARACTER_CONTEXT", "COMPLETED", lease.expectedHeadRevision)
                 }
                 trace.complete()
             }
@@ -451,6 +456,33 @@ class StoryRoomOrchestrator(
                 store.applyManualBoard(sessionId, envelope)
             }
         }
+
+    suspend fun moveSharedFieldsToPlayer(
+        sessionId: String, fieldIds: List<String>, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = mutateMessages(sessionId, "MOVE_STATE_TO_PLAYER") {
+        db.withTransaction {
+            requireIdleMessageMutation(sessionId)
+            store.moveSharedFieldsToPlayer(sessionId, fieldIds, viewer) to store.room(sessionId).headRevision
+        }
+    }
+
+    suspend fun updateManualStateFieldVisibility(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget,
+        visibility: StoryStateFieldVisibility, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = mutateMessages(sessionId, "UPDATE_STATE_VISIBILITY") {
+        db.withTransaction {
+            requireIdleMessageMutation(sessionId)
+            store.updateManualStateFieldVisibility(sessionId, sourceTarget, fieldId, destTarget, visibility, viewer) to
+                store.room(sessionId).headRevision
+        }
+    }
+
+    suspend fun addManualStateField(
+        sessionId: String, target: StoryStateTarget, field: StateField, visibility: StoryStateFieldVisibility, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = withContext(Dispatchers.IO) {
+        requireOpenRoom(sessionId)
+        store.addManualStateField(sessionId, target, field, visibility, viewer)
+    }
 
     private fun requireOpenRoom(sessionId: String) = synchronized(active) {
         check(sessionId !in deletingSessions) { "剧场房间正在删除" }
@@ -617,7 +649,7 @@ class StoryRoomOrchestrator(
             val edited = db.withTransaction {
                 val (message, branch) = store.editedMessage(target, content)
                 phase(StoryOrchestratorPhase.COMMITTING)
-                lease = store.commit(lease, message, scope = branch)
+                lease = store.commit(lease, message, scope = branch, editedFrom = target.id)
                 message
             }
             enqueueEditedMessage(edited, lease.expectedHeadRevision)
@@ -947,7 +979,7 @@ class StoryRoomOrchestrator(
                         remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled,
                         worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard)
                     val guidance = hostInstruction(stage, tools) + world?.let { "\n\n" + it.instruction() }.orEmpty()
-                    PreparedStep(scope, tools, StoryToolBuffer(store.boardFor(scope)),
+                    PreparedStep(scope, tools, StoryToolBuffer(store.boardFor(scope), tools.crossLaneHostSettlement),
                         host.modelId?.takeIf(String::isNotBlank) ?: roomModel(), guidance, host.samplingJson)
                 }
                 val result = generate(prepared, live,
@@ -1104,7 +1136,11 @@ class StoryRoomOrchestrator(
                 loreBudget = budget.toLorebookBudget(), stateToolsAvailable = tools.any { it.function.name.startsWith("state_") },
                 externalResult = external,
                 instruction = instruction, tools = tools, boardOverride = boardOverride,
-                memoryTopK = 0.takeIf { world != null }, includeGraph = world == null, publicPlanningHistory = backstagePlanning))
+                memoryTopK = 0.takeIf { world != null }, includeGraph = world == null, publicPlanningHistory = backstagePlanning,
+                stateBoardPublicOnly = stage == StoryLiveStage.NARRATOR,
+                hostSettlementBoard = toolContext?.crossLaneHostSettlement == true,
+                ownActorStateSecrets = stage == StoryLiveStage.CHARACTER && scope.outputAudience == null,
+            ))
             val request = StoryLlmRequest(sessionId, modelId,
                 details.messages.map { ProtocolMessage(it.role, it.content) }, tools, sampling)
             val trace = details.trace(rag && config.ragEnabled, world == null && config.graphEnabled,

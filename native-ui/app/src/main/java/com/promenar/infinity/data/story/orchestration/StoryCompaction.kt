@@ -4,6 +4,8 @@ import com.promenar.infinity.data.generation.ApproximateTokenEstimator
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.authorDisplayName
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
@@ -73,6 +75,18 @@ internal data class StoryCompaction(
     }
 
     companion object {
+        suspend fun scopes(scope: StoryScope, access: StoryAccessPolicy): List<StoryScope> {
+            if (scope.outputAudience != null || !scope.room.playerSnapshot().roomConfig.presenceIsolationEnabled) {
+                return listOf(scope)
+            }
+            val publicHistory = scope.stageMessages()
+            val characterScopes = scope.participants.values.filter { it.kind == "CHARACTER" && it.isAvailable() }
+                .map { access.withSpeaker(scope, StoryReader.Character(it.id), null) }
+                .filter { it.stageMessages() != publicHistory }
+            return listOf(scope) + characterScopes
+        }
+
+
         suspend fun prepare(scope: StoryScope, retrieval: StoryRetrievalService): StoryCompaction? {
             val visible = scope.stageMessages()
             val previous = retrieval.findSummary(scope)

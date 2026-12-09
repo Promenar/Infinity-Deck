@@ -13,6 +13,7 @@ internal const val TRACE_SECRET_TOOL = "secret_tool"
 internal const val TRACE_SPOILER_LOCKED = "spoiler_locked"
 internal const val TRACE_DISTRIBUTION = "distribution_policy"
 internal const val TRACE_SYNC_TURN = "sync_turn"
+internal const val TRACE_THEATER_STATE = "theater_state"
 
 internal fun SessionEntity.isTheaterTrace(): Boolean =
     sessionMode == THEATER_SESSION_MODE || agentId == THEATER_SENTINEL_AGENT_ID
@@ -31,6 +32,14 @@ internal fun isSecretTraceTool(name: String?): Boolean {
 
 internal fun isSecretTraceCapture(arguments: JsonObject?): Boolean =
     arguments?.keys?.any { it.equals(SecretIoLimits.CAPTURE_PARAMETER, ignoreCase = true) } == true
+
+internal fun isTheaterStateTracePayload(names: Collection<String>, arguments: JsonObject?): Boolean {
+    val tools = names.map { it.substringAfterLast("::").lowercase() }
+    if (tools.any { it in setOf("state_get", "state_define", "state_update", "state_remove", "submit_host_settlement") }) return true
+    if ("theater_room" !in tools) return false
+    if (arguments == null || "initial_state" in arguments) return true
+    return arguments["action"] in setOf(JsonPrimitive("inspect_state_board"), JsonPrimitive("migrate_state_fields"))
+}
 
 internal class AdbTracePolicy(
     val allowText: Boolean = true,

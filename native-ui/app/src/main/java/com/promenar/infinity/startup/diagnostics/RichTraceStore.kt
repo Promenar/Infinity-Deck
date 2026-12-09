@@ -194,6 +194,7 @@ internal class RichTraceStore(
 }
 
 // 仅导出当前分支的公开消息。沿私聊节点继续查找祖先，但过滤其内容、时间及 ID。
+// 状态快照和角色摘要不进入消息查询，相关运维记录由结构化事件提供。
 private const val THEATER_MESSAGES = """
     WITH RECURSIVE active_story(id) AS (
         SELECT active_head_message_id FROM story_rooms WHERE session_id = ? AND active_head_message_id IS NOT NULL

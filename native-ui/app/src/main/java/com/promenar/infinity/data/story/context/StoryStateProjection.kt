@@ -4,10 +4,11 @@ import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryScope
-import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.story.catalog.snapshot
+import com.promenar.infinity.data.story.orchestration.StoryStateBoardHistory
+import com.promenar.infinity.data.story.orchestration.decodeBoard
+import com.promenar.infinity.data.story.orchestration.filterBoardForStatePrompt
 import com.promenar.infinity.data.story.state.*
-import kotlinx.serialization.json.Json
 
 class StoryStateProjection(private val db: InfinityDatabase) {
     private val access = StoryAccessPolicy(db)
@@ -15,68 +16,48 @@ class StoryStateProjection(private val db: InfinityDatabase) {
 
     suspend fun format(
         scope: StoryScope, toolsAvailable: Boolean = false, boardOverride: StoryStateBoardEnvelope? = null,
-        offeredStateTools: Set<String>? = null,
+        offeredStateTools: Set<String>? = null, publicOnly: Boolean = false, hostSettlement: Boolean = false,
+        ownActorSecrets: Boolean = false,
     ): String = db.withTransaction {
         access.requireCurrent(scope)
-        val version = if (boardOverride != null) null else scope.activeChain.asReversed().asSequence().filter { scope.allows(it.visibleToJson) && it.id !in scope.excludedStageMessageIds }
-            .firstNotNullOfOrNull { message ->
-                val stored = artifacts.getStateVersion(scope.sessionId, message.id) ?: return@firstNotNullOfOrNull null
-                val live = db.storyRoomDao().getMessage(scope.sessionId, message.id)
-                stored.takeIf { live != null && scope.allows(live.visibleToJson) }
+        val versions = artifacts.getStateVersions(scope.sessionId)
+        val byAnchor = versions.associateBy { it.anchorMessageId }
+        val legacy = scope.activeChain.asReversed().asSequence()
+            .filter { scope.allows(it.visibleToJson) && it.id !in scope.excludedStageMessageIds }
+            .mapNotNull { byAnchor[it.id] }.firstOrNull()
+        if (legacy == null && boardOverride == null && !toolsAvailable && !hostSettlement) return@withTransaction ""
+        val restored = StoryStateBoardHistory.restore(scope, versions)
+        val board = when {
+            boardOverride != null -> {
+                val moves = StoryStateBoardHistory.branchFieldMoves(scope, versions)
+                val rules = StoryManualStateFields.followMoves(restored.fieldNarrowing, moves)
+                StoryManualStateFields.applyNarrowing(boardOverride, rules)
             }
-        val board = boardOverride ?: if (version == null) {
-            if (!toolsAvailable) return@withTransaction ""
-            StoryStateBoardEnvelope(cards = scope.participants.values
-                .filter { it.presence == "PRESENT" && !it.snapshot().retired }
-                .map { StoryActorStateCard(it.id, it.id, board = StateBoard(it.displayName, emptyList())) })
-        } else {
-            runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(version.snapshotJson) }
-                .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION } ?: return@withTransaction ""
-        }
-
-        // 先用统一阶段策略约束卡和字段，再交给 WP2 formatter。GM 可读规则不能扩张出站受众。
-        val shared = board.shared.copy(board = filterFields(scope, board.shared.board, board.shared.fieldAcl, board.shared.fieldIds))
-        val cards = board.cards.filter {
-            val participant = scope.participants[it.ownerId]
-            participant?.snapshot()?.retired != true && permits(scope, StoryFieldAcl(it.visibility, it.visibleTo))
-        }.map { card ->
-            card.copy(board = filterFields(scope, card.board, card.fieldAcl, card.fieldIds))
-        }.let { projected ->
-            if (version?.source != "INITIAL") projected else {
-                val publicCards = projected.filter { it.visibility == StoryVisibility.PUBLIC }.associateBy { it.ownerId }
-                val currentCast = scope.participants.values.filter { !it.snapshot().retired }
-                currentCast.map { participant ->
-                    publicCards[participant.id]?.let { it.copy(board = it.board.copy(title = participant.displayName)) }
-                        ?: StoryActorStateCard(
-                            participant.id, participant.id, board = StateBoard(participant.displayName, emptyList()),
-                        )
-                } + projected.filter { it.visibility == StoryVisibility.SECRET }
+            // 老快照曾直接用于模型投影，保留旧授权判定和授权范围内的存量字段。
+            !hostSettlement && legacy != null && legacy.source == "TURN" && legacy.decodeBoard()?.commitMeta == null &&
+                versions.none { it.anchorMessageId in scope.activeAncestorIds && it.decodeBoard()?.commitMeta != null } -> {
+                val snapshot = legacy.decodeBoard() ?: return@withTransaction ""
+                val player = restored.cards.single { it.hasPlayerCardLock() }
+                val legacyBoard = snapshot.copy(cards = listOf(player) + snapshot.cards.filterNot { it.isPlayerCard() })
+                StoryManualStateFields.applyNarrowing(legacyBoard, restored.fieldNarrowing)
             }
+            else -> restored
         }
-        val phase = if (scope.outputAudience == null) StoryStatePhase.PUBLIC else StoryStatePhase.PRIVATE
+        val availableCards = board.copy(cards = board.cards.filter {
+            val seat = scope.participants[it.ownerId]
+            seat?.snapshot()?.retired != true && (legacy != null || seat == null || seat.presence == "PRESENT")
+        })
+        val gmIds = scope.participants.values.filter { it.kind == "GM" }.mapTo(hashSetOf()) { it.id }
+        val filtered = filterBoardForStatePrompt(
+            availableCards, scope.speaker, scope.outputAudience, publicOnly, hostSettlement, ownActorSecrets, gmIds,
+        ) { acl ->
+            runCatching { scope.allows(scope.access.encode(acl.visibleTo ?: listOf("GM"))) }.getOrDefault(false)
+        }
+        val privilegedOutput = !publicOnly && (scope.outputAudience != null || hostSettlement || ownActorSecrets)
         StoryStateBoardProjector.formatForPrompt(
-            StoryStateBoardProjector.projectForViewer(board.copy(shared = shared, cards = cards), StoryStateViewer.DIRECTOR),
-            toolsAvailable, phase, offeredStateTools,
+            StoryStateBoardProjector.projectForViewer(filtered, StoryStateViewer.DIRECTOR), toolsAvailable,
+            phase = if (privilegedOutput) StoryStatePhase.PRIVATE else StoryStatePhase.PUBLIC,
+            offeredStateTools = offeredStateTools,
         )
-    }
-
-    private fun filterFields(
-        scope: StoryScope, board: StateBoard, acl: Map<String, StoryFieldAcl>, fieldIds: Map<String, String>,
-    ): StateBoard = board.copy(fields = board.fields.filter { field ->
-        val permission = acl[field.key]
-        // WP2 为私密字段分配独立的稳定 ID。ACL 缺失时保留该字段的私密边界。
-        val markedSecret = fieldIds[field.key]?.startsWith("secret-") == true
-        (!markedSecret || permission?.visibility == StoryVisibility.SECRET) && permits(scope, permission)
-    })
-
-    private fun permits(scope: StoryScope, acl: StoryFieldAcl?): Boolean {
-        if (acl == null || (acl.visibility == StoryVisibility.PUBLIC && acl.visibleTo == null)) return true
-        // WP2 私密字段可以省略可见名单，表示仅控场方读取。
-        val audience = acl.visibleTo ?: listOf("GM")
-        return try {
-            scope.allows(scope.access.encode(audience))
-        } catch (_: IllegalArgumentException) {
-            false
-        }
     }
 }

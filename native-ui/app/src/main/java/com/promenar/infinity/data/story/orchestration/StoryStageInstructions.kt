@@ -36,7 +36,8 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
         StoryHostStage.SETTLEMENT -> {
             append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。")
             if (tools.worldSettlement == null) {
-                append("根据公开历史，用 submit_host_settlement 按顺序一次提交全部动作。无变更时提交空 actions。")
+                append("根据公开历史和当前状态，用 submit_host_settlement 按顺序一次提交全部动作。无变更时提交空 actions。")
+                append("时间、地点、天气与公共危机写入 shared。主角属性、库存、随身空间和系统数值写入 PLAYER。角色私密状态写入对应席位，默认仅该角色与主持人可见。")
                 append("若使用单项工具，把本阶段全部动作放在同一个响应中。结算成功即结束，公开外在变化由旁白描写。")
             } else {
                 append("仅调用已开放的结算工具，并按世界结算要求返回可公开的外在后果。")

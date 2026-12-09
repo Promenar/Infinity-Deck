@@ -108,6 +108,7 @@ internal class SessionTraceExporter(
                     val omission = when {
                         protected -> TRACE_SPOILER_LOCKED
                         callId in turn.privacy.secretIds -> TRACE_SECRET_TOOL
+                        callId in turn.privacy.theaterStateIds -> TRACE_THEATER_STATE
                         callId in turn.privacy.unverifiedIds -> "unverified_source"
                         else -> null
                     }
@@ -183,6 +184,8 @@ internal class SessionTraceExporter(
                 !adb || locked -> LegacyTracePrivacy()
                 rich != null && adbDeadline != null -> rich.legacyPrivacy(session, message, entries, adbDeadline)
                 isSecretReceipt(message) -> LegacyTracePrivacy(receiptOmission = TRACE_SECRET_TOOL)
+                message.role == "tool" && isTheaterStateTracePayload(listOfNotNull(message.name), null) ->
+                    LegacyTracePrivacy(receiptOmission = TRACE_THEATER_STATE)
                 else -> LegacyTracePrivacy()
             }
             TraceTurn(message, entries, privacy)
@@ -262,6 +265,8 @@ internal class SessionTraceExporter(
         val omission = if (mode != DiagnosticTraceMode.ADB_LOCAL) null else sourceOmission ?: when {
             isSecretTraceTool(entry?.toolName) || isSecretTraceTool(call?.name) ||
                 isSecretTraceCapture(parseArgumentObject(call?.arguments)) -> TRACE_SECRET_TOOL
+            isTheaterStateTracePayload(listOfNotNull(entry?.toolName, call?.name), parseArgumentObject(call?.arguments)) ->
+                TRACE_THEATER_STATE
             else -> null
         }
         put("arguments", if (omission != null) JsonPrimitive(traceOmitted(omission)) else traceArguments(call?.arguments))

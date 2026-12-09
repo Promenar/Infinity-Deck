@@ -37,6 +37,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
         "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
+            "inspect_state_board 按当前视角列出状态字段 ID、可见域和 revision。migrate_state_fields 默认预览。执行须指定 dry_run=false、预览的 expected_revision 和 field_ids。公开字段可移入 PLAYER。调整其他归属或可见域须使用允许的导演视角。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
             "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
             "幕后结算用 state_define、state_update、state_remove 维护状态，可用 set_actor_presence 和 propose_player_choices。" +
@@ -46,12 +47,18 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "rag_top_k 范围 0～20（默认 8），auto_compaction_threshold 范围 0.50～0.95（默认 0.80），" +
             "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 表示不设目标。" +
             "narrator_model_id 传 null 或留空字符串可清除覆盖并跟随房间模型。",
-        listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence"),
+        listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields"),
         roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
             "present" to boolean,
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
             "initial_state" to initialStateSchema(),
+            "dry_run" to boolean,
+            "expected_revision" to integer,
+            "field_ids" to array(string),
+            "source_target" to described(string, "来源为 shared、PLAYER 或角色卡 ID，默认 shared。"),
+            "dest_target" to described(string, "目标为 shared、PLAYER 或角色卡 ID，默认 PLAYER。"),
+            "visibility" to enumSchema("PUBLIC", "PLAYER_PRIVATE", "ACTOR_SECRET", "GM_ONLY"),
         )),
     TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
         "绑定或清除角色库头像（character_id）、房间普通角色席位头像（room_id 和 participant_id）或玩家身份头像（persona_id）。" +
@@ -187,20 +194,25 @@ private val participant = objectSchema(characterFields + fields("character_id", 
 ))
 
 private fun initialStateSchema(): JsonObject {
-    val stateField = objectSchema(fields("label", "unit") + mapOf(
+    val stateField = fields("label", "unit") + mapOf(
         "key" to described(string, "以小写字母开头，使用小写字母、数字和下划线。"),
         "type" to enumSchema("text", "number", "meter", "list"),
         "value" to described(JsonObject(emptyMap()),
             "text 为字符串，number 为数值，meter 为 {current: 当前值, max: 上限}，list 为字符串数组。"),
-    ), "key", "label", "type")
+    )
+    fun field(visibility: JsonObject? = null) = objectSchema(
+        stateField + if (visibility == null) emptyMap() else mapOf("visibility" to visibility), "key", "label", "type",
+    )
     val card = objectSchema(mapOf(
         "actor_name" to described(string, "唯一匹配的演员名称，与 participant_index 二选一。"),
         "participant_index" to described(integer, "按演员顺序从 0 开始的索引，与 actor_name 二选一。"),
-        "fields" to array(stateField),
+        "fields" to array(field(described(enumSchema("ACTOR_SECRET", "PUBLIC", "GM_ONLY"), "默认 ACTOR_SECRET。"))),
     ))
     return objectSchema(mapOf(
         "shared_title" to string,
-        "shared_fields" to array(stateField),
+        "shared_fields" to array(field()),
+        "player_title" to string,
+        "player_fields" to array(field(described(enumSchema("PLAYER_PRIVATE", "GM_ONLY"), "默认 PLAYER_PRIVATE。"))),
         "cards" to array(card),
     ))
 }

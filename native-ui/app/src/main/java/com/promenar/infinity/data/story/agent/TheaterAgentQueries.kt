@@ -11,6 +11,10 @@ import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.orchestration.projectStoryStateBoard
+import com.promenar.infinity.data.story.orchestration.stateBoardEditRevision
+import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import kotlinx.serialization.json.*
@@ -115,9 +119,46 @@ internal class TheaterAgentQueries(
         }
     }
 
-    private fun viewer(room: StoryRoomEntity): StoryReader =
+    fun viewer(room: StoryRoomEntity): StoryReader =
         if (!room.spoilerLocked && room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director
         else StoryReader.Player
+
+    suspend fun inspectStateBoard(id: String, runs: StoryRunStore): JsonObject {
+        val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+        val reader = viewer(room)
+        val scope = access.openScope(id, reader, StoryReader.Player)
+        val projected = projectStoryStateBoard(scope, runs.boardFor(scope))
+        fun fieldVisibility(field: StoryProjectedField, owner: String?): StoryStateFieldVisibility = when {
+            field.acl.visibility == StoryVisibility.PUBLIC -> StoryStateFieldVisibility.PUBLIC
+            field.acl.visibleTo?.contains("PLAYER") == true || reader == StoryReader.Player -> StoryStateFieldVisibility.PLAYER_PRIVATE
+            owner != null && field.acl.isActorSecret(owner) -> StoryStateFieldVisibility.ACTOR_SECRET
+            else -> StoryStateFieldVisibility.GM_ONLY
+        }
+        fun directory(target: String, owner: String?, partition: StoryProjectedPartition) = buildJsonObject {
+            put("target", target)
+            put("title", partition.title)
+            putJsonArray("fields") {
+                partition.fields.forEach { field -> add(buildJsonObject {
+                    put("id", field.id)
+                    put("key", field.key)
+                    put("label", field.label)
+                    put("type", field.type)
+                    put("visibility", fieldVisibility(field, owner).name)
+                    if (reader == StoryReader.Director) {
+                        put("visible_to", field.acl.visibleTo?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull)
+                    }
+                }) }
+            }
+        }
+        return buildJsonObject {
+            put("room_id", id)
+            put("viewer", reader.key)
+            put("spoiler_locked", room.spoilerLocked)
+            put("revision", room.stateBoardEditRevision())
+            put("shared", directory("shared", null, projected.shared))
+            put("cards", JsonArray(projected.cards.map { directory(it.id, it.ownerId, it.partition) }))
+        }
+    }
 
     private suspend fun getRoom(id: String, history: Boolean, limit: Int): JsonObject {
         catalog.ensureRoomPortraitsBackfilled()

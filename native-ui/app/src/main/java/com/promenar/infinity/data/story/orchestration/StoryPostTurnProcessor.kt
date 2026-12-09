@@ -218,29 +218,43 @@ class StoryPostTurnProcessor(
         } else publish(Stage.GRAPH, StoryBackgroundStageStatus())
 
         val summaryGateway = gateway ?: return
-        val (summaryScope, compaction) = db.withTransaction {
-            val current = validScope() ?: return@withTransaction null
-            val candidate = StoryCompaction.prepare(current, retrieval) ?: return@withTransaction null
+        val candidates = db.withTransaction {
+            val current = validScope() ?: return@withTransaction emptyList()
             val roomModel = store.rooms.getSession(id)?.modelId
-            if (!usage.estimate(current, roomModel, summaryGateway).shouldCompact) return@withTransaction null
-            current to candidate
-        } ?: return
-        runStage(Stage.SUMMARY, "前情摘要生成失败") {
-            val trace = StoryHostTrace(id, StoryLiveStage.COMPACTION)
-            trace.track {
-                val summary = compaction.generate(summaryScope, summaryGateway, model, trace)
-                trace.failureAt(StoryHostFailure.COMMIT_FAILED)
-                val status = db.withTransaction {
-                    val latest = validScope() ?: return@withTransaction IDLE
-                    if (latest.policyRevision != summaryScope.policyRevision || latest.stageMessages() != compaction.visible ||
-                        retrieval.findSummary(latest) != compaction.previous
-                    ) return@withTransaction IDLE
-                    retrieval.storeSummary(latest, compaction.coveredMessageIds, summary, anchorAtHead = true)
-                    SUCCESS
-                }
-                if (status == SUCCESS) trace.complete() else trace.stale()
-                status
+            StoryCompaction.scopes(current, access).mapNotNull { candidate ->
+                val compaction = StoryCompaction.prepare(candidate, retrieval) ?: return@mapNotNull null
+                if (usage.estimate(candidate, roomModel, summaryGateway).shouldCompact) candidate to compaction else null
             }
+        }
+        if (candidates.isEmpty()) return
+        runStage(Stage.SUMMARY, "前情摘要生成失败") {
+            var saved = false
+            for ((summaryScope, compaction) in candidates) {
+                val trace = StoryHostTrace(id, StoryLiveStage.COMPACTION)
+                val status = trace.track {
+                    val summary = compaction.generate(summaryScope, summaryGateway, model, trace)
+                    trace.failureAt(StoryHostFailure.COMMIT_FAILED)
+                    val committed = db.withTransaction {
+                        val current = validScope() ?: return@withTransaction false
+                        if (current.policyRevision != summaryScope.policyRevision) return@withTransaction false
+                        val latest = if (summaryScope.speaker is StoryReader.Character && summaryScope.outputAudience == null) {
+                            access.withSpeaker(current, summaryScope.speaker, null)
+                        } else current
+                        if (latest.stageMessages() != compaction.visible ||
+                            retrieval.findSummary(latest) != compaction.previous
+                        ) return@withTransaction false
+                        retrieval.storeSummary(latest, compaction.coveredMessageIds, summary, anchorAtHead = true)
+                        true
+                    }
+                    if (committed) trace.complete() else trace.stale()
+                    committed
+                }
+                if (status && summaryScope.speaker is StoryReader.Character && summaryScope.outputAudience == null) {
+                    recordMessageOperation(id, "COMPACT_CHARACTER_CONTEXT", "COMPLETED", summaryScope.headRevision)
+                }
+                saved = saved || status
+            }
+            if (saved) SUCCESS else IDLE
         }
     }
 

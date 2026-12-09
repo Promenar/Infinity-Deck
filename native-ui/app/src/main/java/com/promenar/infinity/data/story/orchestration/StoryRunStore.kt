@@ -14,9 +14,8 @@ import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.storyId
 import com.promenar.infinity.data.story.catalog.storySnapshotJson
-import com.promenar.infinity.data.story.state.StoryFieldAcl
-import com.promenar.infinity.data.story.state.StoryVisibility
-import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.storage.*
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -193,9 +192,10 @@ internal class StoryRunStore(
     suspend fun editMessage(
         sessionId: String, messageId: String, content: String, viewer: StoryReader,
     ): Pair<MessageEntity, StoryRoomEntity> = db.withTransaction {
-        val (message, branch) = editedMessage(visibleMessage(sessionId, messageId, viewer), content)
+        val target = visibleMessage(sessionId, messageId, viewer)
+        val (message, branch) = editedMessage(target, content)
         rooms.insertMessage(message)
-        artifacts.insertArtifact(message.presenceSnapshot(branch.participants.values.filter { it.isAvailable() }))
+        savePresenceSnapshot(message, branch.participants.values, editedFrom = target.id)
         saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
         message to moveHead(branch.room, message)
     }
@@ -297,6 +297,7 @@ internal class StoryRunStore(
         replacement: MessageEntity? = null,
         retrievalTrace: StoryRetrievalTraceViews? = null,
         settlement: StoryWorldSettlement? = null,
+        editedFrom: String? = null,
         verifyExternalEvidence: suspend () -> Unit = {},
     ): StoryRunEntity = db.withTransaction {
         val persisted = checked(lease)
@@ -312,8 +313,10 @@ internal class StoryRunStore(
         verifyExternalEvidence()
         currentCoroutineContext().ensureActive()
         rooms.insertMessage(message)
-        val present = (scope?.participants?.values ?: rooms.getParticipants(message.sessionId)).filter { it.isAvailable() }
-        artifacts.insertArtifact(message.presenceSnapshot(present))
+        val cast = (scope?.participants?.values ?: rooms.getParticipants(message.sessionId)).toList()
+        val changes = buffer?.presenceChanges.orEmpty()
+        val captured = if (message.visibleToJson == null && changes.isNotEmpty()) cast + buffer!!.effectiveCast(cast) else cast
+        savePresenceSnapshot(message, captured, editedFrom)
         settlement?.let { saveSettlement(message, it) }
         retrievalTrace?.let {
             saveTurnArtifact(message, StoryArtifactKind.RETRIEVAL_TRACE, Json.encodeToString(it))
@@ -346,17 +349,28 @@ internal class StoryRunStore(
             ))
         }
         if (buffer != null && (replacement != null || buffer.board != buffer.initialBoard)) {
-            val board = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.board else {
-                val full = boardFor(access.excludingStageMessages(scope, emptySet()))
-                StoryStateBoardHistory.mergeTrackChanges(full, buffer.initialBoard, buffer.board)
+            if (buffer.crossLaneHostSettlement) {
+                check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm && scope.outputAudience == null &&
+                    message.visibleToJson == null && message.storyAuthorKind in setOf("GM", "NARRATOR")) {
+                    "跨域状态变更须由幕后主持结算提交"
+                }
             }
+            val before = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.initialBoard
+                else boardFor(access.excludingStageMessages(scope, emptySet()))
+            val board = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.board
+                else StoryStateBoardHistory.mergeTrackChanges(before, buffer.initialBoard, buffer.board)
+            val type = when {
+                message.visibleToJson != null -> StoryStateCommitType.PRIVATE_TURN
+                buffer.crossLaneHostSettlement -> StoryStateCommitType.HOST_SETTLEMENT
+                else -> StoryStateCommitType.PUBLIC_TURN
+            }
+            val meta = StoryStateBoardHistory.commitMeta(before, board, type)
             artifacts.insertStateVersion(StoryStateBoardVersionEntity(
                 storyId(), message.sessionId, message.id, "TURN",
-                Json.encodeToString(board), message.createdAt,
+                storySnapshotJson.encodeToString(board.copy(commitMeta = meta)), message.createdAt,
             ))
         }
         if (branch != null) saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
-        val changes = buffer?.presenceChanges.orEmpty()
         val nextRoom = if (changes.isEmpty()) room else {
             applyPresenceChanges(message, actor, changes)
             room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
@@ -448,6 +462,16 @@ internal class StoryRunStore(
         ), settlement.exchange.mapIndexed { index, source ->
             StoryArtifactSourceEntity(id, message.sessionId, source.id, index)
         })
+    }
+
+    private suspend fun savePresenceSnapshot(
+        message: MessageEntity, cast: Collection<SessionParticipantEntity>, editedFrom: String? = null,
+    ) {
+        val inherited = if (editedFrom == null) null else artifacts.getWindowArtifacts(
+            message.sessionId, StoryArtifactKind.PRESENCE_SNAPSHOT.name, listOf(editedFrom),
+        ).firstOrNull()
+        val snapshot = message.presenceSnapshot(cast.filter { it.isAvailable() })
+        artifacts.insertArtifact(if (inherited == null) snapshot else snapshot.copy(payloadJson = inherited.payloadJson))
     }
 
     private suspend fun saveTurnArtifact(message: MessageEntity, kind: StoryArtifactKind, payload: String) {
@@ -599,39 +623,207 @@ internal class StoryRunStore(
 
     suspend fun applyManualBoard(sessionId: String, envelope: StoryStateBoardEnvelope): StoryStateBoardVersionEntity =
         db.withTransaction {
-            require(envelope.version == StoryStateBoardEnvelope.VERSION)
-            val scope = access.openScope(sessionId, StoryReader.Player, StoryReader.Player)
-            val room = scope.room
+            require(envelope.version == StoryStateBoardEnvelope.VERSION) { "当前状态板版本不受支持" }
+            val room = room(sessionId)
+            val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director else StoryReader.Player
+            val scope = access.openScope(sessionId, viewer, StoryReader.Player)
             fun validateAcl(acl: StoryFieldAcl) {
-                require(acl.visibility == StoryVisibility.SECRET || acl.visibleTo == null)
+                require(acl.visibility == StoryVisibility.SECRET || acl.visibleTo == null) { "公开字段不能设置受众" }
                 scope.access.encode(acl.visibleTo)
             }
             envelope.shared.fieldAcl.values.forEach(::validateAcl)
-            require(envelope.cards.map { it.id }.distinct().size == envelope.cards.size)
+            require(envelope.cards.map { it.id }.distinct().size == envelope.cards.size) { "状态卡标识重复" }
             envelope.cards.forEach { card ->
-                require(card.ownerId in scope.participants)
+                require(if (card.isPlayerCard()) card.hasPlayerCardLock() else card.ownerId in scope.participants) {
+                    "状态卡归属或主角卡权限无效"
+                }
                 validateAcl(StoryFieldAcl(card.visibility, card.visibleTo))
                 card.fieldAcl.values.forEach(::validateAcl)
             }
-            val now = clock()
-            val head = scope.activeChain.lastOrNull()
-            // 状态编辑的公共字段须锚定公开节点，私聊正文与受众原样保留。
-            val anchor = if (head == null || head.visibleToJson != null) {
-                MessageEntity(storyId(), sessionId, "user", "", status = "completed",
-                    parentMessageId = head?.id, createdAt = now, storyAuthorKind = "NARRATOR")
-                    .also { rooms.insertMessage(it) }
-            } else head
-            val old = artifacts.getStateVersion(sessionId, anchor.id)
-            val version = StoryStateBoardVersionEntity(old?.id ?: storyId(), sessionId, anchor.id,
-                "MANUAL", Json.encodeToString(envelope), now)
-            if (old == null) artifacts.insertStateVersion(version) else check(artifacts.updateStateVersion(version) == 1)
-            val revision = if (anchor.id == head?.id) room.headRevision else Math.addExact(room.headRevision, 1)
-            val updated = room.copy(activeHeadMessageId = anchor.id, headRevision = revision,
-                policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = now)
-            check(rooms.updateRoom(updated) == 1)
-            check(rooms.updateSessionSummary(sessionId, publicPreview(sessionId, anchor), now) == 1)
-            version
+            val before = boardFor(scope)
+            val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+            val playerAcl = requireNotNull(playerTarget.fieldAcl(StoryStateFieldVisibility.PLAYER_PRIVATE))
+            val gmAcl = requireNotNull(playerTarget.fieldAcl(StoryStateFieldVisibility.GM_ONLY))
+            val withPlayerAcl = envelope.copy(cards = envelope.cards.map { card ->
+                if (!card.hasPlayerCardLock()) return@map card
+                val fields = card.board.fields.associate { field ->
+                    val acl = card.fieldAcl[field.key] ?: playerAcl
+                    require(acl == playerAcl || acl == gmAcl) { "主角卡字段仅支持主角私有或仅主持人可见" }
+                    field.key to acl
+                }
+                card.copy(fieldAcl = fields)
+            })
+            val proposed = StoryStateBoardHistory.run { withPlayerAcl.withCurrentCast(scope) }
+            val authorized = if (viewer == StoryReader.Director) proposed
+                else StoryStateBoardHistory.mergePlayerManualBoard(before, proposed)
+            val board = StoryManualStateFields.applyNarrowing(authorized, before.fieldNarrowing)
+            saveManualBoard(scope, board.copy(commitMeta = null, revision = Math.addExact(before.revision, 1)))
         }
+
+    suspend fun moveSharedFieldsToPlayer(
+        sessionId: String, fieldIds: List<String>, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = checkNotNull(migrateStateFields(
+        sessionId, StoryStateTarget.Shared, fieldIds, StoryStateTarget.Card(STORY_PLAYER_CARD_ID),
+        StoryStateFieldVisibility.PLAYER_PRIVATE, viewer, expectedRevision = null, dryRun = false,
+    ))
+
+    suspend fun updateManualStateFieldVisibility(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget,
+        visibility: StoryStateFieldVisibility, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity {
+        checkManualFieldViewer(viewer, directorOnly = true)
+        return checkNotNull(migrateStateFields(sessionId, sourceTarget, listOf(fieldId), destTarget,
+            visibility, viewer, expectedRevision = null, dryRun = false))
+    }
+
+    suspend fun migrateStateFields(
+        sessionId: String, source: StoryStateTarget, fieldIds: List<String>, destination: StoryStateTarget,
+        visibility: StoryStateFieldVisibility, viewer: StoryReader, expectedRevision: Long?, dryRun: Boolean,
+    ): StoryStateBoardVersionEntity? = db.withTransaction {
+        val playerMove = source == StoryStateTarget.Shared && destination == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) &&
+            visibility == StoryStateFieldVisibility.PLAYER_PRIVATE
+        checkManualFieldViewer(viewer, directorOnly = !playerMove)
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        require(expectedRevision == null || expectedRevision == scope.room.stateBoardEditRevision()) { "状态板已变化，请重新检查和预览" }
+        val versions = artifacts.getStateVersions(sessionId)
+        val before = StoryStateBoardHistory.restore(scope, versions)
+        val edited = if (playerMove) StoryManualStateFields.moveToPlayer(before, fieldIds) else {
+            require(fieldIds.isNotEmpty() && fieldIds.distinct().size == fieldIds.size) { "请选择不重复的状态字段" }
+            requireStateDestination(scope, before, destination)
+            fieldIds.fold(before) { board, id ->
+                StoryManualStateFields.changeVisibility(board, source, id, destination, visibility)
+            }
+        }
+        if (dryRun) return@withTransaction null
+        val moves = fieldIds.mapNotNull { id -> StoryManualStateFields.describeMove(before, source, id, destination) }
+        val origins = StoryStateBoardHistory.branchFieldMoves(scope, versions)
+        val rules = StoryManualStateFields.followMoves(edited.fieldNarrowing, origins, reverse = true)
+        saveManualFieldEdit(scope, before, edited.copy(fieldNarrowing = rules), moves)
+    }
+
+    suspend fun addManualStateField(
+        sessionId: String, target: StoryStateTarget, field: StateField, visibility: StoryStateFieldVisibility, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer, directorOnly = viewer != StoryReader.Player ||
+        target !in setOf(StoryStateTarget.Shared, StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) ||
+        visibility !in setOf(StoryStateFieldVisibility.PUBLIC, StoryStateFieldVisibility.PLAYER_PRIVATE)
+    ) {
+        scope, board ->
+        requireStateDestination(scope, board, target)
+        StoryManualStateFields.add(board, target, field, visibility, clock())
+    }
+
+    private fun requireStateDestination(scope: StoryScope, board: StoryStateBoardEnvelope, target: StoryStateTarget) {
+        val owner = StoryManualStateFields.run { board.ownerTarget(target) }
+        require(owner !is StoryStateTarget.Card || owner.participantId == STORY_PLAYER_OWNER_ID ||
+            scope.participants[owner.participantId]?.let { it.kind == "CHARACTER" && !it.snapshot().retired } == true) {
+            "目标须为公共状态板、主角卡或有效角色卡"
+        }
+    }
+
+    private fun checkManualFieldViewer(viewer: StoryReader, directorOnly: Boolean) {
+        require(viewer == StoryReader.Director || (!directorOnly && viewer == StoryReader.Player)) { "当前视角无权修改状态字段" }
+    }
+
+    private suspend fun editManualFields(
+        sessionId: String, viewer: StoryReader, directorOnly: Boolean,
+        edit: (StoryScope, StoryStateBoardEnvelope) -> StoryStateBoardEnvelope,
+    ): StoryStateBoardVersionEntity = db.withTransaction {
+        checkManualFieldViewer(viewer, directorOnly)
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        val before = boardFor(scope)
+        saveManualFieldEdit(scope, before, edit(scope, before))
+    }
+
+    private suspend fun saveManualFieldEdit(
+        scope: StoryScope, before: StoryStateBoardEnvelope, edited: StoryStateBoardEnvelope,
+        moves: List<StoryStateFieldMove> = emptyList(),
+    ): StoryStateBoardVersionEntity = saveManualBoard(scope, edited.copy(
+        revision = Math.addExact(before.revision, 1),
+        commitMeta = StoryStateBoardHistory.commitMeta(before, edited, StoryStateCommitType.MANUAL_MIGRATION).copy(fieldMoves = moves),
+    ))
+
+    private suspend fun saveManualBoard(
+        scope: StoryScope, board: StoryStateBoardEnvelope,
+    ): StoryStateBoardVersionEntity {
+        val room = scope.room
+        val sessionId = scope.sessionId
+        val now = clock()
+        val head = scope.activeChain.lastOrNull()
+        // 权限迁移使用独立公开锚点，保留同回合的原始结算记录。
+        val draftAnchor = head?.storyAuthorKind == "NARRATOR" && head.parentMessageId == null &&
+            rooms.getMessages(sessionId).size == 1
+        val previous = head?.let { artifacts.getStateVersion(sessionId, it.id) }
+        val needsNewAnchor = !draftAnchor && (board.commitMeta != null || previous?.decodeBoard()?.commitMeta != null)
+        val anchor = if (head == null || head.visibleToJson != null || needsNewAnchor) {
+            MessageEntity(storyId(), sessionId, "user", "", status = "completed",
+                parentMessageId = head?.id, createdAt = now, storyAuthorKind = "NARRATOR")
+                .also { rooms.insertMessage(it) }
+        } else head
+        val old = previous.takeIf { anchor.id == head?.id }
+        val version = StoryStateBoardVersionEntity(old?.id ?: storyId(), sessionId, anchor.id,
+            "MANUAL", storySnapshotJson.encodeToString(board), now)
+        if (old == null) artifacts.insertStateVersion(version) else check(artifacts.updateStateVersion(version) == 1)
+        val revision = if (anchor.id == head?.id) room.headRevision else Math.addExact(room.headRevision, 1)
+        val snapshot = room.playerSnapshot()
+        val updated = room.copy(
+            activeHeadMessageId = anchor.id, headRevision = revision,
+            policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = now,
+            playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(stateFieldNarrowing = board.fieldNarrowing)),
+        )
+        check(rooms.updateRoom(updated) == 1)
+        check(rooms.updateSessionSummary(sessionId, publicPreview(sessionId, anchor), now) == 1)
+        if (scope.viewer == StoryReader.Director) return version
+        val projected = projectStoryStateBoard(scope, board)
+        fun StoryBoardPartition.visible(
+            fields: List<StoryProjectedField>, card: StoryActorStateCard? = null,
+        ): StoryBoardPartition {
+            val identifiers = fields.mapTo(hashSetOf()) { it.id to it.key }
+            val cardAcl = card?.let { StoryFieldAcl(it.visibility, it.visibleTo) } ?: PublicStoryField
+            val npcCard = card?.let { scope.participants[it.ownerId]?.kind == "CHARACTER" } == true
+            val visible = this.board.fields.filter {
+                val acl = acl(it.key).within(cardAcl)
+                val permitted = if (npcCard) acl == PublicStoryField else
+                    runCatching { scope.access.isVisibleToReader(acl.audienceJson(scope), StoryReader.Player) }.getOrDefault(false)
+                permitted && (stableId(it.key) to displayKey(it.key)) in identifiers
+            }
+            val used = hashSetOf<String>()
+            val keys = visible.associate { field ->
+                val physical = StoryStateBoardExecutor.allocateKey(displayKey(field.key), used)
+                used += physical
+                field.key to physical
+            }
+            return copy(
+                board = this.board.copy(
+                    fields = visible.map { it.copy(key = keys.getValue(it.key)) },
+                    manualKeys = this.board.manualKeys.mapNotNull(keys::get),
+                    manualRevisions = this.board.manualRevisions.mapNotNull { (key, revision) ->
+                        keys[key]?.let { it to revision }
+                    }.toMap(),
+                ),
+                fieldAcl = keys.entries.associate { (original, projected) ->
+                    val acl = when {
+                        card?.hasPlayerCardLock() == true -> requireNotNull(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+                            .fieldAcl(StoryStateFieldVisibility.PLAYER_PRIVATE))
+                        acl(original) == PublicStoryField -> PublicStoryField
+                        else -> StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER"))
+                    }
+                    projected to acl
+                },
+                fieldIds = keys.entries.associate { (original, projected) -> projected to stableId(original) },
+                fieldKeys = keys.entries.associate { (original, projected) -> projected to displayKey(original) },
+            )
+        }
+        val cards = projected.cards.map { visible ->
+            val original = board.cards.single { it.id == visible.id }
+            val safe = if (original.hasPlayerCardLock()) original else original.copy(visibleTo = null)
+            safe.withPartition(original.toPartition().visible(visible.partition.fields, original))
+        }
+        val safeBoard = board.copy(
+            shared = board.shared.visible(projected.shared.fields), cards = cards,
+            fieldNarrowing = emptyList(), commitMeta = board.commitMeta?.let { StoryStateCommitMeta(it.type, emptyList()) },
+        )
+        return version.copy(snapshotJson = storySnapshotJson.encodeToString(safeBoard))
+    }
 
     private suspend fun moveHead(room: StoryRoomEntity, message: MessageEntity?): StoryRoomEntity {
         val now = clock()
@@ -681,8 +873,10 @@ internal class StoryRunStore(
 internal class StoryRunStale(message: String) : IllegalStateException(message)
 
 internal fun StoryStateBoardVersionEntity.decodeBoard(): StoryStateBoardEnvelope? =
-    runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(snapshotJson) }
+    runCatching { storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(snapshotJson) }
         .getOrNull()?.takeIf { it.version == StoryStateBoardEnvelope.VERSION }
+
+internal fun StoryRoomEntity.stateBoardEditRevision(): Long = Math.addExact(headRevision, policyRevision)
 
 internal val editableStoryAuthors = setOf("PLAYER", "NARRATOR", "GM", "CHARACTER")
 

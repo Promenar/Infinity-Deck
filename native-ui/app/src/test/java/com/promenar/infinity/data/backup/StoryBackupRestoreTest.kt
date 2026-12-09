@@ -11,6 +11,9 @@ import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.state.StateBoard
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
 import com.promenar.infinity.data.story.catalog.*
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import kotlinx.coroutines.flow.first
@@ -35,6 +38,50 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryBackupRestoreTest {
+    @Test
+    fun `旧新版 v2 状态板和房间收窄规则原样备份恢复`() = withFixture {
+        seedTheater()
+        val rooms = db.storyRoomDao()
+        val dao = db.storyArtifactDao()
+        val oldJson = """{"version":2,"shared":{"board":{"title":"旧公共状态","fields":[
+            {"key":"bag","label":"随身","type":"text","value":"旧随身内容"}]}},"revision":3,"future_hint":true}"""
+        val legacy = storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(oldJson)
+        assertThat(legacy.commitMeta).isNull()
+        assertThat(legacy.fieldNarrowing).isEmpty()
+        val narrowing = StoryFieldNarrowingRecord(StoryStateTarget.Shared, "bag", "bag", StoryStateTarget.Card("PLAYER"),
+            StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER", "GM")))
+        val current = StoryStateBoardEnvelope(
+            cards = listOf(storyPlayerStateCard(StateBoard("主角状态", legacy.shared.board.fields))
+                .copy(fieldAcl = mapOf("bag" to narrowing.acl))),
+            revision = 4,
+            commitMeta = StoryStateCommitMeta(StoryStateCommitType.MANUAL_MIGRATION,
+                listOf(StoryStateFieldChange(null, "bag"), StoryStateFieldChange("PLAYER", "bag"))),
+            fieldNarrowing = listOf(narrowing),
+        )
+        val currentJson = storySnapshotJson.encodeToString(current)
+        dao.insertStateVersion(StoryStateBoardVersionEntity("legacy-state", "room", "root", "INITIAL", oldJson, 1))
+        dao.insertStateVersion(StoryStateBoardVersionEntity("current-state", "room", "gm-line", "MANUAL", currentJson, 2))
+        val room = requireNotNull(rooms.getRoom("room"))
+        val player = room.playerSnapshot().copy(stateFieldNarrowing = listOf(narrowing))
+        rooms.updateRoom(room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(player)))
+        val archive = export()
+        db.clearAllTables()
+        archive.useDecoded {
+            source.validateStaged(it)
+            source.restore(it)
+        }
+        assertThat(db.openHelper.readableDatabase.version).isEqualTo(41)
+        assertThat(dao.getStateVersion("room", "root")!!.snapshotJson).isEqualTo(oldJson)
+        val restored = dao.getStateVersion("room", "gm-line")!!.snapshotJson
+        assertThat(restored).isEqualTo(currentJson)
+        assertThat(storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(restored)).isEqualTo(current)
+        assertThat(rooms.getRoom("room")!!.playerSnapshot().stateFieldNarrowing).containsExactly(narrowing)
+        val board = StoryRoomSnapshotService(db).observeRoomSnapshot("room", StoryReader.Player).first()!!.stateBoard
+        assertThat(board.shared.fields).isEmpty()
+        assertThat(board.cards.single { it.id == "PLAYER" }.partition.fields.single().value).isEqualTo(JsonPrimitive("旧随身内容"))
+        assertForeignKeys()
+    }
+
     @Test
     fun `旧主持人备份按 v41 原样恢复并统一投影`() = withFixture {
         seedTheater()

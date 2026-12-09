@@ -3,6 +3,8 @@ package com.promenar.infinity.data.story.catalog
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.state.StoryFieldNarrowingRecord
+import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.interop.ImportDiagnostics
 import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.storage.*
@@ -66,6 +68,7 @@ data class StoryInitialStateCardDraft(
     @SerialName("actor_name") val actorName: String? = null,
     @SerialName("participant_index") val participantIndex: Int? = null,
     val fields: List<StateField> = emptyList(),
+    val fieldVisibility: Map<String, StoryStateFieldVisibility> = emptyMap(),
 )
 
 @Serializable
@@ -73,6 +76,9 @@ data class StoryInitialStateDraft(
     @SerialName("shared_title") val sharedTitle: String? = null,
     @SerialName("shared_fields") val sharedFields: List<StateField> = emptyList(),
     val cards: List<StoryInitialStateCardDraft> = emptyList(),
+    @SerialName("player_title") val playerTitle: String? = null,
+    @SerialName("player_fields") val playerFields: List<StateField> = emptyList(),
+    val playerFieldVisibility: Map<String, StoryStateFieldVisibility> = emptyMap(),
 )
 
 @Serializable
@@ -215,6 +221,8 @@ internal data class StoryPlayerSnapshot(
     val description: String = "",
     val secretNotes: String = "",
     val portraitDisplayMode: String? = null,
+    // 房间级权限随备份保留，分支撤回或删除锚点时仍生效。
+    val stateFieldNarrowing: List<StoryFieldNarrowingRecord>? = null,
     val roomConfig: StoryRoomConfig = StoryRoomConfig(),
     val scenario: StoryRoomScenario = StoryRoomScenario(),
 )

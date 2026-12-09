@@ -49,7 +49,9 @@ internal class StoryContextUsageEstimator(
         // 采用活跃分支最近的台前 AI 类型，开场时优先采用首个可发言角色。
         val visible = scope.stageMessages()
         val lastAi = visible.asReversed().firstOrNull { it.role == "assistant" && it.storyAuthorKind in setOf("CHARACTER", "NARRATOR") }
-        val actor = if (scope.outputAudience == null) {
+        val actor = if (scope.speaker is StoryReader.Character) {
+            available.find { it.id == scope.speaker.participantId }
+        } else if (scope.outputAudience == null) {
             if (lastAi?.storyAuthorKind == "NARRATOR") null
             else available.find { it.id == lastAi?.storyParticipantId } ?: available.firstOrNull()
         } else cast.find { it.reader() == scope.speaker && it.isAvailable() }
@@ -65,6 +67,8 @@ internal class StoryContextUsageEstimator(
         val context = builder.build(stage, StoryContextOptions(
             loreBudget = budget.toLorebookBudget(), stateToolsAvailable = tools.isNotEmpty(),
             instruction = instruction, tools = tools, localExternalSearch = true,
+            stateBoardPublicOnly = stage.outputAudience == null && stage.speaker == StoryReader.Player,
+            ownActorStateSecrets = stage.outputAudience == null && stage.speaker is StoryReader.Character,
         ))
         val covered = if (stage.speaker == scope.speaker) context.summary?.coveredMessageIds.orEmpty().size
             else builder.summaryCoverage(scope)

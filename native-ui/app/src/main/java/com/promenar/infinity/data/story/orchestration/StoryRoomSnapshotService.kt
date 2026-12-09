@@ -618,37 +618,8 @@ class StoryRoomSnapshotService(
         )
     }
 
-    private suspend fun projectBoard(scope: StoryScope): StoryProjectedStateBoard {
-        val board = store.boardFor(scope)
-        val viewer = when (val reader = scope.viewer) {
-            StoryReader.Director -> StoryStateViewer.DIRECTOR
-            StoryReader.Gm -> StoryStateViewer.GM
-            StoryReader.Player -> StoryStateViewer.PLAYER
-            is StoryReader.Character -> StoryStateViewer.CHARACTER(reader.participantId)
-        }
-        fun permits(acl: StoryFieldAcl): Boolean = try {
-            scope.access.isVisibleToReader(acl.audienceJson(scope), scope.viewer)
-        } catch (_: IllegalArgumentException) {
-            false
-        }
-        if (viewer == StoryStateViewer.GM) {
-            return StoryStateBoardProjector.projectForViewer(filterBoardForStage(board, ::permits), viewer)
-        }
-        fun normalize(acl: StoryFieldAcl): StoryFieldAcl =
-            if (permits(acl)) acl else StoryFieldAcl(StoryVisibility.SECRET)
-        fun StoryBoardPartition.normalized() = copy(fieldAcl = this.board.fields.associate {
-            it.key to normalize(effectiveAcl(it.key))
-        })
-        val normalized = board.copy(shared = board.shared.normalized(), cards = board.cards.map {
-            val acl = normalize(StoryFieldAcl(it.visibility, it.visibleTo))
-            it.copy(visibility = acl.visibility, visibleTo = acl.visibleTo).withPartition(it.toPartition().normalized())
-        })
-        val projected = StoryStateBoardProjector.projectForViewer(normalized, viewer)
-        if (viewer != StoryStateViewer.PLAYER) return projected
-        return projected.copy(shared = projected.shared.copy(
-            hiddenFieldCount = normalized.shared.board.fields.size - projected.shared.fields.size,
-        ))
-    }
+    private suspend fun projectBoard(scope: StoryScope): StoryProjectedStateBoard =
+        projectStoryStateBoard(scope, store.boardFor(scope))
 
     private suspend fun projectGraph(scope: StoryScope): StoryGraphProjection {
         val graphAudiences = artifacts.getArtifacts(scope.sessionId, "GRAPH")
@@ -731,4 +702,29 @@ class StoryRoomSnapshotService(
                 entryAclMapJson = JsonObject(entries.associate { it.id to JsonNull }).toString())
         }.getOrNull()
     }
+}
+
+
+internal fun projectStoryStateBoard(scope: StoryScope, board: StoryStateBoardEnvelope): StoryProjectedStateBoard {
+    val viewer = when (val reader = scope.viewer) {
+        StoryReader.Director -> StoryStateViewer.DIRECTOR
+        StoryReader.Gm -> StoryStateViewer.GM
+        StoryReader.Player -> StoryStateViewer.PLAYER
+        is StoryReader.Character -> StoryStateViewer.CHARACTER(reader.participantId)
+    }
+    fun permits(acl: StoryFieldAcl): Boolean =
+        runCatching { scope.access.isVisibleToReader(acl.audienceJson(scope), scope.viewer) }.getOrDefault(false)
+    val gmIds = scope.participants.values.filter { it.kind == "GM" }.mapTo(hashSetOf()) { it.id }
+    val npcIds = scope.participants.values.filter { it.kind == "CHARACTER" }.mapTo(hashSetOf()) { it.id }
+    if (viewer == StoryStateViewer.GM) {
+        return StoryStateBoardProjector.projectForViewer(filterBoardForStage(board, ::permits), viewer, gmIds, npcIds)
+    }
+    fun normalize(acl: StoryFieldAcl): StoryFieldAcl =
+        if (permits(acl)) acl else StoryFieldAcl(StoryVisibility.SECRET)
+    fun StoryBoardPartition.normalized() = copy(fieldAcl = this.board.fields.associate { it.key to normalize(acl(it.key)) })
+    val normalized = board.copy(shared = board.shared.normalized(), cards = board.cards.map {
+        val acl = normalize(StoryFieldAcl(it.visibility, it.visibleTo))
+        it.copy(visibility = acl.visibility, visibleTo = acl.visibleTo).withPartition(it.toPartition().normalized())
+    })
+    return StoryStateBoardProjector.projectForViewer(normalized, viewer, gmIds, npcIds)
 }

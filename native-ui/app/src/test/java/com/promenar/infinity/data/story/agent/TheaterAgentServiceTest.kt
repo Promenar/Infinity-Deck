@@ -46,6 +46,50 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root, inspectVideo),
     )
 
+    @Test fun `主角与角色初始状态和锁定房间迁移使用脱敏目录及版本围栏`() = runBlocking<Unit> {
+        val agent = service()
+        suspend fun call(body: String) = agent.execute("theater_room", json(body), "普通会话")
+        val id = call("""{"action":"create","title":"迁移","spoiler_locked":true,
+            "participants":[{"kind":"GM"},{"name":"向导"}],
+            "initial_state":{"player_title":"主角随身",
+              "shared_fields":[{"key":"old_bag","label":"旧库存","type":"text","value":"公共旧库存正文"}],
+              "player_fields":[
+                {"key":"bag","label":"随身","type":"text","value":"主角库存密文"},
+                {"key":"switch","label":"暗线","type":"text","value":"主持隐藏正文","visibility":"GM_ONLY"}],
+              "cards":[{"participant_index":1,"fields":[
+                {"key":"secret","label":"角色私密标签","type":"text","value":"角色私密正文"},
+                {"key":"dress","label":"披风","type":"text","value":"公开外观正文","visibility":"PUBLIC"}
+              ]}]}}""").getValue("id").jsonPrimitive.content
+        suspend fun inspect() = call("""{"action":"inspect_state_board","room_id":"$id"}""")
+        val board = inspect()
+        assertThat(board["viewer"]).isEqualTo(JsonPrimitive("PLAYER"))
+        assertThat(board.toString()).contains("主角随身")
+        assertThat(board.toString()).contains("PLAYER_PRIVATE")
+        listOf("主角库存密文", "主持隐藏正文", "角色私密标签", "角色私密正文", "公开外观正文", "暗线").forEach {
+            assertThat(board.toString()).doesNotContain(it)
+        }
+        assertThat(board["cards"]!!.jsonArray).hasSize(2)
+        val rev = board["revision"]!!.jsonPrimitive.long
+        val move = """{"action":"migrate_state_fields","room_id":"$id","field_ids":["old_bag"]"""
+        val preview = call("$move}")
+        assertThat(preview["dry_run"]).isEqualTo(JsonPrimitive(true))
+        assertThat(preview["revision"]).isEqualTo(JsonPrimitive(rev))
+        assertThat(runCatching { call("""$move,"dry_run":false}""") }.exceptionOrNull()).isInstanceOf(TheaterToolException::class.java)
+        assertThat(runCatching { call("""$move,"source_target":"PLAYER","dest_target":"shared","visibility":"PUBLIC"}""") }
+            .exceptionOrNull()).isInstanceOf(TheaterToolException::class.java)
+        assertThat(runCatching { call("""{"action":"migrate_state_fields","room_id":"$id","field_ids":["missing"]}""") }
+            .exceptionOrNull()).isInstanceOf(TheaterToolException::class.java)
+        val applied = call("""$move,"dry_run":false,"expected_revision":$rev}""")
+        assertThat(applied["dry_run"]).isEqualTo(JsonPrimitive(false))
+        assertThat(applied.toString()).doesNotContain("公共旧库存正文")
+        val after = inspect()
+        assertThat(after.getValue("shared").jsonObject.getValue("fields").jsonArray).isEmpty()
+        assertThat(after.getValue("cards").jsonArray.single { it.jsonObject["target"] == JsonPrimitive("PLAYER") }.toString())
+            .contains("old_bag")
+        assertThat(runCatching { call("""$move,"dry_run":false,"expected_revision":$rev}""") }.exceptionOrNull())
+            .isInstanceOf(TheaterToolException::class.java)
+    }
+
     @Test fun `工具创建和查询新配置并以 null 清除旁白模型`() = runBlocking<Unit> {
         val theatre = service()
         suspend fun call(tool: String, body: String) = theatre.execute(tool, json(body), "普通会话")

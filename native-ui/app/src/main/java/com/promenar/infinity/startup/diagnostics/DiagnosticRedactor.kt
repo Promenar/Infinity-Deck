@@ -282,6 +282,7 @@ object DiagnosticRedactor {
     private val theaterMessageOperations = setOf(
         "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
         "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER",
+        "MOVE_STATE_TO_PLAYER", "UPDATE_STATE_VISIBILITY", "COMPACT_CHARACTER_CONTEXT",
     )
     private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "INSUFFICIENT_MESSAGES")
     private val theaterSyncTurnOperations = StorySyncOperation.entries.mapTo(hashSetOf()) { it.name }
