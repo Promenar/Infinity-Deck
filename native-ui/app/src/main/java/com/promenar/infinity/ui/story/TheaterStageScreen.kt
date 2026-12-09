@@ -107,6 +107,7 @@ import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
+import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
@@ -237,6 +238,9 @@ internal fun TheaterRoomRoute(
         readAloud.onVisibilityNarrowed(visibleIds)
     }
 
+    val showInfo: (String) -> Unit = { msg ->
+        notice?.show(InfinityNoticeSeverity.INFO, msg)
+    }
     val showError: (String) -> Unit = { msg ->
         notice?.show(InfinityNoticeSeverity.ERROR, msg)
     }
@@ -265,8 +269,39 @@ internal fun TheaterRoomRoute(
             onModeChange = vm::setComposerMode,
             onTogglePrivateTarget = vm::togglePrivateTarget,
             onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
-            onCueActor = { vm.onCueActorClicked(it, showError) },
-            onTriggerNarratorAdvance = { vm.triggerNarratorAdvance(showError) },
+            onCueActor = {
+                vm.onCueActorClicked(
+                    participantId = it,
+                    onError = { msg ->
+                        if (msg == resources.getString(R.string.theater_sync_queue_blocked_trigger)) showInfo(msg)
+                        else showError(msg)
+                    },
+                    blockedQueueMessage = resources.getString(R.string.theater_sync_queue_blocked_trigger),
+                )
+            },
+            onTriggerNarratorAdvance = {
+                vm.triggerNarratorAdvance(
+                    onError = { msg ->
+                        if (msg == resources.getString(R.string.theater_sync_queue_blocked_trigger)) showInfo(msg)
+                        else showError(msg)
+                    },
+                    blockedQueueMessage = resources.getString(R.string.theater_sync_queue_blocked_trigger),
+                )
+            },
+            onEnqueueSyncAction = {
+                vm.enqueueDraftToSyncQueue(
+                    limitMessage = resources.getString(R.string.theater_sync_queue_limit_notice, MAX_SYNC_SEGMENTS),
+                    onError = showInfo,
+                )
+            },
+            onEditQueuedSyncAction = vm::popSyncActionToDraft,
+            onRemoveQueuedSyncAction = vm::removeQueuedSyncAction,
+            onClearQueuedSyncActions = vm::clearQueuedSyncActions,
+            onReplaceQueuedSyncActions = vm::replaceQueuedSyncActions,
+            onSendSyncTurnFromSheet = { actions -> vm.sendSyncTurnFromSheet(actions, showError) },
+            onEditAndRegenerateSyncTurn = { rootId, actions ->
+                vm.editAndRegenerateSyncTurn(rootId, actions, showError)
+            },
             onCompactContextNow = {
                 vm.compactContextNow(
                     onResult = showSuccess,
@@ -446,6 +481,13 @@ private fun TheaterStageScreen(
     onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
     onTriggerNarratorAdvance: () -> Unit,
+    onEnqueueSyncAction: () -> Unit,
+    onEditQueuedSyncAction: (String) -> Unit,
+    onRemoveQueuedSyncAction: (String) -> Unit,
+    onClearQueuedSyncActions: () -> Unit,
+    onReplaceQueuedSyncActions: (List<TheaterQueuedSyncAction>) -> Unit,
+    onSendSyncTurnFromSheet: (List<TheaterQueuedSyncAction>) -> Unit,
+    onEditAndRegenerateSyncTurn: (String, List<TheaterQueuedSyncAction>) -> Unit,
     onCompactContextNow: () -> Unit,
     onRenameRoom: (String) -> Unit,
     onSend: () -> Unit,
@@ -534,6 +576,8 @@ private fun TheaterStageScreen(
     var deleteRoomConfirmOpen by remember { mutableStateOf(false) }
     var deleteMessageTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var syncQueueManageOpen by remember(sessionId) { mutableStateOf(false) }
+    var editingSyncTurnTarget by remember(sessionId) { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var touchLocked by remember(sessionId) { mutableStateOf(false) }
 
     // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
@@ -609,6 +653,7 @@ private fun TheaterStageScreen(
     val composerInsets = chatComposerInsets(composerHeight, runDockVisible = isActive)
     val canCacheBaselineHeight = state.draftText.isEmpty() &&
         state.composerMode == TheaterComposerMode.PUBLIC &&
+        state.queuedSyncActions.isEmpty() &&
         snapshot?.quickChoices.orEmpty().isEmpty()
     LaunchedEffect(
         measuredComposerHeightPx,
@@ -1209,6 +1254,9 @@ private fun TheaterStageScreen(
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onEditAndRegeneratePlayer(item.messageId, newContent)
                                                     },
+                                                    onEditSyncTurn = {
+                                                        editingSyncTurnTarget = item
+                                                    },
                                                     onEditInlineSubmit = { newContent ->
                                                         onEditMessage(item.messageId, newContent)
                                                     },
@@ -1305,6 +1353,7 @@ private fun TheaterStageScreen(
                                         privateTargetIds = state.privateTargetIds,
                                         cueParticipantId = state.cueParticipantId,
                                         settleWorldEffects = state.settleWorldEffects,
+                                        queuedSyncActions = state.queuedSyncActions,
                                         isGenerating = isActive,
                                         isCompressing = state.isCompressing,
                                         contextUsage = snapshot?.contextUsage,
@@ -1319,9 +1368,15 @@ private fun TheaterStageScreen(
                                         onToggleSettleWorldEffects = onToggleSettleWorldEffects,
                                         onCueActor = onCueActor,
                                         onTriggerNarratorAdvance = {
-                                            autoFollowState = ChatAutoFollowState.FOLLOWING
+                                            if (state.queuedSyncActions.isEmpty()) {
+                                                autoFollowState = ChatAutoFollowState.FOLLOWING
+                                            }
                                             onTriggerNarratorAdvance()
                                         },
+                                        onEnqueueSyncAction = onEnqueueSyncAction,
+                                        onEditQueuedSyncAction = onEditQueuedSyncAction,
+                                        onRemoveQueuedSyncAction = onRemoveQueuedSyncAction,
+                                        onOpenSyncManageSheet = { syncQueueManageOpen = true },
                                         onCompactContextNow = onCompactContextNow,
                                         onOpenCastInspector = { openInspectorAt(TheaterInspectorTab.CAST) },
                                         onOpenRunInspector = { openInspectorAt(TheaterInspectorTab.STATE) },
@@ -1685,9 +1740,14 @@ private fun TheaterStageScreen(
     }
 
     deleteMessageTarget?.let { target ->
+        val isSyncGroup = target.syncGroupId != null
         InfinityConfirmDialog(
-            title = stringResource(R.string.theater_msg_delete_title),
-            message = stringResource(R.string.theater_msg_delete_message),
+            title = stringResource(
+                if (isSyncGroup) R.string.theater_sync_delete_title else R.string.theater_msg_delete_title,
+            ),
+            message = stringResource(
+                if (isSyncGroup) R.string.theater_sync_delete_message else R.string.theater_msg_delete_message,
+            ),
             confirmText = stringResource(R.string.theater_action_delete),
             onConfirm = {
                 deleteMessageTarget = null
@@ -1695,6 +1755,68 @@ private fun TheaterStageScreen(
             },
             onCancel = { deleteMessageTarget = null },
             isDestructive = true,
+        )
+    }
+
+    if (syncQueueManageOpen) {
+        val currentDraftForSheet = if (state.composerMode == TheaterComposerMode.NARRATOR) {
+            state.draftText
+        } else {
+            state.draftText.trim()
+        }
+        val mergedDraftIntoSheet = currentDraftForSheet.isNotBlank() && state.queuedSyncActions.size < MAX_SYNC_SEGMENTS
+        val initialSheetItems = remember(syncQueueManageOpen, state.queuedSyncActions, state.draftText) {
+            if (mergedDraftIntoSheet) {
+                state.queuedSyncActions + TheaterQueuedSyncAction(
+                    channel = state.composerMode.toSyncChannel(),
+                    content = currentDraftForSheet,
+                    privateTargetIds = if (state.composerMode == TheaterComposerMode.PRIVATE) {
+                        state.privateTargetIds.toList()
+                    } else emptyList(),
+                    settleWorldEffects = state.composerMode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                )
+            } else {
+                state.queuedSyncActions
+            }
+        }
+        TheaterSyncTurnManageSheet(
+            editMode = false,
+            initialActions = initialSheetItems,
+            presentActors = presentActors,
+            hasPresentHost = hasPresentHost,
+            onDismiss = { latest ->
+                syncQueueManageOpen = false
+                onReplaceQueuedSyncActions(latest.filter { it.content.isNotBlank() })
+                if (mergedDraftIntoSheet) onDraftChange("")
+            },
+            onClearQueue = {
+                syncQueueManageOpen = false
+                onClearQueuedSyncActions()
+            },
+            onSubmit = { submitted ->
+                syncQueueManageOpen = false
+                autoFollowState = ChatAutoFollowState.FOLLOWING
+                onSendSyncTurnFromSheet(submitted)
+            },
+        )
+    }
+
+    editingSyncTurnTarget?.let { target ->
+        val editable = remember(target.messageId, target.syncSegments, presentActors) {
+            target.syncSegments.toEditableSyncActions(presentActors)
+        }
+        TheaterSyncTurnManageSheet(
+            editMode = true,
+            initialActions = editable,
+            presentActors = presentActors,
+            hasPresentHost = hasPresentHost,
+            onDismiss = { editingSyncTurnTarget = null },
+            onClearQueue = null,
+            onSubmit = { submitted ->
+                editingSyncTurnTarget = null
+                autoFollowState = ChatAutoFollowState.FOLLOWING
+                onEditAndRegenerateSyncTurn(target.messageId, submitted)
+            },
         )
     }
 

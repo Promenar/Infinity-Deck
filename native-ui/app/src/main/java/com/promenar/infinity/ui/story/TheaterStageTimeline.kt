@@ -238,6 +238,7 @@ internal fun TheaterStageVisibleRow(
     onReroll: () -> Unit,
     onRegeneratePlayer: () -> Unit,
     onEditPlayerSubmit: (String) -> Unit,
+    onEditSyncTurn: () -> Unit,
     onEditInlineSubmit: (String) -> Unit,
     onRequestDelete: () -> Unit,
     onSettleWorldEffects: () -> Unit,
@@ -277,6 +278,35 @@ internal fun TheaterStageVisibleRow(
         } else {
             null
         }
+
+    if (item.syncGroupId != null && item.syncSegments.size >= 2) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TheaterSyncTurnAggregatedBubble(
+                item = item,
+                fontSize = fontSize,
+                busy = busy,
+                onCopy = onCopy,
+                onSelectText = onSelectText,
+                onEditSyncTurn = onEditSyncTurn,
+                onRegenerateSyncTurn = onRegeneratePlayer,
+                onRequestDelete = onRequestDelete,
+            )
+            if (totalBranches > 1) {
+                TheaterInlineBranchStepper(
+                    branchIds = branchIds,
+                    currentIndex = item.branchIndex,
+                    totalBranches = totalBranches,
+                    busy = busy,
+                    onSwitchBranch = onSwitchBranch,
+                )
+            }
+        }
+        return
+    }
 
     when (item.authorKind) {
         "PLAYER" -> {
@@ -321,7 +351,8 @@ internal fun TheaterStageVisibleRow(
                     onCopy = onCopy,
                     onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
                     onEditSubmit = if (item.canEdit && !busy) { payload ->
-                        onEditPlayerSubmit(payload.content)
+                        if (item.syncGroupId != null) onEditSyncTurn()
+                        else onEditPlayerSubmit(payload.content)
                     } else null,
                     onDelete = if (item.canDelete && !busy) onRequestDelete else null,
                     extraMenuItems = settleMenuBlock,

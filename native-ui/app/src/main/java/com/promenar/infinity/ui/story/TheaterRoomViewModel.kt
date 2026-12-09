@@ -27,6 +27,9 @@ import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
+import com.promenar.infinity.data.story.orchestration.StorySyncActionChannel
+import com.promenar.infinity.data.story.orchestration.StorySyncActionInput
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
@@ -83,6 +86,7 @@ internal data class TheaterRoomUiState(
     val privateTargetIds: Set<String> = emptySet(),
     val cueParticipantId: String? = null,
     val settleWorldEffects: Boolean = false,
+    val queuedSyncActions: List<TheaterQueuedSyncAction> = emptyList(),
     val libraryCharacters: List<CharacterCardEntity> = emptyList(),
     val libraryPersonas: List<PlayerPersonaEntity> = emptyList(),
     val libraryLorebooks: List<LorebookEntity> = emptyList(),
@@ -117,6 +121,7 @@ internal class TheaterRoomViewModel(
     private val privateTargetIds = MutableStateFlow<Set<String>>(emptySet())
     private val cueParticipantId = MutableStateFlow<String?>(null)
     private val settleWorldEffects = MutableStateFlow(false)
+    private val queuedSyncActions = MutableStateFlow<List<TheaterQueuedSyncAction>>(emptyList())
     private val dailyAgents = MutableStateFlow<List<AgentEntity>>(emptyList())
     private val timelineWindowLimit = MutableStateFlow(DEFAULT_HISTORY_WINDOW_SIZE)
 
@@ -134,13 +139,12 @@ internal class TheaterRoomViewModel(
     }
 
     private val composerStateFlow = combine(
-        composerMode,
-        draftText,
-        privateTargetIds,
-        cueParticipantId,
-        settleWorldEffects,
-    ) { mode, draft, targets, cue, settle ->
-        ComposerInputs(mode, draft, targets, cue, settle)
+        combine(composerMode, draftText, privateTargetIds, cueParticipantId, settleWorldEffects) {
+            mode, draft, targets, cue, settle -> ComposerInputs(mode, draft, targets, cue, settle)
+        },
+        queuedSyncActions,
+    ) { inputs, queued ->
+        inputs.copy(queuedSyncActions = queued)
     }
 
     private val libraryFlow = combine(
@@ -178,6 +182,16 @@ internal class TheaterRoomViewModel(
             }
         }
         val filteredCue = composer.cue?.takeIf { id -> presentSeats.any { it.id == id && it.kind == "CHARACTER" } }
+        val filteredQueued = composer.queuedSyncActions.map { action ->
+            if (action.channel == StorySyncActionChannel.PRIVATE) {
+                action.copy(
+                    privateTargetIds = action.privateTargetIds.filter { it in validIds },
+                    settleWorldEffects = action.settleWorldEffects && hasPresentHost,
+                )
+            } else {
+                action
+            }
+        }
         TheaterRoomUiState(
             loading = projection.limit == null,
             viewer = projection.viewer,
@@ -191,6 +205,7 @@ internal class TheaterRoomViewModel(
             settleWorldEffects = composer.settleWorldEffects &&
                 composer.mode == TheaterComposerMode.PRIVATE &&
                 hasPresentHost,
+            queuedSyncActions = filteredQueued,
             libraryCharacters = library.characters,
             libraryPersonas = library.personas,
             libraryLorebooks = library.lorebooks,
@@ -259,23 +274,154 @@ internal class TheaterRoomViewModel(
         privateTargetIds.value = current
     }
 
-    fun onCueActorClicked(participantId: String, onError: (String) -> Unit) {
+    fun onCueActorClicked(
+        participantId: String,
+        onError: (String) -> Unit,
+        blockedQueueMessage: String? = null,
+    ) {
         val state = uiState.value
         if (state.composerMode == TheaterComposerMode.PRIVATE) {
             togglePrivateTarget(participantId)
             return
         }
         if (state.draftText.isBlank()) {
+            if (state.queuedSyncActions.isNotEmpty()) {
+                onError(blockedQueueMessage ?: "当前有待同步动作，请先发送或清空队列")
+                return
+            }
             triggerActor(participantId, onError)
         } else {
             cueParticipantId.value = if (cueParticipantId.value == participantId) null else participantId
         }
     }
 
+    fun enqueueDraftToSyncQueue(
+        limitMessage: String,
+        onError: (String) -> Unit,
+    ) {
+        val state = uiState.value
+        val mode = state.composerMode
+        val content = if (mode == TheaterComposerMode.NARRATOR) state.draftText else state.draftText.trim()
+        if (content.isBlank()) return
+        if (state.queuedSyncActions.size >= MAX_SYNC_SEGMENTS) {
+            onError(limitMessage)
+            return
+        }
+        val targets = state.privateTargetIds.toList()
+        if (mode == TheaterComposerMode.PRIVATE && targets.isEmpty()) {
+            onError("请先选择至少一位私聊对象")
+            return
+        }
+        val item = TheaterQueuedSyncAction(
+            channel = mode.toSyncChannel(),
+            content = content,
+            privateTargetIds = if (mode == TheaterComposerMode.PRIVATE) targets else emptyList(),
+            settleWorldEffects = mode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+        )
+        queuedSyncActions.value = state.queuedSyncActions + item
+        draftText.value = ""
+        cueParticipantId.value = null
+    }
+
+    fun popSyncActionToDraft(actionId: String) {
+        val state = uiState.value
+        val index = state.queuedSyncActions.indexOfFirst { it.id == actionId }
+        if (index < 0) return
+        val target = state.queuedSyncActions[index]
+        val remaining = state.queuedSyncActions.toMutableList().apply { removeAt(index) }
+        val currentDraft = if (state.composerMode == TheaterComposerMode.NARRATOR) {
+            state.draftText
+        } else {
+            state.draftText.trim()
+        }
+        if (currentDraft.isNotBlank() && remaining.size < MAX_SYNC_SEGMENTS) {
+            val currentValid = state.composerMode != TheaterComposerMode.PRIVATE || state.privateTargetIds.isNotEmpty()
+            if (currentValid) {
+                remaining.add(
+                    index.coerceAtMost(remaining.size),
+                    TheaterQueuedSyncAction(
+                        channel = state.composerMode.toSyncChannel(),
+                        content = currentDraft,
+                        privateTargetIds = if (state.composerMode == TheaterComposerMode.PRIVATE) {
+                            state.privateTargetIds.toList()
+                        } else emptyList(),
+                        settleWorldEffects = state.composerMode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                    ),
+                )
+            }
+        }
+        queuedSyncActions.value = remaining
+        composerMode.value = target.channel.toComposerMode()
+        if (target.channel == StorySyncActionChannel.PRIVATE && target.privateTargetIds.isNotEmpty()) {
+            privateTargetIds.value = target.privateTargetIds.toCollection(linkedSetOf())
+        }
+        settleWorldEffects.value = target.channel == StorySyncActionChannel.PRIVATE && target.settleWorldEffects
+        draftText.value = target.content
+        cueParticipantId.value = null
+    }
+
+    fun removeQueuedSyncAction(actionId: String) {
+        queuedSyncActions.value = queuedSyncActions.value.filterNot { it.id == actionId }
+    }
+
+    fun clearQueuedSyncActions() {
+        queuedSyncActions.value = emptyList()
+    }
+
+    fun replaceQueuedSyncActions(updated: List<TheaterQueuedSyncAction>) {
+        queuedSyncActions.value = updated.take(MAX_SYNC_SEGMENTS)
+    }
+
     fun send(onError: (String) -> Unit) {
         val state = uiState.value
         val mode = state.composerMode
         val content = if (mode == TheaterComposerMode.NARRATOR) state.draftText else state.draftText.trim()
+        val queued = state.queuedSyncActions
+        if (queued.isNotEmpty()) {
+            val allActions = buildList {
+                addAll(queued)
+                if (content.isNotBlank()) {
+                    val targets = state.privateTargetIds.toList()
+                    if (mode == TheaterComposerMode.PRIVATE && targets.isEmpty()) {
+                        onError("请先选择至少一位私聊对象")
+                        return
+                    }
+                    add(
+                        TheaterQueuedSyncAction(
+                            channel = mode.toSyncChannel(),
+                            content = content,
+                            privateTargetIds = if (mode == TheaterComposerMode.PRIVATE) targets else emptyList(),
+                            settleWorldEffects = mode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                        ),
+                    )
+                }
+            }
+            if (allActions.isEmpty()) return
+            if (allActions.size > MAX_SYNC_SEGMENTS) {
+                onError("单回合最多同步 $MAX_SYNC_SEGMENTS 项动作")
+                return
+            }
+            if (allActions.any { it.channel == StorySyncActionChannel.PRIVATE && it.privateTargetIds.isEmpty() }) {
+                onError("请先为所有私聊分轨选择至少一位在场对象")
+                return
+            }
+            val inputs = allActions.map { it.toStorySyncActionInput() }
+            val backupQueue = queued
+            val backupDraft = state.draftText
+            queuedSyncActions.value = emptyList()
+            draftText.value = ""
+            cueParticipantId.value = null
+            viewModelScope.launch {
+                runCatching {
+                    orchestrator.sendSyncTurn(sessionId = sessionId, actions = inputs)
+                }.onFailure { err ->
+                    queuedSyncActions.value = backupQueue
+                    draftText.value = backupDraft
+                    onError(err.message ?: err.javaClass.simpleName)
+                }
+            }
+            return
+        }
         if (content.isBlank()) return
         val targets = state.privateTargetIds.toList()
         val explicitTarget = state.cueParticipantId
@@ -313,6 +459,62 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    fun sendSyncTurnFromSheet(
+        actions: List<TheaterQueuedSyncAction>,
+        onError: (String) -> Unit,
+    ) {
+        if (actions.isEmpty()) return
+        if (actions.size > MAX_SYNC_SEGMENTS) {
+            onError("单回合最多同步 $MAX_SYNC_SEGMENTS 项动作")
+            return
+        }
+        if (actions.any { it.content.isBlank() }) {
+            onError("同步分轨内容不能为空")
+            return
+        }
+        if (actions.any { it.channel == StorySyncActionChannel.PRIVATE && it.privateTargetIds.isEmpty() }) {
+            onError("请先为所有私聊分轨选择至少一位在场对象")
+            return
+        }
+        val backupQueue = queuedSyncActions.value
+        val backupDraft = draftText.value
+        queuedSyncActions.value = emptyList()
+        draftText.value = ""
+        cueParticipantId.value = null
+        val inputs = actions.map { it.toStorySyncActionInput() }
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.sendSyncTurn(sessionId = sessionId, actions = inputs)
+            }.onFailure { err ->
+                queuedSyncActions.value = backupQueue
+                draftText.value = backupDraft
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun editAndRegenerateSyncTurn(
+        rootMessageId: String,
+        actions: List<TheaterQueuedSyncAction>,
+        onError: (String) -> Unit,
+    ) {
+        if (actions.isEmpty()) return
+        val viewer = uiState.value.viewer
+        val inputs = actions.map { it.toStorySyncActionInput() }
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.editAndRegenerateSyncTurn(
+                    sessionId = sessionId,
+                    rootMessageId = rootMessageId,
+                    actions = inputs,
+                    viewer = viewer,
+                )
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
     fun sendQuickChoice(choice: String, onError: (String) -> Unit) {
         val text = choice.trim()
         if (text.isEmpty()) return
@@ -342,7 +544,14 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun triggerNarratorAdvance(onError: (String) -> Unit) {
+    fun triggerNarratorAdvance(
+        onError: (String) -> Unit,
+        blockedQueueMessage: String? = null,
+    ) {
+        if (uiState.value.queuedSyncActions.isNotEmpty()) {
+            onError(blockedQueueMessage ?: "当前有待同步动作，请先发送或清空队列")
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 check(orchestrator.triggerNarratorAdvance(sessionId).status == "COMPLETED") { "旁白推进失败" }
@@ -935,6 +1144,7 @@ internal class TheaterRoomViewModel(
         val targets: Set<String>,
         val cue: String?,
         val settleWorldEffects: Boolean,
+        val queuedSyncActions: List<TheaterQueuedSyncAction> = emptyList(),
     )
 
     private data class LibraryInputs(

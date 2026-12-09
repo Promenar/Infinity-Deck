@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
@@ -122,6 +123,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -707,6 +709,7 @@ internal fun TheaterStageComposerDock(
     privateTargetIds: Set<String>,
     cueParticipantId: String?,
     settleWorldEffects: Boolean,
+    queuedSyncActions: List<TheaterQueuedSyncAction>,
     isGenerating: Boolean,
     isCompressing: Boolean,
     contextUsage: StoryContextUsageSummary?,
@@ -721,6 +724,10 @@ internal fun TheaterStageComposerDock(
     onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
     onTriggerNarratorAdvance: () -> Unit,
+    onEnqueueSyncAction: () -> Unit,
+    onEditQueuedSyncAction: (String) -> Unit,
+    onRemoveQueuedSyncAction: (String) -> Unit,
+    onOpenSyncManageSheet: () -> Unit,
     onCompactContextNow: () -> Unit,
     onOpenCastInspector: () -> Unit,
     onOpenRunInspector: () -> Unit,
@@ -801,11 +808,30 @@ internal fun TheaterStageComposerDock(
             )
         }
 
+        // 暂存同步队列条：仅队列非空且未生成时平滑滑出，日常 0 占用
+        AnimatedVisibility(
+            visible = queuedSyncActions.isNotEmpty() && !isGenerating,
+            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+        ) {
+            TheaterSyncQueueTray(
+                queuedActions = queuedSyncActions,
+                presentActors = presentActors,
+                hostLabel = hostLabel,
+                onEditQueuedAction = onEditQueuedSyncAction,
+                onRemoveQueuedAction = onRemoveQueuedSyncAction,
+                onOpenManageSheet = onOpenSyncManageSheet,
+            )
+        }
+
+        val totalSyncCount = queuedSyncActions.size + if (draftText.isNotBlank()) 1 else 0
+        val canSubmitTurn = totalSyncCount > 0 && !isGenerating
+
         ChatComposerIslandShell(
             text = draftText,
             placeholder = placeholder,
             onTextChange = onDraftChange,
-            canSubmit = draftText.isNotBlank() && !isGenerating,
+            canSubmit = canSubmitTurn,
             onSubmit = onSend,
             isGenerating = isGenerating,
             borderOverride = borderOverride,
@@ -953,16 +979,89 @@ internal fun TheaterStageComposerDock(
                 )
             }
 
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
 
-            GenerationStatusButton(
-                status = if (isGenerating) GenerationStatus.RECEIVING else GenerationStatus.IDLE,
-                onSend = onSend,
-                onStop = onCancelRun,
-                onDismissError = {},
-                enabled = draftText.isNotBlank(),
-                isModelSelected = true,
-            )
+            // A1 显式「加入本回合同步队列」圆形小图标按钮（紧邻发送键，有草稿即亮起）
+            val haptics = LocalInfinityHaptics.current
+            val dark = domain.isDark
+            val canQueueDraft = draftText.isNotBlank() && !isGenerating
+            val queueAddCd = stringResource(R.string.theater_sync_queue_add_cd)
+            val queueBtnFill = if (canQueueDraft) {
+                scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f)
+            } else {
+                islandMaterial.chip
+            }
+            val queueBtnBorder = if (canQueueDraft) {
+                scheme.primary.copy(alpha = 0.48f)
+            } else if (dark) {
+                InfinityPureWhite.copy(alpha = 0.12f)
+            } else {
+                scheme.outlineVariant.copy(alpha = 0.55f)
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(queueBtnFill)
+                    .border(0.75.dp, queueBtnBorder, CircleShape)
+                    .clickable(enabled = canQueueDraft, role = Role.Button, onClickLabel = queueAddCd) {
+                        haptics.perform(InfinityHapticEvent.SELECTION)
+                        onEnqueueSyncAction()
+                    }
+                    .semantics { contentDescription = queueAddCd },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = null,
+                    tint = if (canQueueDraft) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            val syncSendCd = if (queuedSyncActions.isNotEmpty() && !isGenerating) {
+                stringResource(R.string.theater_sync_queue_send_cd, totalSyncCount)
+            } else {
+                null
+            }
+            Box(
+                modifier = if (syncSendCd != null) {
+                    Modifier.semantics { contentDescription = syncSendCd }
+                } else {
+                    Modifier
+                },
+            ) {
+                GenerationStatusButton(
+                    status = if (isGenerating) GenerationStatus.RECEIVING else GenerationStatus.IDLE,
+                    onSend = onSend,
+                    onStop = onCancelRun,
+                    onDismissError = {},
+                    enabled = totalSyncCount > 0,
+                    isModelSelected = true,
+                )
+                if (queuedSyncActions.isNotEmpty() && !isGenerating && totalSyncCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(scheme.inverseSurface)
+                            .border(1.2.dp, scheme.background, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = totalSyncCount.toString(),
+                            style = InfinityTypography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 10.sp),
+                            color = scheme.inverseOnSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
         }
     }
 }

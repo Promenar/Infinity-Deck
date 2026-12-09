@@ -2373,4 +2373,26 @@
     <string name="chat_step_theater_name">Theater</string>
     <string name="chat_step_theater_running">Managing theater</string>
     <plurals name="chat_step_theater_done"><item quantity="one">Updated theater</item><item quantity="other">Updated theater %d times</item></plurals>
+    <string name="theater_sync_queue_add_cd">Add to sync turn queue</string>
+    <string name="theater_sync_queue_send_cd">Send %1$d synced actions</string>
+    <string name="theater_sync_queue_header">Sync Turn</string>
+    <string name="theater_sync_queue_count">%1$d staged</string>
+    <string name="theater_sync_queue_manage">Manage</string>
+    <string name="theater_sync_queue_remove_cd">Remove action</string>
+    <string name="theater_sync_queue_limit_notice">Up to %1$d synced actions per turn</string>
+    <string name="theater_sync_queue_blocked_trigger">Send or clear staged sync actions first</string>
+    <string name="theater_sync_turn_eyebrow">Sync Turn</string>
+    <string name="theater_sync_turn_segment_count">%1$d actions</string>
+    <string name="theater_sync_channel_narrator_short">Narrator Note</string>
+    <string name="theater_sync_sheet_title_queue">Sync Turn Composer</string>
+    <string name="theater_sync_sheet_title_edit">Edit Sync Turn</string>
+    <string name="theater_sync_sheet_subtitle">Sent together with isolated visibility</string>
+    <string name="theater_sync_sheet_add">Add Action</string>
+    <string name="theater_sync_sheet_clear">Clear Queue</string>
+    <string name="theater_sync_sheet_send">Send Synced (%1$d)</string>
+    <string name="theater_sync_sheet_save_regenerate">Save &amp; Regenerate (%1$d)</string>
+    <string name="theater_sync_sheet_delete_segment_cd">Delete segment</string>
+    <string name="theater_sync_sheet_input_hint">Enter speech or action for this track…</string>
+    <string name="theater_sync_delete_title">Delete Sync Turn?</string>
+    <string name="theater_sync_delete_message">Deletes all actions in this sync turn, its replies, and rolls back linked state.</string>
 </resources>

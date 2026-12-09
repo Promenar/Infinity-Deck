@@ -2365,4 +2365,26 @@
     <string name="chat_step_theater_name">剧场管理</string>
     <string name="chat_step_theater_running">正在管理剧场</string>
     <plurals name="chat_step_theater_done"><item quantity="other">管理剧场 %d 次</item></plurals>
+    <string name="theater_sync_queue_add_cd">加入本回合同步队列</string>
+    <string name="theater_sync_queue_send_cd">同步发送 %1$d 项动作</string>
+    <string name="theater_sync_queue_header">同步本回合</string>
+    <string name="theater_sync_queue_count">已暂存 %1$d 项</string>
+    <string name="theater_sync_queue_manage">管理</string>
+    <string name="theater_sync_queue_remove_cd">移除此项动作</string>
+    <string name="theater_sync_queue_limit_notice">单回合最多同步 %1$d 项动作</string>
+    <string name="theater_sync_queue_blocked_trigger">当前有待同步动作，请先发送或清空队列</string>
+    <string name="theater_sync_turn_eyebrow">同步回合</string>
+    <string name="theater_sync_turn_segment_count">%1$d 项动作</string>
+    <string name="theater_sync_channel_narrator_short">旁白补充</string>
+    <string name="theater_sync_sheet_title_queue">同步回合编排</string>
+    <string name="theater_sync_sheet_title_edit">编辑同步回合</string>
+    <string name="theater_sync_sheet_subtitle">同一刻发出，按可见范围隔离</string>
+    <string name="theater_sync_sheet_add">新增一条</string>
+    <string name="theater_sync_sheet_clear">清空队列</string>
+    <string name="theater_sync_sheet_send">同步发送 (%1$d)</string>
+    <string name="theater_sync_sheet_save_regenerate">保存并重生成 (%1$d)</string>
+    <string name="theater_sync_sheet_delete_segment_cd">删除此分轨</string>
+    <string name="theater_sync_sheet_input_hint">输入此分轨的发言或动作…</string>
+    <string name="theater_sync_delete_title">删除整组同步回合？</string>
+    <string name="theater_sync_delete_message">将删除该同步回合的全部动作及后续回复，并回滚关联状态。</string>
 </resources>
