@@ -909,9 +909,8 @@ private fun TheaterStateEditModeContent(
             color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
         )
-        HorizontalDivider(color = palette.hairline.copy(alpha = 0.8f))
 
         LazyColumn(
             state = listState,
@@ -922,7 +921,7 @@ private fun TheaterStateEditModeContent(
                     listTopInWindow = coords.positionInWindow().y
                     listHeightPx = coords.size.height.toFloat()
                 }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             displaySections.forEach { section ->
@@ -1297,7 +1296,7 @@ private fun StateEditCompactFieldRow(
                             modifier = Modifier
                                 .size(width = 30.dp, height = 5.dp)
                                 .clip(CircleShape)
-                                .background(palette.hairline.copy(alpha = 0.75f)),
+                                .background(palette.hairline),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1628,7 +1627,7 @@ private fun PlayerPrivateStateCard(
                     ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
                 }
                 if (gmFields.isNotEmpty()) {
-                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
                         label = stringResource(R.string.theater_state_group_gm_only),
                         icon = Icons.Rounded.Shield,
@@ -1763,7 +1762,7 @@ private fun ActorTieredStateCard(
                     }
                 }
                 if (actorSecretFields.isNotEmpty()) {
-                    if (publicFields.isNotEmpty()) HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                    if (publicFields.isNotEmpty()) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
                         label = stringResource(R.string.theater_state_group_actor_secret, title),
                         icon = Icons.Rounded.Lock,
@@ -1775,7 +1774,7 @@ private fun ActorTieredStateCard(
                 }
                 if (gmOnlyFields.isNotEmpty()) {
                     if (publicFields.isNotEmpty() || actorSecretFields.isNotEmpty()) {
-                        HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     }
                     StateTierSubsectionHeader(
                         label = stringResource(R.string.theater_state_group_gm_only),
@@ -1891,7 +1890,7 @@ private fun ProjectedStateFieldItem(
                     progress = { ratio },
                     modifier = Modifier.fillMaxWidth(),
                     color = accentColor,
-                    trackColor = palette.hairline.copy(alpha = 0.65f),
+                    trackColor = palette.hairline,
                 )
             }
         }
@@ -2310,8 +2309,6 @@ private fun TheaterStateFieldEditorSheet(
                         )
                     }
                 }
-
-                HorizontalDivider(color = palette.hairline.copy(alpha = 0.7f))
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(

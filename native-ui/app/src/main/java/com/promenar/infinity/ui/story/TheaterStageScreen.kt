@@ -260,6 +260,7 @@ internal fun TheaterRoomRoute(
 
     CompositionLocalProvider(LocalInfinitySurfaceMood provides InfinitySurfaceMood.Obsidian) {
         TheaterStageScreen(
+            roomSessionId = sessionId,
             state = state,
             readAloudState = readAloud.uiState,
             touchLockUnlock = themePrefs.touchLockUnlock,
@@ -529,6 +530,7 @@ internal fun TheaterRoomRoute(
  */
 @Composable
 private fun TheaterStageScreen(
+    roomSessionId: String? = null,
     state: TheaterRoomUiState,
     readAloudState: ChatReadAloudUiState,
     touchLockUnlock: TouchLockUnlock,
@@ -593,7 +595,12 @@ private fun TheaterStageScreen(
     onDeleteRoom: () -> Unit,
 ) {
     val snapshot = state.snapshot
-    val sessionId = snapshot?.room?.sessionId
+    val sessionId = roomSessionId ?: snapshot?.room?.sessionId
+    var hasLoadedRoom by remember(sessionId) { mutableStateOf(snapshot != null) }
+    LaunchedEffect(sessionId, snapshot != null) {
+        if (snapshot != null) hasLoadedRoom = true
+    }
+    val inspectorHostReady = snapshot != null || (state.loading && hasLoadedRoom)
     val palette = rememberTheaterObsidianPalette()
     val scheme = MaterialTheme.colorScheme
     val wallpaperConfig = LocalChatWallpaperConfig.current
@@ -634,7 +641,6 @@ private fun TheaterStageScreen(
     var clearViewMode by remember(sessionId) { mutableStateOf(false) }
     var manualFocusActorId by remember(sessionId) { mutableStateOf<String?>(null) }
     var lightboxTarget by remember { mutableStateOf<Pair<SessionParticipantEntity, String?>?>(null) }
-    var peekConfirmOpen by remember { mutableStateOf(false) }
     var unlockConfirmOpen by remember { mutableStateOf(false) }
     var renameDialogOpen by remember { mutableStateOf(false) }
     var renameDraft by remember(sessionId) { mutableStateOf("") }
@@ -947,9 +953,9 @@ private fun TheaterStageScreen(
             val wideInspectorMode = LocalInfinityInspectorLayout.current || maxWidth >= 680.dp
             val inspectorWidth = infinityInspectorWidth(maxWidth, inspectorWidened)
             val inspectorFloats = infinityInspectorPlacement(maxWidth, inspectorWidth) == InfinityInspectorPlacement.Float
-            val wideInspectorDockedOpen = wideInspectorMode && inspectorOpen && !inspectorFloats && snapshot != null
-            val wideInspectorOverlayOpen = wideInspectorMode && inspectorOpen && inspectorFloats && snapshot != null
-            val portraitDrawerOpen = !wideInspectorMode && inspectorOpen && snapshot != null
+            val wideInspectorDockedOpen = wideInspectorMode && inspectorOpen && !inspectorFloats && inspectorHostReady
+            val wideInspectorOverlayOpen = wideInspectorMode && inspectorOpen && inspectorFloats && inspectorHostReady
+            val portraitDrawerOpen = !wideInspectorMode && inspectorOpen && inspectorHostReady
             val canRestoreToDocked = inspectorWidened && infinityInspectorCanDock(maxWidth, InfinityInspectorWidth)
             val dismissWideOverlay: () -> Unit = {
                 if (canRestoreToDocked) inspectorWidened = false else inspectorOpen = false
@@ -961,7 +967,7 @@ private fun TheaterStageScreen(
                 label = "theater_inspector_reserved",
             )
             val stageStripInset by animateDpAsState(
-                targetValue = if (wideInspectorMode && !wideInspectorDockedOpen && snapshot != null) {
+                targetValue = if (wideInspectorMode && !wideInspectorDockedOpen && inspectorHostReady) {
                     infinityInspectorStripInset(maxWidth, InfinitySpacing.ChatMaxWidth, InfinitySpacing.ChatHorizontal)
                 } else {
                     0.dp
@@ -986,7 +992,7 @@ private fun TheaterStageScreen(
                 when {
                     state.isDirectorView -> onSwitchPerspective(StoryPerspective.PLAYER)
                     state.isSpoilerLocked -> unlockConfirmOpen = true
-                    else -> peekConfirmOpen = true
+                    else -> onSwitchPerspective(StoryPerspective.DIRECTOR)
                 }
             }
             val openInspectorAt: (TheaterInspectorTab) -> Unit = { tab ->
@@ -1518,7 +1524,7 @@ private fun TheaterStageScreen(
                     }
 
                     // Layer 3（宽屏三形态检视器）：1:1 复刻 ChatScreen 的悬浮分栏/覆盖卡 + 收起态可拖拽边缘条
-                    if (wideInspectorMode && snapshot != null && !(ambientActive && clearViewMode)) {
+                    if (wideInspectorMode && inspectorHostReady && !(ambientActive && clearViewMode)) {
                         val composerReserve = with(density) { composerHeightPx.toDp() }
                         val animatedInspectorWidth by animateDpAsState(
                             targetValue = inspectorWidth,
@@ -1663,7 +1669,7 @@ private fun TheaterStageScreen(
             }
 
             // Layer 4（竖屏 93% 熏黑毛玻璃上滑抽屉）：叠在 Scaffold（含 TopBar）之上，1:1 复刻 ChatPortraitObsidianDrawer
-            if (!wideInspectorMode && snapshot != null) {
+            if (!wideInspectorMode && inspectorHostReady) {
                 val scrimDark = MaterialTheme.infinityDomainColors.isDark
                 val scrimInteraction = remember { MutableInteractionSource() }
                 val collapseLabel = stringResource(R.string.chat_inspector_collapse)
@@ -1736,19 +1742,6 @@ private fun TheaterStageScreen(
             roomOverrideLabel = seat.roomPortraitOverrideLabel(),
             initialMood = moodKey ?: actorMoods[seat.id],
             onDismiss = { lightboxTarget = null },
-        )
-    }
-
-    if (peekConfirmOpen) {
-        InfinityConfirmDialog(
-            title = stringResource(R.string.theater_peek_dialog_title),
-            message = stringResource(R.string.theater_peek_dialog_message),
-            confirmText = stringResource(R.string.theater_peek_dialog_confirm),
-            onConfirm = {
-                peekConfirmOpen = false
-                onSwitchPerspective(StoryPerspective.DIRECTOR)
-            },
-            onCancel = { peekConfirmOpen = false },
         )
     }
 

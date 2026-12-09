@@ -2062,9 +2062,6 @@
     <string name="theater_status_streaming">%1$s is responding…</string>
     <string name="theater_status_tools">%1$s is checking dice or state…</string>
     <string name="theater_status_planning">Planning next speaker…</string>
-    <string name="theater_peek_dialog_title">Enable Director Mode?</string>
-    <string name="theater_peek_dialog_message">You will see all secret dice rolls, NPC private chats, and hidden state fields, and can edit, reorder, or delete state fields. Underlying character isolation remains active.</string>
-    <string name="theater_peek_dialog_confirm">Enable Director Mode</string>
     <string name="theater_unlock_dialog_title">Conclude &amp; Unlock Spoilers?</string>
     <string name="theater_unlock_dialog_message">This room has Hardcore Spoiler Lock enabled. Unlocking lets you enable Director Mode permanently.</string>
     <string name="theater_unlock_dialog_confirm">Conclude &amp; Unlock</string>

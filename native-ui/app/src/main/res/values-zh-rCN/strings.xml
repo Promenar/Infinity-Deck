@@ -2054,9 +2054,6 @@
     <string name="theater_status_streaming">%1$s 正在发言…</string>
     <string name="theater_status_tools">%1$s 正在掷骰或更新状态…</string>
     <string name="theater_status_planning">正在安排下一位发言角色…</string>
-    <string name="theater_peek_dialog_title">切换到导演模式？</string>
-    <string name="theater_peek_dialog_message">切换后可查看全部暗骰、NPC 幕后私聊与隐藏状态字段，并支持编辑、排序和删除状态字段；底层角色的防泄漏隔离规则保持不变。</string>
-    <string name="theater_peek_dialog_confirm">开启导演模式</string>
     <string name="theater_unlock_dialog_title">完结并解除防剧透锁定？</string>
     <string name="theater_unlock_dialog_message">当前房间已开启硬核防剧透锁定，解除后即可永久开启导演模式复盘全部幕后与暗骰。</string>
     <string name="theater_unlock_dialog_confirm">完结并解锁</string>
