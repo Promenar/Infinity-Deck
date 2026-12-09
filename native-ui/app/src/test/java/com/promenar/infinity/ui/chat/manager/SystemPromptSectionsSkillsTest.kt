@@ -24,6 +24,13 @@ class SystemPromptSectionsSkillsTest {
         }
     }
 
+    @Test fun `只在启用剧场工具时注入指南入口`() {
+        val guide = """read_skill_file(name="infinity-deck", path="references/theater.md")"""
+        assertThat(SystemPromptSections.toolGuidance(setOf("read_skill_file", "theater_room"), generic = false)).contains(guide)
+        assertThat(SystemPromptSections.toolGuidance(setOf("read_skill_file"), generic = false)).doesNotContain(guide)
+        assertThat(SystemPromptSections.toolGuidance(emptySet(), generic = true)).doesNotContain(guide)
+    }
+
     private fun skill(
         name: String,
         scope: SkillScope = SkillScope.USER,

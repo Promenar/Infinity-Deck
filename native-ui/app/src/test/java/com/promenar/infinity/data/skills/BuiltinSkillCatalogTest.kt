@@ -53,6 +53,22 @@ class BuiltinSkillCatalogTest {
         }
     }
 
+    @Test fun `内置剧场指南已登记且可经读取工具加载`() = runTest {
+        val path = "references/theater.md"
+        val skill = catalog.scan(null).builtin.single { it.name == BuiltinSkillCatalog.NAME }
+        assertThat(skill.description).contains(path)
+        assertThat(skill.files).contains(path)
+        assertThat(skill.files).isEqualTo(skill.files.sorted())
+        val read = ReadSkillFileTool(catalog).execute(buildJsonObject {
+            put("name", BuiltinSkillCatalog.NAME)
+            put("path", path)
+        }, context)
+        assertThat(read.status).isEqualTo("success")
+        for (contract in listOf("NARRATOR", "ACTOR_SECRET", "expected_revision", "防剧透锁", "theater_admin")) {
+            assertThat(read.content).contains(contract)
+        }
+    }
+
     @Test fun `会话技能选择为空或只选其它技能时内置读取工具仍可用`() = runTest {
         val registry = com.promenar.infinity.ui.chat.manager.skills.AgentSkillToolRegistry(catalog)
         val resolver = com.promenar.infinity.data.generation.DefaultSessionToolResolver(InMemoryPreferences(), registry)

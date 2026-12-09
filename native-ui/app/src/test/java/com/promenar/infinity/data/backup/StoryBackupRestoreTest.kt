@@ -48,6 +48,10 @@ class StoryBackupRestoreTest {
         val legacy = storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(oldJson)
         assertThat(legacy.commitMeta).isNull()
         assertThat(legacy.fieldNarrowing).isEmpty()
+        val legacyCommit = storySnapshotJson.decodeFromString<StoryStateCommitMeta>(
+            """{"type":"MANUAL_MIGRATION","fields":[{"cardId":null,"key":"bag"}]}""",
+        )
+        assertThat(legacyCommit.partitionOrders).isEmpty()
         val narrowing = StoryFieldNarrowingRecord(StoryStateTarget.Shared, "bag", "bag", StoryStateTarget.Card("PLAYER"),
             StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER", "GM")))
         val current = StoryStateBoardEnvelope(
@@ -55,7 +59,8 @@ class StoryBackupRestoreTest {
                 .copy(fieldAcl = mapOf("bag" to narrowing.acl))),
             revision = 4,
             commitMeta = StoryStateCommitMeta(StoryStateCommitType.MANUAL_MIGRATION,
-                listOf(StoryStateFieldChange(null, "bag"), StoryStateFieldChange("PLAYER", "bag"))),
+                listOf(StoryStateFieldChange(null, "bag"), StoryStateFieldChange("PLAYER", "bag")),
+                partitionOrders = mapOf("PLAYER" to listOf("bag"))),
             fieldNarrowing = listOf(narrowing),
         )
         val currentJson = storySnapshotJson.encodeToString(current)

@@ -54,6 +54,27 @@ class TheaterSkillsTest : StoryTestRoom() {
             TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext(), resolver, assets.root))
     }
 
+    @Test fun `状态板工具公开精确可见域契约和按动作的错误`() = runBlocking<Unit> {
+        val room = skills().single { it.name == "theater_room" }
+        val props = Json.parseToJsonElement(room.parametersSchema).jsonObject.getValue("properties").jsonObject
+        val visibility = props.getValue("visibility").jsonObject.getValue("description").jsonPrimitive.content
+        assertThat(visibility).contains("shared 仅支持 PUBLIC")
+        assertThat(visibility).contains("PLAYER 仅支持 PLAYER_PRIVATE")
+        assertThat(visibility).contains("角色卡不支持 PLAYER_PRIVATE")
+        assertThat(room.description).contains("references/theater.md")
+        assertThat(room.description).contains("不接受 perspective")
+        for ((action, extra) in listOf("inspect_state_board" to "perspective", "migrate_state_fields" to "unknown")) {
+            val result = room.execute(Json.parseToJsonElement(
+                """{"action":"$action","room_id":"缺省房间","$extra":"敏感样本"}""",
+            ).jsonObject, context(false, null))
+            assertThat(result.status).isEqualTo("error")
+            val diagnostic = Json.parseToJsonElement(result.content).jsonObject
+            assertThat(diagnostic["code"]).isEqualTo(JsonPrimitive("UNKNOWN_ARGUMENT"))
+            assertThat(diagnostic["message"]!!.jsonPrimitive.content).contains("按房间当前模式")
+            assertThat(result.content).doesNotContain("敏感样本")
+        }
+    }
+
     @Test fun `完整剧场可经工具创建与查询且管理员逐次审批`() = runBlocking<Unit> {
         val definitions = skills().associateBy { it.name }
         assertThat(definitions).hasSize(7)

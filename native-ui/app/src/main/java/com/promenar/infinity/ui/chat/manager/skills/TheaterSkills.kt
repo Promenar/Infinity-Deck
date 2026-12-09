@@ -5,6 +5,7 @@ import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterToolException
 import com.promenar.infinity.data.story.agent.TheaterError
 import com.promenar.infinity.data.story.agent.theaterIssue
+import com.promenar.infinity.data.story.agent.theaterStateBoardArguments
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import com.promenar.infinity.domain.tool.ToolRisk
@@ -15,7 +16,7 @@ import kotlinx.serialization.json.*
 
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
-        "查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按实际视角披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        "查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
         listOf("list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
             "get_lorebook", "probe_workspace_media", "preview_delete",
             "list_library_collections", "list_collection_chapters", "list_collection_characters"),
@@ -37,7 +38,9 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
         "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
-            "inspect_state_board 按当前视角列出状态字段 ID、可见域和 revision。migrate_state_fields 默认预览。执行须指定 dry_run=false、预览的 expected_revision 和 field_ids。公开字段可移入 PLAYER。调整其他归属或可见域须使用允许的导演视角。" +
+            "inspect_state_board 按房间当前持久化模式列字段 ID、可见域和 revision，不接受 perspective 参数。切换导演模式须由用户操作或经 theater_admin(update_started_room) 逐次审批。" +
+            "migrate_state_fields 默认预览，提交须传 dry_run=false、预览的 expected_revision 和 field_ids。玩家模式仅允许 shared 公开字段移入 PLAYER（PLAYER_PRIVATE）。调整 GM_ONLY、角色卡字段或其他归属须房间处于未锁定的导演模式。" +
+            "完整剧场搭建与状态板分层规范见 infinity-deck 技能的 references/theater.md。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
             "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
             "幕后结算用 state_define、state_update、state_remove 维护状态，可用 set_actor_presence 和 propose_player_choices。" +
@@ -58,7 +61,11 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "field_ids" to array(string),
             "source_target" to described(string, "来源为 shared、PLAYER 或角色卡 ID，默认 shared。"),
             "dest_target" to described(string, "目标为 shared、PLAYER 或角色卡 ID，默认 PLAYER。"),
-            "visibility" to enumSchema("PUBLIC", "PLAYER_PRIVATE", "ACTOR_SECRET", "GM_ONLY"),
+            "visibility" to described(enumSchema("PUBLIC", "PLAYER_PRIVATE", "ACTOR_SECRET", "GM_ONLY"),
+                "shared 仅支持 PUBLIC（全员、旁白与玩家可见）。" +
+                    "PLAYER 仅支持 PLAYER_PRIVATE（主角与主持人可见，默认）或 GM_ONLY（仅主持人可见）。" +
+                    "角色卡仅支持 ACTOR_SECRET（该角色本人与主持人可见，默认）、PUBLIC（外在可见）或 GM_ONLY（仅主持人可见）。" +
+                    "角色卡不支持 PLAYER_PRIVATE。"),
         )),
     TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
         "绑定或清除角色库头像（character_id）、房间普通角色席位头像（room_id 和 participant_id）或玩家身份头像（persona_id）。" +
@@ -103,7 +110,8 @@ private class TheaterSkill(
             val issue = theaterIssue(code, "/action", "请选择当前工具允许的操作", args["action"], JsonPrimitive(actions.first()))
             return error(TheaterToolException("剧场工具操作无效", code, listOf(issue), "actions" to actions.toSet()))
         }
-        if (args.keys.any { it != "action" && it !in fields }) {
+        if (!(name == "theater_room" && action in theaterStateBoardArguments) &&
+            args.keys.any { it != "action" && it !in fields }) {
             val code = TheaterError.UNKNOWN_ARGUMENT
             val issue = theaterIssue(code, "", "仅使用当前工具声明的字段", args)
             return error(TheaterToolException("存在当前工具未声明的参数", code, listOf(issue),

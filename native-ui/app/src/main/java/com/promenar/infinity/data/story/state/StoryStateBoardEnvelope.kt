@@ -24,6 +24,7 @@ data class StoryStateCommitMeta(
     val fields: List<StoryStateFieldChange>,
     val priorFieldNarrowing: List<StoryFieldNarrowingRecord> = emptyList(),
     val fieldMoves: List<StoryStateFieldMove> = emptyList(),
+    val partitionOrders: Map<String, List<String>> = emptyMap(),
 )
 
 @Serializable
@@ -162,6 +163,12 @@ internal fun StoryStateTarget.defaultFieldVisibility(): StoryStateFieldVisibilit
     StoryStateTarget.Shared -> StoryStateFieldVisibility.PUBLIC
     StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> StoryStateFieldVisibility.PLAYER_PRIVATE
     else -> StoryStateFieldVisibility.ACTOR_SECRET
+}
+
+internal fun StoryStateTarget.visibilityOptions(): String = when (this) {
+    StoryStateTarget.Shared -> "shared 仅支持 PUBLIC"
+    StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> "PLAYER 仅支持 PLAYER_PRIVATE 或 GM_ONLY"
+    else -> "角色卡仅支持 ACTOR_SECRET、PUBLIC 或 GM_ONLY，不支持 PLAYER_PRIVATE"
 }
 
 internal fun StoryStateTarget.fieldAcl(visibility: StoryStateFieldVisibility): StoryFieldAcl? = when (this) {

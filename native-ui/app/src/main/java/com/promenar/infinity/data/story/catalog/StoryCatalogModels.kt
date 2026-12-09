@@ -283,7 +283,12 @@ internal fun StoryRoomEntity.playerProfile(): StoryPlayerProfile = playerSnapsho
 }
 
 internal fun hasStartedStoryTurns(messages: List<MessageEntity>): Boolean =
-    messages.any { it.parentMessageId != null || it.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") }
+    messages.any { !it.isManualStateAnchor() &&
+        (it.parentMessageId != null || it.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM")) }
+
+/** 空正文、无定向受众的旁白子节点承载手动状态版本。 */
+internal fun MessageEntity.isManualStateAnchor(): Boolean =
+    parentMessageId != null && storyAuthorKind == "NARRATOR" && visibleToJson == null && content.isBlank()
 
 internal fun playerName(room: StoryRoomEntity): String = room.playerSnapshot().name
 

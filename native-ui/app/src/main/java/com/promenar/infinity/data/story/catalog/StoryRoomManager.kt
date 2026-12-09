@@ -342,8 +342,8 @@ class StoryRoomManager(
 
     internal suspend fun updateDraftOpening(sessionId: String, opening: String): StoryRoomEntity = db.withTransaction {
         val room = requireRoom(sessionId)
-        val anchor = rooms.getMessages(sessionId).singleOrNull()
-        require(anchor?.storyAuthorKind == "NARRATOR" && anchor.id == room.activeHeadMessageId) {
+        val anchor = rooms.getMessages(sessionId).filterNot { it.isManualStateAnchor() }.singleOrNull()
+        require(anchor?.storyAuthorKind == "NARRATOR" && anchor.parentMessageId == null) {
             "开场白只能在草稿房间修改"
         }
         val text = opening.takeIf(String::isNotBlank).orEmpty()
@@ -362,8 +362,8 @@ class StoryRoomManager(
     }
 
     private suspend fun refreshDraftOpeningPresence(room: StoryRoomEntity) {
-        val anchor = rooms.getMessages(room.sessionId).singleOrNull() ?: return
-        if (anchor.id == room.activeHeadMessageId && anchor.parentMessageId == null &&
+        val anchor = rooms.getMessages(room.sessionId).filterNot { it.isManualStateAnchor() }.singleOrNull() ?: return
+        if (anchor.parentMessageId == null &&
             anchor.storyAuthorKind == "NARRATOR" && anchor.content.isNotBlank()) refreshOpeningPresence(anchor)
     }
 
@@ -380,7 +380,11 @@ class StoryRoomManager(
         db.withTransaction {
             val room = requireRoom(sessionId)
             requireDraftRoom(room)
-            val anchor = rooms.getMessages(sessionId).singleOrNull()
+            val messages = rooms.getMessages(sessionId)
+            if (messages.any { it.isManualStateAnchor() }) {
+                throw StoryRoomValidationException("/initial_state", "已有手动状态，不能覆盖初始状态", phaseConflict = true)
+            }
+            val anchor = messages.singleOrNull()
             if (anchor?.storyAuthorKind != "NARRATOR" || anchor.parentMessageId != null ||
                 anchor.visibleToJson != null || anchor.id != room.activeHeadMessageId) {
                 throw StoryRoomValidationException("/initial_state", "初始状态只能在草稿房间修改", phaseConflict = true)
@@ -628,7 +632,7 @@ class StoryRoomManager(
     }
 
     suspend fun setPerspective(sessionId: String, perspective: StoryPerspective): StoryRoomEntity = changeRoom(sessionId) {
-        require(perspective != StoryPerspective.DIRECTOR || it.allowsDirector()) { "导演视角处于锁定状态" }
+        require(perspective != StoryPerspective.DIRECTOR || it.allowsDirector()) { "导演模式处于锁定状态" }
         it.copy(perspectiveMode = perspective.name)
     }
 

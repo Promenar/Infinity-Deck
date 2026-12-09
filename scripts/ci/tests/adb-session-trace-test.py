@@ -158,6 +158,25 @@ class AdbSessionTraceTest(TestCase):
         self.assertIn("压缩角色视角历史 · FAILED", render)
         self.assertEqual(trace.failed_context(operations), [operations[0], operations[2]])
 
+    def test_manual_state_operations_show_fixed_labels_and_omit_fields(self):
+        cases = (
+            ("ADD_STATE_FIELD", "新增状态字段", "COMPLETED"),
+            ("UPDATE_STATE_FIELD", "编辑状态字段", "REJECTED"),
+            ("DELETE_STATE_FIELD", "删除状态字段", "FAILED"),
+            ("REORDER_STATE_FIELD", "重排或移动状态字段", "BUSY"),
+        )
+        operations = [
+            {"event": "theater.message_operation", "operation": name, "status": status,
+             "content": "隐藏正文", "value": "隐藏值", "label": "隐藏标签", "fieldId": "隐藏标识"}
+            for name, _, status in cases
+        ]
+        rendered = "\n".join(trace.text_lines(operations))
+        for _, label, status in cases:
+            self.assertIn(f"{label} · {status}", rendered)
+        for secret in ("隐藏正文", "隐藏值", "隐藏标签", "隐藏标识"):
+            self.assertNotIn(secret, rendered)
+        self.assertEqual(trace.failed_context(operations), operations[1:])
+
     def test_sync_turn_metadata_is_visible_in_failed_timeline_without_extra_fields(self):
         event = {
             "event": "theater.sync_turn", "operation": "SYNC_TURN", "outcome": "FAILED",

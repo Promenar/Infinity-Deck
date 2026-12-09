@@ -90,6 +90,54 @@ class TheaterAgentServiceTest : StoryTestRoom() {
             .isInstanceOf(TheaterToolException::class.java)
     }
 
+    @Test fun `状态板 action 拒绝无关参数并说明模式切换路径`() = runBlocking<Unit> {
+        val agent = service()
+        val id = room().sessionId
+        for (action in listOf("inspect_state_board", "migrate_state_fields")) {
+            val failure = runCatching {
+                agent.execute("theater_room", json(
+                    """{"action":"$action","room_id":"$id","perspective":"DIRECTOR"}""",
+                ), "普通会话")
+            }.exceptionOrNull()
+            assertThat(failure).isInstanceOf(TheaterToolException::class.java)
+            check(failure is TheaterToolException)
+            assertThat(failure.diagnostic().toString()).contains("UNKNOWN_ARGUMENT")
+            assertThat(failure.message).contains("不接受 perspective")
+            assertThat(failure.message).contains("逐次审批")
+        }
+    }
+
+    @Test fun `迁移诊断区分可见域错误同名冲突和玩家越权`() = runBlocking<Unit> {
+        val agent = service()
+        suspend fun call(body: String) = agent.execute("theater_room", json(body), "普通会话")
+        val id = call("""{"action":"create","title":"字段迁移","participants":[{"name":"向导"}],
+            "initial_state":{"shared_fields":[{"key":"bag","label":"旧库存","type":"text","value":"状态密文"}],
+              "player_fields":[{"key":"bag","label":"主角库存","type":"text"}]}}""")
+            .getValue("id").jsonPrimitive.content
+        val actor = manager.getCast(id).single().id
+        suspend fun reject(body: String, code: TheaterError, reason: String) {
+            val failure = runCatching { call(body) }.exceptionOrNull() as TheaterToolException
+            assertThat(failure.code).isEqualTo(code)
+            assertThat(failure.message).contains(reason)
+            assertThat(failure.diagnostic().toString()).doesNotContain("状态密文")
+        }
+        val move = """{"action":"migrate_state_fields","room_id":"$id","field_ids":["bag"]"""
+        reject("""$move,"dest_target":"shared","visibility":"GM_ONLY"}""", TheaterError.INVALID_ARGUMENT,
+            "shared 仅支持 PUBLIC")
+        reject("""$move,"dest_target":"PLAYER","visibility":"PUBLIC"}""", TheaterError.INVALID_ARGUMENT,
+            "PLAYER 仅支持 PLAYER_PRIVATE 或 GM_ONLY")
+        reject("""$move,"dest_target":"$actor","visibility":"PLAYER_PRIVATE"}""", TheaterError.INVALID_ARGUMENT,
+            "角色卡仅支持 ACTOR_SECRET、PUBLIC 或 GM_ONLY")
+        reject("""$move,"dest_target":"PLAYER","visibility":"GM_ONLY"}""", TheaterError.ACCESS_DENIED,
+            "玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE)")
+        reject("""$move,"title":"状态密文"}""", TheaterError.UNKNOWN_ARGUMENT, "未声明参数")
+        reject("$move}", TheaterError.INVALID_ARGUMENT, "同名同可见域")
+        reject("$move}", TheaterError.INVALID_ARGUMENT, "跨角色卡同名字段不能直接并入同一张 PLAYER 卡")
+        reject("""{"action":"update_draft","room_id":"$id","perspective":"DIRECTOR"}""",
+            TheaterError.ACCESS_DENIED, "逐次审批")
+        assertThat(db.storyRoomDao().getRoom(id)?.perspectiveMode).isEqualTo("PLAYER")
+    }
+
     @Test fun `工具创建和查询新配置并以 null 清除旁白模型`() = runBlocking<Unit> {
         val theatre = service()
         suspend fun call(tool: String, body: String) = theatre.execute(tool, json(body), "普通会话")

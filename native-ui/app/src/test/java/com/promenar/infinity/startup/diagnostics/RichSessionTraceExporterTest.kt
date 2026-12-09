@@ -270,6 +270,23 @@ class RichSessionTraceExporterTest {
             .doesNotContain("status")
     }
 
+    @Test fun `手动字段管理事件仅导出操作状态和头修订`() {
+        val event = "theater.message_operation"
+        for (operation in listOf("ADD_STATE_FIELD", "UPDATE_STATE_FIELD", "DELETE_STATE_FIELD", "REORDER_STATE_FIELD")) {
+            val fields = mapOf(
+                "sessionId" to JsonPrimitive("story-session"), "operation" to JsonPrimitive(operation),
+                "status" to JsonPrimitive("REJECTED"), "headRevision" to JsonPrimitive(4),
+                "fieldId" to JsonPrimitive("隐藏标识"), "sourceTarget" to JsonPrimitive("隐藏卡片"),
+                "label" to JsonPrimitive("秘密字段"), "value" to JsonPrimitive("秘密值"),
+                "content" to JsonPrimitive("隐藏正文"), "error" to JsonPrimitive("隐藏错误"),
+            )
+            val projected = DiagnosticRedactor.projectStructuredFields(event, fields)
+            assertThat(projected.keys).containsExactly("sessionId", "operation", "status", "headRevision")
+            assertThat(projected.field("operation")).isEqualTo(operation)
+            assertThat(projected.field("status")).isEqualTo("REJECTED")
+        }
+    }
+
     @Test fun `同步分轨正文在 ADB 时间线及单条查询保持省略`() = runBlocking {
         val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
             updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
@@ -349,7 +366,12 @@ class RichSessionTraceExporterTest {
             "hasWorldSettlement" to JsonPrimitive(false), "content" to JsonPrimitive("同步玩家正文样本"),
             "audienceNames" to JsonPrimitive("同步隐藏角色样本"),
         )))
-        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync) })
+        val manual = event.copy(event = "theater.message_operation", fields = JsonObject(event.fields + mapOf(
+            "operation" to JsonPrimitive("UPDATE_STATE_FIELD"), "status" to JsonPrimitive("COMPLETED"),
+            "headRevision" to JsonPrimitive(7), "value" to JsonPrimitive("手改字段值样本"),
+            "label" to JsonPrimitive("手改字段标签样本"),
+        )))
+        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync, manual) })
         val legacy = dump.lines(arrayOf("--trace", session.id))
         val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
         val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
@@ -374,6 +396,10 @@ class RichSessionTraceExporterTest {
             assertThat(syncLine).doesNotContain("同步隐藏角色样本")
             assertThat(syncLine).doesNotContain("\"stage\"")
             assertThat(syncLine).doesNotContain("\"reasonCode\"")
+            val manualLine = lines.single { "\"event\":\"theater.message_operation\"" in it }
+            assertThat(manualLine).contains("\"operation\":\"UPDATE_STATE_FIELD\"")
+            assertThat(manualLine).contains("\"headRevision\":7")
+            assertThat(manualLine).doesNotContain("手改字段")
         }
         assertThat(dump.lines(arrayOf("--trace", session.id, "--format", "text")).toString())
             .contains("EDIT_REGENERATE_SYNC_TURN")

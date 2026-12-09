@@ -67,7 +67,7 @@ internal class AdbTracePolicy(
         if (arguments == null) return true
         if (arguments["action"] == JsonPrimitive("get_room") &&
             names.any { it.substringAfterLast("::") == "theater_query" }
-        ) return true // 历史查询回执可能保留旧主持人人设和导演视角内容。
+        ) return true // 历史查询回执可能保留旧主持人人设和导演模式内容。
         val room = arguments["room_id"] ?: return false
         val id = (room as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return true
         return lookup(id) != false

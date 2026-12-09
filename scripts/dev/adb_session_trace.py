@@ -13,6 +13,7 @@ import sys
 
 PROVIDER = "com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider"
 FAILED = {"FAILED", "REJECTED", "DENIED", "ERROR", "CANCELLED", "TIMED_OUT"}
+STATE_OPERATION_FAILURES = FAILED | {"BUSY"}
 SYNC_TURN_FAILURES = FAILED | {"BUSY", "STALE_RUN"}
 
 
@@ -105,6 +106,10 @@ def trace_page(rows):
 STATE_OPERATIONS = {
     "MOVE_STATE_TO_PLAYER": "公共字段移入主角状态卡",
     "UPDATE_STATE_VISIBILITY": "调整状态字段可见域",
+    "ADD_STATE_FIELD": "新增状态字段",
+    "UPDATE_STATE_FIELD": "编辑状态字段",
+    "DELETE_STATE_FIELD": "删除状态字段",
+    "REORDER_STATE_FIELD": "重排或移动状态字段",
     "COMPACT_CHARACTER_CONTEXT": "压缩角色视角历史",
 }
 
@@ -127,7 +132,7 @@ def failed_context(rows):
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
         or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
         or (row["event"] == "theater.message_operation" and row.get("operation") in STATE_OPERATIONS
-            and row.get("status") in FAILED)
+            and row.get("status") in STATE_OPERATION_FAILURES)
     ]
 
 

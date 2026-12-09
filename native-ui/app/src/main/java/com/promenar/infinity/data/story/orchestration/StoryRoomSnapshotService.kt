@@ -421,6 +421,7 @@ class StoryRoomSnapshotService(
                 group != null -> representative(head)?.id ?: visibleParent(head)
                 head.id in visibleIds -> head.id
                 StorySyncTurnCodec.isReply(head.turnContext) -> visibleParent(head)
+                head.isManualStateAnchor() -> visibleParent(head)
                 head.storyAuthorKind == "GM" && head.visibleToJson == null && head.content.isBlank() -> visibleParent(head)
                 else -> null
             }
@@ -439,7 +440,7 @@ class StoryRoomSnapshotService(
             playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
         )
         // 当前可见的玩家子分支仍存在时视为已使用，删除该子分支后自然恢复。
-        val head = scope.activeChain.lastOrNull()
+        val head = scope.activeChain.lastOrNull { !it.isManualStateAnchor() }
         val visibleHead = head?.let { representative(it)?.id ?: visibleParent(it) }
         val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null &&
             siblings[visibleHead].orEmpty().none { it.storyAuthorKind == "PLAYER" }

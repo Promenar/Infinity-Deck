@@ -1,0 +1,45 @@
+# Agent 剧场
+
+## 三层角色分工
+
+| 角色 | 配置与职责 |
+|---|---|
+| 戏外主持人 | 使用 `kind="GM"`。固定名称与职责，可配置模型、采样和语音。无自定义名称、人设、头像或立绘。负责幕后规划、出场安排与唯一的全局状态结算，只在定向私聊里简短回复。 |
+| 旁白 | 内置固定「旁白」`NARRATOR`，负责公开环境、可观察动作与外在因果。建房时无需添加旁白席位。 |
+| 普通角色 | 使用 `kind="CHARACTER"`，扮演自身台词、神态与动作。剧情内的「系统」或「GM」也配置为普通角色。 |
+
+## 状态板与可见域
+
+| 分区 | 合法 `visibility` | 受众与用途 |
+|---|---|---|
+| `shared` | `PUBLIC`（唯一可用） | 玩家、旁白、主持人与所有角色。放地点、天气、公告等客观环境。 |
+| `PLAYER` | `PLAYER_PRIVATE`（默认） | `[PLAYER, GM]`，主角与主持人。放属性、现金、库存、金手指和重生记忆。 |
+| `PLAYER` | `GM_ONLY` | 仅主持人。放主角相关的幕后暗值。 |
+| 角色卡 | `ACTOR_SECRET`（默认） | `[该角色, 主持人]`。放该角色的心理、好感和秘密。 |
+| 角色卡 | `PUBLIC` | 玩家、旁白、主持人与其他角色可见的外在状态。 |
+| 角色卡 | `GM_ONLY` | 仅主持人。放该角色相关的幕后暗值。 |
+
+角色卡不支持 `PLAYER_PRIVATE`。上表是剧情受众，用户在未锁定的导演模式可检查各层字段。用 `initial_state` 建立初始分区，`opening` 写开场叙事。
+
+跨卡迁移用 `theater_room(action="inspect_state_board", room_id=...)` 核对稳定字段 ID。目标分区的同名 `key` 与相同可见域会冲突。多个角色卡的同名字段不能直接合并到同一张 `PLAYER` 卡的同一可见域。
+
+1. 用 `theater_room(action="migrate_state_fields", dry_run=true, ...)` 传入房间 ID、字段 ID 列表、来源、目标与可见域。
+2. 用相同参数传 `dry_run=false`，将预览返回的 `revision` 填入 `expected_revision`。版本变化时重新查询和预览。
+
+## 玩家模式、导演模式与防剧透锁
+
+- `theater_query` 和 `inspect_state_board` 按房间当前持久化模式披露房间内容。状态板检查只接受 `action` 和 `room_id`。
+- 玩家模式下，`migrate_state_fields` 仅允许把 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`。角色卡、`GM_ONLY` 和其他归属变更需要未锁定的导演模式。
+- 切换导演模式由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
+
+## 工具分工
+
+| 工具 | 用途 |
+|---|---|
+| `theater_query` | 查询房间、角色、人设、世界书、只读资料库与可用媒体。删除前用 `preview_delete` 核对目标与影响。 |
+| `theater_room` | 创建房间。在未开演且未锁定的草稿中更新配置、开场、初始状态、席位和世界书绑定。开演后仍可按当前模式检查和迁移状态字段。 |
+| `theater_character` | 创建或更新角色库卡片。修改特定已开演房间的席位用 `theater_admin`。 |
+| `theater_persona` | 创建或更新玩家人设库条目。 |
+| `theater_lorebook` | 创建或更新世界书，按词条 ID 更新、删除条目。 |
+| `theater_media` | 用当前会话的工作区路径绑定媒体。库头像和库立绘同步至引用该库条目且沿用原头像或对应立绘槽的房间。房间头像与房间立绘覆盖只影响指定席位，主角头像可绑定玩家人设。 |
+| `theater_admin` | 逐次审批。更新已开演房间或席位、设置在场、解绑世界书、切换模式与删除房间或库条目。 |

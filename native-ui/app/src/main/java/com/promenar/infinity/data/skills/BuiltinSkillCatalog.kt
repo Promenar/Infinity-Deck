@@ -110,6 +110,7 @@ class BuiltinSkillCatalog(
             "references/production-previs.md",
             "references/production.md",
             "references/runtime-isolation.md",
+            "references/theater.md",
         )
 
         fun isVirtualPath(path: String): Boolean {

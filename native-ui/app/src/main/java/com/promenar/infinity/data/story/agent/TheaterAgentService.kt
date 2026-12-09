@@ -21,6 +21,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
+internal val theaterStateBoardArguments = mapOf(
+    "inspect_state_board" to setOf("action", "room_id"),
+    "migrate_state_fields" to setOf(
+        "action", "room_id", "dry_run", "expected_revision", "field_ids", "source_target", "dest_target", "visibility",
+    ),
+)
+
+private const val DIRECTOR_MODE_SWITCH =
+    "请先由用户在状态面板开启导演模式，或经 theater_admin(action=\"update_started_room\", perspective=\"DIRECTOR\") 逐次审批切换。"
+
 internal class TheaterAgentService(
     private val db: InfinityDatabase,
     private val catalog: StoryCatalogRepository,
@@ -49,10 +59,13 @@ internal class TheaterAgentService(
             "theater_character" -> character(action, args)
             "theater_persona" -> persona(action, args)
             "theater_lorebook" -> lorebook(action, args)
-            "theater_room" -> when (action) {
-                "inspect_state_board" -> db.withTransaction { queries.inspectStateBoard(args.required("room_id"), runs) }
-                "migrate_state_fields" -> migrateStateFields(args)
-                else -> room(action, args)
+            "theater_room" -> {
+                validateStateBoardArguments(action, args)
+                when (action) {
+                    "inspect_state_board" -> db.withTransaction { queries.inspectStateBoard(args.required("room_id"), runs) }
+                    "migrate_state_fields" -> migrateStateFields(args)
+                    else -> room(action, args)
+                }
             }
             "theater_media" -> media(action, args, sessionId)
             "theater_admin" -> admin(action, args)
@@ -68,6 +81,21 @@ internal class TheaterAgentService(
         val value = arguments.inputAt(path)
         throw TheaterToolException(rejected.reason, code,
             listOf(theaterIssue(code, path, rejected.reason, value, rejected.example)))
+    }
+
+    private fun validateStateBoardArguments(action: String, args: TheaterArgs) {
+        val allowed = theaterStateBoardArguments[action] ?: return
+        if (args.json.keys.all { it in allowed }) return
+        val contract = if (action == "inspect_state_board") {
+            "inspect_state_board 按房间当前模式读取，不接受 perspective 参数，仅允许 action 和 room_id"
+        } else {
+            "migrate_state_fields 按房间当前模式迁移，不接受 perspective 参数或其他未声明参数"
+        }
+        val reason = "$contract。如需查看或迁移导演模式内容，$DIRECTOR_MODE_SWITCH"
+        val code = TheaterError.UNKNOWN_ARGUMENT
+        // 未声明的键和值都可能含秘密，回执仅列允许的参数。
+        throw TheaterToolException(reason, code, listOf(theaterIssue(code, "", reason, args.json)),
+            "allowed_arguments" to allowed)
     }
 
     private suspend fun character(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
@@ -171,10 +199,13 @@ internal class TheaterAgentService(
         fun target(id: String) = if (id == "shared") StoryStateTarget.Shared else StoryStateTarget.Card(id)
         val from = target(source)
         val to = target(destination)
-        val visibility = args.nonBlank("visibility")?.let { value ->
+        val visibility = args.text("visibility")?.trim()?.let { value ->
             StoryStateFieldVisibility.entries.find { it.name == value }
-                ?: args.invalid("visibility", "字段可见域无效", JsonPrimitive("PLAYER_PRIVATE"))
+                ?: args.invalid("visibility", to.visibilityOptions(), JsonPrimitive(to.defaultFieldVisibility().name))
         } ?: to.defaultFieldVisibility()
+        if (to.fieldAcl(visibility) == null) {
+            args.invalid("visibility", to.visibilityOptions(), JsonPrimitive(to.defaultFieldVisibility().name))
+        }
         val moveToPlayer = from == StoryStateTarget.Shared && to == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) &&
             visibility == StoryStateFieldVisibility.PLAYER_PRIVATE
         val operation = if (moveToPlayer) "MOVE_STATE_TO_PLAYER" else "UPDATE_STATE_VISIBILITY"
@@ -184,13 +215,16 @@ internal class TheaterAgentService(
                     else writableRoom(id)
                 val viewer = queries.viewer(room)
                 if (!moveToPlayer && viewer != StoryReader.Director) {
-                    theaterFailure("当前视角只允许将公开字段移入主角状态卡", TheaterError.ACCESS_DENIED)
+                    theaterFailure("玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE)，其余迁移须房间处于未锁定的导演模式。",
+                        TheaterError.ACCESS_DENIED)
                 }
                 if (expected != null && expected != room.stateBoardEditRevision()) {
                     theaterFailure("状态板已变化，请重新检查和预览", TheaterError.ROOM_PHASE_CONFLICT)
                 }
                 try {
                     runs.migrateStateFields(id, from, ids, to, visibility, viewer, expected, dryRun)
+                } catch (conflict: StoryStateFieldConflict) {
+                    args.invalid("dest_target", checkNotNull(conflict.message))
                 } catch (_: IllegalArgumentException) {
                     args.invalid("field_ids", "字段不可迁移，请核对字段 ID、目标和可见域", JsonArray(emptyList()))
                 }
@@ -219,6 +253,9 @@ internal class TheaterAgentService(
             theaterFailure("只有创建房间或更新草稿时可以指定外部资料")
         }
         if (action == "create") {
+            if (args.perspective() == StoryPerspective.DIRECTOR) {
+                theaterFailure(DIRECTOR_MODE_SWITCH, TheaterError.ACCESS_DENIED)
+            }
             val inline = args.obj("inline_player")?.let {
                 StoryInlinePlayerDraft(it.required("name"), it.multiline("description").orEmpty(),
                     it.multiline("secret_notes").orEmpty(), saveToLibrary = it.flag("save_to_library") ?: false)
@@ -228,7 +265,7 @@ internal class TheaterAgentService(
                 participants = args.objects("participants").map { participant(it) },
                 playerPersonaId = args.nonBlank("persona_id"),
                 lorebookIds = args.strings("lorebook_ids").orEmpty(),
-                perspective = args.perspective() ?: StoryPerspective.PLAYER,
+                perspective = StoryPerspective.PLAYER,
                 spoilerLocked = args.flag("spoiler_locked") ?: false,
                 scheduling = args.scheduling() ?: StoryScheduling.MANUAL,
                 maxAutoReplies = args.integer("max_auto_replies") ?: 3,
@@ -311,8 +348,12 @@ internal class TheaterAgentService(
 
     private suspend fun updateRoom(room: StoryRoomEntity, args: TheaterArgs, draft: Boolean) {
         val id = room.sessionId
+        val perspective = args.perspective()
+        if (draft && perspective == StoryPerspective.DIRECTOR && room.perspectiveMode != perspective.name) {
+            theaterFailure(DIRECTOR_MODE_SWITCH, TheaterError.ACCESS_DENIED)
+        }
         if (args.flag("spoiler_locked") == false && room.spoilerLocked) theaterFailure("剧场工具不能解除防剧透锁", TheaterError.ACCESS_DENIED)
-        if (room.spoilerLocked && (args.perspective() == StoryPerspective.DIRECTOR || args.has("persona_id", "opening"))) {
+        if (room.spoilerLocked && (perspective == StoryPerspective.DIRECTOR || args.has("persona_id", "opening"))) {
             theaterFailure("防剧透锁定时不能修改房间保密设置", TheaterError.ACCESS_DENIED)
         }
         if (!draft && args.has("opening")) theaterFailure("开场白只能在草稿房间修改")
@@ -327,9 +368,9 @@ internal class TheaterAgentService(
             args.flag("allow_backstage_actions"), args.flag("allow_self_state_write"))
         if (args.has("model_id")) manager.updateRoomModel(id, args.nonBlank("model_id"))
         if (args.has("persona_id")) manager.switchRoomPlayerPersona(id, args.nonBlank("persona_id"))
-        args.perspective()?.let {
+        perspective?.let {
             if (it == StoryPerspective.DIRECTOR && !room.allowsDirector()) {
-                theaterFailure("导演视角处于锁定状态", TheaterError.ACCESS_DENIED)
+                theaterFailure("导演模式处于锁定状态", TheaterError.ACCESS_DENIED)
             }
             manager.setPerspective(id, it)
         }

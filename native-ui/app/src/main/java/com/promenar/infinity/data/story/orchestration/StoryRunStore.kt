@@ -8,6 +8,7 @@ import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
+import com.promenar.infinity.data.story.catalog.isManualStateAnchor
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
 import com.promenar.infinity.data.story.catalog.snapshot
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 
 internal class StoryRunStore(
     private val db: InfinityDatabase,
@@ -169,6 +171,7 @@ internal class StoryRunStore(
     }
 
     suspend fun requireNonInitial(message: MessageEntity) {
+        require(!message.isManualStateAnchor()) { "请在导演模式管理状态字段" }
         require(message.parentMessageId != null &&
             artifacts.getStateVersion(message.sessionId, message.id)?.source != "INITIAL") { "开场锚点不可修改" }
     }
@@ -624,9 +627,7 @@ internal class StoryRunStore(
     suspend fun applyManualBoard(sessionId: String, envelope: StoryStateBoardEnvelope): StoryStateBoardVersionEntity =
         db.withTransaction {
             require(envelope.version == StoryStateBoardEnvelope.VERSION) { "当前状态板版本不受支持" }
-            val room = room(sessionId)
-            val viewer = if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director else StoryReader.Player
-            val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+            val scope = access.openScope(sessionId, StoryReader.Director, StoryReader.Player)
             fun validateAcl(acl: StoryFieldAcl) {
                 require(acl.visibility == StoryVisibility.SECRET || acl.visibleTo == null) { "公开字段不能设置受众" }
                 scope.access.encode(acl.visibleTo)
@@ -654,9 +655,7 @@ internal class StoryRunStore(
                 card.copy(fieldAcl = fields)
             })
             val proposed = StoryStateBoardHistory.run { withPlayerAcl.withCurrentCast(scope) }
-            val authorized = if (viewer == StoryReader.Director) proposed
-                else StoryStateBoardHistory.mergePlayerManualBoard(before, proposed)
-            val board = StoryManualStateFields.applyNarrowing(authorized, before.fieldNarrowing)
+            val board = StoryManualStateFields.applyNarrowing(proposed, before.fieldNarrowing)
             saveManualBoard(scope, board.copy(commitMeta = null, revision = Math.addExact(before.revision, 1)))
         }
 
@@ -695,21 +694,37 @@ internal class StoryRunStore(
             }
         }
         if (dryRun) return@withTransaction null
-        val moves = fieldIds.mapNotNull { id -> StoryManualStateFields.describeMove(before, source, id, destination) }
-        val origins = StoryStateBoardHistory.branchFieldMoves(scope, versions)
-        val rules = StoryManualStateFields.followMoves(edited.fieldNarrowing, origins, reverse = true)
-        saveManualFieldEdit(scope, before, edited.copy(fieldNarrowing = rules), moves)
+        saveManualFieldEdit(scope, before, edited, versions, source, fieldIds, destination)
     }
 
     suspend fun addManualStateField(
         sessionId: String, target: StoryStateTarget, field: StateField, visibility: StoryStateFieldVisibility, viewer: StoryReader,
-    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer, directorOnly = viewer != StoryReader.Player ||
-        target !in setOf(StoryStateTarget.Shared, StoryStateTarget.Card(STORY_PLAYER_CARD_ID)) ||
-        visibility !in setOf(StoryStateFieldVisibility.PUBLIC, StoryStateFieldVisibility.PLAYER_PRIVATE)
-    ) {
-        scope, board ->
+    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer) { scope, board, _ ->
         requireStateDestination(scope, board, target)
         StoryManualStateFields.add(board, target, field, visibility, clock())
+    }
+
+    suspend fun updateManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, label: String, value: JsonElement,
+        unit: String?, destTarget: StoryStateTarget? = null, visibility: StoryStateFieldVisibility? = null, viewer: StoryReader,
+        destIndex: Int? = null,
+    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer, sourceTarget, fieldId, destTarget) { scope, board, _ ->
+        if (destTarget != null || visibility != null) requireStateDestination(scope, board, destTarget ?: sourceTarget)
+        StoryManualStateFields.update(board, sourceTarget, fieldId, label, value, unit, destTarget, visibility, destIndex, clock())
+    }
+
+    suspend fun deleteManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer) { _, board, versions ->
+        StoryManualStateFields.remove(board, sourceTarget, fieldId, versions.asSequence().mapNotNull { it.decodeBoard() })
+    }
+
+    suspend fun reorderOrMoveManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget,
+        targetIndex: Int, visibility: StoryStateFieldVisibility? = null, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = editManualFields(sessionId, viewer, sourceTarget, fieldId, destTarget) { scope, board, _ ->
+        requireStateDestination(scope, board, destTarget)
+        StoryManualStateFields.reorderOrMove(board, sourceTarget, fieldId, destTarget, targetIndex, visibility)
     }
 
     private fun requireStateDestination(scope: StoryScope, board: StoryStateBoardEnvelope, target: StoryStateTarget) {
@@ -721,39 +736,54 @@ internal class StoryRunStore(
     }
 
     private fun checkManualFieldViewer(viewer: StoryReader, directorOnly: Boolean) {
-        require(viewer == StoryReader.Director || (!directorOnly && viewer == StoryReader.Player)) { "当前视角无权修改状态字段" }
+        require(viewer == StoryReader.Director || (!directorOnly && viewer == StoryReader.Player)) {
+            "仅导演模式支持管理状态字段"
+        }
     }
 
     private suspend fun editManualFields(
-        sessionId: String, viewer: StoryReader, directorOnly: Boolean,
-        edit: (StoryScope, StoryStateBoardEnvelope) -> StoryStateBoardEnvelope,
+        sessionId: String, viewer: StoryReader,
+        source: StoryStateTarget? = null, id: String? = null, destination: StoryStateTarget? = null,
+        edit: (StoryScope, StoryStateBoardEnvelope, List<StoryStateBoardVersionEntity>) -> StoryStateBoardEnvelope,
     ): StoryStateBoardVersionEntity = db.withTransaction {
-        checkManualFieldViewer(viewer, directorOnly)
+        checkManualFieldViewer(viewer, directorOnly = true)
         val scope = access.openScope(sessionId, viewer, StoryReader.Player)
-        val before = boardFor(scope)
-        saveManualFieldEdit(scope, before, edit(scope, before))
+        val versions = artifacts.getStateVersions(sessionId)
+        val before = StoryStateBoardHistory.restore(scope, versions)
+        saveManualFieldEdit(scope, before, edit(scope, before, versions), versions, source, listOfNotNull(id), destination)
     }
 
     private suspend fun saveManualFieldEdit(
         scope: StoryScope, before: StoryStateBoardEnvelope, edited: StoryStateBoardEnvelope,
-        moves: List<StoryStateFieldMove> = emptyList(),
-    ): StoryStateBoardVersionEntity = saveManualBoard(scope, edited.copy(
-        revision = Math.addExact(before.revision, 1),
-        commitMeta = StoryStateBoardHistory.commitMeta(before, edited, StoryStateCommitType.MANUAL_MIGRATION).copy(fieldMoves = moves),
-    ))
+        versions: List<StoryStateBoardVersionEntity>,
+        source: StoryStateTarget?, fieldIds: List<String>, destination: StoryStateTarget?,
+    ): StoryStateBoardVersionEntity {
+        val moves = if (source != null && destination != null) fieldIds.mapNotNull { id ->
+            StoryManualStateFields.describeMove(before, source, id, destination)
+        } else emptyList()
+        val rules = if (edited.fieldNarrowing != before.fieldNarrowing) {
+            val origins = StoryStateBoardHistory.branchFieldMoves(scope, versions)
+            StoryManualStateFields.followMoves(edited.fieldNarrowing, origins, reverse = true)
+        } else edited.fieldNarrowing
+        val meta = StoryStateBoardHistory.commitMeta(before, edited, StoryStateCommitType.MANUAL_MIGRATION)
+        return saveManualBoard(scope, edited.copy(
+            revision = Math.addExact(before.revision, 1), commitMeta = meta.copy(fieldMoves = moves), fieldNarrowing = rules,
+        ), independentAnchor = true)
+    }
 
     private suspend fun saveManualBoard(
-        scope: StoryScope, board: StoryStateBoardEnvelope,
+        scope: StoryScope, board: StoryStateBoardEnvelope, independentAnchor: Boolean = false,
     ): StoryStateBoardVersionEntity {
         val room = scope.room
         val sessionId = scope.sessionId
         val now = clock()
         val head = scope.activeChain.lastOrNull()
-        // 权限迁移使用独立公开锚点，保留同回合的原始结算记录。
+        // 字段编辑使用独立公开锚点，保留同回合原始结算。
         val draftAnchor = head?.storyAuthorKind == "NARRATOR" && head.parentMessageId == null &&
             rooms.getMessages(sessionId).size == 1
         val previous = head?.let { artifacts.getStateVersion(sessionId, it.id) }
-        val needsNewAnchor = !draftAnchor && (board.commitMeta != null || previous?.decodeBoard()?.commitMeta != null)
+        val needsNewAnchor = independentAnchor ||
+            (!draftAnchor && (board.commitMeta != null || previous?.decodeBoard()?.commitMeta != null))
         val anchor = if (head == null || head.visibleToJson != null || needsNewAnchor) {
             MessageEntity(storyId(), sessionId, "user", "", status = "completed",
                 parentMessageId = head?.id, createdAt = now, storyAuthorKind = "NARRATOR")

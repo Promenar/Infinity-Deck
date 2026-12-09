@@ -162,6 +162,193 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals("COMPLETED", engine.triggerActorTurn(id, late.id).status)
     }
 
+    @Test fun `玩家不能手动新增编辑删除或重排状态字段`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val before = rooms.getRoom(id)
+        val shared = StoryStateTarget.Shared
+        val player = StoryReader.Player
+        val edits = listOf<suspend () -> Unit>(
+            { engine.addManualStateField(id, shared, StateField("road", "道路", "text"), StoryStateFieldVisibility.PUBLIC, player) },
+            { engine.updateManualStateField(id, shared, "road", "道路", JsonPrimitive("小径"), null, null, null, player) },
+            { engine.deleteManualStateField(id, shared, "road", player) },
+            { engine.reorderOrMoveManualStateField(id, shared, "road", shared, 0, null, player) },
+            { engine.updateManualStateFieldVisibility(id, shared, "road", shared, StoryStateFieldVisibility.PUBLIC, player) },
+        )
+        for (edit in edits) {
+            val failure = runCatching { edit() }.exceptionOrNull()
+            assertEquals("仅导演模式支持管理状态字段", failure?.message)
+            assertEquals(before, rooms.getRoom(id))
+        }
+        assertTrue(runCatching {
+            engine.addManualStateField(id, shared, StateField("road", "道路", "text"),
+                StoryStateFieldVisibility.PUBLIC, StoryReader.Director)
+        }.exceptionOrNull()?.message.orEmpty().contains("未启用导演模式"))
+    }
+
+    @Test fun `字段编辑独立锚定并在提示中标记手动值`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("手动状态", listOf(actor("甲")), opening = "开场",
+            perspective = StoryPerspective.DIRECTOR,
+            initialState = StoryInitialStateDraft(sharedFields = listOf(
+                StateField("bag", "库存", "list", JsonArray(listOf(JsonPrimitive("地图")))),
+                StateField("name", "称呼", "text", JsonPrimitive("旧称呼")),
+            ))))
+        val id = room.sessionId
+        val initial = artifacts.getStateVersion(id, room.activeHeadMessageId!!)
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val store = StoryRunStore(db, StoryAccessPolicy(db)) { 20L }
+        val shared = StoryStateTarget.Shared
+        val player = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+        val director = StoryReader.Director
+        val added = engine.addManualStateField(id, shared, StateField("hp", "生命", "meter",
+            Json.parseToJsonElement("""{"current":5,"max":10}"""), " 点 "), StoryStateFieldVisibility.PUBLIC, director)
+        val addedBoard = checkNotNull(added.decodeBoard())
+        val hp = addedBoard.shared.board.fields.last()
+        val fieldId = addedBoard.shared.stableId(hp.key)
+        assertEquals("点", hp.unit)
+        assertEquals(room.activeHeadMessageId, rooms.getMessage(id, added.anchorMessageId)?.parentMessageId)
+        assertEquals(initial, artifacts.getStateVersion(id, room.activeHeadMessageId!!))
+        assertFalse(StoryRoomSnapshotService(db).observeRoomSnapshot(id, director).first()!!.hasStoryTurns)
+        manager.updateDraftOpening(id, "新开场")
+        assertEquals("新开场", rooms.getMessage(id, room.activeHeadMessageId!!)?.content)
+
+        val bag = engine.updateManualStateField(id, shared, "bag", " 我的库存 ",
+            JsonArray(listOf(JsonPrimitive("手电"), JsonPrimitive("地图"))), " ", null, null, director)
+        val moved = engine.updateManualStateField(id, shared, fieldId, " 体力 ",
+            Json.parseToJsonElement("""{"current":"14","max":"20"}"""), "次", player,
+            StoryStateFieldVisibility.GM_ONLY, director, destIndex = 0)
+        assertEquals(bag.anchorMessageId, rooms.getMessage(id, moved.anchorMessageId)?.parentMessageId)
+        assertNull(rooms.getMessage(id, moved.anchorMessageId)?.visibleToJson)
+        engine.updateManualStateField(id, shared, "name", "称呼", JsonPrimitive("手改称呼"), null, null, null, director)
+
+        val access = StoryAccessPolicy(db)
+        val scope = access.openScope(id, director, StoryReader.Player)
+        val board = store.boardFor(scope)
+        val card = board.cards.single { it.id == STORY_PLAYER_CARD_ID }.toPartition()
+        val edited = card.board.fields.single()
+        assertEquals(fieldId, card.stableId(edited.key))
+        assertEquals("体力", edited.label)
+        assertEquals("次", edited.unit)
+        assertEquals(Json.parseToJsonElement("""{"current":14,"max":20}"""), edited.value)
+        assertEquals(listOf("GM"), card.acl(edited.key).visibleTo)
+        assertEquals(listOf(edited.key), card.board.manualKeys)
+        assertEquals(moved.decodeBoard()?.revision, card.board.manualRevisions[edited.key])
+        val inventory = board.shared.board.fields.first()
+        assertEquals("我的库存", inventory.label)
+        assertNull(inventory.unit)
+        assertEquals(bag.decodeBoard()?.revision, board.shared.board.manualRevisions[inventory.key])
+        val prompt = StoryStateProjection(db).format(scope, hostSettlement = true)
+        assertTrue(prompt.contains("手动修改值优先"))
+        assertTrue(prompt.contains(""""manual":true"""))
+        assertTrue(prompt.contains("手改称呼"))
+        assertTrue(prompt.contains("手电"))
+        val beforeInvalid = rooms.getRoom(id)
+        for (invalid in listOf(JsonNull, JsonPrimitive("错误"), Json.parseToJsonElement("""{"current":25,"max":20}"""))) {
+            assertTrue(runCatching { engine.updateManualStateField(id, player, fieldId, "体力", invalid, "次",
+                null, null, director) }.isFailure)
+        }
+        assertEquals(beforeInvalid, rooms.getRoom(id))
+    }
+
+    @Test fun `字段删除分支化并且结算更新保持手动排序`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("状态回放", listOf(actor("主持", true), actor("甲")),
+            perspective = StoryPerspective.DIRECTOR, opening = "开场",
+            initialState = StoryInitialStateDraft(sharedFields = listOf(
+                StateField("time", "时间", "number", JsonPrimitive(1)),
+                StateField("place", "地点", "text", JsonPrimitive("码头")),
+                StateField("clue", "线索", "text", JsonPrimitive("待删除线索")),
+            ))))
+        val id = room.sessionId
+        val shared = StoryStateTarget.Shared
+        val director = StoryReader.Director
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val access = StoryAccessPolicy(db)
+        val store = StoryRunStore(db, access) { 20L }
+        suspend fun board() = store.boardFor(access.openScope(id, director, StoryReader.Player))
+        val added = engine.addManualStateField(id, shared, StateField("flag", "旗帜", "text", JsonPrimitive("待收起")),
+            StoryStateFieldVisibility.PUBLIC, director)
+        val flagId = checkNotNull(added.decodeBoard()).shared.stableId("flag")
+        val sorted = engine.reorderOrMoveManualStateField(id, shared, "place", shared, -4, null, director)
+        assertEquals(listOf("place", "time", "clue", flagId), sorted.decodeBoard()?.commitMeta?.partitionOrders?.get("shared"))
+        val deleted = engine.deleteManualStateField(id, shared, flagId, director)
+        val partition = board().shared
+        assertEquals(listOf("place", "time", "clue"), partition.board.fields.map { it.key })
+        assertFalse("flag" in partition.fieldAcl || "flag" in partition.fieldIds || "flag" in partition.fieldKeys ||
+            "flag" in partition.board.manualKeys || "flag" in partition.board.manualRevisions)
+        assertEquals(sorted.anchorMessageId, rooms.getMessage(id, deleted.anchorMessageId)?.parentMessageId)
+
+        gateway.reply = { index, request ->
+            val prompt = request.messages.joinToString { it.content }
+            assertFalse("待收起" in prompt)
+            if (index == 0) tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[
+                {"tool":"state_update","arguments":{"target":"shared","operations":[{"key":"time","op":"set","value":2}]}}
+            ]}"""))
+            else finish("码头钟响。")
+        }
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val head = checkNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        val settlement = artifacts.getStateVersion(id, head)
+        assertEquals(StoryStateCommitType.HOST_SETTLEMENT, settlement?.decodeBoard()?.commitMeta?.type)
+        assertEquals(listOf("place", "time", "clue"), board().shared.board.fields.map { it.key })
+        assertEquals(JsonPrimitive(2), board().shared.board.fields[1].value)
+
+        engine.switchBranchHead(id, sorted.anchorMessageId)
+        assertEquals(listOf("place", "time", "clue", "flag"), board().shared.board.fields.map { it.key })
+        engine.switchBranchHead(id, head)
+        assertEquals(listOf("place", "time", "clue"), board().shared.board.fields.map { it.key })
+        engine.deleteManualStateField(id, shared, "clue", director)
+        assertEquals(settlement, artifacts.getStateVersion(id, head))
+    }
+
+    @Test fun `跨区拖放原位插入并在删除后继续保护历史私密字段`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("拖放", listOf(actor("甲"), actor("乙")), opening = "开场",
+            perspective = StoryPerspective.DIRECTOR, initialState = StoryInitialStateDraft(
+                sharedFields = listOf(StateField("bag", "旧背包", "text", JsonPrimitive("需隐藏的原公开内容"))),
+                playerFields = listOf(StateField("gear", "装备", "text", JsonPrimitive("刀")),
+                    StateField("coins", "钱袋", "number", JsonPrimitive(3))),
+            )))
+        val id = room.sessionId
+        val (first, other) = rooms.getParticipants(id)
+        val shared = StoryStateTarget.Shared
+        val player = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+        val director = StoryReader.Director
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val access = StoryAccessPolicy(db)
+        val store = StoryRunStore(db, access) { 20L }
+        suspend fun board() = store.boardFor(access.openScope(id, director, StoryReader.Player))
+        val earlier = message(id, "旧支线", room.activeHeadMessageId, makeHead = false)
+        val moved = engine.reorderOrMoveManualStateField(id, shared, "bag", player, 1, null, director)
+        val playerPartition = board().cards.single { it.id == STORY_PLAYER_CARD_ID }.toPartition()
+        assertEquals(listOf("gear", "bag", "coins"), playerPartition.board.fields.map { it.key })
+        assertEquals(listOf("PLAYER", "GM"), playerPartition.acl("bag").visibleTo)
+        assertEquals(playerPartition.board.fields.map { playerPartition.stableId(it.key) },
+            moved.decodeBoard()?.commitMeta?.partitionOrders?.get("PLAYER"))
+        val actor = StoryStateTarget.Card(first.id)
+        engine.reorderOrMoveManualStateField(id, player, "bag", actor, Int.MAX_VALUE, null, director)
+        val ownerBoard = board().cards.single { it.id == first.id }.toPartition()
+        assertEquals(listOf(first.id, "GM"), ownerBoard.acl("bag").visibleTo)
+        val added = engine.addManualStateField(id, StoryStateTarget.Card(other.id), StateField("bag", "同名", "text"),
+            StoryStateFieldVisibility.ACTOR_SECRET, director)
+        val otherField = checkNotNull(added.decodeBoard()).cards.single { it.id == other.id }.toPartition().stableId("bag")
+        val before = rooms.getRoom(id)
+        assertTrue(runCatching {
+            engine.reorderOrMoveManualStateField(id, StoryStateTarget.Card(other.id), otherField, actor, 0, null, director)
+        }.exceptionOrNull()?.message.orEmpty().contains("同名同可见域"))
+        assertEquals(before, rooms.getRoom(id))
+
+        val deleted = engine.deleteManualStateField(id, actor, "bag", director)
+        assertFalse(board().cards.single { it.id == first.id }.board.fields.any { it.key == "bag" })
+        engine.switchBranchHead(id, earlier.id)
+        val restored = board()
+        assertTrue(restored.shared.board.fields.isEmpty())
+        assertEquals(JsonPrimitive("需隐藏的原公开内容"), restored.cards.single { it.id == first.id }.board.fields.single().value)
+        val unrelated = StoryReader.Character(other.id)
+        assertFalse(StoryStateProjection(db).format(access.openScope(id, unrelated, unrelated), ownActorSecrets = true)
+            .contains("需隐藏的原公开内容"))
+        engine.switchBranchHead(id, deleted.anchorMessageId)
+        assertFalse(board().cards.single { it.id == first.id }.board.fields.any { it.key == "bag" })
+    }
+
     @Test fun `玩家迁移在回溯后仍收窄且导演可显式恢复公开`() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("老房", listOf(actor("甲")), opening = "开场",
             perspective = StoryPerspective.DIRECTOR,
@@ -260,7 +447,9 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertFalse("隐藏内容" in result.snapshotJson)
         assertTrue("旧公开值" in result.snapshotJson)
         assertFalse("story-field-" in result.snapshotJson)
-        engine.applyManualStateBoard(id, StoryStateBoardEnvelope(cards = listOf(storyPlayerStateCard())))
+        assertTrue(runCatching {
+            engine.applyManualStateBoard(id, StoryStateBoardEnvelope(cards = listOf(storyPlayerStateCard())))
+        }.isFailure)
         val actual = artifacts.getLatestStateVersion(id)!!.decodeBoard()!!
         assertTrue("隐藏内容" in Json.encodeToString(actual))
         assertFalse(runCatching { engine.applyManualStateBoard(id,
@@ -1879,6 +2068,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals(4, gateway.requests.size)
         assertEquals(listOf("乙先发言", "甲接力"),
             commits.drop(1).map { rooms.getMessage(id, it.messageId)!!.content })
+        manager.setPerspective(id, StoryPerspective.DIRECTOR)
         val revision = rooms.getRoom(id)!!.policyRevision
         val service = StoryRoomSnapshotService(db)
         val initial = service.observeRoomSnapshot(id, StoryReader.Player).first()!!
@@ -1968,6 +2158,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     @Test fun policyChangeStopsToolReplayBeforeAnotherProviderRequest() = runBlocking<Unit> {
         val room = room()
         val id = room.sessionId
+        manager.setPerspective(id, StoryPerspective.DIRECTOR)
         val actor = rooms.getParticipants(id).single()
         val orchestrator = StoryRoomOrchestrator(db, gateway)
         val entered = CompletableDeferred<Unit>()

@@ -2,7 +2,14 @@ package com.promenar.infinity.data.story.state
 
 import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.state.StateOperation
+import com.promenar.infinity.data.state.StateValueNormalizer
 import java.util.UUID
+import kotlinx.serialization.json.JsonElement
+
+internal class StoryStateFieldConflict : IllegalArgumentException(
+    "目标状态板已有同名同可见域字段或相同字段标识，跨角色卡同名字段不能直接并入同一张 PLAYER 卡。",
+)
 
 internal object StoryManualStateFields {
     fun moveToPlayer(board: StoryStateBoardEnvelope, fieldIds: List<String>): StoryStateBoardEnvelope {
@@ -25,7 +32,7 @@ internal object StoryManualStateFields {
         val destCardId = board.canonicalTarget(dest)
         val from = board.requirePartition(sourceCardId)
         val field = from.findField(id)
-        val acl = requireNotNull(board.ownerTarget(destCardId).fieldAcl(visibility)) { "目标状态板不支持该可见域" }
+        val acl = board.ownerTarget(destCardId).requireFieldAcl(visibility)
         val oldAcl = from.acl(field.key)
         if (sourceCardId == destCardId && oldAcl == acl) return board
         val record = StoryFieldNarrowingRecord(sourceCardId, id, from.displayKey(field.key), destCardId, acl, oldAcl)
@@ -77,8 +84,9 @@ internal object StoryManualStateFields {
     ): StoryStateBoardEnvelope {
         val cardId = board.canonicalTarget(target)
         val partition = board.requirePartition(cardId)
-        val acl = requireNotNull(board.ownerTarget(cardId).fieldAcl(visibility)) { "目标状态板不支持该可见域" }
-        val defined = StateBoardEngine.define(null, partition.board.title, listOf(field), now).fields.single()
+        val acl = board.ownerTarget(cardId).requireFieldAcl(visibility)
+        val defined = StateBoardEngine.define(null, partition.board.title,
+            listOf(StateValueNormalizer.definition(field.copy(unit = field.unit.normalizedUnit()))), now).fields.single()
         require(partition.board.fields.count { partition.acl(it.key) == acl } < StateBoardEngine.MAX_FIELDS) {
             "该可见域的状态字段已达上限"
         }
@@ -86,6 +94,62 @@ internal object StoryManualStateFields {
             defined, defined.key, "manual-${UUID.randomUUID()}", acl, manual = true,
             manualRevision = Math.addExact(board.revision, 1),
         ))
+    }
+
+    fun update(
+        board: StoryStateBoardEnvelope, source: StoryStateTarget, id: String,
+        label: String, value: JsonElement, unit: String?, dest: StoryStateTarget? = null,
+        visibility: StoryStateFieldVisibility? = null, destIndex: Int? = null, now: Long,
+    ): StoryStateBoardEnvelope {
+        val from = board.canonicalTarget(source)
+        val to = board.canonicalTarget(dest ?: source)
+        val original = board.requirePartition(from).findField(id)
+        val normalized = StateValueNormalizer.operation(original.type, StateOperation(original.key, "set", value))
+        val changed = original.copy(label = label.trim(), value = normalized.value, unit = unit.normalizedUnit())
+        // 复用字段定义校验，保留既有类型和稳定标识。
+        val validated = StateBoardEngine.define(null, "状态字段", listOf(changed), now).fields.single()
+        val moved = when {
+            visibility != null -> changeVisibility(board, from, id, to, visibility)
+            from != to -> changeVisibility(board, from, id, to, board.ownerTarget(to).defaultFieldVisibility())
+            else -> board
+        }
+        val partition = moved.requirePartition(to)
+        val key = partition.findField(id).key
+        val updated = partition.copy(board = partition.board.copy(
+            fields = partition.board.fields.map { if (it.key == key) validated.copy(key = key) else it },
+            manualKeys = (partition.board.manualKeys + key).distinct(),
+            manualRevisions = partition.board.manualRevisions + (key to Math.addExact(board.revision, 1)),
+        ))
+        return moved.withPartition(to, destIndex?.let { updated.reorder(key, it) } ?: updated)
+    }
+
+    fun remove(
+        board: StoryStateBoardEnvelope, source: StoryStateTarget, id: String,
+        history: Sequence<StoryStateBoardEnvelope> = emptySequence(),
+    ): StoryStateBoardEnvelope {
+        val target = board.canonicalTarget(source)
+        val partition = board.requirePartition(target)
+        val field = partition.findField(id)
+        val removed = board.withPartition(target, partition.remove(field.key))
+        // 仍能匹配历史分支源字段的规则继续生效，防止回溯重新公开字段。
+        val rules = removed.fieldNarrowing.filter { rule ->
+            rule.fieldId != id || rule.key != partition.displayKey(field.key) ||
+                (rule.sourceTarget != target && rule.destTarget != target) ||
+                (sequenceOf(removed) + history).any { it.partition(rule.sourceTarget)?.findField(rule) != null }
+        }
+        return removed.copy(fieldNarrowing = rules)
+    }
+
+    fun reorderOrMove(
+        board: StoryStateBoardEnvelope, source: StoryStateTarget, id: String, dest: StoryStateTarget,
+        targetIndex: Int, visibility: StoryStateFieldVisibility? = null,
+    ): StoryStateBoardEnvelope {
+        val from = board.canonicalTarget(source)
+        val to = board.canonicalTarget(dest)
+        val moved = if (from == to) board else
+            changeVisibility(board, from, id, to, visibility ?: board.ownerTarget(to).defaultFieldVisibility())
+        val partition = moved.requirePartition(to)
+        return moved.withPartition(to, partition.reorder(partition.findField(id).key, targetIndex))
     }
 
     fun applyNarrowing(
@@ -97,20 +161,25 @@ internal object StoryManualStateFields {
         board: StoryStateBoardEnvelope, rule: StoryFieldNarrowingRecord, strict: Boolean,
     ): StoryStateBoardEnvelope {
         val from = board.partition(rule.sourceTarget) ?: return board
-        val field = from.board.fields.singleOrNull { from.stableId(it.key) == rule.fieldId && from.displayKey(it.key) == rule.key }
-            ?: return board
+        val field = from.findField(rule) ?: return board
         val currentAcl = from.acl(field.key)
         val acl = if (strict || currentAcl.visibility == StoryVisibility.PUBLIC) rule.acl else {
             val allowed = (currentAcl.visibleTo ?: listOf("GM")).intersect((rule.acl.visibleTo ?: listOf("GM")).toSet())
             StoryFieldAcl(StoryVisibility.SECRET, allowed.toList())
         }
         if (rule.sourceTarget == rule.destTarget) {
-            return board.withPartition(rule.sourceTarget, from.copy(fieldAcl = from.fieldAcl + (field.key to acl)))
+            val remainder = from.remove(field.key)
+            val changed = when {
+                !remainder.conflicts(rule.key, rule.fieldId, acl) -> from.copy(fieldAcl = from.fieldAcl + (field.key to acl))
+                strict -> throw StoryStateFieldConflict()
+                else -> remainder
+            }
+            return board.withPartition(rule.sourceTarget, changed)
         }
         val removed = board.withPartition(rule.sourceTarget, from.remove(field.key))
         val destination = removed.partition(rule.destTarget)
         if (destination == null || destination.conflicts(rule.key, rule.fieldId, acl)) {
-            require(!strict) { "目标状态板已有同名字段或字段标识" }
+            if (strict) throw StoryStateFieldConflict()
             // 历史目标有冲突时，优先遮蔽源字段并保留目标已有状态。
             return removed
         }
@@ -148,13 +217,16 @@ internal object StoryManualStateFields {
     private fun StoryBoardPartition.findField(id: String): StateField =
         requireNotNull(board.fields.singleOrNull { stableId(it.key) == id }) { "状态字段不可用" }
 
+    private fun StoryBoardPartition.findField(rule: StoryFieldNarrowingRecord): StateField? =
+        board.fields.singleOrNull { stableId(it.key) == rule.fieldId && displayKey(it.key) == rule.key }
+
     private fun StoryBoardPartition.conflicts(key: String, id: String, acl: StoryFieldAcl) =
         board.fields.any { stableId(it.key) == id || (displayKey(it.key) == key && this.acl(it.key) == acl) }
 
     private fun StoryBoardPartition.insert(
         field: StateField, key: String, id: String, acl: StoryFieldAcl, manual: Boolean, manualRevision: Long?,
     ): StoryBoardPartition {
-        require(!conflicts(key, id, acl)) { "目标状态板已有同名字段或字段标识" }
+        if (conflicts(key, id, acl)) throw StoryStateFieldConflict()
         val physical = StoryStateBoardExecutor.allocateKey(key, board.fields.mapTo(hashSetOf()) { it.key })
         return copy(
             board = board.copy(
@@ -174,4 +246,16 @@ internal object StoryManualStateFields {
             manualKeys = board.manualKeys - key, manualRevisions = board.manualRevisions - key),
         fieldAcl = fieldAcl - key, fieldIds = fieldIds - key, fieldKeys = fieldKeys - key,
     )
+
+    private fun StoryBoardPartition.reorder(key: String, index: Int): StoryBoardPartition {
+        val fields = board.fields.toMutableList()
+        val field = fields.removeAt(fields.indexOfFirst { it.key == key })
+        fields.add(index.coerceIn(0, fields.size), field)
+        return copy(board = board.copy(fields = fields))
+    }
+
+    private fun StoryStateTarget.requireFieldAcl(visibility: StoryStateFieldVisibility): StoryFieldAcl =
+        requireNotNull(fieldAcl(visibility)) { visibilityOptions() }
+
+    private fun String?.normalizedUnit(): String? = this?.trim()?.takeIf(String::isNotEmpty)
 }

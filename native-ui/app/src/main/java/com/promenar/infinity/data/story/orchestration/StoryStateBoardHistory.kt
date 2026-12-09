@@ -68,53 +68,52 @@ internal object StoryStateBoardHistory {
         }
     }
 
-    fun mergePlayerManualBoard(base: StoryStateBoardEnvelope, proposed: StoryStateBoardEnvelope): StoryStateBoardEnvelope {
-        val incoming = proposed.cards.associateBy { it.id }
-        val cards = base.cards.map { card ->
-            val player = card.hasPlayerCardLock()
-            if (!player && card.visibility != StoryVisibility.PUBLIC) return@map card
-            val change = incoming[card.id]?.takeIf {
-                it.ownerId == card.ownerId && it.visibility == card.visibility && it.visibleTo == card.visibleTo
-            }?.toPartition() ?: return@map card
-            val partition = mergePartition(card.toPartition(), change, public = true) { acl ->
-                acl == PublicStoryField || (player && acl.visibleTo?.contains("PLAYER") == true)
-            }
-            card.withPartition(partition)
-        }
-        return base.copy(
-            shared = mergePartition(base.shared, proposed.shared, public = true) { it == PublicStoryField },
-            cards = cards,
-        )
-    }
-
     fun commitMeta(
         before: StoryStateBoardEnvelope, after: StoryStateBoardEnvelope, type: StoryStateCommitType,
     ): StoryStateCommitMeta {
         val previous = before.cards.associateBy { it.id }
-        return StoryStateCommitMeta(type, buildList {
+        val changes = buildList {
             changedKeys(before.shared, after.shared).forEach { add(StoryStateFieldChange(null, it)) }
             for (card in after.cards) {
                 val prior = previous[card.id]?.toPartition() ?: emptyPartition(card.board.title)
                 changedKeys(prior, card.toPartition()).forEach { add(StoryStateFieldChange(card.id, it)) }
             }
-        }, priorFieldNarrowing = before.fieldNarrowing)
+        }
+        val orders = if (type == StoryStateCommitType.MANUAL_MIGRATION) buildMap {
+            fun rememberOrder(id: String, prior: StoryBoardPartition?, next: StoryBoardPartition) {
+                val oldOrder = prior?.orderedFieldIds().orEmpty()
+                val newOrder = next.orderedFieldIds()
+                val appendOrder = oldOrder.filter { it in newOrder } + newOrder.filterNot { it in oldOrder }
+                if (newOrder != appendOrder) put(id, newOrder)
+            }
+            rememberOrder("shared", before.shared, after.shared)
+            for (card in after.cards) rememberOrder(card.id, previous[card.id]?.toPartition(), card.toPartition())
+        } else emptyMap()
+        return StoryStateCommitMeta(type, changes, priorFieldNarrowing = before.fieldNarrowing, partitionOrders = orders)
     }
+
+    private fun StoryBoardPartition.orderedFieldIds() = board.fields.map { stableId(it.key) }
 
     private fun mergeCommittedFields(
         base: StoryStateBoardEnvelope, next: StoryStateBoardEnvelope, meta: StoryStateCommitMeta,
     ): StoryStateBoardEnvelope {
         val changes = meta.fields.groupBy({ it.cardId }, { it.key })
+        val orders = meta.partitionOrders.takeIf { meta.type == StoryStateCommitType.MANUAL_MIGRATION }.orEmpty()
         fun merge(current: StoryBoardPartition, incoming: StoryBoardPartition, id: String?): StoryBoardPartition {
-            val keys = changes[id]?.toSet() ?: return current
-            return mergeTrackPartition(current, current, incoming, keys).let {
+            val keys = changes[id]?.toSet().orEmpty()
+            val merged = if (keys.isEmpty()) current else mergeTrackPartition(current, current, incoming, keys).let {
                 if (id == null || id == STORY_PLAYER_CARD_ID ||
                     incoming.board.fields.any { field -> field.key in keys && incoming.acl(field.key) == PublicStoryField }
                 ) it.copy(board = it.board.copy(title = incoming.board.title)) else it
             }
+            val order = orders[id ?: "shared"] ?: return merged
+            val rank = order.withIndex().associate { (index, stableId) -> stableId to index }
+            val fields = merged.board.fields.sortedBy { rank[merged.stableId(it.key)] ?: Int.MAX_VALUE }
+            return merged.copy(board = merged.board.copy(fields = fields))
         }
         val incoming = next.cards.associateBy { it.id }
         val cards = base.cards.associateByTo(linkedMapOf()) { it.id }
-        for (id in changes.keys.filterNotNull()) {
+        for (id in changes.keys.filterNotNull() + orders.keys.filterNot { it == "shared" }) {
             val nextCard = incoming[id] ?: continue
             val card = cards[id] ?: nextCard.withPartition(emptyPartition(nextCard.board.title))
             if (card.ownerId != nextCard.ownerId || card.visibility != nextCard.visibility ||

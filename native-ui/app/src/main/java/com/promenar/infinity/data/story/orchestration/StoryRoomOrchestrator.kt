@@ -30,6 +30,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
 
 enum class StoryOrchestratorPhase { IDLE, ACQUIRING, PLANNING, BUILDING_CONTEXT, STREAMING, EXECUTING_TOOLS, COMMITTING, CANCELLING }
 
@@ -479,9 +480,38 @@ class StoryRoomOrchestrator(
 
     suspend fun addManualStateField(
         sessionId: String, target: StoryStateTarget, field: StateField, visibility: StoryStateFieldVisibility, viewer: StoryReader,
-    ): StoryStateBoardVersionEntity = withContext(Dispatchers.IO) {
-        requireOpenRoom(sessionId)
+    ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "ADD_STATE_FIELD") {
         store.addManualStateField(sessionId, target, field, visibility, viewer)
+    }
+
+    suspend fun updateManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, label: String, value: JsonElement,
+        unit: String?, destTarget: StoryStateTarget? = null, visibility: StoryStateFieldVisibility? = null, viewer: StoryReader,
+        destIndex: Int? = null,
+    ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "UPDATE_STATE_FIELD") {
+        store.updateManualStateField(sessionId, sourceTarget, fieldId, label, value, unit, destTarget, visibility, viewer, destIndex)
+    }
+
+    suspend fun deleteManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "DELETE_STATE_FIELD") {
+        store.deleteManualStateField(sessionId, sourceTarget, fieldId, viewer)
+    }
+
+    suspend fun reorderOrMoveManualStateField(
+        sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget,
+        targetIndex: Int, visibility: StoryStateFieldVisibility? = null, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "REORDER_STATE_FIELD") {
+        store.reorderOrMoveManualStateField(sessionId, sourceTarget, fieldId, destTarget, targetIndex, visibility, viewer)
+    }
+
+    private suspend fun mutateManualStateFields(
+        sessionId: String, operation: String, edit: suspend () -> StoryStateBoardVersionEntity,
+    ): StoryStateBoardVersionEntity = mutateMessages(sessionId, operation) {
+        db.withTransaction {
+            requireIdleMessageMutation(sessionId)
+            edit() to store.room(sessionId).headRevision
+        }
     }
 
     private fun requireOpenRoom(sessionId: String) = synchronized(active) {

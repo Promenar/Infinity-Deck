@@ -46,7 +46,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         val byId = participants.associateBy { it.id }
         val access = AudiencePolicy(byId.keys)
         require(viewer != StoryReader.Director || (room.perspectiveMode == "DIRECTOR" && room.allowsDirector())) {
-            "当前房间未启用导演视角"
+            "当前房间未启用导演模式"
         }
         if (viewer == StoryReader.Gm) require(participants.count { it.kind == "GM" && it.presence == "PRESENT" } == 1)
         if (viewer is StoryReader.Character) require(byId[viewer.participantId]?.presence == "PRESENT")
@@ -108,7 +108,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         speaker: StoryReader, byId: Map<String, SessionParticipantEntity>,
     ) {
         when (speaker) {
-            StoryReader.Director -> error("导演视角不能作为发言主体")
+            StoryReader.Director -> error("导演模式不能作为发言主体")
             StoryReader.Gm -> require(byId.values.count { it.kind == "GM" && it.presence == "PRESENT" } == 1) {
                 "当前房间须恰有一名在场主持人"
             }

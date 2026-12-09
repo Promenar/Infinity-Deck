@@ -267,6 +267,7 @@ object SystemPromptSections {
         }
         if (toolNames.any { it.startsWith("theater_") }) {
             appendLine("- 用已启用的 `theater_*` 工具查询、创建和管理剧场、角色、玩家人设与世界书。")
+            appendLine("- 建房、调整状态板字段或权限前，先用 read_skill_file(name=\"infinity-deck\", path=\"references/theater.md\") 读取三层分工、可见域与模式规范。")
             if ("theater_media" in toolNames) {
                 appendLine("- 将生图、生视频产物的当前会话工作区相对路径或虚拟路径传给 `theater_media`，绑定头像或立绘。")
             }
