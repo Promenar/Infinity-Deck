@@ -2335,6 +2335,17 @@
     <string name="theater_status_host_settlement">主持人正在结算状态…</string>
     <string name="theater_status_narrator">旁白正在推进剧情…</string>
     <string name="theater_status_compacting">正在压缩前情…</string>
+    <string name="theater_live_backstage_planning">调度中</string>
+    <string name="theater_live_backstage_settlement">结算状态</string>
+    <string name="theater_live_backstage_compacting">压缩前情</string>
+    <string name="theater_live_actor_tool">检定中</string>
+    <string name="theater_rundock_host_planning">主持人调度中</string>
+    <string name="theater_rundock_host_settlement">主持人结算中</string>
+    <string name="theater_rundock_narrator">旁白推进中</string>
+    <string name="theater_rundock_compacting">压缩前情</string>
+    <string name="theater_rundock_actor_speaking">%1$s 发言中</string>
+    <string name="theater_rundock_actor_tools">%1$s 检定中</string>
+    <string name="theater_rundock_preparing">准备中</string>
     <string name="theater_settings_perspective_section">阅读视角</string>
     <string name="theater_settings_narrator_model">旁白专用模型</string>
     <string name="theater_settings_memory_section_v3">记忆、RAG 与自动压缩</string>

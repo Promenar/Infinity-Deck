@@ -2343,6 +2343,17 @@
     <string name="theater_status_host_settlement">Host is settling state…</string>
     <string name="theater_status_narrator">Narrator is advancing…</string>
     <string name="theater_status_compacting">Compacting history…</string>
+    <string name="theater_live_backstage_planning">Planning</string>
+    <string name="theater_live_backstage_settlement">Settling state</string>
+    <string name="theater_live_backstage_compacting">Compacting</string>
+    <string name="theater_live_actor_tool">Checking</string>
+    <string name="theater_rundock_host_planning">Host planning</string>
+    <string name="theater_rundock_host_settlement">Host settling</string>
+    <string name="theater_rundock_narrator">Narrator advancing</string>
+    <string name="theater_rundock_compacting">Compacting</string>
+    <string name="theater_rundock_actor_speaking">%1$s speaking</string>
+    <string name="theater_rundock_actor_tools">%1$s checking</string>
+    <string name="theater_rundock_preparing">Preparing</string>
     <string name="theater_settings_perspective_section">Reading Perspective</string>
     <string name="theater_settings_narrator_model">Narrator Model</string>
     <string name="theater_settings_memory_section_v3">Memory, RAG &amp; Compaction</string>

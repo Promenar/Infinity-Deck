@@ -48,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,7 +64,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
@@ -93,7 +91,6 @@ import com.promenar.infinity.ui.chat.AssistantActionRow
 import com.promenar.infinity.ui.chat.MessageContextMenu
 import com.promenar.infinity.ui.chat.ReadAloudPhase
 import com.promenar.infinity.ui.chat.UserMessageBubble
-import com.promenar.infinity.ui.chat.liveClockText
 import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
@@ -116,7 +113,6 @@ import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -1139,64 +1135,81 @@ private fun TheaterStageHiddenDiceLine(count: Int) {
     }
 }
 
-/** 剧场实时流式回复行：复用 ChatScreen 同款单活动点 GenerationDots 与 liveClockText（含 24h+ 上限）。 */
+/**
+ * 剧场实时流式状态行（与智能体会话 LiveStatusRow + RunDockRow 保持 1:1 极简分工）：
+ * - 唯一计时器收口于底部 RunDockRow，时间线不重复计时；
+ * - 幕后静默阶段（调度 / 结算 / 压缩）仅呈柔灰极简一行「[点阵] 调度中」，不伪造主持人发言头；
+ * - 上台发言阶段（角色 / 旁白 / 私聊主持人）首字前仅呈「[头像/图标] 名称 [点阵]」，流式正文出现后回归纯标题头 + 尾部点阵。
+ */
 @Composable
 internal fun TheaterStageStreamingRow(
     liveState: StoryOrchestratorLiveState,
     participants: List<SessionParticipantEntity>,
     fontSize: Int,
-    runStartedAtMs: Long?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val inInspection = LocalInspectionMode.current
+    val mutedColor = scheme.onSurfaceVariant.copy(alpha = 0.72f)
     val hostLabel = stringResource(R.string.theater_host_display_name)
     val narratorLabel = stringResource(R.string.theater_narrator_display_name)
     val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
-    val isGm = seat?.kind == "GM" || liveState.stage == StoryLiveStage.HOST_PLANNING ||
-        liveState.stage == StoryLiveStage.HOST_SETTLEMENT || liveState.stage == StoryLiveStage.PRIVATE_HOST
-    val isNarratorStage = liveState.stage == StoryLiveStage.NARRATOR
-    val displayName = when (liveState.stage) {
-        StoryLiveStage.NARRATOR -> narratorLabel
-        StoryLiveStage.HOST_PLANNING, StoryLiveStage.HOST_SETTLEMENT, StoryLiveStage.PRIVATE_HOST -> hostLabel
-        StoryLiveStage.COMPACTION -> stringResource(R.string.chat_summary_card_title)
-        else -> when {
-            isGm -> hostLabel
-            !liveState.activeSpeakerName.isNullOrBlank() -> liveState.activeSpeakerName
-            else -> seat?.displayName
-        }
+    val isBackstage = liveState.stage == StoryLiveStage.HOST_PLANNING ||
+        liveState.stage == StoryLiveStage.HOST_SETTLEMENT ||
+        liveState.stage == StoryLiveStage.COMPACTION ||
+        (liveState.stage == null && seat == null && liveState.activeSpeakerName.isNullOrBlank())
+    val retrievalHint = liveState.retrievalStatusText?.takeIf {
+        it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
     }
-    val elapsedSec by produceState(initialValue = 0L, runStartedAtMs, inInspection) {
-        if (runStartedAtMs == null || inInspection) {
-            value = 0L
-        } else {
-            while (true) {
-                value = ((System.currentTimeMillis() - runStartedAtMs).coerceAtLeast(0L)) / 1_000L
-                delay(1_000L)
+
+    if (isBackstage) {
+        val quietLabel = when (liveState.stage) {
+            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_live_backstage_settlement)
+            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_live_backstage_compacting)
+            else -> stringResource(R.string.theater_live_backstage_planning)
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GenerationDots()
+                Text(
+                    text = quietLabel,
+                    style = InfinityTypography.labelMedium,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (retrievalHint != null) {
+                TheaterStreamingRetrievalBadge(hint = retrievalHint)
             }
         }
+        return
     }
-    val elapsedText = liveClockText(elapsedSec)
+
+    val isGm = seat?.kind == "GM" || liveState.stage == StoryLiveStage.PRIVATE_HOST
+    val isNarratorStage = liveState.stage == StoryLiveStage.NARRATOR
+    val displayName = when {
+        isNarratorStage -> narratorLabel
+        isGm -> hostLabel
+        !liveState.activeSpeakerName.isNullOrBlank() -> liveState.activeSpeakerName
+        else -> seat?.displayName
+    }
     val hasStreamingBody = liveState.streamingText.isNotBlank()
     val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
     val speakerAccent = when {
-        isNarratorStage -> scheme.onSurfaceVariant
+        isNarratorStage -> scheme.onSurfaceVariant.copy(alpha = 0.80f)
         seat != null -> theaterActorAccent(seat.id, seatAvatarColor.takeUnless { isGm }, isGm)
         else -> scheme.primary
     }
-    val statusLabel = when {
-        liveState.stage == StoryLiveStage.COMPACTION -> stringResource(R.string.theater_status_compacting)
-        liveState.stage == StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_status_host_planning)
-        liveState.stage == StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_status_host_settlement)
-        liveState.stage == StoryLiveStage.NARRATOR && !hasStreamingBody -> stringResource(R.string.theater_status_narrator)
-        liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
-            stringResource(R.string.theater_status_tools_label)
-        hasStreamingBody || liveState.phase == StoryOrchestratorPhase.STREAMING ->
-            stringResource(R.string.theater_status_streaming_label)
-        else ->
-            stringResource(R.string.theater_status_planning_label)
-    }
-
     val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)
+
     Box(modifier = Modifier.fillMaxWidth()) {
         if (isNarratorStage) {
             Box(modifier = Modifier.matchParentSize()) {
@@ -1218,18 +1231,18 @@ internal fun TheaterStageStreamingRow(
                         Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
                     } else Modifier,
                 ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isNarratorStage) 6.dp else 8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isNarratorStage) 5.dp else 8.dp),
             ) {
                 when {
                     isNarratorStage -> Icon(
                         imageVector = Icons.Rounded.Campaign,
                         contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                        modifier = Modifier.size(13.dp),
                     )
                     seat != null -> TheaterActorAvatar(
                         name = displayName ?: seat.displayName,
@@ -1244,8 +1257,8 @@ internal fun TheaterStageStreamingRow(
                 if (!displayName.isNullOrBlank()) {
                     Text(
                         text = displayName,
-                        style = InfinityTypography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = if (isNarratorStage) InfinityTypography.labelMedium else InfinityTypography.labelLarge,
+                        fontWeight = if (isNarratorStage) FontWeight.Normal else FontWeight.SemiBold,
                         color = speakerAccent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1255,50 +1268,57 @@ internal fun TheaterStageStreamingRow(
                 if (!hasStreamingBody) {
                     GenerationDots()
                 }
-                InfinityMetaLine(
-                    segments = listOf(statusLabel, elapsedText),
-                    style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (hasStreamingBody) scheme.onSurfaceVariant else scheme.primary,
-                    maxLines = 1,
-                )
+                if (liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS) {
+                    Text(
+                        text = stringResource(R.string.theater_live_actor_tool),
+                        style = InfinityTypography.labelSmall,
+                        color = mutedColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
 
-            val retrievalHint = liveState.retrievalStatusText?.takeIf {
-                it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
-            }
             if (retrievalHint != null) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = scheme.primary.copy(alpha = 0.08f),
-                    border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TheaterStatusDot(TheaterIndicatorTone.RUNNING)
-                        Text(
-                            text = retrievalHint,
-                            style = InfinityTypography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                TheaterStreamingRetrievalBadge(hint = retrievalHint)
             }
 
             if (hasStreamingBody) {
                 MarkdownText(
                     markdown = liveState.streamingText,
                     isStreaming = true,
-                    fontSize = fontSize,
+                    fontSize = if (isNarratorStage) (fontSize - 1).coerceAtLeast(13) else fontSize,
+                    overrideColor = if (isNarratorStage) scheme.onSurfaceVariant else null,
                     compactSpacing = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 GenerationDots()
             }
+        }
+    }
+}
+
+@Composable
+private fun TheaterStreamingRetrievalBadge(hint: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = scheme.primary.copy(alpha = 0.08f),
+        border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TheaterStatusDot(TheaterIndicatorTone.RUNNING)
+            Text(
+                text = hint,
+                style = InfinityTypography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

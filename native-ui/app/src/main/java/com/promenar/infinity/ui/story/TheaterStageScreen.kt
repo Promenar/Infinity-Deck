@@ -802,17 +802,17 @@ private fun TheaterStageScreen(
             else -> seat?.displayName
         }
         when (state.liveState.stage) {
-            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_status_compacting)
-            StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_status_host_planning)
-            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_status_host_settlement)
-            StoryLiveStage.NARRATOR -> stringResource(R.string.theater_status_narrator)
+            StoryLiveStage.COMPACTION -> stringResource(R.string.theater_rundock_compacting)
+            StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_rundock_host_planning)
+            StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_rundock_host_settlement)
+            StoryLiveStage.NARRATOR -> stringResource(R.string.theater_rundock_narrator)
             else -> when {
                 !speakerName.isNullOrBlank() && state.liveState.phase == StoryOrchestratorPhase.EXECUTING_TOOLS ->
-                    stringResource(R.string.theater_status_tools, speakerName)
+                    stringResource(R.string.theater_rundock_actor_tools, speakerName)
                 !speakerName.isNullOrBlank() ->
-                    stringResource(R.string.theater_status_streaming, speakerName)
+                    stringResource(R.string.theater_rundock_actor_speaking, speakerName)
                 else ->
-                    stringResource(R.string.theater_status_planning)
+                    stringResource(R.string.theater_rundock_preparing)
             }
         }
     }
@@ -1229,7 +1229,6 @@ private fun TheaterStageScreen(
                                                 liveState = state.liveState,
                                                 participants = snapshot?.participants.orEmpty(),
                                                 fontSize = sessionFontSize,
-                                                runStartedAtMs = activeRunStartedAt,
                                             )
                                         }
                                     }
