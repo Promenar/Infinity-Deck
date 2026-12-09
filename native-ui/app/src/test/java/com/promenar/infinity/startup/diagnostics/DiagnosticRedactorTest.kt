@@ -1,9 +1,42 @@
 package com.promenar.infinity.startup.diagnostics
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `主持诊断只允许固定事件字段和严格标量`() {
+        val privateFields = mapOf(
+            "content" to "剧场私密正文", "playerInput" to "玩家秘密口令", "thinking" to "幕后思考",
+            "worldbook" to "私密世界书", "arguments" to """{"value":"私密参数"}""",
+            "receipt" to "工具完整回执", "dice" to "99721", "stateValue" to "98989",
+            "participantId" to "seat-private-119", "audience" to "private-audience",
+            "callId" to "provider-call-private", "exception" to "原始异常消息",
+        ).mapValues { JsonPrimitive(it.value) }
+        val common = mapOf("sessionId" to JsonPrimitive("story-session"), "stage" to JsonPrimitive("HOST_PLANNING"))
+        val valid = mapOf(
+            "theater.host_round" to (common + mapOf("round" to JsonPrimitive(1), "toolCallCount" to JsonPrimitive(2),
+                "elapsedMs" to JsonPrimitive(30), "completed" to JsonPrimitive(true))),
+            "theater.host_tool_result" to (common + mapOf("round" to JsonPrimitive(1), "toolName" to JsonPrimitive("roll_dice"),
+                "outcome" to JsonPrimitive("REJECTED"), "reasonCode" to JsonPrimitive("SECRET_DICE_REQUIRED"))),
+            "theater.host_outcome" to (common + mapOf("requests" to JsonPrimitive(2), "repairs" to JsonPrimitive(1),
+                "outcome" to JsonPrimitive("FALLBACK_NARRATOR"), "reasonCode" to JsonPrimitive("NO_PROGRESS"))),
+        )
+        for ((event, fields) in valid) {
+            val projected = DiagnosticRedactor.projectStructuredFields(event, fields + privateFields)
+            assertThat(projected.keys).containsExactlyElementsIn(fields.keys)
+            for (secret in privateFields.values) assertThat(projected.toString()).doesNotContain(secret.content)
+        }
+        val malformed = DiagnosticRedactor.projectStructuredFields("theater.host_tool_result", common + mapOf(
+            "stage" to JsonPrimitive("seat-private-119"), "round" to JsonPrimitive("99721"),
+            "toolName" to JsonPrimitive("provider-call-private"), "outcome" to JsonArray(emptyList()),
+            "reasonCode" to JsonPrimitive("raw_exception_ASCII"),
+        ))
+        assertThat(malformed.keys).containsExactly("sessionId", "toolName")
+        assertThat(malformed["toolName"]).isEqualTo(JsonPrimitive("UNKNOWN_TOOL"))
+    }
+
     @Test
     fun `凭据与各种正文形态默认整段省略`() {
         val privateValues = listOf(

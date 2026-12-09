@@ -70,29 +70,42 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
         allowBackstageActions: Boolean,
         remaining: Int,
     ): List<StorySpeakerStep> {
+        if (steps.isEmpty()) throw StoryToolValidation(StoryToolCode.EMPTY_PLAN, "/steps")
+        if (steps.size > remaining) throw StoryToolValidation(StoryToolCode.STEP_LIMIT_EXCEEDED, "/steps")
         val characters = ordered(cast).filter { it.kind == "CHARACTER" }.associateBy { it.id }
         val valid = characters.keys + "PLAYER" + listOfNotNull(presentGm(cast)?.let { "GM" })
-        val validated = steps.map { step ->
+        val validated = steps.mapIndexed { index, step ->
+            val path = "/steps/$index"
             if (step.participantId == NARRATOR_STEP) {
-                require(step.audience == null) { "旁白只能公开发言" }
-                return@map step
+                if (step.audience != null) {
+                    throw StoryToolValidation(StoryToolCode.NARRATOR_PRIVATE_FORBIDDEN, "$path/audience")
+                }
+                return@mapIndexed step
             }
-            val actor = requireNotNull(characters[step.participantId]) { "接力席位须为在场角色" }
+            if (step.participantId !in characters) {
+                throw StoryToolValidation(StoryToolCode.ACTOR_NOT_PRESENT, "$path/participant_id")
+            }
             val audience = step.audience?.let {
-                require(allowBackstageActions) { "房间未开启自动私聊" }
-                require(NARRATOR_STEP !in it && it.all(valid::contains) && actor.id in it) { "私聊受众须包含发言席位及有效在场主体" }
-                StoryVisibilityCodec.encode(it, characters.keys)
+                if (!allowBackstageActions) throw StoryToolValidation(StoryToolCode.BACKSTAGE_DISABLED, "$path/audience")
+                if (it.any { member -> member !in valid } || step.participantId !in it) {
+                    throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/visible_to")
+                }
+                try {
+                    StoryVisibilityCodec.encode(it, characters.keys)
+                } catch (_: IllegalArgumentException) {
+                    throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/visible_to")
+                }
                 it.distinct().sorted()
             }
             step.copy(audience = audience)
         }
         val seenInSegment = hashSetOf<StorySpeakerStep>()
-        return validated.asSequence().filter { step ->
+        return validated.filter { step ->
             if (step.participantId == NARRATOR_STEP) {
                 seenInSegment.clear()
                 true
             } else seenInSegment.add(step)
-        }.take(remaining.coerceAtLeast(0)).toList()
+        }
     }
 
     private fun ordered(cast: List<SessionParticipantEntity>) =

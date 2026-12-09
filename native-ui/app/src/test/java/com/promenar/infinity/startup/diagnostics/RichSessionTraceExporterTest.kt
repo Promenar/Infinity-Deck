@@ -240,6 +240,41 @@ class RichSessionTraceExporterTest {
             .doesNotContain("status")
     }
 
+    @Test fun `ADB 剧场轨迹首页导出主持事件且二次过滤落盘字段`() = runBlocking {
+        val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
+            updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
+        val rooms = db.storyRoomDao()
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        rooms.createRoom(session, room)
+        db.messageDao().insert(MessageEntity("root", session.id, "user", "公开文本", storyAuthorKind = "PLAYER", createdAt = 1))
+        rooms.updateRoom(room.copy(activeHeadMessageId = "root"))
+        val event = UnifiedDiagnosticRecord(timestampMs = 4, event = "theater.host_outcome", fields = JsonObject(mapOf(
+            "sessionId" to JsonPrimitive(session.id), "stage" to JsonPrimitive("HOST_PLANNING"),
+            "requests" to JsonPrimitive(6), "repairs" to JsonPrimitive(0),
+            "outcome" to JsonPrimitive("FALLBACK_NARRATOR"), "reasonCode" to JsonPrimitive("ROUND_LIMIT"),
+            "arguments" to JsonPrimitive("工具参数私密值"), "exception" to JsonPrimitive("未脱敏异常内容"),
+        )))
+        val otherSession = event.copy(fields = JsonObject(event.fields + ("sessionId" to JsonPrimitive("chat"))))
+        val genericTool = UnifiedDiagnosticRecord(timestampMs = 5, event = "tool.end", fields = JsonObject(mapOf(
+            "sessionId" to JsonPrimitive(session.id), "toolName" to JsonPrimitive("roll_dice"),
+            "callId" to JsonPrimitive("provider-call-private"),
+        )))
+        val dump = dump(diagnostics = { listOf(event, otherSession, genericTool) })
+        val legacy = dump.lines(arrayOf("--trace", session.id))
+        val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
+        val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
+        for (lines in listOf(legacy, legacyPaged, rich)) {
+            assertThat(lines.count { "\"event\":\"theater.host_outcome\"" in it }).isEqualTo(1)
+            assertThat(lines.toString()).contains("ROUND_LIMIT")
+            assertThat(lines.toString()).doesNotContain("工具参数私密值")
+            assertThat(lines.toString()).doesNotContain("未脱敏异常内容")
+            assertThat(lines.toString()).doesNotContain("provider-call-private")
+        }
+        assertThat(dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--before", "root")).toString())
+            .doesNotContain("theater.host_outcome")
+    }
+
     @Test fun `截止时间保留完整记录并从实际输出的最老消息接续`() = runBlocking {
         repeat(20) { index ->
             db.messageDao().insert(MessageEntity("msg-$index", "chat", "user", "正文 $index", createdAt = index.toLong()))
@@ -268,10 +303,12 @@ class RichSessionTraceExporterTest {
         assertThat(tool.getValue("arguments").toString().toByteArray().size).isAtMost(48 * 1024)
     }
 
-    private fun dump(allowText: Boolean = true) = DiagnosticDump(
+    private fun dump(
+        allowText: Boolean = true, diagnostics: suspend (String) -> List<UnifiedDiagnosticRecord> = { emptyList() },
+    ) = DiagnosticDump(
         debug = true, developerModeEnabled = { true }, exporter = {
             SessionTraceExporter(db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
-                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText),
+                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText), diagnostics = diagnostics,
                 adbDeadline = AdbTraceDeadline(System.nanoTime() + 30_000_000_000L))
         },
     )

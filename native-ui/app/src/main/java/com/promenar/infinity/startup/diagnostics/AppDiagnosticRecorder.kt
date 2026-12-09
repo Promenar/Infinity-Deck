@@ -356,7 +356,8 @@ class AppDiagnosticRecorder(
     private fun sanitizeRecord(record: UnifiedDiagnosticRecord, projected: Boolean): UnifiedDiagnosticRecord {
         val fields = DiagnosticRedactor.projectStructuredFields(record.event, record.fields, projected)
         return record.copy(timestampMs = record.timestampMs.coerceAtLeast(0), fields = fields,
-            exception = record.exception?.let(DiagnosticRedactor::sanitize))
+            exception = record.exception?.takeUnless { DiagnosticRedactor.isTheaterEvent(record.event) }
+                ?.let(DiagnosticRedactor::sanitize))
     }
 
     private companion object {

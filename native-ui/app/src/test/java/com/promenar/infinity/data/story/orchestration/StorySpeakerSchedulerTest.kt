@@ -55,15 +55,18 @@ class StorySpeakerSchedulerTest {
         assertEquals(a, route("请继续", { c.id }, cast - c))
     }
 
-    @Test fun gmPlanValidatesEntireQueueBeforeDeduplicatingAndTruncating() {
+    @Test fun gmPlanRejectsOverBudgetAndValidatesEntireQueueBeforeDeduplicating() {
         val gm = seat("主持", kind = "GM")
         val public = StorySpeakerStep(a.id)
         val private = StorySpeakerStep(b.id, listOf(b.id, "GM").sorted())
-        assertEquals(listOf(public), scheduler.validateGmPlan(listOf(public, public, private), cast + gm, true, 1))
+        assertEquals(StoryToolCode.STEP_LIMIT_EXCEEDED, assertThrows(StoryToolValidation::class.java) {
+            scheduler.validateGmPlan(listOf(public, public, private), cast + gm, true, 1)
+        }.code)
+        assertEquals(listOf(public, private), scheduler.validateGmPlan(listOf(public, public, private), cast + gm, true, 3))
         assertEquals(listOf(public, private), scheduler.validateGmPlan(listOf(public, private), cast + gm, true, 3))
         for (invalid in listOf(StorySpeakerStep(gm.id), StorySpeakerStep("外部"), private)) {
             assertThrows(IllegalArgumentException::class.java) {
-                scheduler.validateGmPlan(listOf(public, invalid), cast + gm, false, 1)
+                scheduler.validateGmPlan(listOf(public, invalid), cast + gm, false, 2)
             }
         }
         assertThrows(IllegalArgumentException::class.java) {

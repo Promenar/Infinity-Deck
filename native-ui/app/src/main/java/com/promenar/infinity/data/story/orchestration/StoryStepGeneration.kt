@@ -14,11 +14,30 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+internal const val STORY_HOST_REQUEST_LIMIT = 6
+internal const val STORY_HOST_REPAIR_LIMIT = 2
+
+internal enum class StoryGenerationPolicy {
+    SPEECH, HOST_PLANNING, HOST_SETTLEMENT, WORLD_SETTLEMENT;
+
+    val boundedHost: Boolean get() = this == HOST_PLANNING || this == HOST_SETTLEMENT
+
+    companion object {
+        fun forContext(context: StoryToolContext?): StoryGenerationPolicy = when {
+            context?.worldSettlement != null -> WORLD_SETTLEMENT
+            context?.hostStage == StoryHostStage.PLANNING -> HOST_PLANNING
+            context?.hostStage == StoryHostStage.SETTLEMENT -> HOST_SETTLEMENT
+            else -> SPEECH
+        }
+    }
+}
+
 internal data class StoryGeneratedStep(
     val text: String,
     val thinking: String?,
     val modelId: String?,
     val tokensJson: String?,
+    val hostEnd: StoryHostEnd? = null,
 )
 
 internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private val bridge: StoryToolBridge) {
@@ -30,7 +49,9 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         onStreaming: () -> Unit,
         onText: (String) -> Unit,
         onTools: () -> Unit,
+        hostTrace: StoryHostTrace? = null,
     ): StoryGeneratedStep {
+        val policy = StoryGenerationPolicy.forContext(context)
         val messages = request.messages.toMutableList()
         var modelId = request.modelId?.takeIf(String::isNotBlank)
         var input = 0L
@@ -41,7 +62,20 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             Json.parseToJsonElement(sampling).jsonObject["maxTokens"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
         }
         val outputText = StringBuilder()
-        for (round in 0..MAX_TOOL_ROUNDS) {
+        var repairs = 0
+        var repairPending = false
+        var noProgress = 0
+        val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else MAX_TOOL_ROUNDS + 1
+        fun finish(reasoning: String?, end: StoryHostEnd? = null): StoryGeneratedStep {
+            val tokens = if (hasUsage) Json.encodeToString(TokenUsage(
+                input.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+                output.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+                total.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+            )) else null
+            return if (end == null) StoryGeneratedStep(outputText.toString(), reasoning, modelId, tokens)
+            else StoryGeneratedStep("", null, modelId, tokens, end)
+        }
+        for (round in 1..requestLimit) {
             currentCoroutineContext().ensureActive()
             onStreaming()
             val text = StringBuilder()
@@ -56,37 +90,58 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 val reservedOutput = configuredOutput ?: (window / 4).coerceIn(1, 4_096)
                 val used = outbound.messages.sumOf { ApproximateTokenEstimator.estimate(it).toLong() } +
                     estimateStoryTools(outbound.tools) + reservedOutput
-                if (used > window) throw StoryModelFailure("当前上下文已超过模型窗口，请先压缩前情")
-            }
-            requireFresh()
-            gateway.stream(outbound).collect { event ->
-                currentCoroutineContext().ensureActive()
-                check(!completed) { "剧场模型返回了重复终态" }
-                when (event) {
-                    is StoryLlmEvent.ModelResolved -> {
-                        check(modelId == null || modelId == event.modelId) { "步骤生成期间的模型身份已变化" }
-                        modelId = event.modelId
-                    }
-                    is StoryLlmEvent.TextDelta -> {
-                        check(outputText.length + event.text.length <= MAX_STEP_CHARS) { "剧场发言过长" }
-                        text.append(event.text)
-                        outputText.append(event.text)
-                        onText(outputText.toString())
-                    }
-                    is StoryLlmEvent.ThinkingDelta -> thinking.append(event.text.take((MAX_STEP_CHARS - thinking.length).coerceAtLeast(0)))
-                    is StoryLlmEvent.Tokens -> usage = event.usage
-                    is StoryLlmEvent.ReasoningState -> replay = event.state
-                    is StoryLlmEvent.ToolCall -> {
-                        val call = event.call
-                        check(call.id.isNotBlank() && call.id.length <= 256 && call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS &&
-                            calls.size < STORY_MAX_TOOLS_PER_ROUND && call.id !in calls) { "剧场工具调用超限或标识无效" }
-                        calls[call.id] = call
-                    }
-                    is StoryLlmEvent.Error -> throw StoryModelFailure(event.message)
-                    StoryLlmEvent.Completed -> completed = true
+                if (used > window) {
+                    hostTrace?.failureAt(StoryHostFailure.CONTEXT_WINDOW)
+                    throw StoryModelFailure("当前上下文已超过模型窗口，请先压缩前情")
                 }
             }
-            check(completed) { "剧场模型流缺少完成事件" }
+            requireFresh()
+            if (repairPending) repairs++
+            hostTrace?.request(round, repairs)
+            val started = System.nanoTime()
+            var validCompletion = false
+            try {
+                gateway.stream(outbound).collect { event ->
+                    currentCoroutineContext().ensureActive()
+                    streamCheck(!completed) { "剧场模型返回了重复终态" }
+                    when (event) {
+                        is StoryLlmEvent.ModelResolved -> {
+                            streamCheck(modelId == null || modelId == event.modelId) { "步骤生成期间的模型身份已变化" }
+                            modelId = event.modelId
+                        }
+                        is StoryLlmEvent.TextDelta -> {
+                            val usedChars = if (policy.boundedHost) text.length else outputText.length
+                            streamCheck(event.text.length <= MAX_STEP_CHARS - usedChars) { "剧场发言过长" }
+                            text.append(event.text)
+                            if (!policy.boundedHost) {
+                                outputText.append(event.text)
+                                onText(outputText.toString())
+                            }
+                        }
+                        is StoryLlmEvent.ThinkingDelta -> thinking.append(event.text.take((MAX_STEP_CHARS - thinking.length).coerceAtLeast(0)))
+                        is StoryLlmEvent.Tokens -> usage = event.usage
+                        is StoryLlmEvent.ReasoningState -> replay = event.state
+                        is StoryLlmEvent.ToolCall -> {
+                            val call = event.call
+                            streamCheck(call.id.isNotBlank() && call.id.length <= 256 && call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS &&
+                                calls.size < STORY_MAX_TOOLS_PER_ROUND && call.id !in calls) { "剧场工具调用超限或标识无效" }
+                            calls[call.id] = call
+                        }
+                        is StoryLlmEvent.Error -> {
+                            if (event.protocolViolation) hostTrace?.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                            throw StoryModelFailure(event.message)
+                        }
+                        StoryLlmEvent.Completed -> completed = true
+                    }
+                }
+                streamCheck(completed) { "剧场模型流缺少完成事件" }
+                validCompletion = true
+            } catch (failure: StoryStreamContractFailure) {
+                hostTrace?.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                throw failure
+            } finally {
+                hostTrace?.round(System.nanoTime() - started, calls.size, validCompletion)
+            }
             usage?.let {
                 hasUsage = true
                 input += it.input
@@ -95,30 +150,46 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             }
             val reasoning = thinking.toString().takeIf(String::isNotBlank)
             if (calls.isEmpty()) {
-                val tokens = if (hasUsage) Json.encodeToString(TokenUsage(
-                    input.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
-                    output.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
-                    total.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
-                )) else null
-                return StoryGeneratedStep(outputText.toString(), reasoning, modelId, tokens)
+                return finish(reasoning, StoryHostEnd.NO_TOOLS.takeIf { policy.boundedHost })
             }
-            check(round < MAX_TOOL_ROUNDS) { "剧场工具轮次超限" }
+            if (!policy.boundedHost && round == requestLimit) throw StoryToolRoundLimit()
             requireFresh()
             onTools()
-            messages += ProtocolMessage("assistant", text.toString(), reasoning = reasoning,
-                toolCalls = calls.values.toList(), reasoningReplay = replay)
-            for (call in calls.values) {
+            val toolContext = checkNotNull(context) { "当前剧场阶段未开放工具" }
+            val confirmedCalls = calls.values.toList()
+            val previousDice = pending.dice.size
+            val previousPresence = pending.presenceChanges.associateBy { it.participantId }
+            hostTrace?.failureAt(StoryHostFailure.TOOL_EXECUTION_FAILED)
+            val receipts = if (policy.boundedHost) bridge.executeHostRound(toolContext, pending, confirmedCalls, round - 1)
+            else confirmedCalls.map { call ->
                 currentCoroutineContext().ensureActive()
-                checkNotNull(context) { "当前剧场阶段未开放工具" }
-                val result = bridge.execute(context, pending, call, "$round:${call.id}")
+                bridge.execute(toolContext, pending, call, "${round - 1}:${call.id}")
+            }
+            if (policy.boundedHost) {
+                confirmedCalls.zip(receipts).forEach { (call, receipt) -> hostTrace?.tool(call.name, receipt) }
+                if (receipts.any { it.terminal }) return finish(null, if (policy == StoryGenerationPolicy.HOST_PLANNING) {
+                    StoryHostEnd.PLAN_ACCEPTED
+                } else StoryHostEnd.SETTLEMENT_ACCEPTED)
+                repairPending = receipts.any { it.outcome == StoryToolOutcome.REJECTED }
+                if (repairPending && repairs >= STORY_HOST_REPAIR_LIMIT) return finish(null, StoryHostEnd.REPAIR_LIMIT)
+                val progressed = pending.dice.size != previousDice ||
+                    pending.presenceChanges.associateBy { it.participantId } != previousPresence
+                noProgress = if (progressed) 0 else noProgress + 1
+                if (noProgress >= MAX_NO_PROGRESS) return finish(null, StoryHostEnd.NO_PROGRESS)
+                if (round == requestLimit) return finish(null, StoryHostEnd.ROUND_LIMIT)
+            }
+            messages += ProtocolMessage("assistant", text.toString(), reasoning = reasoning,
+                toolCalls = confirmedCalls, reasoningReplay = replay)
+            confirmedCalls.zip(receipts).forEach { (call, result) ->
                 messages += ProtocolMessage("tool", result.body, name = call.name, toolCallId = call.id)
             }
         }
-        error("剧场工具轮次超限")
+        throw StoryToolRoundLimit()
     }
 
     private companion object {
         const val MAX_TOOL_ROUNDS = 6
+        const val MAX_NO_PROGRESS = 2
         const val MAX_STEP_CHARS = 64_000
     }
 }

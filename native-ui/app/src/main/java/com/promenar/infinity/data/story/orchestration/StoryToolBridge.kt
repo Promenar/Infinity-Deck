@@ -17,6 +17,8 @@ import com.promenar.infinity.data.story.dice.StoryDiceMode
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.story.lore.StoryJson
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
 
 internal enum class StoryHostStage { PLANNING, SETTLEMENT }
@@ -76,12 +78,21 @@ internal data class StoryPendingPresenceChange(
 internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     var board = initialBoard
     val dice = mutableListOf<StoryPendingDice>()
+    val planningDiceReceipts = mutableMapOf<StoryPlanningDice, String>()
     var plan: List<StorySpeakerStep> = emptyList()
-    var planRejected = false
     var unsafeSettlementOutput = false
     var expressionMood: String? = null
     var quickChoices: List<String> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
+
+    fun settlementSnapshot() = StoryToolBuffer(board).also { it.applySettlement(this) }
+
+    fun applySettlement(snapshot: StoryToolBuffer) {
+        board = snapshot.board
+        quickChoices = snapshot.quickChoices
+        presenceChanges.clear()
+        presenceChanges.addAll(snapshot.presenceChanges)
+    }
 
     fun effectiveCast(cast: List<SessionParticipantEntity>): List<SessionParticipantEntity> {
         val changes = presenceChanges.associateBy { it.participantId }
@@ -96,7 +107,44 @@ internal class StoryToolBuffer(val initialBoard: StoryStateBoardEnvelope) {
     }
 }
 
-internal data class StoryToolReceipt(val ok: Boolean, val body: String)
+internal data class StoryPlanningDice(val expression: String, val mode: StoryDiceMode, val dc: Long?, val skillValue: Long?)
+
+internal enum class StoryToolOutcome { ACCEPTED, REJECTED, SKIPPED }
+
+internal enum class StoryToolCode(val reason: String) {
+    OK("已接受"),
+    INVALID_ARGUMENT("参数无效，请按工具定义修正"),
+    INVALID_STATE_VALUE("状态值不符合字段类型"),
+    STATE_UNAVAILABLE("状态字段不可用或当前阶段无权执行"),
+    TOOL_NOT_AVAILABLE("当前步骤未开放此工具"),
+    PRIVATE_WORLD_TEXT("世界结算工具参数须为可公开的外在效果"),
+    EMPTY_PLAN("接力计划须包含至少一步"),
+    STEP_LIMIT_EXCEEDED("接力计划超出剩余步数"),
+    MULTIPLE_PLANS("同一响应只允许提交一份接力计划"),
+    ACTOR_NOT_PRESENT("接力席位须为在场角色"),
+    INVALID_AUDIENCE("受众必须符合公开或私聊规则；私聊须包含发言席位及有效在场主体"),
+    BACKSTAGE_DISABLED("房间未开启自动私聊"),
+    NARRATOR_PRIVATE_FORBIDDEN("旁白只能公开发言"),
+    SECRET_DICE_REQUIRED("幕后规划只允许暗骰，请省略 secret 或填写 true"),
+    DICE_REPLAYED("本步骤已执行同一检定"),
+    MULTIPLE_SETTLEMENTS("批量结算须单独提交一次"),
+    ACTION_LIMIT_EXCEEDED("结算动作超出单批上限"),
+    BATCH_REJECTED("结算整批未生效，请按失败回执修正后重新提交"),
+    STAGE_TERMINATED("当前阶段已完成"),
+}
+
+internal class StoryToolValidation(val code: StoryToolCode, val fieldPath: String) :
+    IllegalArgumentException(code.reason)
+
+internal data class StoryToolReceipt(
+    val outcome: StoryToolOutcome,
+    val body: String,
+    val code: StoryToolCode = StoryToolCode.OK,
+    val fieldPath: String? = null,
+    val terminal: Boolean = false,
+) {
+    val ok: Boolean get() = outcome == StoryToolOutcome.ACCEPTED
+}
 
 class StoryToolBridge(
     private val dice: StoryDiceEngine = StoryDiceEngine(),
@@ -104,19 +152,24 @@ class StoryToolBridge(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     internal fun tools(context: StoryToolContext): List<ProtocolTool> =
-        if (!context.present) emptyList() else (commonTools + listOfNotNull(
+        if (!context.present) emptyList() else (listOf(
+            if (context.hostStage == StoryHostStage.PLANNING) planningDiceTool else diceTool,
+        ) + stateTools + listOfNotNull(
             choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled &&
                 context.hostStage != StoryHostStage.PLANNING },
-            planTool.takeIf { context.canPropose },
+            context.remainingReplies.takeIf { context.canPropose && it > 0 }?.let(::planTool),
             presenceTool.takeIf { context.canManagePresence },
             readPresenceTool.takeIf { context.isGm && context.audience != null },
             context.availableExpressionMoods.takeIf { it.isNotEmpty() }?.let(::expressionTool),
+            if (context.hostStage == StoryHostStage.SETTLEMENT && context.worldSettlement == null && context.canManagePresence) {
+                settlementTool(context.quickChoicesEnabled)
+            } else null,
         )).filter { tool ->
             val name = tool.function.name
             when {
                 context.worldSettlement != null -> name in worldSettlementTools
                 context.hostStage == StoryHostStage.PLANNING -> name in planningTools
-                context.hostStage == StoryHostStage.SETTLEMENT -> name in settlementTools
+                context.hostStage == StoryHostStage.SETTLEMENT -> name in settlementActions || name == SETTLEMENT_TOOL
                 !context.isGm && context.hasGm && !context.allowSelfStateWrite -> name !in stateWriteTools
                 else -> true
             }
@@ -125,7 +178,8 @@ class StoryToolBridge(
     internal fun execute(
         context: StoryToolContext, buffer: StoryToolBuffer, call: ProtocolToolCall, callKey: String = call.id,
     ): StoryToolReceipt {
-        if (tools(context).none { it.function.name == call.name }) return rejected("当前步骤未开放此工具")
+        if (tools(context).none { it.function.name == call.name }) return rejected(StoryToolCode.TOOL_NOT_AVAILABLE)
+        val isPlan = call.name == PLAN_TOOL
         return try {
             require(call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS)
             val args = if (call.name.startsWith("state_")) {
@@ -134,29 +188,102 @@ class StoryToolBridge(
                 } catch (_: IllegalArgumentException) {
                     return rejectedStateArguments()
                 }
+            } else if (context.hostStage != null && context.worldSettlement == null) {
+                StoryJson.decode(call.arguments) as? JsonObject ?: invalid()
             } else Json.parseToJsonElement(call.arguments).jsonObject
             if (context.worldSettlement != null && args.containsPrivateText(context.worldSettlement)) {
                 buffer.unsafeSettlementOutput = true
-                return rejected("世界结算工具参数须为可公开的外在效果")
+                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
             }
-            when (call.name) {
-                "propose_player_choices" -> choices(buffer, args)
-                "roll_dice" -> roll(context, buffer, callKey, args)
-                "propose_next_speakers" -> plan(context, buffer, args)
-                "set_actor_presence" -> presence(context, buffer, args)
-                "get_actor_presence" -> readPresence(context, args)
-                "set_expression" -> expression(context, buffer, args)
-                else -> state(context, buffer, call.name, args)
-            }
-        } catch (invalid: StateInputException) {
-            invalidState(invalid)
+            if (call.name == SETTLEMENT_TOOL) submitSettlement(context, buffer, args)
+            else executeAction(context, buffer, call.name, args, callKey)
+        } catch (invalid: StoryToolValidation) {
+            if (isPlan) rejectPlan(context, buffer, invalid.code, invalid.fieldPath)
+            else rejected(invalid.code, invalid.fieldPath)
         } catch (_: IllegalArgumentException) {
-            if (call.name == "propose_next_speakers") {
-                buffer.planRejected = true
-                buffer.plan = emptyList()
-                rejected("接力计划被拒绝，自动接力结束")
-            } else rejected("参数无效或当前阶段无权执行")
+            if (isPlan) rejectPlan(context, buffer, StoryToolCode.INVALID_ARGUMENT, "")
+            else rejected(StoryToolCode.INVALID_ARGUMENT, "")
         }
+    }
+
+    internal suspend fun executeHostRound(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>, round: Int,
+    ): List<StoryToolReceipt> {
+        if (ctx.hostStage == StoryHostStage.PLANNING && calls.count { it.name == PLAN_TOOL } > 1) {
+            val error = rejectPlan(ctx, buffer, StoryToolCode.MULTIPLE_PLANS, "/steps")
+            return calls.map { if (it.name == PLAN_TOOL) error else error.copy(outcome = StoryToolOutcome.SKIPPED) }
+        }
+        if (ctx.hostStage == StoryHostStage.SETTLEMENT) {
+            if (calls.none { it.name == SETTLEMENT_TOOL }) return executeLegacySettlement(ctx, buffer, calls)
+            if (calls.size > 1) return calls.map { rejected(StoryToolCode.MULTIPLE_SETTLEMENTS, "/actions") }
+        }
+        var terminal = false
+        return calls.map { call ->
+            currentCoroutineContext().ensureActive()
+            if (terminal) skipped(StoryToolCode.STAGE_TERMINATED)
+            else execute(ctx, buffer, call, "$round:${call.id}").also { terminal = it.terminal }
+        }
+    }
+
+    private suspend fun executeLegacySettlement(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>,
+    ): List<StoryToolReceipt> {
+        val snapshot = buffer.settlementSnapshot()
+        val receipts = mutableListOf<StoryToolReceipt>()
+        for ((index, call) in calls.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val result = execute(ctx, snapshot, call)
+            if (!result.ok) return calls.indices.map {
+                if (it == index) result else skipped(StoryToolCode.BATCH_REJECTED)
+            }
+            receipts += result
+        }
+        buffer.applySettlement(snapshot)
+        receipts[receipts.lastIndex] = receipts.last().copy(terminal = true)
+        return receipts
+    }
+
+    private fun executeAction(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, args: JsonObject, callKey: String,
+    ): StoryToolReceipt = try {
+        when (name) {
+            "propose_player_choices" -> choices(buffer, args)
+            "roll_dice" -> roll(ctx, buffer, callKey, args)
+            PLAN_TOOL -> plan(ctx, buffer, args)
+            "set_actor_presence" -> presence(ctx, buffer, args)
+            "get_actor_presence" -> readPresence(ctx, args)
+            "set_expression" -> expression(ctx, buffer, args)
+            else -> state(ctx, buffer, name, args)
+        }
+    } catch (invalid: StateInputException) {
+        invalidState(invalid)
+    }
+
+    private fun submitSettlement(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject,
+    ): StoryToolReceipt {
+        args.allowOnly("actions")
+        val actions = args["actions"] as? JsonArray ?: return rejected(StoryToolCode.INVALID_ARGUMENT, "/actions")
+        if (actions.size > STORY_MAX_TOOLS_PER_ROUND) return rejected(StoryToolCode.ACTION_LIMIT_EXCEEDED, "/actions")
+        val snapshot = buffer.settlementSnapshot()
+        val available = settlementActionTools(ctx.quickChoicesEnabled).mapTo(hashSetOf()) { it.function.name }
+        for ((index, element) in actions.withIndex()) {
+            val path = "/actions/$index"
+            val result = try {
+                val action = element.jsonObject
+                action.allowOnly("tool", "arguments")
+                val name = action.requiredString("tool")
+                if (name !in available) return rejected(StoryToolCode.TOOL_NOT_AVAILABLE, "$path/tool", index)
+                executeAction(ctx, snapshot, name, action.required("arguments").jsonObject, "")
+            } catch (_: IllegalArgumentException) {
+                return rejected(StoryToolCode.INVALID_ARGUMENT, path, index)
+            }
+            if (!result.ok) {
+                return rejected(result.code, "$path/arguments${result.fieldPath.orEmpty()}", index)
+            }
+        }
+        buffer.applySettlement(snapshot)
+        return success(buildJsonObject { put("accepted_actions", actions.size) }, terminal = true)
     }
 
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -182,12 +309,21 @@ class StoryToolBridge(
 
     private fun roll(ctx: StoryToolContext, buffer: StoryToolBuffer, key: String, args: JsonObject): StoryToolReceipt {
         args.allowOnly("expression", "mode", "dc", "skill_value", "secret")
-        val expression = args.requiredString("expression")
+        val planning = ctx.hostStage == StoryHostStage.PLANNING
+        val original = args.requiredString("expression")
+        val expression = if (planning) normalizePlanningDice(original) else original
         val mode = StoryDiceMode.valueOf(args.string("mode")?.uppercase() ?: "NORMAL")
-        val secret = args["secret"]?.let { it.jsonPrimitive.takeUnless(JsonPrimitive::isString)?.booleanOrNull ?: invalid() } ?: (ctx.hostStage == StoryHostStage.PLANNING)
-        require(!secret || (ctx.isGm && (ctx.audience == listOf("GM") || ctx.hostStage == StoryHostStage.PLANNING)))
-        require(ctx.hostStage != StoryHostStage.PLANNING || secret)
-        val roll = dice.roll(expression, mode, args.integer("dc"), args.integer("skill_value"), secret, ctx.hasGm)
+        val secret = args["secret"]?.let { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull
+            ?: throw StoryToolValidation(StoryToolCode.INVALID_ARGUMENT, "/secret") } ?: planning
+        if (planning && !secret) return rejected(StoryToolCode.SECRET_DICE_REQUIRED, "/secret")
+        require(!secret || (ctx.isGm && (ctx.audience == listOf("GM") || planning)))
+        val dc = args.integer("dc")
+        val skillValue = args.integer("skill_value")
+        val fingerprint = StoryPlanningDice(expression, mode, dc, skillValue).takeIf { planning }
+        fingerprint?.let(buffer.planningDiceReceipts::get)?.let {
+            return StoryToolReceipt(StoryToolOutcome.ACCEPTED, it, StoryToolCode.DICE_REPLAYED)
+        }
+        val roll = dice.roll(expression, mode, dc, skillValue, secret, ctx.hasGm)
         val result = buildJsonObject {
             put("expression", roll.expression)
             put("mode", roll.mode.name.lowercase())
@@ -215,24 +351,63 @@ class StoryToolBridge(
             })
         }
         buffer.dice += StoryPendingDice(key, args.toString(), result.toString(), ctx.access.encode(roll.audience ?: ctx.audience))
-        return success(result)
+        return success(result).also { if (fingerprint != null) buffer.planningDiceReceipts[fingerprint] = it.body }
+    }
+
+    private fun normalizePlanningDice(expression: String): String {
+        // 保留整数的语法边界，避免把含空白的两个整数拼成一个有效值。
+        require(!splitDiceInteger.containsMatchIn(expression))
+        return diceInteger.replace(expression.filterNot(Char::isWhitespace).lowercase()) {
+            it.value.trimStart('0').ifEmpty { "0" }
+        }
     }
 
     private fun plan(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
         args.allowOnly("steps")
-        require(!buffer.planRejected)
-        val steps = args.required("steps").jsonArray.map { element ->
-            val step = element.jsonObject
-            step.allowOnly("participant_id", "audience", "visible_to")
-            val audience = when (step.requiredString("audience")) {
-                "PUBLIC" -> null.also { require(step["visible_to"]?.let { it is JsonArray && it.isEmpty() } != false) }
-                "PRIVATE", "WHISPER" -> step.required("visible_to").jsonArray.map { it.stringValue() }
-                else -> invalid()
+        val steps = args["steps"] as? JsonArray ?: throw StoryToolValidation(StoryToolCode.INVALID_ARGUMENT, "/steps")
+        if (steps.size > ctx.remainingReplies) throw StoryToolValidation(StoryToolCode.STEP_LIMIT_EXCEEDED, "/steps")
+        val parsed = steps.mapIndexed { index, element ->
+            val path = "/steps/$index"
+            val step = (element as? JsonObject)?.takeIf { it.keys.all { key -> key in planStepFields } }
+                ?: throw StoryToolValidation(StoryToolCode.INVALID_ARGUMENT, path)
+            val id = (step["participant_id"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                ?: throw StoryToolValidation(StoryToolCode.INVALID_ARGUMENT, "$path/participant_id")
+            val audience = when (step["audience"]) {
+                JsonPrimitive("PUBLIC") -> {
+                    if (step["visible_to"] !in listOf(null, JsonNull, JsonArray(emptyList()))) {
+                        throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/visible_to")
+                    }
+                    null
+                }
+                JsonPrimitive("PRIVATE"), JsonPrimitive("WHISPER") -> {
+                    if (id == NARRATOR_STEP) throw StoryToolValidation(StoryToolCode.NARRATOR_PRIVATE_FORBIDDEN, "$path/audience")
+                    val targets = step["visible_to"] as? JsonArray
+                        ?: throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/visible_to")
+                    targets.map {
+                        (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+                            ?: throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/visible_to")
+                    }
+                }
+                else -> throw StoryToolValidation(StoryToolCode.INVALID_AUDIENCE, "$path/audience")
             }
-            StorySpeakerStep(step.requiredString("participant_id"), audience)
+            StorySpeakerStep(id, audience)
         }
-        buffer.plan = scheduler.validateGmPlan(steps, buffer.effectiveCast(ctx.cast), ctx.allowBackstageActions, ctx.remainingReplies)
-        return success(buildJsonObject { put("accepted_steps", buffer.plan.size) })
+        buffer.plan = scheduler.validateGmPlan(parsed, buffer.effectiveCast(ctx.cast), ctx.allowBackstageActions, ctx.remainingReplies)
+        return success(buildJsonObject { put("accepted_steps", buffer.plan.size) }, terminal = ctx.hostStage == StoryHostStage.PLANNING)
+    }
+
+    private fun rejectPlan(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, code: StoryToolCode, path: String,
+    ): StoryToolReceipt {
+        val candidates = buffer.effectiveCast(ctx.cast).asSequence().filter { it.kind == "CHARACTER" && it.isAvailable() }
+            .sortedWith(compareBy({ it.sortIndex }, { it.id })).take(32)
+        return rejected(code, path, reason = "接力计划被拒绝，${code.reason}") {
+            putJsonArray("present_candidates") {
+                add(JsonPrimitive(NARRATOR_STEP))
+                candidates.forEach { add(JsonPrimitive(it.id)) }
+            }
+            put("remaining_steps", ctx.remainingReplies)
+        }
     }
 
     private fun readPresence(ctx: StoryToolContext, args: JsonObject): StoryToolReceipt {
@@ -255,7 +430,9 @@ class StoryToolBridge(
         val present = presence == "PRESENT"
         val note = if (present || ctx.backstagePlanning) "" else providedNote.trim()
         buffer.presenceChanges.removeAll { it.participantId == id }
-        buffer.presenceChanges += StoryPendingPresenceChange(id, target.displayName, present, note)
+        if (ctx.hostStage != StoryHostStage.PLANNING ||
+            present != target.isAvailable() || note != target.snapshot().absenceNote.orEmpty()
+        ) buffer.presenceChanges += StoryPendingPresenceChange(id, target.displayName, present, note)
         return success(buildJsonObject {
             put("participant_id", id)
             put("name", target.displayName)
@@ -302,7 +479,7 @@ class StoryToolBridge(
             else -> StoryStateBoardExecutor.remove(board, access, target, args.requiredString("key"), visibleTo = ctx.audience)
         }
         val projected = when (result) {
-            is StoryStateResult.Rejected -> return rejected("状态字段不可用或当前阶段无权执行")
+            is StoryStateResult.Rejected -> return rejected(StoryToolCode.STATE_UNAVAILABLE)
             is StoryStateResult.Read -> result.partition
             is StoryStateResult.Changed -> {
                 buffer.board = result.envelope
@@ -351,7 +528,7 @@ class StoryToolBridge(
         return result
     }
 
-    private fun rejectedStateArguments() = StoryToolReceipt(false, buildJsonObject {
+    private fun rejectedStateArguments() = StoryToolReceipt(StoryToolOutcome.REJECTED, buildJsonObject {
         put("ok", false)
         put("reason", "状态工具参数须为合法 JSON 对象，字段名须唯一")
         put("code", "INVALID_ARGUMENT")
@@ -365,25 +542,31 @@ class StoryToolBridge(
                 putJsonObject("example") { put("target", "shared") }
             })
         }
-    }.toString())
+    }.toString(), StoryToolCode.INVALID_ARGUMENT, "")
 
-    private fun invalidState(issue: StateInputException) = StoryToolReceipt(false, buildJsonObject {
+    private fun invalidState(issue: StateInputException) = StoryToolReceipt(StoryToolOutcome.REJECTED, buildJsonObject {
         put("ok", false)
         put("reason", issue.reason)
         put("code", "INVALID_STATE_VALUE")
         put("retry", "after_input_fix")
         put("issues", JsonArray(listOf(issue.toIssue())))
-    }.toString())
+    }.toString(), StoryToolCode.INVALID_STATE_VALUE, issue.path)
 
-    private val commonTools = listOf(
-        tool("roll_dice", "执行骰式检定。dc 和 skill_value 互斥。暗骰只在 GM 独立判定时可用。",
+    private val diceTool = diceTool(planning = false)
+    private val planningDiceTool = diceTool(planning = true)
+
+    private fun diceTool(planning: Boolean) = tool("roll_dice",
+        if (planning) "执行幕后暗骰检定，结果仅主持人可见。dc 和 skill_value 互斥。同一检定重放已有结果。"
+        else "执行骰式检定。dc 和 skill_value 互斥。暗骰只在 GM 独立判定时可用。",
             """{
                 "expression":{"type":"string","description":"骰式，可含加减，如 1d20+3 或 1d100。"},
                 "mode":{"type":"string","enum":["normal","advantage","disadvantage"],"description":"通常、优势或劣势，默认通常。"},
                 "dc":{"type":"integer","description":"D20 风格难度值。total >= dc 时成功，与 skill_value 互斥。"},
                 "skill_value":{"type":"integer","description":"CoC／1d100 风格技能值。total <= skill_value 时成功，与 dc 互斥。"},
-                "secret":{"type":"boolean","description":"为 true 时仅 GM 可见，默认 false。"}
-            }""", "expression"),
+                "secret":{"type":"boolean","default":$planning,"description":"${if (planning) "省略时默认 true，只允许 true。" else "为 true 时仅 GM 可见，默认 false。"}"}
+            }""", "expression")
+
+    private val stateTools = listOf(
         tool("state_get", "读取当前阶段允许访问的状态字段。target 为 shared 或角色席位 ID。",
             """{"target":{"type":"string"},"key":{"type":"string"},"field_id":{"type":"string"}}""", "target"),
         tool("state_define", "在公共状态板或角色状态卡中首次定义字段。",
@@ -413,8 +596,9 @@ class StoryToolBridge(
     private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。每项使用单行简短文字。",
         """{"choices":{"type":"array","items":{"type":"string","maxLength":40},"minItems":2,"maxItems":4}}""", "choices")
 
-    private val planTool = tool("propose_next_speakers", "按顺序安排角色和公开旁白。旁白使用 NARRATOR 且不能作为受众。私聊须列出发言席位及所有授权主体。",
-        """{"steps":{"type":"array","items":{"type":"object","properties":{"participant_id":{"type":"string"},"audience":{"enum":["PUBLIC","PRIVATE","WHISPER"]},"visible_to":{"type":"array","items":{"type":"string"}}},"required":["participant_id","audience"],"additionalProperties":false}}}""", "steps")
+    private fun planTool(remaining: Int) = tool(PLAN_TOOL,
+        "一次提交有序且非空的接力计划，提交成功即结束规划。旁白使用 NARRATOR 且只能公开。私聊须列出发言席位及所有授权主体。",
+        """{"steps":{"type":"array","minItems":1,"maxItems":$remaining,"items":{"type":"object","properties":{"participant_id":{"type":"string"},"audience":{"type":"string","enum":["PUBLIC","PRIVATE","WHISPER"]},"visible_to":{"type":["array","null"],"description":"公开时省略、填 null 或空数组。私聊时须填写受众。","items":{"type":"string"}}},"required":["participant_id","audience"],"additionalProperties":false}}}""", "steps")
 
     private val readPresenceTool = tool("get_actor_presence", "查看已知角色席位的在场状态。",
         """{"name":{"type":"string"}}""", "name")
@@ -425,6 +609,46 @@ class StoryToolBridge(
         """{"participant_id":{"type":"string"},"presence":{"type":"string","enum":["PRESENT","ABSENT"]},"note":{"type":"string","maxLength":160}}""",
         "participant_id", "presence",
     )
+
+    private fun settlementActionTools(choicesEnabled: Boolean): List<ProtocolTool> =
+        stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(presenceTool, choicesTool.takeIf { choicesEnabled })
+
+    private fun settlementTool(choicesEnabled: Boolean): ProtocolTool {
+        val actions = settlementActionTools(choicesEnabled)
+        val argumentProperties = actions.flatMap {
+            Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject.entries
+        }.associate { it.key to it.value }
+        val required = buildList {
+            add("state_define: target、title、fields")
+            add("state_update: target、operations")
+            add("state_remove: target、key")
+            add("set_actor_presence: participant_id、presence，note 可省略")
+            if (choicesEnabled) add("propose_player_choices: choices")
+        }.joinToString("；")
+        return tool(SETTLEMENT_TOOL, "按顺序原子提交幕后结算并结束阶段。空 actions 表示无变更。", buildJsonObject {
+            putJsonObject("actions") {
+                put("type", "array")
+                put("maxItems", STORY_MAX_TOOLS_PER_ROUND)
+                putJsonObject("items") {
+                    put("type", "object")
+                    put("required", JsonArray(listOf(JsonPrimitive("tool"), JsonPrimitive("arguments"))))
+                    put("additionalProperties", false)
+                    putJsonObject("properties") {
+                        putJsonObject("tool") {
+                            put("type", "string")
+                            put("enum", JsonArray(actions.map { JsonPrimitive(it.function.name) }))
+                        }
+                        putJsonObject("arguments") {
+                            put("type", "object")
+                            put("description", "各动作参数沿用同名工具。必填字段：$required。")
+                            put("properties", JsonObject(argumentProperties))
+                            put("additionalProperties", false)
+                        }
+                    }
+                }
+            }
+        }.toString(), "actions")
+    }
 
     private fun expressionTool(moods: Set<String>): ProtocolTool = tool(
         "set_expression", "为当前发言席位切换表情。", buildJsonObject {
@@ -452,11 +676,22 @@ class StoryToolBridge(
     private fun JsonObject.integer(name: String) = get(name)?.let { it.jsonPrimitive.takeUnless(JsonPrimitive::isString)?.longOrNull ?: invalid() }
     private fun JsonElement.stringValue() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content ?: invalid()
     private fun invalid(): Nothing = throw IllegalArgumentException()
-    private fun success(data: JsonObject) = StoryToolReceipt(true, JsonObject(data + ("ok" to JsonPrimitive(true))).toString())
-    private fun rejected(reason: String) = StoryToolReceipt(false, buildJsonObject {
+    private fun success(data: JsonObject, terminal: Boolean = false) =
+        StoryToolReceipt(StoryToolOutcome.ACCEPTED, JsonObject(data + ("ok" to JsonPrimitive(true))).toString(), terminal = terminal)
+
+    private fun rejected(
+        code: StoryToolCode, path: String? = null, actionIndex: Int? = null, reason: String = code.reason,
+        details: JsonObjectBuilder.() -> Unit = {},
+    ) = StoryToolReceipt(StoryToolOutcome.REJECTED, buildJsonObject {
         put("ok", false)
         put("reason", reason)
-    }.toString())
+        put("code", code.name)
+        path?.let { put("field_path", it) }
+        actionIndex?.let { put("action_index", it) }
+        details()
+    }.toString(), code, path)
+
+    private fun skipped(code: StoryToolCode) = rejected(code).copy(outcome = StoryToolOutcome.SKIPPED)
 }
 
 internal fun filterBoardForStage(
@@ -475,9 +710,14 @@ internal fun filterBoardForStage(
 }
 
 private val stateWriteTools = setOf("state_define", "state_update", "state_remove")
-private val planningTools = setOf("roll_dice", "set_actor_presence", "propose_next_speakers")
+private const val PLAN_TOOL = "propose_next_speakers"
+private const val SETTLEMENT_TOOL = "submit_host_settlement"
+private val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
 private val worldSettlementTools = stateWriteTools + "set_actor_presence"
-private val settlementTools = worldSettlementTools + "propose_player_choices"
+private val settlementActions = worldSettlementTools + "propose_player_choices"
+private val planStepFields = setOf("participant_id", "audience", "visible_to")
+private val diceInteger = Regex("[0-9]+")
+private val splitDiceInteger = Regex("[0-9][\\s\\p{Z}]+[0-9]")
 
 private fun JsonElement.containsPrivateText(settlement: StoryWorldSettlement): Boolean = when (this) {
     is JsonObject -> any { (key, value) -> settlement.repeatsPrivateText(key) || value.containsPrivateText(settlement) }

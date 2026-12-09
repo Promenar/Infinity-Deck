@@ -29,13 +29,18 @@ internal fun actorInstruction(
 internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): String = buildString {
     when (stage) {
         StoryHostStage.PLANNING -> {
-            append("当前为主持人幕后规划，对玩家不可见。只调用规划工具，结束后返回空文本。")
-            append("需要暗骰时使用 roll_dice（secret=true）。按实际舞台顺序调用 propose_next_speakers，最多 ${tools.remainingReplies} 步。")
+            append("当前为主持人幕后规划，对玩家不可见。使用 propose_next_speakers 一次提交完整的非空计划，成功后立即结束本阶段。")
+            append("需要暗骰时使用 roll_dice（省略 secret 或填写 secret=true）。按实际舞台顺序安排发言，最多 ${tools.remainingReplies} 步。")
             append("旁白使用 participant_id=NARRATOR，audience=PUBLIC。对话先角色后旁白，探索或切场景先旁白后角色，纯环境只安排旁白。")
         }
         StoryHostStage.SETTLEMENT -> {
-            append("当前为主持人幕后结算。只根据公开历史结算已发生行动的规则、状态和在场变化。")
-            append("仅调用已开放的结算工具。普通结算结束后返回空文本，公开物理变化由旁白描写。")
+            append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。")
+            if (tools.worldSettlement == null) {
+                append("根据公开历史，用 submit_host_settlement 按顺序一次提交全部动作。无变更时提交空 actions。")
+                append("若使用单项工具，把本阶段全部动作放在同一个响应中。结算成功即结束，公开外在变化由旁白描写。")
+            } else {
+                append("仅调用已开放的结算工具，并按世界结算要求返回可公开的外在后果。")
+            }
         }
     }
     if (tools.canManagePresence) {

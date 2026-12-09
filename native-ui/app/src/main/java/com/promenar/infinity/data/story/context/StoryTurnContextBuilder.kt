@@ -126,8 +126,10 @@ class StoryTurnContextBuilder(
             val graphEnabled = config.graphEnabled && effective.includeGraph
             val emptyGraph = StoryGraphProjection(emptyList(), emptyList(), emptyList())
             val relations = if (graphEnabled) graph.query(historyScope, query) else emptyGraph
-            val offeredStateTools = options.tools.mapTo(hashSetOf()) { it.function.name }.takeIf { options.tools.isNotEmpty() }
-            val stateText = state.format(historyScope, effective.stateToolsAvailable, options.boardOverride, offeredStateTools)
+            val offeredStateTools = options.tools.map { it.function.name }.filterTo(hashSetOf()) { it.startsWith("state_") }
+                .takeIf { options.tools.isNotEmpty() }
+            val stateToolsAvailable = effective.stateToolsAvailable && (offeredStateTools == null || offeredStateTools.isNotEmpty())
+            val stateText = state.format(historyScope, stateToolsAvailable, options.boardOverride, offeredStateTools)
             val seat = when (val speaker = scope.speaker) {
                 StoryReader.Gm -> scope.gmSeat
                 is StoryReader.Character -> scope.participants[speaker.participantId]

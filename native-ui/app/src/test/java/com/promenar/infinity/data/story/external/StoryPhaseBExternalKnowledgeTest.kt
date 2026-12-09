@@ -17,6 +17,8 @@ import com.promenar.infinity.data.story.lore.LorebookEntry
 import com.promenar.infinity.data.story.lore.StoryLoreEmbeddingFailure
 import com.promenar.infinity.data.story.lore.classifyStoryLoreEmbeddingFailure
 import com.promenar.infinity.data.story.orchestration.*
+import com.promenar.infinity.startup.diagnostics.AppDiagnostics
+import com.promenar.infinity.startup.diagnostics.fieldText
 import io.mockk.coEvery
 import io.mockk.confirmVerified
 import io.mockk.every
@@ -221,7 +223,12 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
                 assertTrue("future_secret" in prompt && "future_graph" in prompt)
                 if (request.messages.none { it.role == "tool" }) emit(StoryLlmEvent.ToolCall(ProtocolToolCall(
                     "dice", "roll_dice", """{"expression":"1d6","secret":true}""",
-                ))) else emit(StoryLlmEvent.TextDelta("仅幕后 future_secret"))
+                ))) else {
+                    emit(StoryLlmEvent.TextDelta("仅幕后 future_secret"))
+                    emit(StoryLlmEvent.ToolCall(ProtocolToolCall(
+                        "plan", "propose_next_speakers", """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}]}""",
+                    )))
+                }
             } else {
                 assertFalse("future_secret" in prompt || "future_graph" in prompt)
                 emit(StoryLlmEvent.TextDelta("公开叙事"))
@@ -397,10 +404,11 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         val requestSeen = CompletableDeferred<Unit>()
         val orchestration = StoryRoomOrchestrator(db, gateway { request ->
             assertTrue(request.messages.any { "旧正文" in it.content })
-            if (request.messages.none { it.role == "tool" }) {
+            if (request.tools.isNotEmpty()) {
                 emit(StoryLlmEvent.ToolCall(ProtocolToolCall("state", "state_define",
                     """{"target":"shared","title":"现场","fields":[{"key":"flag","label":"旗帜","type":"text","value":"倒下"}]}""")))
             } else {
+                assertTrue(request.messages.any { "旗帜" in it.content })
                 fixtures.chunk(fixtures.first, "anchor 已换正文", session = room.sessionId)
                 requestSeen.complete(Unit)
                 emit(StoryLlmEvent.TextDelta("待提交回复"))
@@ -414,6 +422,27 @@ class StoryPhaseBExternalKnowledgeTest : StoryTestRoom() {
         assertTrue(db.storyArtifactDao().getArtifacts(room.sessionId, "RETRIEVAL_TRACE").isEmpty())
         assertTrue(db.storyArtifactDao().getAllDiceRolls(room.sessionId).isEmpty())
         assertTrue(db.storyArtifactDao().getStateVersions(room.sessionId).none { it.source == "TURN" })
+    }
+
+    @Test fun `规划自然结束时外部证据失效阻止旁白降级`() = runBlocking<Unit> {
+        AppDiagnostics.initialize(assets.newFolder())
+        fixtures.seed()
+        fixtures.chunk(fixtures.first, "anchor 旧正文")
+        val room = create(config(), gmLed = true)
+        var requests = 0
+        val orchestrator = StoryRoomOrchestrator(db, gateway { request ->
+            requests++
+            assertTrue(request.messages.any { "旧正文" in it.content })
+            fixtures.chunk(fixtures.first, "anchor 已换正文", session = room.sessionId)
+            emit(StoryLlmEvent.Completed)
+        })
+        val run = orchestrator.sendPlayerMessage(room.sessionId, "anchor")
+        assertEquals("FAILED", run.status)
+        assertEquals(1, run.committedSteps)
+        assertEquals(1, requests)
+        val result = AppDiagnostics.readEvents(sessionId = room.sessionId).single { it.event == "theater.host_outcome" }
+        assertEquals("STALE_RUN", result.fieldText("outcome"))
+        assertEquals("EXTERNAL_EVIDENCE_STALE", result.fieldText("reasonCode"))
     }
 
     @Test fun `按最终引文格式约束公开图谱和幕后区块预算`() = runBlocking<Unit> {

@@ -51,7 +51,7 @@ sealed interface StoryLlmEvent {
     data class Tokens(val usage: ProtocolUsage) : StoryLlmEvent
     data class ReasoningState(val state: ReasoningReplay) : StoryLlmEvent
     data object Completed : StoryLlmEvent
-    data class Error(val message: String) : StoryLlmEvent
+    data class Error(val message: String, val protocolViolation: Boolean = false) : StoryLlmEvent
 }
 
 interface StoryLlmGateway {
@@ -151,7 +151,7 @@ class RoutedStoryLlmGateway internal constructor(
                 StreamConfig(tools = tools, sessionId = request.sessionId.takeIf(String::isNotEmpty)),
             )
             chunks.collect { chunk ->
-                check(completion == null) { "剧场模型返回了重复终态" }
+                streamCheck(completion == null) { "剧场模型返回了重复终态" }
                 when (chunk) {
                     is StreamChunk.TextDelta -> {
                         if (chunk.content.isNotEmpty()) emit(StoryLlmEvent.TextDelta(chunk.content))
@@ -159,12 +159,12 @@ class RoutedStoryLlmGateway internal constructor(
                     }
                     is StreamChunk.Thinking -> emit(StoryLlmEvent.ThinkingDelta(chunk.content))
                     is StreamChunk.ToolCallDelta -> {
-                        check(chunk.id.isNotBlank())
+                        streamCheck(chunk.id.isNotBlank()) { "剧场工具调用缺少标识" }
                         val previous = calls[chunk.id]
                         val arguments = previous?.arguments.orEmpty() + chunk.arguments
-                        check(chunk.id.length <= 256 && arguments.length <= STORY_MAX_TOOL_ARGUMENTS)
+                        streamCheck(chunk.id.length <= 256 && arguments.length <= STORY_MAX_TOOL_ARGUMENTS) { "剧场工具调用超限" }
                         calls[chunk.id] = ProtocolToolCall(chunk.id, chunk.name.ifBlank { previous?.name.orEmpty() }, arguments)
-                        check(calls.size <= STORY_MAX_TOOLS_PER_ROUND)
+                        streamCheck(calls.size <= STORY_MAX_TOOLS_PER_ROUND) { "剧场工具调用超限" }
                     }
                     is StreamChunk.Usage -> emit(StoryLlmEvent.Tokens(chunk.usage))
                     is StreamChunk.ReasoningState -> emit(StoryLlmEvent.ReasoningState(chunk.replay))
@@ -177,10 +177,10 @@ class RoutedStoryLlmGateway internal constructor(
             local?.cancel()
             throw cancelled
         }
-        val terminal = checkNotNull(completion) { "剧场模型流缺少完成事件" }
-        check(terminal.completedToolCallIds.toSet() == calls.keys &&
+        val terminal = completion ?: throw StoryStreamContractFailure("剧场模型流缺少完成事件")
+        streamCheck(terminal.completedToolCallIds.toSet() == calls.keys &&
             terminal.completedToolCallIds.size == calls.size &&
-            (terminal.reason == CompletionReason.TOOL_CALLS) == calls.isNotEmpty())
+            (terminal.reason == CompletionReason.TOOL_CALLS) == calls.isNotEmpty()) { "剧场模型终态与工具调用不一致" }
         terminal.completedToolCallIds.forEach { emit(StoryLlmEvent.ToolCall(calls.getValue(it))) }
         emit(StoryLlmEvent.Completed)
     }.catch { failure ->
@@ -189,7 +189,7 @@ class RoutedStoryLlmGateway internal constructor(
             is StoryProtocolFailure -> "剧场模型请求失败（${failure.code.name}）"
             else -> "剧场模型生成未完成"
         }
-        emit(StoryLlmEvent.Error(message))
+        emit(StoryLlmEvent.Error(message, protocolViolation = failure is StoryStreamContractFailure))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = withTimeoutOrNull(routerTimeoutMillis) {
@@ -219,5 +219,10 @@ class RoutedStoryLlmGateway internal constructor(
 
 internal const val STORY_MAX_TOOLS_PER_ROUND = 8
 internal const val STORY_MAX_TOOL_ARGUMENTS = 32_768
-internal class StoryModelFailure(message: String) : IllegalStateException(message)
+internal open class StoryModelFailure(message: String) : IllegalStateException(message)
+internal class StoryToolRoundLimit : StoryModelFailure("剧场工具轮次超限")
+internal class StoryStreamContractFailure(message: String) : IllegalStateException(message)
+internal inline fun streamCheck(valid: Boolean, message: () -> String) {
+    if (!valid) throw StoryStreamContractFailure(message())
+}
 private class StoryProtocolFailure(val code: GenerationFailureCode) : IllegalStateException()

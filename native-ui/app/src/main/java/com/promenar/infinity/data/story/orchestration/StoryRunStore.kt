@@ -190,11 +190,11 @@ internal class StoryRunStore(
 
     private suspend fun verifyScope(scope: StoryScope, replacement: MessageEntity?) {
         access.requireCurrent(scope, verifyHistory = true)
-        check(rooms.getParticipants(scope.sessionId).associateBy { it.id } == scope.storedParticipants) {
-            "剧场席位或授权已变化"
+        if (rooms.getParticipants(scope.sessionId).associateBy { it.id } != scope.storedParticipants) {
+            throw StoryRunStale("剧场席位或授权已变化")
         }
-        if (replacement != null) {
-            check(rooms.getMessage(scope.sessionId, replacement.id) == replacement) { "待重说的发言已变化" }
+        if (replacement != null && rooms.getMessage(scope.sessionId, replacement.id) != replacement) {
+            throw StoryRunStale("待重说的发言已变化")
         }
     }
 
@@ -500,12 +500,13 @@ internal class StoryRunStore(
 
     private suspend fun checked(lease: StoryRunEntity, checkPolicy: Boolean = true): StoryRunEntity {
         val run = rooms.getRun(lease.sessionId, lease.id)
-        val room = room(lease.sessionId)
-        check(run != null && run.ownedBy(lease) &&
-            run.expectedHeadRevision == lease.expectedHeadRevision &&
-            run.expectedPolicyRevision == lease.expectedPolicyRevision &&
-            room.headRevision == run.expectedHeadRevision &&
-            (!checkPolicy || room.policyRevision == run.expectedPolicyRevision)) { "剧场分支、授权或运行凭据已变化" }
+        val room = rooms.getRoom(lease.sessionId) ?: throw StoryRunStale("剧场房间不存在")
+        if (run == null || !run.ownedBy(lease) ||
+            run.expectedHeadRevision != lease.expectedHeadRevision ||
+            run.expectedPolicyRevision != lease.expectedPolicyRevision ||
+            room.headRevision != run.expectedHeadRevision ||
+            (checkPolicy && room.policyRevision != run.expectedPolicyRevision)
+        ) throw StoryRunStale("剧场分支、授权或运行凭据已变化")
         return run
     }
 
@@ -523,6 +524,8 @@ internal class StoryRunStore(
         private val lastFence = AtomicLong()
     }
 }
+
+internal class StoryRunStale(message: String) : IllegalStateException(message)
 
 internal fun StoryStateBoardVersionEntity.decodeBoard(): StoryStateBoardEnvelope? =
     runCatching { Json.decodeFromString<StoryStateBoardEnvelope>(snapshotJson) }

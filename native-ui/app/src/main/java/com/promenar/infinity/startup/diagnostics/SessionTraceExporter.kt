@@ -76,10 +76,11 @@ internal class SessionTraceExporter(
         val session = snapshot.session
         val safeSessionId = DiagnosticRedactor.correlationId(session.id)
         val needsToolEvents = page == null || snapshot.turns.any { it.ledger.isNotEmpty() || !it.message.toolCalls.isNullOrBlank() }
-        val events = (if (needsToolEvents) diagnostics(session.id) else emptyList()).filter {
+        val includeTheaterEvents = session.isTheaterTrace() && page?.beforeMessageId == null
+        val events = (if (needsToolEvents || includeTheaterEvents) diagnostics(session.id) else emptyList()).filter {
             it.fieldText("sessionId") == safeSessionId &&
                 (it.event.startsWith("llm.") || it.event.startsWith("tool.") || it.event.startsWith("linux.") ||
-                    session.isTheaterTrace() && it.event == "theater.message_operation")
+                    includeTheaterEvents && DiagnosticRedactor.isTheaterEvent(it.event))
         }
         val toolEvents = events.asSequence().filter { it.event == "tool.approval" || it.event == "tool.end" }
             .groupBy { it.fieldText("messageId").orEmpty() to it.fieldText("callId").orEmpty() }
@@ -113,10 +114,14 @@ internal class SessionTraceExporter(
                     add(toolLine(turn.message, callId, calls[callId], entries[callId], related, omission))
                 }
             }
-            if (page == null) {
-                for (event in events) {
-                    context.ensureActive()
-                    add(event.toJsonLine())
+            for (event in events) {
+                context.ensureActive()
+                if (DiagnosticRedactor.isTheaterEvent(event.event)) add(event.projectTheaterEvent().toJsonLine())
+                else if (page == null) {
+                    val exported = if (session.isTheaterTrace()) {
+                        event.copy(fields = JsonObject(event.fields - "callId"), exception = null)
+                    } else event
+                    add(exported.toJsonLine())
                 }
             }
             add(traceLine("trace.end") {
@@ -331,6 +336,11 @@ private fun traceLine(event: String, fields: kotlinx.serialization.json.JsonObje
 
 internal fun UnifiedDiagnosticRecord.fieldText(key: String): String? =
     (fields[key] as? JsonPrimitive)?.contentOrNull?.takeUnless { it == "[omitted]" }
+
+internal fun UnifiedDiagnosticRecord.projectTheaterEvent(): UnifiedDiagnosticRecord = copy(
+    fields = DiagnosticRedactor.projectStructuredFields(event, fields, projected = true),
+    exception = null,
+)
 
 private inline fun <reified T> decodeList(value: String?): List<T> =
     value?.let { runCatching { diagnosticJson.decodeFromString<List<T>>(it) }.getOrNull() }.orEmpty()

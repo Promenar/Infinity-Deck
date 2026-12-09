@@ -1,8 +1,11 @@
 package com.promenar.infinity.startup.diagnostics
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.story.orchestration.StoryHostStage
+import com.promenar.infinity.data.story.orchestration.StoryHostTrace
 import com.promenar.infinity.utils.InfinityLogger
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -10,6 +13,22 @@ import org.junit.rules.TemporaryFolder
 
 class AppDiagnosticsTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
+
+    @Test fun `新鲜度检查的读取错误使用固定代码且不落盘异常内容`() = runTest {
+        AppDiagnostics.initialize(temporaryFolder.newFolder())
+        val trace = StoryHostTrace("story-session", StoryHostStage.SETTLEMENT)
+        val failure = IOException("原始数据库读取错误")
+        try {
+            trace.verifyFresh { throw failure }
+        } catch (error: IOException) {
+            assertThat(error).isSameInstanceAs(failure)
+            trace.fail(error)
+        }
+        val event = AppDiagnostics.readEvents(sessionId = "story-session").single()
+        assertThat(event.fieldText("outcome")).isEqualTo("FAILED")
+        assertThat(event.fieldText("reasonCode")).isEqualTo("FRESHNESS_CHECK_FAILED")
+        assertThat(event.toJsonLine()).doesNotContain("原始数据库读取错误")
+    }
 
     @Test
     fun `结构化事件和异常共用诊断目录并为每行分配递增序号`() = runTest {

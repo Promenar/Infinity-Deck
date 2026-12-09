@@ -90,7 +90,11 @@ internal class RichSessionTrace(
                 val toolEvents = recorded.asSequence().filter { event ->
                     event.fieldText("sessionId") == safeId && (event.event == "tool.end" || event.event == "tool.approval")
                 }.groupBy { it.fieldText("messageId") to it.fieldText("callId") }
-                Snapshot(session, deadline, toolEvents).read(target, output)
+                val theaterEvents = if (session.isTheaterTrace() && target is RichTraceTarget.Timeline &&
+                    target.page.beforeMessageId == null
+                ) recorded.filter { it.fieldText("sessionId") == safeId && DiagnosticRedactor.isTheaterEvent(it.event) }
+                else emptyList()
+                Snapshot(session, deadline, toolEvents).read(target, output, theaterEvents)
             }
         } catch (_: AdbTraceTimeout) {
             if (!output.hasRecords) return output.error("timeout")
@@ -140,7 +144,7 @@ internal class RichSessionTrace(
             )
         }
 
-        suspend fun read(target: RichTraceTarget, output: TraceResponse) {
+        suspend fun read(target: RichTraceTarget, output: TraceResponse, theaterEvents: List<UnifiedDiagnosticRecord>) {
             sessionLocked = policy.spoilerLocked(session, deadline::check)
             val upper = store.upperBound(sessionId)
             output.header = traceRecord("trace.header") {
@@ -154,7 +158,16 @@ internal class RichSessionTrace(
                 put("beforeMessageId", output.cursor)
             }
             when (target) {
-                is RichTraceTarget.Timeline -> readTimeline(target, output)
+                is RichTraceTarget.Timeline -> {
+                    if (theaterEvents.isNotEmpty()) output.append(theaterEvents.map { event ->
+                        traceRecord(event.event) {
+                            put("timestampMs", event.timestampMs)
+                            put("seq", event.seq)
+                            event.projectTheaterEvent().fields.forEach { (key, value) -> put(key, value) }
+                        }
+                    })
+                    readTimeline(target, output)
+                }
                 is RichTraceTarget.Call -> readCall(target, output)
                 is RichTraceTarget.Message -> {
                     val row = findMessage(target.id)
@@ -628,6 +641,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                     (row["attempt"] as? JsonPrimitive)?.longOrNull?.let { append(" · 尝试 $it") }
                 }
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")
+                in THEATER_TEXT_EVENTS -> append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })
             }
             for ((field, label) in TEXT_FIELDS) {
                 val value = row[field]?.takeUnless { it === JsonNull } ?: continue
@@ -637,6 +651,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
     }
 
     private companion object {
+        val THEATER_TEXT_EVENTS = setOf("theater.message_operation", "theater.host_round", "theater.host_tool_result", "theater.host_outcome")
         val TEXT_FIELDS = mapOf(
             "content" to "正文", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
             "steps" to "步骤", "errorSummary" to "错误", "errorCode" to "错误码",

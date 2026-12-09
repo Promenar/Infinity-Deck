@@ -113,6 +113,74 @@ class StoryToolBridgeTest {
         assertEquals(listOf(null, """["GM"]"""), pending.dice.map { it.visibleToJson })
     }
 
+    @Test fun `规划校验允许修正并保留已接受的计划`() {
+        val ctx = context(gm).copy(gmRelay = true, remainingReplies = 1, hostStage = StoryHostStage.PLANNING)
+        val pending = StoryToolBuffer(initial)
+        fun plan(steps: String) = bridge.execute(ctx, pending,
+            ProtocolToolCall("plan", "propose_next_speakers", """{"steps":[$steps]}"""))
+        fun step(fields: String = "") = """{"participant_id":"${a.id}","audience":"PUBLIC"$fields}"""
+        fun error(receipt: StoryToolReceipt, code: String, path: String) {
+            assertFalse(receipt.ok)
+            val body = Json.parseToJsonElement(receipt.body).jsonObject
+            assertEquals(JsonPrimitive(code), body["code"])
+            assertEquals(JsonPrimitive(path), body["field_path"])
+            assertTrue("NARRATOR" in receipt.body)
+            assertFalse("UNTRUSTED_INPUT" in receipt.body)
+        }
+        error(plan(""), "EMPTY_PLAN", "/steps")
+        error(plan("${step()},${step()}"), "STEP_LIMIT_EXCEEDED", "/steps")
+        error(plan(step().replace(a.id, "UNTRUSTED_INPUT")), "ACTOR_NOT_PRESENT", "/steps/0/participant_id")
+        error(plan(step(""","visible_to":["UNTRUSTED_INPUT"]""")), "INVALID_AUDIENCE", "/steps/0/visible_to")
+        error(plan("""{"participant_id":"NARRATOR","audience":"PRIVATE","visible_to":["GM"]}"""),
+            "NARRATOR_PRIVATE_FORBIDDEN", "/steps/0/audience")
+        for (format in listOf("", ""","visible_to":null""", ""","visible_to":[]""")) {
+            assertTrue(plan(step(format)).ok)
+            assertEquals(listOf(StorySpeakerStep(a.id)), pending.plan)
+        }
+        error(plan(""), "EMPTY_PLAN", "/steps")
+        assertEquals(listOf(StorySpeakerStep(a.id)), pending.plan)
+    }
+
+    @Test fun `规划暗骰按规范化输入重放且公共骰定义独立`() {
+        var samples = 0
+        val diceBridge = StoryToolBridge(StoryDiceEngine { samples++ })
+        val ctx = context(gm).copy(hostStage = StoryHostStage.PLANNING)
+        val pending = StoryToolBuffer(initial)
+        fun roll(id: String, args: String) = diceBridge.execute(ctx, pending, ProtocolToolCall(id, "roll_dice", args))
+        val first = roll("first", """{"expression":"1d20+3","dc":10}""")
+        val replay = roll("retry", """{"secret":true,"mode":"normal","dc":10,"expression":" 01D20 + 03 "}""")
+        assertTrue(first.ok)
+        assertEquals(first.body, replay.body)
+        assertEquals(1, samples)
+        assertEquals("""["GM"]""", pending.dice.single().visibleToJson)
+        assertTrue("SECRET_DICE_REQUIRED" in roll("public", """{"expression":"1d20","secret":false}""").body)
+        fun schema(ctx: StoryToolContext) = diceBridge.tools(ctx).single { it.function.name == "roll_dice" }
+            .function.parameters
+        assertTrue("默认 true" in schema(ctx))
+        assertTrue("默认 false" in schema(context(gm)))
+    }
+
+    @Test fun `普通结算按顺序原子执行且空动作可结束`() {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val pending = StoryToolBuffer(initial)
+        val definition = """{"tool":"state_define","arguments":{"target":"shared","title":"状态","fields":[{"key":"score","label":"分数","type":"number","value":2}]}}"""
+        val update = """{"tool":"state_update","arguments":{"target":"shared","operations":[{"key":"score","op":"add","value":3}]}}"""
+        val absence = """{"tool":"set_actor_presence","arguments":{"participant_id":"${a.id}","presence":"ABSENT"}}"""
+        val choices = """{"tool":"propose_player_choices","arguments":{"choices":["进入","离开"]}}"""
+        fun submit(actions: String, context: StoryToolContext = ctx) = bridge.execute(context, pending,
+            ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[$actions]}"""))
+        val rejected = submit("$definition,$absence,$update,$choices", ctx.copy(quickChoicesEnabled = false))
+        assertFalse(rejected.ok)
+        assertTrue("/actions/3" in rejected.body && "TOOL_NOT_AVAILABLE" in rejected.body)
+        assertEquals(initial, pending.board)
+        assertTrue(pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty())
+        assertTrue(submit("$definition,$absence,$update,$choices").ok)
+        assertEquals(JsonPrimitive(5), pending.board.shared.board.fields.single().value)
+        assertFalse(pending.presenceChanges.single().present)
+        assertEquals(listOf("进入", "离开"), pending.quickChoices)
+        assertTrue(submit("").ok)
+    }
+
     @Test fun diceReceiptUsesInclusiveThresholdAndOmitsRuleForRawRolls() {
         val pending = StoryToolBuffer(initial)
         fun call(args: String) = bridge.execute(context(a), pending, ProtocolToolCall("dice", "roll_dice", args))

@@ -59,7 +59,12 @@ object AppDiagnostics {
             }
             val projected = fields.filterKeys { it in DiagnosticRedactor.diagnosticFieldNames(event) }
             val safe = JsonObject(sanitizeDiagnosticFields(projected).mapValues { (key, value) ->
-                val scalar = if (DiagnosticRedactor.isCorrelationField(key)) projected[key] as? String else value
+                val scalar = when {
+                    DiagnosticRedactor.isCorrelationField(key) -> projected[key] as? String
+                    // 主持人请求次数是有界整数，由事件白名单继续校验。
+                    event == "theater.host_outcome" && key == "requests" -> projected[key] as? Int
+                    else -> value
+                }
                 when (scalar) {
                     null -> JsonNull
                     is Boolean -> JsonPrimitive(scalar)
