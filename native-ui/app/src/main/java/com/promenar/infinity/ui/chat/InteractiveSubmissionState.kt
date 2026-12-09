@@ -19,6 +19,13 @@ data class InteractiveSubmissionState(
 enum class InteractiveSubmissionKind { ASK_USER, SECRET_INPUT, BRANCH_PLAN }
 enum class InteractiveSubmissionPhase { SUBMITTING, RESUMING }
 
+/** 异步交互（`wait = "async"`）落盘后的一次性轻提示，交由顶部悬浮胶囊短暂确认，不再挂在列表尾部。 */
+data class AsyncInteractiveNotice(
+    val sessionId: String,
+    val kind: InteractiveSubmissionKind,
+    val summary: String,
+)
+
 internal class InteractiveSubmissions(private val currentSession: StateFlow<String?>) {
     data class Key(val sessionId: String, val assistantId: String, val toolCallId: String, val kind: InteractiveSubmissionKind)
     class Entry(val key: Key, val summary: String, val isAsync: Boolean, task: GenerationTaskSnapshot?) {

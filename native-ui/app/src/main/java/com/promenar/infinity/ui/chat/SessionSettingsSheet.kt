@@ -69,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -152,64 +153,81 @@ fun SessionSettingsSheet(
     )
 
     InfinityModalSheet(onDismissRequest = onDismiss, height = InfinitySheetHeight.Large) {
-        Text(
-            stringResource(R.string.sheet_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            InfinityPanelTabs(
-                tabs = tabTitles.mapIndexed { index, title -> InfinityPanelTab(index, title) },
-                selected = pagerState.currentPage,
-                onSelect = { index ->
-                    scope.launch { pagerState.animateScrollToPage(index) }
-                },
-                contentInset = InfinitySpacing.XLarge,
-                pagerState = pagerState,
-            )
-
-            Spacer(modifier = Modifier.height(InfinitySpacing.Small))
-
-            HorizontalPager(
-                state = pagerState,
-                verticalAlignment = Alignment.Top,
+        val sheetNotice = remember { InfinityNoticeController() }
+        CompositionLocalProvider(LocalInfinityNoticeController provides sheetNotice) {
+            ReportInfinityNoticeTopOffset(8.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-            ) { page ->
-                when (page) {
-                    0 -> ModelPanel(
-                        selectedModelId = session?.modelId ?: "",
-                        onSelect = { modelId ->
-                            chatViewModel.updateModelId(modelId)
-                            onDismiss()
-                        },
-                        allModels = visibleProviderModels,
-                        networkLights = rememberNetworkLightsState(),
-                        onOpenTailscaleSettings = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
+                    .weight(1f),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Text(
+                        stringResource(R.string.sheet_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
                     )
-                    1 -> ParamsPanel(
-                        session = session,
-                        chatViewModel = chatViewModel
-                    )
-                    2 -> ToolsPanel(chatViewModel = chatViewModel, session = session, models = visibleProviderModels, onDismiss = onDismiss)
-                    3 -> SettingsPanel(
-                        session = session,
-                        chatViewModel = chatViewModel,
-                        isGenerating = uiState.isGenerating,
-                        isCompressing = compressionState.isCompressing,
-                        onCompactNow = {
-                            chatViewModel.compactNow()
-                            onDismiss()
-                        },
-                        onDismiss = onDismiss,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        InfinityPanelTabs(
+                            tabs = tabTitles.mapIndexed { index, title -> InfinityPanelTab(index, title) },
+                            selected = pagerState.currentPage,
+                            onSelect = { index ->
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                            },
+                            contentInset = InfinitySpacing.XLarge,
+                            pagerState = pagerState,
+                        )
+
+                        Spacer(modifier = Modifier.height(InfinitySpacing.Small))
+
+                        HorizontalPager(
+                            state = pagerState,
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) { page ->
+                            when (page) {
+                                0 -> ModelPanel(
+                                    selectedModelId = session?.modelId ?: "",
+                                    onSelect = { modelId ->
+                                        chatViewModel.updateModelId(modelId)
+                                        onDismiss()
+                                    },
+                                    allModels = visibleProviderModels,
+                                    networkLights = rememberNetworkLightsState(),
+                                    onOpenTailscaleSettings = onOpenTailscaleSettings?.let { open -> { onDismiss(); open() } },
+                                )
+                                1 -> ParamsPanel(
+                                    session = session,
+                                    chatViewModel = chatViewModel
+                                )
+                                2 -> ToolsPanel(chatViewModel = chatViewModel, session = session, models = visibleProviderModels, onDismiss = onDismiss)
+                                3 -> SettingsPanel(
+                                    session = session,
+                                    chatViewModel = chatViewModel,
+                                    isGenerating = uiState.isGenerating,
+                                    isCompressing = compressionState.isCompressing,
+                                    onCompactNow = {
+                                        chatViewModel.compactNow()
+                                        onDismiss()
+                                    },
+                                    onDismiss = onDismiss,
+                                )
+                            }
+                        }
+                    }
                 }
+                InfinityNoticeHost(
+                    controller = sheetNotice,
+                    backdrop = null,
+                    respectStatusBarInset = false,
+                )
             }
         }
     }
@@ -500,9 +518,12 @@ private fun ToolsPanel(
     val skillsState by skillsViewModel.state.collectAsStateWithLifecycle()
     val skillsError by skillsViewModel.error.collectAsStateWithLifecycle()
     val resources = androidx.compose.ui.platform.LocalResources.current
-    LaunchedEffect(skillsError) {
+    val localNotice = LocalInfinityNoticeController.current
+    LaunchedEffect(skillsError, localNotice) {
         skillsError?.let { message ->
-            android.widget.Toast.makeText(context, resources.getString(R.string.skills_runtime_error, message), android.widget.Toast.LENGTH_SHORT).show()
+            val text = resources.getString(R.string.skills_runtime_error, message)
+            localNotice?.show(InfinityNoticeSeverity.ERROR, text)
+                ?: android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
             skillsViewModel.consumeError()
         }
     }

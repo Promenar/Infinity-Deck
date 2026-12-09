@@ -646,9 +646,9 @@ fun PostProcessChip(
         }
     }
 
-    if (task.status == PostProcessStatus.DONE) {
-        LaunchedEffect(task.id) {
-            kotlinx.coroutines.delay(3000)
+    if (task.status == PostProcessStatus.DONE || task.status == PostProcessStatus.ERROR) {
+        LaunchedEffect(task.id, task.status) {
+            kotlinx.coroutines.delay(if (task.status == PostProcessStatus.ERROR) 5000L else 3000L)
             onRemove()
         }
     }

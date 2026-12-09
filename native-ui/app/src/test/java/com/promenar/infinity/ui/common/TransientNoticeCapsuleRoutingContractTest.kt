@@ -89,5 +89,41 @@ class TransientNoticeCapsuleRoutingContractTest {
         val capsule = host.substringAfter("private fun InfinityNoticeCapsule(")
         assertThat(host).contains("modifier = Modifier.widthIn(max = maxCapsuleWidth)")
         assertThat(capsule).contains(".matchParentSize()\n                    .drawWithCache")
+        assertThat(capsule).contains("Modifier.weight(1f, fill = message.action != null)")
+        assertThat(capsule).contains("InfinityMarqueeLine(")
+        assertThat(capsule).doesNotContain("maxLines = 2")
+    }
+
+    @Test
+    fun `会话页保密回执、上下文压缩终态、异步交互确认与零散轻提示统一走顶部悬浮胶囊不再钉底`() {
+        val secretIo = readSource("chat/ChatSecretIo.kt")
+        val secretGrouping = secretIo.substringAfter("internal fun secretItemsByGroup(")
+        assertThat(secretGrouping).doesNotContain("groupMessageIds.lastIndex")
+        assertThat(secretIo).contains("val settledReceipts: SharedFlow<SecretInputReceipt>")
+
+        val chatScreen = readSource("chat/ChatScreen.kt")
+        assertThat(chatScreen).doesNotContain("secrets.receipts.filterNot")
+        assertThat(chatScreen).doesNotContain("secrets.cards.filterNot")
+        assertThat(chatScreen).contains("val showCompressionFeedback = compressionState.isCompressing ||")
+        assertThat(chatScreen).contains("globalNotice == null")
+        assertThat(chatScreen).contains("globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText)")
+        assertThat(chatScreen).contains("latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing)")
+
+        val chatRoute = readSource("chat/ChatRoute.kt")
+        assertThat(chatRoute).contains("chatViewModel.secretInputNoticeEvents.collect")
+        assertThat(chatRoute).contains("chatViewModel.asyncInteractiveNotices.collect")
+        assertThat(chatRoute).contains("chatViewModel.dismissCompressionResult()")
+        assertThat(chatRoute).contains("showNotice(InfinityNoticeSeverity.ERROR, runModeSwitchFailed, null, null, null)")
+
+        val inlineComponents = readSource("chat/ChatInlineComponents.kt")
+        assertThat(inlineComponents).contains("task.status == PostProcessStatus.DONE || task.status == PostProcessStatus.ERROR")
+
+        val sessionSettings = readSource("chat/SessionSettingsSheet.kt")
+        assertThat(sessionSettings).contains("InfinityNoticeHost(")
+        assertThat(sessionSettings).contains("localNotice?.show(InfinityNoticeSeverity.ERROR, text)")
+
+        val externalFolders = readSource("chat/components/ExternalFoldersPanel.kt")
+        assertThat(externalFolders).contains("InfinityNoticeHost(")
+        assertThat(externalFolders).contains("if (localNotice == null)")
     }
 }

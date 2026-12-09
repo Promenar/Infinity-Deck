@@ -691,7 +691,10 @@ class ChatViewModel(
     /** 本会话 `show_secret` 交给用户的保密输出卡。 */
     internal val secretOutputCards: StateFlow<List<com.promenar.infinity.domain.secret.SecretOutputCard>> = secretIo.outputCards
     internal val secretInputReceipts: StateFlow<List<SecretInputReceipt>> = secretIo.receipts
+    internal val secretInputNoticeEvents: SharedFlow<SecretInputReceipt> = secretIo.settledReceipts
     internal val secretInputSubmission: StateFlow<SecretInputSubmission?> = secretIo.submission
+    private val _asyncInteractiveNotices = MutableSharedFlow<AsyncInteractiveNotice>(extraBufferCapacity = 8)
+    internal val asyncInteractiveNotices: SharedFlow<AsyncInteractiveNotice> = _asyncInteractiveNotices.asSharedFlow()
 
     /** 提交保密输入；[value] 由此处起负责清零，调用方不再使用。返回 false 表示请求已不在等待。 */
     internal fun submitSecretInput(
@@ -742,6 +745,16 @@ class ChatViewModel(
     )
 
     private fun markInteractivePersisted(entry: InteractiveSubmissions.Entry, continuationId: String? = null) {
+        if (entry.isAsync) {
+            interactiveSubmissions.clear(entry)
+            // 保密输入另有含保存去向的专属回执胶囊，此处仅对提问与分支方案发异步入队提示避免重复弹窗。
+            if (entry.key.kind != InteractiveSubmissionKind.SECRET_INPUT) {
+                _asyncInteractiveNotices.tryEmit(
+                    AsyncInteractiveNotice(entry.key.sessionId, entry.key.kind, entry.summary),
+                )
+            }
+            return
+        }
         val task = generationCoordinator.observe(entry.key.sessionId).value
         interactiveSubmissions.persisted(entry, continuationId, task)
         task?.let {
@@ -2695,7 +2708,7 @@ class ChatViewModel(
     private fun launchQuestionResumption(sessionId: String, entry: InteractiveSubmissions.Entry? = null) {
         viewModelScope.launch {
             try {
-                resumeAfterQuestion(sessionId)
+                resumeAfterQuestion(sessionId, entry)
             } catch (cancelled: CancellationException) {
                 entry?.let(interactiveSubmissions::clear)
                 throw cancelled
@@ -2706,8 +2719,12 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun resumeAfterQuestion(sessionId: String) {
-        val continuation = askUserLedger.resumption(sessionId) ?: return
+    private suspend fun resumeAfterQuestion(sessionId: String, fallbackEntry: InteractiveSubmissions.Entry? = null) {
+        val continuation = askUserLedger.resumption(sessionId)
+        if (continuation == null) {
+            fallbackEntry?.let(interactiveSubmissions::clear)
+            return
+        }
         val continuationId = continuation.assistant.id
         if (!resumptionInFlight.add(continuationId)) return
         var submission: InteractiveSubmissions.Entry? = null

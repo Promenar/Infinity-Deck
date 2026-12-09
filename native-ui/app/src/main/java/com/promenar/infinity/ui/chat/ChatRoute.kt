@@ -745,6 +745,7 @@ private fun ChatRouteBody(
         }
     }
 
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val copiedLabel = stringResource(R.string.chat_copy_success)
     val branchFailedLabel = stringResource(R.string.chat_branch_failed)
     val branchUnstableLabel = stringResource(R.string.chat_branch_failed_unstable)
@@ -809,6 +810,86 @@ private fun ChatRouteBody(
         ) return@LaunchedEffect
         application.embeddingSetupHint.markShown()
         showNotice(InfinityNoticeSeverity.INFO, embeddingSetupMessage, embeddingSetupAction, onOpenDefaultModels, 5_500L)
+    }
+
+    // 保密输入提交 / 取消 / 过期瞬间通过顶部悬浮胶囊短暂确认，不再在消息列表底部残留孤儿回执卡。
+    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        chatViewModel.secretInputNoticeEvents.collect { receipt ->
+            if (receipt.sessionId != sessionId) return@collect
+            when (receipt.status) {
+                SecretInputReceipt.Status.SAVED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.SUCCESS,
+                    message = resources.getString(R.string.secret_input_saved, receipt.destinationLabel),
+                    subtitle = receipt.username?.let { resources.getString(R.string.secret_input_saved_username, it) }
+                        ?: resources.getString(R.string.secret_input_saved_plain),
+                )
+                SecretInputReceipt.Status.CANCELLED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.INFO,
+                    message = resources.getString(R.string.secret_input_cancelled),
+                )
+                SecretInputReceipt.Status.EXPIRED -> noticeHost.show(
+                    severity = InfinityNoticeSeverity.WARNING,
+                    message = resources.getString(R.string.secret_input_expired),
+                )
+            }
+        }
+    }
+
+    // 异步交互（提问 / 分支方案）落盘后即刻收起底部过渡条，改由顶部悬浮胶囊短暂确认。
+    LaunchedEffect(chatViewModel, sessionId, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        chatViewModel.asyncInteractiveNotices.collect { notice ->
+            if (notice.sessionId != sessionId) return@collect
+            val titleRes = when (notice.kind) {
+                InteractiveSubmissionKind.ASK_USER -> R.string.interactive_submitting_ask_queued
+                InteractiveSubmissionKind.SECRET_INPUT -> R.string.interactive_submitting_secret_queued
+                InteractiveSubmissionKind.BRANCH_PLAN -> R.string.interactive_submitting_branch_queued
+            }
+            noticeHost.show(
+                severity = InfinityNoticeSeverity.SUCCESS,
+                message = resources.getString(titleRes),
+                subtitle = notice.summary.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    // 上下文压缩终态（无可压缩 / 失败带重试 / 无时间线锚点完成）收口至顶部悬浮胶囊，与剧场页对齐，消除列表底部滞留卡。
+    LaunchedEffect(compressionState, globalNotice) {
+        val noticeHost = globalNotice ?: return@LaunchedEffect
+        if (compressionState.isCompressing) return@LaunchedEffect
+        when {
+            compressionState.isNoOp && compressionState.detail.isNotBlank() -> {
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.INFO,
+                    message = compressionState.detail,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+            compressionState.failureReason != null || (compressionState.result == null && compressionState.detail.isNotBlank()) -> {
+                val retryAction = if (compressionState.failureReason != com.promenar.infinity.data.generation.ContextCompactionFailureReason.GENERATION_ACTIVE) {
+                    InfinityNoticeAction(
+                        label = resources.getString(R.string.chat_context_compaction_retry),
+                        onClick = chatViewModel::compactNow,
+                    )
+                } else null
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.ERROR,
+                    message = resources.getString(R.string.chat_context_compaction_failed_title),
+                    subtitle = compressionState.detail.takeIf { it.isNotBlank() },
+                    action = retryAction,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+            compressionState.result != null && compressionState.anchoredNoticeId == null -> {
+                noticeHost.show(
+                    severity = InfinityNoticeSeverity.SUCCESS,
+                    message = resources.getString(R.string.chat_context_compacted_title),
+                    subtitle = compressionState.result,
+                )
+                chatViewModel.dismissCompressionResult()
+            }
+        }
     }
 
     val undoLabel = stringResource(R.string.chat_btn_undo)
@@ -1547,7 +1628,7 @@ private fun ChatRouteBody(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    android.widget.Toast.makeText(context, runModeSwitchFailed, android.widget.Toast.LENGTH_SHORT).show()
+                    showNotice(InfinityNoticeSeverity.ERROR, runModeSwitchFailed, null, null, null)
                 }
             }
         },

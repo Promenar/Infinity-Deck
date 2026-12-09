@@ -146,7 +146,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.CompositionLocalProvider
 import com.promenar.infinity.ui.common.InfinityMenuItem
+import com.promenar.infinity.ui.common.InfinityNoticeController
+import com.promenar.infinity.ui.common.InfinityNoticeHost
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ReportInfinityNoticeTopOffset
 import com.promenar.infinity.ui.document.external.excludingOwnViewer
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 
@@ -187,6 +193,17 @@ private fun ExternalFoldersPanelContent(
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
+    val localNotice = LocalInfinityNoticeController.current
+    val browseResources = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(notice, localNotice) {
+        val active = notice ?: return@LaunchedEffect
+        val host = localNotice ?: return@LaunchedEffect
+        host.show(
+            severity = if (active == R.string.mount_imported) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
+            message = browseResources.getString(active),
+        )
+        notice = null
+    }
     var managerOpen by rememberSaveable { mutableStateOf(managerOnly) }
     var formSource by rememberSaveable { mutableStateOf<ExternalMountSource?>(null) }
     var alias by rememberSaveable { mutableStateOf("") }
@@ -418,62 +435,75 @@ private fun ExternalFoldersPanelContent(
             // 面板内有可滚动列表与输入框，关闭拖动避免与内容滚动争抢。
             dragGesturesEnabled = false,
         ) {
+            val sheetNotice = remember { InfinityNoticeController() }
+            val sheetResources = androidx.compose.ui.platform.LocalResources.current
+            LaunchedEffect(notice, sheetNotice) {
+                val active = notice ?: return@LaunchedEffect
+                sheetNotice.show(
+                    severity = InfinityNoticeSeverity.ERROR,
+                    message = sheetResources.getString(active),
+                )
+                notice = null
+            }
             BackHandler(enabled = page is ExternalMountPage.Form) {
                 if (!busy && !pickerActive) backToManager()
             }
-            AnimatedContent(
-                targetState = page,
-                transitionSpec = { hierarchicalTransition { it.depth } },
-                label = "external_mount_page",
-            ) { current ->
-                when (current) {
-                    ExternalMountPage.Manager -> ExternalMountManagerContent(
-                        mounts = mounts,
-                        sources = sources,
-                        loading = loading,
-                        busy = busy || pickerActive,
-                        notice = notice,
-                        onRefresh = refresh,
-                        onAdd = { source ->
-                            alias = nextGeneratedMountAlias(mounts.map { it.alias })
-                            sourcePath = ""
-                            manualPath = false
-                            pickedTreeUri = null
-                            pickedTreeName = null
-                            pickedTreeLocation = null
-                            notice = null
-                            formSource = source
-                        },
-                        onBrowse = { notice = null; browseMountId = it.id },
-                        onReauthorize = { launchTreePicker(false, it.id) },
-                        onRemove = { removeMountId = it.id },
-                        onGrantRealPath = openAccessSettings,
-                        linuxSession = linuxSession,
-                        libraryScope = libraryScope,
-                        libraryChoices = libraryMountChoices(libraryMounts, mounts, linuxSession),
-                        onAttachLibrary = { library -> perform { manager.attachLibraryMount(sessionKey, library.id) } },
-                        knowledgeMount = knowledgePreview?.takeUnless { libraryScope }?.let(::knowledgeMountOption),
-                        onMountKnowledge = {
-                            val planner = app?.knowledgeAccessPlanner
-                            if (planner != null && sessionKey.isNotBlank()) perform {
-                                withContext(Dispatchers.IO) { planner.mount(planner.preview(sessionKey)) }
-                            }
-                        },
-                    )
-                    is ExternalMountPage.Form -> ExternalMountFormContent(
-                        source = current.source,
-                        alias = alias,
-                        sourcePath = sourcePath,
-                        pickedFolder = if (current.source == ExternalMountSource.Saf) {
-                            pickedTreeUri?.let { uri ->
-                                PickedMountFolder(pickedTreeName ?: safTreeFallbackName(Uri.decode(uri.substringAfterLast('/'))) ?: uri, pickedTreeLocation)
-                            }
-                        } else pickedRealPathFolder(sourcePath),
-                        manualPath = manualPath,
-                        hasCurrentSession = !sessionId.isNullOrBlank(),
-                        realPathPermission = realPathPermission,
-                        busy = busy || pickerActive,
-                        notice = notice,
+            CompositionLocalProvider(LocalInfinityNoticeController provides sheetNotice) {
+                ReportInfinityNoticeTopOffset(8.dp)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = page,
+                        transitionSpec = { hierarchicalTransition { it.depth } },
+                        label = "external_mount_page",
+                    ) { current ->
+                        when (current) {
+                            ExternalMountPage.Manager -> ExternalMountManagerContent(
+                                mounts = mounts,
+                                sources = sources,
+                                loading = loading,
+                                busy = busy || pickerActive,
+                                notice = null,
+                                onRefresh = refresh,
+                                onAdd = { source ->
+                                    alias = nextGeneratedMountAlias(mounts.map { it.alias })
+                                    sourcePath = ""
+                                    manualPath = false
+                                    pickedTreeUri = null
+                                    pickedTreeName = null
+                                    pickedTreeLocation = null
+                                    notice = null
+                                    formSource = source
+                                },
+                                onBrowse = { notice = null; browseMountId = it.id },
+                                onReauthorize = { launchTreePicker(false, it.id) },
+                                onRemove = { removeMountId = it.id },
+                                onGrantRealPath = openAccessSettings,
+                                linuxSession = linuxSession,
+                                libraryScope = libraryScope,
+                                libraryChoices = libraryMountChoices(libraryMounts, mounts, linuxSession),
+                                onAttachLibrary = { library -> perform { manager.attachLibraryMount(sessionKey, library.id) } },
+                                knowledgeMount = knowledgePreview?.takeUnless { libraryScope }?.let(::knowledgeMountOption),
+                                onMountKnowledge = {
+                                    val planner = app?.knowledgeAccessPlanner
+                                    if (planner != null && sessionKey.isNotBlank()) perform {
+                                        withContext(Dispatchers.IO) { planner.mount(planner.preview(sessionKey)) }
+                                    }
+                                },
+                            )
+                            is ExternalMountPage.Form -> ExternalMountFormContent(
+                                source = current.source,
+                                alias = alias,
+                                sourcePath = sourcePath,
+                                pickedFolder = if (current.source == ExternalMountSource.Saf) {
+                                    pickedTreeUri?.let { uri ->
+                                        PickedMountFolder(pickedTreeName ?: safTreeFallbackName(Uri.decode(uri.substringAfterLast('/'))) ?: uri, pickedTreeLocation)
+                                    }
+                                } else pickedRealPathFolder(sourcePath),
+                                manualPath = manualPath,
+                                hasCurrentSession = !sessionId.isNullOrBlank(),
+                                realPathPermission = realPathPermission,
+                                busy = busy || pickerActive,
+                                notice = null,
                         onAliasChanged = { alias = it },
                         onPathChanged = { sourcePath = it },
                         onShowManualPath = { manualPath = true },
@@ -528,6 +558,13 @@ private fun ExternalFoldersPanelContent(
                             onExit = backToManager,
                         )
                     }
+                }
+            }
+                    InfinityNoticeHost(
+                        controller = sheetNotice,
+                        backdrop = null,
+                        respectStatusBarInset = false,
+                    )
                 }
             }
         }
@@ -1128,6 +1165,17 @@ private fun ExternalMountBrowserPage(
     var sourceChanged by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
+    val localNotice = LocalInfinityNoticeController.current
+    val browseResources = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(notice, localNotice) {
+        val active = notice ?: return@LaunchedEffect
+        val host = localNotice ?: return@LaunchedEffect
+        host.show(
+            severity = if (active == R.string.mount_imported) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
+            message = browseResources.getString(active),
+        )
+        notice = null
+    }
     // 图片、视频、音频按 `/mnt/<别名>/…` 虚拟路径在会话内查看或播放，其它文件保留文本预览。
     val openMedia = rememberWorkspaceMediaOpener(sessionId.takeIf(String::isNotBlank), mount.id)
 
@@ -1330,7 +1378,9 @@ private fun ExternalMountBrowserPage(
             AnimatedVisibility(visible = busy, enter = InfinityMotion.expandIn, exit = InfinityMotion.shrinkOut) {
                 InfinityLinearProgressIndicator(Modifier.fillMaxWidth().padding(top = InfinitySpacing.Small))
             }
-            MountNoticeBanner(notice, error = notice != R.string.mount_imported)
+            if (localNotice == null) {
+                MountNoticeBanner(notice, error = notice != R.string.mount_imported)
+            }
             FileTextPreviewPanel(
                 preview = preview,
                 failedText = stringResource(R.string.mount_preview_failed),

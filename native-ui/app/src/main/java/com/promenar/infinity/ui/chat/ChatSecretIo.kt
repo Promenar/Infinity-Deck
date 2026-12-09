@@ -15,9 +15,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -83,10 +86,66 @@ internal class ChatSecretIo(
 
     private val allReceipts = MutableStateFlow<List<SecretInputReceipt>>(emptyList())
 
+    private val _settledReceipts = MutableSharedFlow<SecretInputReceipt>(extraBufferCapacity = 8)
+    /** 本页本次会话内新落盘（提交、取消或到期）的一次性回执事件，供顶部悬浮胶囊短暂提醒，不随重进会话重复播报。 */
+    val settledReceipts: SharedFlow<SecretInputReceipt> = _settledReceipts.asSharedFlow()
+    private val notifiedReceiptKeys = LinkedHashSet<Pair<String, String>>()
+
     private val history: StateFlow<List<SecretInputReceipt>> = sessionId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else coordinator.observeHistory(id) }
         .map { records -> records.mapNotNull { it.toReceipt() } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // 监听当前正在展示的待填请求在后台定时到期：仅在同会话内从待填跃迁为已过期且未主动播报过时触发一次提示。
+        scope.launch {
+            var observedSessionId: String? = null
+            var watchedPending: PendingSecretInput? = null
+            combine(sessionId, pending, history) { id, currentPending, past ->
+                Triple(id, currentPending, past)
+            }.collect { (id, currentPending, past) ->
+                if (id != observedSessionId) {
+                    observedSessionId = id
+                    watchedPending = currentPending
+                    return@collect
+                }
+                val previous = watchedPending
+                if (currentPending != null) {
+                    watchedPending = currentPending
+                } else if (previous != null && previous.sessionId == id) {
+                    val expired = past.firstOrNull {
+                        it.sessionId == previous.sessionId &&
+                            it.assistantMessageId == previous.assistantMessageId &&
+                            it.toolCallId == previous.toolCallId &&
+                            it.status == SecretInputReceipt.Status.EXPIRED
+                    }
+                    if (expired != null) {
+                        watchedPending = null
+                        emitSettledNoticeOnce(expired)
+                    } else if (past.any { it.toolCallId == previous.toolCallId && it.assistantMessageId == previous.assistantMessageId }) {
+                        watchedPending = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun emitSettledNoticeOnce(receipt: SecretInputReceipt) {
+        val added = synchronized(notifiedReceiptKeys) {
+            val key = receipt.assistantMessageId to receipt.toolCallId
+            if (!notifiedReceiptKeys.add(key)) {
+                false
+            } else {
+                if (notifiedReceiptKeys.size > 64) {
+                    notifiedReceiptKeys.iterator().let { it.next(); it.remove() }
+                }
+                true
+            }
+        }
+        if (added) {
+            _settledReceipts.tryEmit(receipt)
+        }
+    }
 
     /**
      * 当前会话的回执：会话记录里已结束的请求按原顺序恢复，重新打开会话或重启应用后仍在；
@@ -211,6 +270,7 @@ internal class ChatSecretIo(
                 ?: (expected.request.destination as? SecretDestination.GitCredential)?.username,
         )
         allReceipts.value = allReceipts.value.filterNot { it.toolCallId == expected.toolCallId } + receipt
+        emitSettledNoticeOnce(receipt)
     }
 
     /** 设备验证通过后取值；调用方用完立即清零。 */
@@ -276,8 +336,9 @@ private fun SecretInputRecord.toReceipt(): SecretInputReceipt? {
 internal data class SecretGroupItems(val receipts: List<SecretInputReceipt>, val cards: List<SecretOutputCard>)
 
 /**
- * 把回执与输出卡分到发起调用的回复组：[groupMessageIds] 是各组包含的消息 ID。
- * 找不到所属回复（消息尚未加载或已删除）的项归到最后一组，保证用户仍能看到并处理。
+ * 把回执与输出卡严格分到发起调用的回复组：[groupMessageIds] 是当前可见窗口内各组包含的消息 ID。
+ * 找不到所属回复（位于未加载的更早历史窗口或原消息已删除）的项不兜底挂到最后一组，避免历史提示被钉在会话底部；
+ * 上滑加载更早历史后会自动回到原步骤位置。
  */
 internal fun secretItemsByGroup(
     groupMessageIds: List<Set<String>>,
@@ -285,9 +346,17 @@ internal fun secretItemsByGroup(
     receipts: List<SecretInputReceipt>,
 ): Map<Int, SecretGroupItems> {
     if (groupMessageIds.isEmpty() || (cards.isEmpty() && receipts.isEmpty())) return emptyMap()
-    fun groupOf(messageId: String): Int = groupMessageIds.indexOfFirst { messageId in it }.takeIf { it >= 0 } ?: groupMessageIds.lastIndex
-    val receiptGroups = receipts.groupBy { groupOf(it.assistantMessageId) }
-    val cardGroups = cards.groupBy { groupOf(it.assistantMessageId) }
+    fun groupOf(messageId: String): Int? = groupMessageIds.indexOfFirst { messageId in it }.takeIf { it >= 0 }
+    val receiptGroups = mutableMapOf<Int, MutableList<SecretInputReceipt>>()
+    receipts.forEach { receipt ->
+        val groupIndex = groupOf(receipt.assistantMessageId) ?: return@forEach
+        receiptGroups.getOrPut(groupIndex, ::mutableListOf) += receipt
+    }
+    val cardGroups = mutableMapOf<Int, MutableList<SecretOutputCard>>()
+    cards.forEach { card ->
+        val groupIndex = groupOf(card.assistantMessageId) ?: return@forEach
+        cardGroups.getOrPut(groupIndex, ::mutableListOf) += card
+    }
     return (receiptGroups.keys + cardGroups.keys).associateWith {
         SecretGroupItems(receiptGroups[it].orEmpty(), cardGroups[it].orEmpty())
     }

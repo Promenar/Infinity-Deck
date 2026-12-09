@@ -438,6 +438,32 @@ class ChatViewModelTest {
         assertThat(submissions.state.value?.isAsync).isTrue()
     }
 
+    @Test fun `异步提问落盘后立即清退底部提交过渡卡并发出顶部胶囊轻提示`() = runTest {
+        val question = seedAskUser(
+            id = "ask-async-vm",
+            arguments = """{"wait":false,"questions":[{"header":"方案","question":"选哪个？","options":[{"label":"甲"},{"label":"乙"}]}]}""",
+        )
+        assertThat(question.isAsync).isTrue()
+        val notices = mutableListOf<AsyncInteractiveNotice>()
+        val collectJob = backgroundScope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            viewModel.asyncInteractiveNotices.collect { notices += it }
+        }
+        try {
+            assertThat(viewModel.answerQuestion(question, AskUserAnswer(answers = mapOf("方案" to listOf("甲"))))).isTrue()
+            awaitReal { notices.isNotEmpty() }
+            assertThat(viewModel.interactiveSubmission.value).isNull()
+            assertThat(notices.single()).isEqualTo(
+                AsyncInteractiveNotice(
+                    sessionId = "ask-async-vm",
+                    kind = InteractiveSubmissionKind.ASK_USER,
+                    summary = "甲",
+                ),
+            )
+        } finally {
+            collectJob.cancel()
+        }
+    }
+
     private suspend fun TestScope.seedAskUser(
         id: String = "ask-vm",
         arguments: String = """{"questions":[{"header":"方案","question":"选哪个？","options":[{"label":"甲"},{"label":"乙"}]}]}""",

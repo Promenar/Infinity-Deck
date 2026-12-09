@@ -567,6 +567,8 @@ private fun ChatScreenContentBody(
     LaunchedEffect(newestSubagentApproval) {
         if (newestSubagentApproval != null) approvalHaptics.perform(com.promenar.infinity.ui.common.InfinityHapticEvent.ATTENTION)
     }
+    val globalNotice = com.promenar.infinity.ui.common.LocalInfinityNoticeController.current
+    val selectModelHintText = stringResource(R.string.chat_hint_select_model)
     var showModelHint by remember { mutableStateOf(false) }
     var attachmentMenuExpanded by attachmentMenuExpandedState
     val attachmentMenuVisibility = remember { MutableTransitionState(attachmentMenuExpanded) }
@@ -830,9 +832,12 @@ private fun ChatScreenContentBody(
     }
 
     val approvalIdentity = visibleApproval?.let { it.identityHash ?: it.hashCode().toString() }
+    // 具备全站顶部悬浮胶囊宿主时，上下文压缩终态（无可压缩/失败/无锚点）交由顶部胶囊自动消退，列表尾部仅保留进行中微行。
     val showCompressionFeedback = compressionState.isCompressing ||
-        (compressionState.result != null && compressionState.anchoredNoticeId == null) ||
-        compressionState.detail.isNotBlank()
+        (globalNotice == null && (
+            (compressionState.result != null && compressionState.anchoredNoticeId == null) ||
+                compressionState.detail.isNotBlank()
+        ))
     val trailingIndices = resolveChatTrailingItemIndices(
         pipelineGroupCount = pipelineGroups.size,
         hasCompression = showCompressionFeedback,
@@ -1482,6 +1487,7 @@ private fun ChatScreenContentBody(
             // 引文定位：若来源在当前窗口外则自动扩窗后定位；来源已删除时提示。
             val quoteSourceMissing = stringResource(R.string.ux2_quote_source_missing)
             val quoteContext = LocalContext.current
+            val latestGlobalNotice by rememberUpdatedState(globalNotice)
             val latestPipelineGroups by rememberUpdatedState(pipelineGroups)
             val latestFullSessionMessages by rememberUpdatedState(fullSessionMessages)
             val latestLeadingItemCount by rememberUpdatedState(leadingItemCount)
@@ -1510,7 +1516,8 @@ private fun ChatScreenContentBody(
                             pendingQuoteLocateId = sourceId
                             latestEnsureVisible(sourceId)
                         } else {
-                            android.widget.Toast.makeText(quoteContext, quoteSourceMissing, android.widget.Toast.LENGTH_SHORT).show()
+                            latestGlobalNotice?.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, quoteSourceMissing)
+                                ?: android.widget.Toast.makeText(quoteContext, quoteSourceMissing, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     },
                 )
@@ -1632,17 +1639,9 @@ private fun ChatScreenContentBody(
                     val hasRagContent = selectRagActiveMessage(group.assistantMessages)?.let {
                         (if (isGeneratingGroup) ragPhases else emptyList()).isNotEmpty() || it.hasRagArtifacts()
                     } == true
-                    // 保密输入回执与输出卡优先内联停留在发起调用的回复步骤位置，与回复同属一个列表项，出现时回复不重建。
+                    // 保密输入回执与输出卡严格内联停留在发起调用的回复步骤位置，与回复同属一个列表项，出现时回复不重建。
                     // 新消息只淡入、不做位移动画：位移会与生成中按像素跟随滚动的逻辑互相拉扯。
                     val groupSecrets = secretsByGroup[idx]
-                    val groupToolCallIds = remember(group.messages) {
-                        buildSet {
-                            group.messages.forEach { msg ->
-                                msg.toolCalls?.forEach { add(it.id) }
-                                msg.toolCallId?.let(::add)
-                            }
-                        }
-                    }
                     Column(
                         Modifier
                             .animateItem(fadeInSpec = ChatItemFadeIn, placementSpec = null, fadeOutSpec = null)
@@ -1743,15 +1742,6 @@ private fun ChatScreenContentBody(
                             secretOutputCards = groupSecrets?.cards.orEmpty(),
                             secretOutputActions = actions.secretOutputActions,
                         )
-                    }
-                    // 仅对找不到所属调用步骤的孤立保密项在组尾兜底展示；正常回执与输出卡已内联停留在对应步骤位置。
-                    groupSecrets?.let { secrets ->
-                        secrets.receipts.filterNot { it.toolCallId in groupToolCallIds }.forEach { receipt ->
-                            key(receipt.toolCallId) { SecretInputReceiptCard(receipt) }
-                        }
-                        secrets.cards.filterNot { it.toolCallId in groupToolCallIds }.forEach { card ->
-                            key(card.toolCallId, card.slot.name) { SecretOutputCardView(card, actions.secretOutputActions(card)) }
-                        }
                     }
                     }
                 }
@@ -2120,7 +2110,13 @@ private fun ChatScreenContentBody(
                             onStopAndSend = { guardedSend { submitDraft(actions.onStopAndSend) } },
                             onDismissError = actions.onDismissGenerationError,
                             isModelSelected = uiState.session?.modelId?.isNotBlank() == true,
-                            onModelHint = { showModelHint = true },
+                            onModelHint = {
+                                if (globalNotice != null) {
+                                    globalNotice.show(com.promenar.infinity.ui.common.InfinityNoticeSeverity.INFO, selectModelHintText)
+                                } else {
+                                    showModelHint = true
+                                }
+                            },
                             hasImages = selectedImageUris.isNotEmpty(),
                             hasDocuments = draftDocuments.isNotEmpty(),
                             hasAnnotatedQuotes = ComposerQuotes.annotatedCount(draftQuotes) > 0,
@@ -2226,29 +2222,31 @@ private fun ChatScreenContentBody(
                             },
                         )
 
-                        // ── 模型未选择提示气泡 ──
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showModelHint,
-                            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-                            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(y = (-45).dp, x = (-10).dp)
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.medium,
-                                shadowElevation = InfinityElevation.Level3,
+                        // ── 模型未选择提示气泡（仅无全局通知宿主时兜底） ──
+                        if (globalNotice == null) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showModelHint,
+                                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(y = (-45).dp, x = (-10).dp)
                             ) {
-                                Text(
-                                    text = stringResource(R.string.chat_hint_select_model),
-                                    style = InfinityTypography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(
-                                        horizontal = InfinitySpacing.Medium,
-                                        vertical = InfinitySpacing.Small,
-                                    ),
-                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    shadowElevation = InfinityElevation.Level3,
+                                ) {
+                                    Text(
+                                        text = selectModelHintText,
+                                        style = InfinityTypography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(
+                                            horizontal = InfinitySpacing.Medium,
+                                            vertical = InfinitySpacing.Small,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }

@@ -78,7 +78,6 @@ import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.LocalInfinityMotionStyles
 import com.promenar.infinity.ui.theme.infinityDomainColors
-import com.promenar.infinity.ui.theme.keepCjkTailTogether
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -394,6 +393,7 @@ fun InfinityNoticeHost(
     controller: InfinityNoticeController,
     backdrop: BackdropSource?,
     modifier: Modifier = Modifier,
+    respectStatusBarInset: Boolean = true,
     onOverlayActiveChange: (Boolean) -> Unit = {},
 ) {
     val currentMessage = controller.current
@@ -450,7 +450,7 @@ fun InfinityNoticeHost(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .then(if (respectStatusBarInset) Modifier.statusBarsPadding() else Modifier)
                 .padding(
                     top = controller.activeTopOffset,
                     start = startInset + 16.dp,
@@ -637,28 +637,40 @@ private fun InfinityNoticeCapsule(
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                 }
                 Column(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = message.action != null),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    Text(
-                        text = message.message.keepCjkTailTogether(),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.5.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = scheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    message.subtitle?.let { sub ->
+                    InfinityMarqueeLine(
+                        fadeWidth = 18.dp,
+                        velocity = 36.dp,
+                        initialDelayMillis = 650L,
+                    ) {
                         Text(
-                            text = sub,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
+                            text = message.message,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = scheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
+                    }
+                    message.subtitle?.let { sub ->
+                        InfinityMarqueeLine(
+                            fadeWidth = 16.dp,
+                            velocity = 36.dp,
+                            initialDelayMillis = 650L,
+                        ) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
                 message.action?.let { action ->

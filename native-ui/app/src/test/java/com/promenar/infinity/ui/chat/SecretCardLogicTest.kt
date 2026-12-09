@@ -92,14 +92,17 @@ class SecretCardLogicTest {
         assertThat(shouldClearSensitiveClip(false, null, null, "保密信息", 100L)).isTrue()
     }
 
-    @Test fun `回执与输出卡归到发起调用的回复组，找不到时归最后一组`() {
+    @Test fun `回执与输出卡严格归到发起调用的可见回复组，滚出窗口或删除时不兜底钉到最后一组`() {
         val groups = listOf(setOf("u1", "a1"), setOf("u2", "a2", "a3"))
         val card = outputCard(assistantMessageId = "a1", toolCallId = "c1")
-        val orphan = outputCard(assistantMessageId = "gone", toolCallId = "c2")
+        val orphanCard = outputCard(assistantMessageId = "gone", toolCallId = "c2")
         val receipt = SecretInputReceipt("s", "a3", "c3", SecretInputReceipt.Status.SAVED, "Git 凭据 · github.com")
-        val result = secretItemsByGroup(groups, listOf(card, orphan), listOf(receipt))
+        val orphanReceipt = SecretInputReceipt("s", "out_of_window", "c4", SecretInputReceipt.Status.SAVED, "后台任务 后台解密 ID 文档 的终端")
+        val result = secretItemsByGroup(groups, listOf(card, orphanCard), listOf(receipt, orphanReceipt))
+        assertThat(result.keys).containsExactly(0, 1)
         assertThat(result.getValue(0)).isEqualTo(SecretGroupItems(emptyList(), listOf(card)))
-        assertThat(result.getValue(1)).isEqualTo(SecretGroupItems(listOf(receipt), listOf(orphan)))
+        assertThat(result.getValue(1)).isEqualTo(SecretGroupItems(listOf(receipt), emptyList()))
+        assertThat(secretItemsByGroup(groups, listOf(orphanCard), listOf(orphanReceipt))).isEmpty()
         assertThat(secretItemsByGroup(emptyList(), listOf(card), emptyList())).isEmpty()
     }
 

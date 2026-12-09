@@ -18,6 +18,7 @@ import com.promenar.infinity.domain.secret.SecretSlotState
 import com.promenar.infinity.domain.secret.SecretSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -288,6 +289,55 @@ class ChatSecretIoTest {
             "cancel" to SecretInputOutcome.Cancelled,
             "login" to SecretInputOutcome.Saved("git_credential"),
         ).inOrder()
+    }
+
+    @Test fun `提交取消和后台到期各只触发一次顶部回执事件，历史预加载与切会话不误弹`() = runTest(dispatcher) {
+        coordinator.history.value = listOf(
+            SecretInputRecord("s1", "a0", "old-saved", SecretInputOutcome.Saved("job_input"), "后台任务 后台解密 ID 文档 的终端", null),
+            SecretInputRecord("s2", "a9", "other-expired", SecretInputOutcome.Expired, "本会话环境变量 \$TOKEN", null),
+        )
+        val io = io()
+        val notices = mutableListOf<SecretInputReceipt>()
+        val collectJob = backgroundScope.launch(dispatcher) { io.settledReceipts.collect { notices += it } }
+        try {
+            // 历史预加载不触发一次性提示。
+            assertThat(notices).isEmpty()
+
+            // 主动提交触发一次 SAVED 提示。
+            val req1 = pending(toolCallId = "c-save")
+            coordinator.pending.value = req1
+            io.submit(req1, "tok".toCharArray(), "Promenar")
+            assertThat(notices.map { it.toolCallId to it.status }).containsExactly("c-save" to SecretInputReceipt.Status.SAVED)
+            assertThat(notices.single().username).isEqualTo("Promenar")
+
+            // 主动取消触发一次 CANCELLED 提示。
+            val req2 = pending(toolCallId = "c-cancel")
+            coordinator.pending.value = req2
+            io.cancel(req2)
+            assertThat(notices.map { it.toolCallId to it.status }).containsExactly(
+                "c-save" to SecretInputReceipt.Status.SAVED,
+                "c-cancel" to SecretInputReceipt.Status.CANCELLED,
+            ).inOrder()
+
+            // 当前待填请求在后台定时到期：pending 清空且 history 写入 EXPIRED 后仅触发一次。
+            val req3 = pending(toolCallId = "c-expire")
+            coordinator.pending.value = req3
+            coordinator.pending.value = null
+            coordinator.history.value = coordinator.history.value + SecretInputRecord(
+                "s1", "a1", "c-expire", SecretInputOutcome.Expired, "设置 › Git 凭据 · github.com", null,
+            )
+            assertThat(notices.map { it.toolCallId to it.status }).containsExactly(
+                "c-save" to SecretInputReceipt.Status.SAVED,
+                "c-cancel" to SecretInputReceipt.Status.CANCELLED,
+                "c-expire" to SecretInputReceipt.Status.EXPIRED,
+            ).inOrder()
+
+            // 切换到另一会话（带历史记录）不会误弹旧记录。
+            session.value = "s2"
+            assertThat(notices).hasSize(3)
+        } finally {
+            collectJob.cancel()
+        }
     }
 
 }
