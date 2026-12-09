@@ -54,9 +54,12 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "initial_state" to initialStateSchema(),
         )),
     TheaterSkill(service, "theater_media", ToolRisk.SESSION_STATE,
-        "用当前会话 workspace_path 绑定角色头像、主立绘、情绪立绘或房间演员立绘。静态图可传归一化 crop；动图裁切用作封面。角色用 character_id，房间演员用 room_id 和 participant_id，省略 mood 指主立绘。房间立绘仅适用于普通角色席位。",
-        listOf("bind_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
-        fields("workspace_path", "character_id", "room_id", "participant_id") + mapOf(
+        "绑定或清除角色库头像（character_id）、房间普通角色席位头像（room_id 和 participant_id）或玩家身份头像（persona_id）。" +
+            "绑定使用当前会话的 workspace_path，头像仅接受静态图片，可传归一化 crop。" +
+            "也可绑定或清除角色库主立绘、情绪立绘或房间立绘覆盖。角色库立绘省略 mood 时指主立绘，crop 用于静态图裁切或动图封面。戏外主持人不可配置媒体。",
+        listOf("bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
+            "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
+        fields("workspace_path", "character_id", "room_id", "participant_id", "persona_id") + mapOf(
             "mood" to enumSchema(*StoryMood.entries.map { it.key }.toTypedArray()),
             "crop" to objectSchema(listOf("left", "top", "right", "bottom").associateWith { number },
                 "left", "top", "right", "bottom"),

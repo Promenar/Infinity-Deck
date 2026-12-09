@@ -36,7 +36,7 @@ class StoryRoomManager(
     private val artifacts = db.storyArtifactDao()
     private val deletion = Mutex()
 
-    suspend fun createRoom(draft: StoryRoomDraft): StoryRoomEntity = db.withTransaction {
+    suspend fun createRoom(draft: StoryRoomDraft): StoryRoomEntity = catalog.changePortraitReferences {
         require(draft.title.isNotBlank())
         if (draft.lorebookIds.distinct().size != draft.lorebookIds.size) {
             throw StoryRoomValidationException("/lorebook_ids", "房间世界书不能重复绑定")
@@ -173,6 +173,11 @@ class StoryRoomManager(
                 )
             }
             require(displayName == null || displayName.isNotEmpty()) { "席位名称不能为空" }
+            val nextAvatar = if (patch.updateAvatarPath) patch.avatarPath?.takeIf(String::isNotBlank) else previous.avatarPath
+            if (nextAvatar != previous.avatarPath) {
+                catalog.validateAvatarPath(nextAvatar)
+                catalog.releaseAvatar(previous.avatarPath)
+            }
             val old = previous.snapshot()
             val editedProfile = old.copy(
                 description = patch.description ?: old.description,
@@ -233,6 +238,7 @@ class StoryRoomManager(
             } else edited
             previous.copy(
                 displayName = displayName ?: previous.displayName,
+                avatarPath = nextAvatar,
                 characterSnapshotJson = if (snapshot == old) previous.characterSnapshotJson else storySnapshotJson.encodeToString(snapshot),
                 secretNotes = patch.secretNotes ?: previous.secretNotes,
                 promptOverride = patch.systemPrompt ?: previous.promptOverride,
@@ -247,6 +253,7 @@ class StoryRoomManager(
             updated.characterCardId?.let { catalog.getCharacter(it) }?.let { card ->
                 val next = card.copy(
                     name = displayName ?: card.name,
+                    avatarPath = updated.avatarPath,
                     description = patch.description ?: card.description,
                     personality = patch.personality ?: card.personality,
                     scenario = patch.scenario ?: card.scenario,
@@ -267,7 +274,7 @@ class StoryRoomManager(
                     removed += manifest.allPaths() - replacement.allPaths()
                     next.withPortraitManifest(replacement)
                 }
-                if (nextCard != card) catalog.saveCharacterRow(nextCard)
+                if (nextCard != card) catalog.saveCharacterWithAvatar(nextCard, card.avatarPath, updated.id)
             }
         }
         updated
@@ -285,7 +292,7 @@ class StoryRoomManager(
 
     internal suspend fun setDraftParticipantPresence(
         sessionId: String, id: String, present: Boolean, note: String,
-    ): SessionParticipantEntity = db.withTransaction {
+    ): SessionParticipantEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
         requireDraftRoom(room)
         val seat = getCast(sessionId).firstOrNull { it.id == id }
@@ -465,7 +472,7 @@ class StoryRoomManager(
         description: String,
         secretNotes: String? = null,
         writeBackToLibrary: Boolean = false,
-    ): StoryRoomEntity = db.withTransaction {
+    ): StoryRoomEntity = catalog.changePortraitReferences {
         require(name.isNotBlank()) { "玩家人设名称不能为空" }
         val room = requireRoom(sessionId)
         val old = room.playerSnapshot()

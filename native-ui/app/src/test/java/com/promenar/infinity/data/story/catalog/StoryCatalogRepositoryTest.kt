@@ -230,12 +230,13 @@ class StoryCatalogRepositoryTest : StoryTestRoom() {
         manager.updateRoomPlayerPersona(room.sessionId, "写回玩家", "新描述", writeBackToLibrary = true)
         assertThat(catalog.getPersona(persona.id)?.name).isEqualTo("写回玩家")
         assertThat(catalog.getPersona(persona.id)?.secretNotes).isEqualTo("玩家秘密")
+        val secondAvatar = StoryAvatarStore(File(assets.root, "avatars")).saveImported(ONE_PIXEL)
         val second = catalog.savePersona(PlayerPersonaEntity(
-            "p2", "玩家乙", avatarPath = "乙的头像", createdAt = 1, updatedAt = 1,
+            "p2", "玩家乙", avatarPath = secondAvatar, createdAt = 1, updatedAt = 1,
         ))
         val switched = manager.switchRoomPlayerPersona(room.sessionId, second.id)
         assertThat(switched.playerProfile().name).isEqualTo("玩家乙")
-        assertThat(switched.playerAvatarPath).isEqualTo("乙的头像")
+        assertThat(switched.playerAvatarPath).isEqualTo(secondAvatar)
         assertThat(manager.switchRoomPlayerPersona(room.sessionId, null).sourcePlayerPersonaId).isEqualTo(persona.id)
     }
 

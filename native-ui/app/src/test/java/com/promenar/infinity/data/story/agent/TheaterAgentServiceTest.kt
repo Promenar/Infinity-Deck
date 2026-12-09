@@ -2,19 +2,24 @@ package com.promenar.infinity.data.story.agent
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import com.promenar.infinity.data.story.catalog.*
 import java.nio.file.Files
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryTestRoom
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
+import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.domain.media.*
+import com.promenar.infinity.ui.chat.manager.skills.theaterTools
 import java.io.File
 import java.io.InputStream
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Test
@@ -28,9 +33,12 @@ class TheaterAgentServiceTest : StoryTestRoom() {
     private val access get() = StoryAccessPolicy(db)
     private val runs get() = StoryRunStore(db, access) { 1L }
 
-    private fun service(resolver: WorkspaceMediaResolver = resolver(null)) = TheaterAgentService(
+    private fun service(
+        resolver: WorkspaceMediaResolver = resolver(null),
+        inspectVideo: (File) -> StoryVideoMetadata = { error("未预期的视频探测") },
+    ) = TheaterAgentService(
         db, catalog, manager, access, runs, StoryAvatarStore(File(assets.root, "avatars")),
-        TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root),
+        TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext<Context>(), resolver, assets.root, inspectVideo),
     )
 
     @Test fun `工具创建和查询新配置并以 null 清除旁白模型`() = runBlocking<Unit> {
@@ -247,6 +255,181 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(File(video.path).exists()).isFalse()
         assertThat(File(video.posterPath!!).exists()).isFalse()
         assertThat(assets.root.listFiles()!!.filter { it.name.startsWith("theater-media-") }).isEmpty()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `三类头像支持裁切绑定与清除并只查询头像存在状态`() = runBlocking<Unit> {
+        val source = File(assets.root.canonicalFile, "头像输入").apply { writeBytes(portraitPng(12, 8)) }
+        val tools = service(resolver(source))
+        suspend fun call(tool: String, raw: String) = tools.execute("theater_$tool", json(raw), "普通会话")
+        val cardId = call("character", """{"action":"create","name":"向导"}""").getValue("id").jsonPrimitive.content
+        val personaId = call("persona", """{"action":"create","name":"玩家"}""").getValue("id").jsonPrimitive.content
+        val roomId = call("room", """{"action":"create","title":"房间","persona_id":"$personaId",
+            "participants":[{"character_id":"$cardId"},{"kind":"GM"}]}""").getValue("id").jsonPrimitive.content
+        val cast = manager.getCast(roomId)
+        val seatId = cast.single { it.kind == "CHARACTER" }.id
+        val host = cast.single { it.kind == "GM" }
+        val legacyAvatar = StoryAvatarStore(File(assets.root, "avatars")).saveImported(portraitPng())
+        db.storyRoomDao().saveParticipant(host.copy(avatarPath = legacyAvatar))
+
+        suspend fun checkQuery(seatHasAvatar: Boolean, playerHasAvatar: Boolean) {
+            val state = call("query", """{"action":"get_room","room_id":"$roomId"}""")
+            val participants = state.getValue("participants").jsonArray.map { it.jsonObject }
+            val avatarsByKind = participants.associate {
+                it.getValue("kind").jsonPrimitive.content to it.getValue("has_avatar").jsonPrimitive.boolean
+            }
+            assertThat(avatarsByKind).containsExactly("CHARACTER", seatHasAvatar, "GM", false)
+            assertThat(state.getValue("player").jsonObject.getValue("has_avatar").jsonPrimitive.boolean)
+                .isEqualTo(playerHasAvatar)
+            val personas = call("query", """{"action":"list_personas"}""")
+            assertThat(personas.getValue("items").jsonArray.single().jsonObject.getValue("has_avatar").jsonPrimitive.boolean)
+                .isEqualTo(playerHasAvatar)
+            assertThat(state.toString() + personas).doesNotContain(assets.root.canonicalPath)
+        }
+        fun cropped(path: String?): File = File(requireNotNull(path)).also {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(it.path, bounds)
+            assertThat(bounds.outWidth).isEqualTo(6)
+            assertThat(bounds.outHeight).isEqualTo(8)
+        }
+        val input = """"workspace_path":"/media/input","crop":{"left":0,"top":0,"right":0.5,"bottom":1}"""
+        val seatTarget = """"room_id":"$roomId","participant_id":"${seatId}""""
+        checkQuery(false, false)
+        val libraryReceipt = call("media", """{"action":"bind_avatar","character_id":"$cardId",$input}""")
+        val card = cropped(catalog.getCharacter(cardId)!!.avatarPath)
+        assertThat(libraryReceipt.toString()).doesNotContain(card.path)
+        assertThat(manager.getCast(roomId).single { it.id == seatId }.avatarPath).isEqualTo(card.path)
+
+        call("media", """{"action":"bind_room_avatar",$seatTarget,$input}""")
+        val seat = cropped(manager.getCast(roomId).single { it.id == seatId }.avatarPath)
+        call("media", """{"action":"bind_persona_avatar","persona_id":"$personaId",$input}""")
+        val player = cropped(catalog.getPersona(personaId)!!.avatarPath)
+        assertThat(db.storyRoomDao().getRoom(roomId)!!.playerAvatarPath).isEqualTo(player.path)
+        checkQuery(true, true)
+
+        call("media", """{"action":"clear_avatar","character_id":"$cardId"}""")
+        assertThat(catalog.getCharacter(cardId)!!.avatarPath).isNull()
+        assertThat(card.exists()).isFalse()
+        assertThat(seat.isFile).isTrue()
+        call("media", """{"action":"clear_room_avatar",$seatTarget}""")
+        assertThat(seat.exists()).isFalse()
+        checkQuery(false, true)
+        call("media", """{"action":"clear_persona_avatar","persona_id":"$personaId"}""")
+        assertThat(player.exists()).isFalse()
+        checkQuery(false, false)
+        assertThat(File(legacyAvatar).isFile).isTrue()
+    }
+
+    @Test fun `三类头像拒绝非静态媒体并先检查缺失目标 繁忙房和主持人`() = runBlocking<Unit> {
+        val source = File(assets.root.canonicalFile, "头像输入")
+        val tools = service(resolver(source)) { StoryVideoMetadata(16, 16, 1000L) }
+        val card = catalog.saveCharacter(actor("向导").toCharacterCard(1))
+        val persona = catalog.savePersona(PlayerPersonaEntity(
+            storyId(), "玩家", createdAt = 1, updatedAt = 1,
+        ))
+        val room = room(cast = listOf(actor("演员"), actor("主持人", gm = true)))
+        val seat = manager.getCast(room.sessionId).single { it.kind == "CHARACTER" }
+        val host = manager.getCast(room.sessionId).single { it.kind == "GM" }
+
+        suspend fun reject(action: String, target: Map<String, String>, code: TheaterError): TheaterToolException {
+            val args = buildJsonObject {
+                put("action", action)
+                target.forEach { (key, value) -> put(key, value) }
+                if (action.startsWith("bind_")) put("workspace_path", "/media/input")
+            }
+            val failure = runCatching { tools.execute("theater_media", args, "普通会话") }.exceptionOrNull()
+            assertThat(failure).isInstanceOf(TheaterToolException::class.java)
+            return (failure as TheaterToolException).also { assertThat(it.code).isEqualTo(code) }
+        }
+
+        val seatTarget = mapOf("room_id" to room.sessionId, "participant_id" to seat.id)
+        val targets = mapOf(
+            "avatar" to mapOf("character_id" to card.id),
+            "persona_avatar" to mapOf("persona_id" to persona.id),
+            "room_avatar" to seatTarget,
+        )
+        for (operation in listOf("bind", "clear")) {
+            reject("${operation}_avatar", mapOf("character_id" to "缺失"), TheaterError.NOT_FOUND)
+            reject("${operation}_persona_avatar", mapOf("persona_id" to "缺失"), TheaterError.NOT_FOUND)
+            reject("${operation}_room_avatar", seatTarget + ("room_id" to "缺失"), TheaterError.NOT_FOUND)
+            val failure = reject("${operation}_room_avatar", seatTarget + ("participant_id" to host.id),
+                TheaterError.INVALID_ARGUMENT)
+            assertThat(failure.issues.single().path).isEqualTo("/participant_id")
+            reject("${operation}_room_avatar", seatTarget + ("participant_id" to "缺失"), TheaterError.NOT_FOUND)
+            reject("${operation}_avatar", emptyMap(), TheaterError.NOT_FOUND)
+            reject("${operation}_persona_avatar", emptyMap(), TheaterError.NOT_FOUND)
+        }
+
+        val video = byteArrayOf(0, 0, 0, 16) + "ftypisom1234".encodeToByteArray()
+        val apng = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADBDNoEAAAAEGZkQVQAAAACeJxjYPjPAAACAgEAGz+uYAAAAABJRU5ErkJggg==",
+        )
+        for (media in listOf(portraitGif(), apng, video)) {
+            source.writeBytes(media)
+            for ((targetType, target) in targets) {
+                assertThat(reject("bind_$targetType", target, TheaterError.INVALID_ARGUMENT).message).contains("静态图片")
+            }
+        }
+        runs.acquire(room.sessionId, "lease", "PLAYER", null)
+        for (action in listOf("bind_room_avatar", "clear_room_avatar")) {
+            reject(action, seatTarget, TheaterError.ROOM_PHASE_CONFLICT)
+        }
+        assertThat(File(assets.root, "avatars").listFiles()!!.asList()).isEmpty()
+        assertThat(assets.root.listFiles()!!.filter { it.name.startsWith("theater-media-") }).isEmpty()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `房间读取媒体期间变为繁忙时拒绝绑定`() = runBlocking<Unit> {
+        val room = room()
+        val roomId = room.sessionId
+        val seat = manager.getCast(roomId).single()
+        val source = File(assets.root.canonicalFile, "头像输入").apply { writeBytes(portraitPng()) }
+        val baseResolver = resolver(source)
+        val tools = service(object : WorkspaceMediaResolver by baseResolver {
+            override suspend fun open(resolution: MediaResolution.Available): InputStream {
+                runs.acquire(roomId, "lease", "PLAYER", null)
+                return baseResolver.open(resolution)
+            }
+        })
+        val input = json("""{"action":"bind_room_avatar","room_id":"$roomId","participant_id":"${seat.id}",
+            "workspace_path":"/media/input"}""")
+        val failure = runCatching { tools.execute("theater_media", input, "普通会话") }.exceptionOrNull()
+        assertThat((failure as TheaterToolException).code).isEqualTo(TheaterError.ROOM_PHASE_CONFLICT)
+        assertThat(File(assets.root, "avatars").listFiles()!!.asList()).isEmpty()
+        assertThat(manager.getCast(roomId).single().avatarPath).isNull()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `房间席位写入失败后回收新头像且维持原引用`() = runBlocking<Unit> {
+        val roomId = room().sessionId
+        val seat = manager.getCast(roomId).single()
+        val avatarDir = File(assets.root, "avatars")
+        val previous = StoryAvatarStore(avatarDir).saveImported(portraitPng())
+        db.storyRoomDao().saveParticipant(seat.copy(avatarPath = previous))
+        db.withTransaction {
+            db.openHelper.writableDatabase.execSQL(
+                """CREATE TEMP TRIGGER reject_avatar_update BEFORE UPDATE OF avatar_path ON session_participants
+                    BEGIN SELECT RAISE(ABORT, '头像写入失败'); END""",
+            )
+        }
+        val source = File(assets.root.canonicalFile, "头像输入").apply { writeBytes(portraitPng()) }
+        val args = json("""{"action":"bind_room_avatar","room_id":"$roomId","participant_id":"${seat.id}",
+            "workspace_path":"/media/input"}""")
+        val result = runCatching { service(resolver(source)).execute("theater_media", args, "普通会话") }
+        assertThat(result.exceptionOrNull()).hasMessageThat().contains("头像写入失败")
+        assertThat(manager.getCast(roomId).single().avatarPath).isEqualTo(previous)
+        assertThat(avatarDir.listFiles()!!.map(File::getCanonicalPath)).containsExactly(previous)
+    }
+
+    @Test fun `媒体工具注册声明六种头像操作及三个目标参数`() {
+        val tool = theaterTools(service()).single { it.name == "theater_media" }
+        val properties = json(tool.parametersSchema).getValue("properties").jsonObject
+        assertThat(properties.keys).containsAtLeast("character_id", "room_id", "participant_id", "persona_id", "crop")
+        val actions = properties.getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }
+        assertThat(actions).containsExactly(
+            "bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
+            "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override",
+        )
     }
 
     @Test fun `媒体虚拟路径拒绝宿主绝对路径穿越与符号链接`() = runBlocking<Unit> {

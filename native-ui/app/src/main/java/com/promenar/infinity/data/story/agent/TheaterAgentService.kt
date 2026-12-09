@@ -11,6 +11,7 @@ import com.promenar.infinity.data.story.lore.Lorebook
 import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.storage.*
 import com.promenar.infinity.ui.avatar.NormalizedCropRect
+import java.nio.ByteBuffer
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -88,7 +89,7 @@ internal class TheaterAgentService(
         receipt(action, catalog.saveCharacterRow(card).id)
     }
 
-    private suspend fun persona(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+    private suspend fun persona(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {
         val now = clock()
         val previous = when (action) {
             "create" -> PlayerPersonaEntity(storyId(), args.required("name"), createdAt = now, updatedAt = now)
@@ -143,7 +144,7 @@ internal class TheaterAgentService(
         receipt(action, catalog.saveLorebook(changed, previous?.id).id)
     }
 
-    private suspend fun room(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
+    private suspend fun room(action: String, args: TheaterArgs): JsonObject = catalog.changePortraitReferences {
         if (action !in setOf("create", "update_draft") && args.has("external_knowledge")) {
             theaterFailure("只有创建房间或更新草稿时可以指定外部资料")
         }
@@ -185,7 +186,7 @@ internal class TheaterAgentService(
                 },
                 scenario = args.roomScenario(),
             ))
-            return@withTransaction receipt(action, room.sessionId)
+            return@changePortraitReferences receipt(action, room.sessionId)
         }
         if (action != "update_draft" && args.has("initial_state")) {
             theaterFailure("初始状态只能在创建或修改草稿时设置")
@@ -195,7 +196,7 @@ internal class TheaterAgentService(
         manager.requireDraftRoom(room)
         when (action) {
             "update_draft" -> updateRoom(room, args, draft = true)
-            "add_participant" -> return@withTransaction receipt(action, manager.addParticipant(id,
+            "add_participant" -> return@changePortraitReferences receipt(action, manager.addParticipant(id,
                 participant(args.requiredObject("participant"))).id)
             "set_participant_presence" -> {
                 val issues = TheaterIssues()
@@ -205,7 +206,7 @@ internal class TheaterAgentService(
                 issues.check()
                 manager.setDraftParticipantPresence(id, requireNotNull(participantId), requireNotNull(present), note.orEmpty())
             }
-            "bind_lorebook" -> return@withTransaction receipt(action, catalog.bindLorebook(id, args.required("lorebook_id")).id)
+            "bind_lorebook" -> return@changePortraitReferences receipt(action, catalog.bindLorebook(id, args.required("lorebook_id")).id)
             else -> theaterFailure("不支持的房间操作")
         }
         receipt(action, id)
@@ -342,7 +343,65 @@ internal class TheaterAgentService(
         }
     }
 
-    private suspend fun media(action: String, args: TheaterArgs, sessionId: String): JsonObject {
+    private suspend fun media(action: String, args: TheaterArgs, sessionId: String): JsonObject = when (action) {
+        "bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar",
+        "bind_persona_avatar", "clear_persona_avatar" -> avatarMedia(action, args, sessionId)
+        else -> portraitMedia(action, args, sessionId)
+    }
+
+    private suspend fun avatarMedia(action: String, args: TheaterArgs, sessionId: String): JsonObject {
+        val roomId = if (action in setOf("bind_room_avatar", "clear_room_avatar")) args.required("room_id") else null
+        val personaTarget = action in setOf("bind_persona_avatar", "clear_persona_avatar")
+        val personaMissing = "玩家人设不存在"
+        val characterMissing = "剧场角色不存在"
+        val id = when {
+            roomId != null -> args.required("participant_id")
+            personaTarget -> args.nonBlank("persona_id") ?: theaterFailure(personaMissing, TheaterError.NOT_FOUND)
+            else -> args.nonBlank("character_id") ?: theaterFailure(characterMissing, TheaterError.NOT_FOUND)
+        }
+        suspend fun checkTarget() {
+            when {
+                roomId != null -> {
+                    writableRoom(roomId)
+                    val seat = manager.getCast(roomId).firstOrNull { it.id == id }
+                        ?: theaterFailure("席位不存在或已移除", TheaterError.NOT_FOUND)
+                    if (seat.kind == "GM") args.invalid("participant_id", "头像仅适用于普通角色席位", JsonNull)
+                }
+                personaTarget -> catalog.getPersona(id) ?: theaterFailure(personaMissing, TheaterError.NOT_FOUND)
+                else -> requireCharacter(id)
+            }
+        }
+        checkTarget()
+
+        suspend fun update(image: ByteArray?) = catalog.changePortraitReferences {
+            checkTarget()
+            when {
+                roomId != null -> {
+                    val next = image?.let { bytes ->
+                        withContext(NonCancellable) {
+                            avatars.saveImage(bytes).also { catalog.discardUnreferencedAvatar(it) }
+                        }
+                    }
+                    manager.updateParticipant(roomId, id, StoryParticipantPatch(avatarPath = next, updateAvatarPath = true))
+                }
+                personaTarget -> catalog.updatePersonaAvatar(id, image)
+                else -> catalog.updateCharacterAvatar(id, image)
+            }
+        }
+
+        if (action.startsWith("bind_")) {
+            val crop = args.crop() ?: NormalizedCropRect.FULL
+            workspace.stage(sessionId, args.required("workspace_path")) { _, bytes, probe ->
+                if (probe.video || probe.animated || (probe.container == "png" && hasPngAnimation(bytes))) {
+                    theaterFailure("头像须使用静态图片")
+                }
+                update(cropStoryImage(bytes, crop, 2048))
+            }
+        } else update(null)
+        return receipt(action, id)
+    }
+
+    private suspend fun portraitMedia(action: String, args: TheaterArgs, sessionId: String): JsonObject {
         val roomTarget = action in setOf("bind_room_portrait_override", "clear_room_portrait_override")
         val id = args.required(if (roomTarget) "room_id" else "character_id")
         val participant = if (roomTarget) args.required("participant_id") else null
@@ -371,25 +430,21 @@ internal class TheaterAgentService(
 
         when (action) {
             "clear_portrait", "clear_room_portrait_override" -> update(null)
-            "bind_avatar", "bind_portrait", "bind_room_portrait_override" -> {
+            "bind_portrait", "bind_room_portrait_override" -> {
                 val crop = args.crop()
                 workspace.stage(sessionId, args.required("workspace_path")) { file, bytes, probe ->
-                    if (action == "bind_avatar" && (probe.video || probe.animated)) theaterFailure("头像须使用静态图片")
                     if (probe.video && crop != null) theaterFailure("工作区视频直绑须使用已经裁切的成片")
                     if (probe.video && (probe.durationMs ?: 0L) !in 1L..20_000L) theaterFailure("循环立绘视频须在 20 秒以内")
                     val image = if (probe.video || probe.animated) bytes
                     else cropStoryImage(bytes, crop ?: NormalizedCropRect.FULL, 2048)
                     withContext(NonCancellable) {
-                        if (action == "bind_avatar") bindAvatar(id, image)
-                        else {
-                            val cover = if (probe.animated && crop != null) cropStoryImage(bytes, crop, 1024) else null
-                            val asset = if (probe.video) catalog.importPortraitAssetFromFile(file)
-                            else catalog.importPortraitAssetWithCover(image, cover)
-                            try {
-                                update(asset)
-                            } finally {
-                                catalog.discardUnreferencedPortrait(asset)
-                            }
+                        val cover = if (probe.animated && crop != null) cropStoryImage(bytes, crop, 1024) else null
+                        val asset = if (probe.video) catalog.importPortraitAssetFromFile(file)
+                        else catalog.importPortraitAssetWithCover(image, cover)
+                        try {
+                            update(asset)
+                        } finally {
+                            catalog.discardUnreferencedPortrait(asset)
                         }
                     }
                 }
@@ -397,25 +452,6 @@ internal class TheaterAgentService(
             else -> theaterFailure("不支持的剧场媒体操作")
         }
         return receipt(action, participant ?: id)
-    }
-
-    private suspend fun bindAvatar(id: String, image: ByteArray) {
-        val next = avatars.saveImage(image)
-        val previous = try {
-            db.withTransaction {
-                val card = requireCharacter(id)
-                catalog.saveCharacterRow(card.copy(avatarPath = next))
-                card.avatarPath
-            }
-        } catch (failure: Exception) {
-            try {
-                avatars.discard(next)
-            } catch (cleanup: Exception) {
-                failure.addSuppressed(cleanup)
-            }
-            throw failure
-        }
-        if (previous != null) catalog.collectUnusedAvatars(setOf(previous))
     }
 
     private suspend fun writableRoom(id: String): StoryRoomEntity {
@@ -440,6 +476,20 @@ internal class TheaterAgentService(
                 else -> false
             }
         }
+}
+
+private fun hasPngAnimation(bytes: ByteArray): Boolean {
+    val chunks = ByteBuffer.wrap(bytes, 8, bytes.size - 8)
+    while (chunks.remaining() >= 12) {
+        val length = chunks.int
+        if (length !in 0..chunks.remaining() - 8) return false
+        when (chunks.int) {
+            0x6163544c -> return true // acTL
+            0x49444154 -> return false // IDAT，动画控制块必须在首个图像数据块之前。
+        }
+        chunks.position(chunks.position() + length + 4)
+    }
+    return false
 }
 
 internal fun receipt(action: String, id: String, count: Int? = null) = buildJsonObject {

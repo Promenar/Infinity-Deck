@@ -1,11 +1,13 @@
 package com.promenar.infinity.data.story.catalog
 
+import androidx.room.useWriterConnection
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.story.interop.*
 import com.promenar.infinity.data.story.lore.*
 import com.promenar.infinity.data.story.storage.*
+import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -53,11 +55,23 @@ class StoryCatalogRepository(
     suspend fun saveCharacter(card: CharacterCardEntity): CharacterCardEntity = changePortraitReferences { removed ->
         val previous = cards.getById(card.id)
         val paths = previous?.portraitManifest()?.allPaths().orEmpty()
-        if (previous?.avatarPath != card.avatarPath) releaseAvatar(previous?.avatarPath)
         val nextPaths = card.readPortraitManifest().allPaths()
         portraits.validatePaths(nextPaths - paths)
         removed += paths - nextPaths
-        saveCharacterRow(card)
+        saveCharacterWithAvatar(card, previous?.avatarPath)
+    }
+
+    internal suspend fun saveCharacterWithAvatar(
+        card: CharacterCardEntity, previousPath: String?, excludeParticipantId: String? = null,
+    ): CharacterCardEntity {
+        val changed = previousPath != card.avatarPath
+        if (changed) validateAvatarPath(card.avatarPath)
+        val saved = saveCharacterRow(card)
+        if (changed) {
+            releaseAvatar(previousPath)
+            rooms.syncCharacterAvatar(card.id, previousPath, saved.avatarPath, saved.updatedAt, excludeParticipantId)
+        }
+        return saved
     }
 
     internal suspend fun saveCharacterRow(card: CharacterCardEntity): CharacterCardEntity {
@@ -81,16 +95,31 @@ class StoryCatalogRepository(
 
     suspend fun deleteCharacterCard(cardId: String): Int = deleteCharacter(cardId)
 
-    // 完成数据库提交后再回收。第二个事务中的检查与文件删除共用写锁。
+    // 引用事务提交或回滚后再回收。第二个事务中的检查与文件删除共用写锁。
     internal suspend fun <T> changePortraitReferences(block: suspend (MutableSet<String>) -> T): T {
         val parent = coroutineContext[PortraitChanges]
         if (parent?.owner === this) return db.withTransaction { block(parent.removed) }
+        requireIndependentMediaTransaction()
         val changes = PortraitChanges(this)
         return try {
             withContext(changes) { db.withTransaction { block(changes.removed) } }
         } finally {
-            collectUnusedPortraits(changes.removed)
-            collectUnusedAvatars(changes.avatars)
+            try {
+                collectUnusedPortraits(changes.removed)
+            } finally {
+                try {
+                    collectUnusedAvatars(changes.avatars)
+                } catch (_: Exception) {
+                    InfinityLogger.log("剧场头像回收失败")
+                }
+            }
+        }
+    }
+
+    private suspend fun requireIndependentMediaTransaction() {
+        // 检查继承的 Room 连接，兼容外层事务切换过协程调度器的情况。
+        check(!db.inTransaction() && db.useWriterConnection { !it.inTransaction() }) {
+            "剧场媒体变更须通过资料库开启外层事务"
         }
     }
 
@@ -104,16 +133,28 @@ class StoryCatalogRepository(
         if (path != null) checkNotNull(coroutineContext[PortraitChanges]).avatars += path
     }
 
+    suspend fun discardUnreferencedAvatar(path: String?) {
+        collectUnusedAvatars(setOfNotNull(path?.takeIf(String::isNotBlank)))
+    }
+
     suspend fun collectUnusedAvatars(candidates: Set<String>) {
         if (candidates.isEmpty()) return
+        val parent = coroutineContext[PortraitChanges]
+        if (parent?.owner === this) {
+            parent.avatars += candidates
+            return
+        }
         withContext(NonCancellable) {
+            requireIndependentMediaTransaction()
             db.withTransaction {
                 val retained = db.characterCardDao().getAll().mapNotNull { it.avatarPath } +
                     db.playerPersonaDao().getAll().mapNotNull { it.avatarPath } +
                     db.agentDao().getAll().mapNotNull { it.avatarPath } +
                     rooms.getParticipantAvatarPaths() + rooms.getPlayerAvatarPaths()
+                val unreferenced = candidates - retained.toSet()
+                if (unreferenced.isEmpty()) return@withTransaction
                 val identities = retained.mapNotNull { avatars.managedIdentity(it) }.toSet()
-                for (candidate in candidates - retained.toSet()) {
+                for (candidate in unreferenced) {
                     val identity = avatars.managedIdentity(candidate) ?: continue
                     if (identity !in identities) runCatching { avatars.discard(candidate) }
                 }
@@ -229,19 +270,16 @@ class StoryCatalogRepository(
     }
 
     suspend fun updateCharacterAvatar(cardId: String, imageBytes: ByteArray?): CharacterCardEntity =
-        withContext(NonCancellable) {
-            val avatar = imageBytes?.let { avatars.saveImage(it) }
-            try {
-                changePortraitReferences {
-                    val card = requireNotNull(cards.getById(cardId)) { "剧场角色不存在" }
-                    releaseAvatar(card.avatarPath)
-                    saveCharacterRow(card.copy(avatarPath = avatar))
-                }
-            } catch (error: Exception) {
-                avatar?.let { runCatching { avatars.discard(it) } }
-                throw error
-            }
+        changePortraitReferences {
+            val card = requireNotNull(cards.getById(cardId)) { "剧场角色不存在" }
+            saveCharacterWithAvatar(card.copy(avatarPath = stageAvatar(imageBytes)), card.avatarPath)
         }
+
+    private suspend fun stageAvatar(imageBytes: ByteArray?): String? {
+        if (imageBytes == null) return null
+        // 写入和登记不可被取消隔开，回滚后也会检查新文件是否仍有引用。
+        return withContext(NonCancellable) { avatars.saveImage(imageBytes).also { releaseAvatar(it) } }
+    }
 
     suspend fun searchCharacters(keyword: String = "", tags: Set<String> = emptySet()): List<CharacterCardEntity> =
         filterCharacters(cards.getAll(), keyword, tags)
@@ -379,12 +417,29 @@ class StoryCatalogRepository(
         personas.delete(id)
     }
 
-    suspend fun savePersona(persona: PlayerPersonaEntity): PlayerPersonaEntity {
-        require(persona.name.isNotBlank())
-        return persona.copy(updatedAt = clock()).also { personas.save(it) }
+    suspend fun savePersona(persona: PlayerPersonaEntity): PlayerPersonaEntity = changePortraitReferences {
+        savePersonaWithAvatar(persona, personas.getById(persona.id)?.avatarPath)
     }
 
-    suspend fun setDefaultPersona(id: String?) = db.withTransaction {
+    suspend fun updatePersonaAvatar(personaId: String, imageBytes: ByteArray?): PlayerPersonaEntity =
+        changePortraitReferences {
+            val persona = requireNotNull(personas.getById(personaId)) { "玩家人设不存在" }
+            savePersonaWithAvatar(persona.copy(avatarPath = stageAvatar(imageBytes)), persona.avatarPath)
+        }
+
+    private suspend fun savePersonaWithAvatar(persona: PlayerPersonaEntity, previousPath: String?): PlayerPersonaEntity {
+        require(persona.name.isNotBlank())
+        val changed = previousPath != persona.avatarPath
+        if (changed) validateAvatarPath(persona.avatarPath)
+        val saved = persona.copy(updatedAt = clock()).also { personas.save(it) }
+        if (changed) {
+            releaseAvatar(previousPath)
+            rooms.syncPlayerAvatar(persona.id, previousPath, saved.avatarPath, saved.updatedAt)
+        }
+        return saved
+    }
+
+    suspend fun setDefaultPersona(id: String?) = changePortraitReferences {
         val persona = if (id == null) personas.getDefault() else requireNotNull(personas.getById(id))
         if (persona != null) savePersona(persona.copy(defaultSlot = if (id == null) null else 1))
     }

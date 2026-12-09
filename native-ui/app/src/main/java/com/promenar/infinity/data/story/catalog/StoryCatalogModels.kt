@@ -168,6 +168,8 @@ data class StoryParticipantPatch(
     val updateRoomPortraitOverride: Boolean = false,
     val samplingJson: String? = null,
     val updateSamplingJson: Boolean = false,
+    val avatarPath: String? = null,
+    val updateAvatarPath: Boolean = false,
 )
 
 data class StoryCharacterImport(

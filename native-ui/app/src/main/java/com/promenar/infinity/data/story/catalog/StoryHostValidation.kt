@@ -30,6 +30,7 @@ internal fun StoryParticipantPatch.validateHost(writeBackToLibrary: Boolean) {
     validateHost(
         "", displayName, present != false,
         "write_back_to_library" to writeBackToLibrary,
+        "avatar_path" to (updateAvatarPath || !avatarPath.isNullOrBlank()),
         "room_portrait_override" to (updateRoomPortraitOverride || roomPortraitOverride != null),
         "room_portrait_override_label" to !roomPortraitOverrideLabel.isNullOrBlank(),
         "description" to !description.isNullOrBlank(),

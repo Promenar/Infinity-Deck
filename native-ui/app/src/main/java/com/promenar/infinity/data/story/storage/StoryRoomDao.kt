@@ -102,6 +102,21 @@ abstract class StoryRoomDao {
     @Query("SELECT player_avatar_path FROM story_rooms WHERE player_avatar_path IS NOT NULL")
     abstract suspend fun getPlayerAvatarPaths(): List<String>
 
+    @Query("""UPDATE session_participants SET avatar_path = :nextPath, updated_at = :updatedAt
+        WHERE character_card_id = :cardId AND kind != 'GM'
+          AND session_id IN ($STORY_ROOM_SESSION_IDS)
+          AND (:excludeParticipantId IS NULL OR id != :excludeParticipantId)
+          AND ((:previousPath IS NULL AND avatar_path IS NULL) OR avatar_path = :previousPath)""")
+    abstract suspend fun syncCharacterAvatar(
+        cardId: String, previousPath: String?, nextPath: String?, updatedAt: Long, excludeParticipantId: String?,
+    )
+
+    @Query("""UPDATE story_rooms SET player_avatar_path = :nextPath, updated_at = :updatedAt
+        WHERE source_player_persona_id = :personaId
+          AND session_id IN ($STORY_ROOM_SESSION_IDS)
+          AND ((:previousPath IS NULL AND player_avatar_path IS NULL) OR player_avatar_path = :previousPath)""")
+    abstract suspend fun syncPlayerAvatar(personaId: String, previousPath: String?, nextPath: String?, updatedAt: Long)
+
     @Query("SELECT character_snapshot_json FROM session_participants")
     abstract suspend fun getAllParticipantSnapshots(): List<String>
 

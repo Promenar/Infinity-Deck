@@ -68,6 +68,7 @@ internal class TheaterAgentQueries(
                         put("name", persona.name)
                         put("description", persona.description)
                         put("is_default", persona.defaultSlot != null)
+                        put("has_avatar", persona.avatarPath != null)
                     }
                 })
             "list_lorebooks" -> results(db.lorebookDao().getAll().filter { it.name.contains(keyword, true) }
@@ -128,6 +129,7 @@ internal class TheaterAgentQueries(
                 put("id", seat.id)
                 put("name", seat.displayName)
                 put("kind", seat.kind)
+                put("has_avatar", seat.avatarPath != null)
                 put("present", seat.presence == "PRESENT")
                 put("description", profile.description)
                 if (director) {
@@ -166,6 +168,7 @@ internal class TheaterAgentQueries(
                 val player = room.playerSnapshot()
                 put("name", player.name)
                 put("description", player.description)
+                put("has_avatar", room.playerAvatarPath != null)
                 if (director) put("secret_notes", player.secretNotes)
             }
             put("participants", JsonArray(participants))
