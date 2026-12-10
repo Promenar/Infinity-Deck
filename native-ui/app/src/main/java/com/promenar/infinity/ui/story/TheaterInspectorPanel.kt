@@ -222,6 +222,7 @@ internal fun TheaterInspectorTabContent(
     onDeleteManualStateField: (sourceTarget: StoryStateTarget, fieldId: String) -> Unit = { _, _ -> },
     onReorderOrMoveManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, targetIndex: Int, visibility: StoryStateFieldVisibility?, onFailureRollback: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateStateFieldVisibility: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, visibility: StoryStateFieldVisibility) -> Unit = { _, _, _, _ -> },
+    onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit = { _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
@@ -304,6 +305,7 @@ internal fun TheaterInspectorTabContent(
                         onDeleteManualStateField = onDeleteManualStateField,
                         onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                         onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
+                        onNarrowNpcPublicFields = onNarrowNpcPublicFields,
                         modifier = Modifier.fillMaxSize(),
                     )
                     TheaterInspectorTab.CAST -> TheaterCastTab(
@@ -384,6 +386,7 @@ internal fun TheaterInspectorPanel(
     onDeleteManualStateField: (sourceTarget: StoryStateTarget, fieldId: String) -> Unit = { _, _ -> },
     onReorderOrMoveManualStateField: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, targetIndex: Int, visibility: StoryStateFieldVisibility?, onFailureRollback: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateStateFieldVisibility: (sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget, visibility: StoryStateFieldVisibility) -> Unit = { _, _, _, _ -> },
+    onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit = { _, _ -> },
     onUpdateRoomModel: (String?) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
@@ -505,6 +508,7 @@ internal fun TheaterInspectorPanel(
                                 onDeleteManualStateField = onDeleteManualStateField,
                                 onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                                 onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
+                                onNarrowNpcPublicFields = onNarrowNpcPublicFields,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.CAST -> TheaterCastTab(

@@ -61,6 +61,9 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(visibility).contains("shared 仅支持 PUBLIC")
         assertThat(visibility).contains("PLAYER 仅支持 PLAYER_PRIVATE")
         assertThat(visibility).contains("角色卡不支持 PLAYER_PRIVATE")
+        assertThat(visibility).contains("ACTOR_PLAYER")
+        assertThat(room.description).contains("PUBLIC -> ACTOR_PLAYER")
+        assertThat(room.description).contains("narration_cue")
         assertThat(room.description).contains("references/theater.md")
         assertThat(room.description).contains("不接受 perspective")
         for ((action, extra) in listOf("inspect_state_board" to "perspective", "migrate_state_fields" to "unknown")) {

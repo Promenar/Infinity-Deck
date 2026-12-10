@@ -61,7 +61,8 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
             }
             val visibility = mutableMapOf<String, StoryStateFieldVisibility>()
             val fields = card.stateFields("fields", issues, visibility,
-                setOf(StoryStateFieldVisibility.ACTOR_SECRET, StoryStateFieldVisibility.PUBLIC, StoryStateFieldVisibility.GM_ONLY))
+                setOf(StoryStateFieldVisibility.ACTOR_PLAYER, StoryStateFieldVisibility.ACTOR_SECRET,
+                    StoryStateFieldVisibility.PUBLIC, StoryStateFieldVisibility.GM_ONLY))
             StoryInitialStateCardDraft(name, index, fields, visibility)
         }
         issues.check()

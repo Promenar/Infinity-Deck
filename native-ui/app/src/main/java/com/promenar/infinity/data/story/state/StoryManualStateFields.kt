@@ -24,6 +24,25 @@ internal object StoryManualStateFields {
         }
     }
 
+    fun narrowNpcPublicToActorPlayer(
+        board: StoryStateBoardEnvelope, target: StoryStateTarget, fieldIds: List<String>,
+    ): StoryStateBoardEnvelope {
+        require(fieldIds.isNotEmpty() && fieldIds.distinct().size == fieldIds.size) { "请选择不重复的状态字段" }
+        val canonical = board.canonicalTarget(target)
+        val card = requireNotNull(board.cards.singleOrNull {
+            canonical == StoryStateTarget.Card(it.id) && !it.isPlayerCard() &&
+                it.visibility == StoryVisibility.PUBLIC && it.visibleTo == null
+        }) { "目标状态板不可用" }
+        val partition = card.toPartition()
+        fieldIds.forEach { id ->
+            val field = partition.findField(id)
+            require(partition.acl(field.key) == PublicStoryField) { "状态字段不可用" }
+        }
+        return fieldIds.fold(board) { current, id ->
+            changeVisibility(current, canonical, id, canonical, StoryStateFieldVisibility.ACTOR_PLAYER)
+        }
+    }
+
     fun changeVisibility(
         board: StoryStateBoardEnvelope, source: StoryStateTarget, id: String, dest: StoryStateTarget,
         visibility: StoryStateFieldVisibility,

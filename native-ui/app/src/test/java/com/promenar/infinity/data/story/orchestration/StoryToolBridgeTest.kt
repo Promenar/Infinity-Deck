@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.state.StoryActorStateCard
@@ -181,6 +182,34 @@ class StoryToolBridgeTest {
         assertTrue(submit("").ok)
     }
 
+    @Test fun `旁白提示校验类型控制字符长度及私聊原文`() {
+        val secret = "藏在北侧木箱下的密信"
+        val row = MessageEntity("source", "room", "user", secret, createdAt = 1L)
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT,
+            publicEffectGuard = StoryWorldSettlement(row.id, listOf(row), row))
+        val schema = bridge.tools(ctx).single { it.function.name == "submit_host_settlement" }.function.parameters
+        val properties = Json.parseToJsonElement(schema).jsonObject
+        assertEquals(JsonArray(listOf(JsonPrimitive("actions"))), properties["required"])
+        assertEquals(JsonPrimitive(240), properties["properties"]!!.jsonObject["narration_cue"]!!.jsonObject["maxLength"])
+        val pending = StoryToolBuffer(initial)
+        fun submit(cue: JsonElement) = bridge.execute(ctx, pending, ProtocolToolCall("cue", "submit_host_settlement",
+            buildJsonObject { put("actions", JsonArray(emptyList())); put("narration_cue", cue) }.toString()))
+        assertTrue(submit(JsonNull).ok)
+        assertTrue(submit(JsonPrimitive("  " + "🌧".repeat(240) + "  ")).terminal)
+        for (cue in listOf(JsonPrimitive(42), JsonPrimitive("【状态卡】"), JsonPrimitive("\n门铃轻响"),
+            JsonPrimitive("门铃\u2028轻响"), JsonPrimitive("门铃\u2029轻响"), JsonPrimitive("🌧".repeat(241)))) {
+            val result = submit(cue)
+            assertEquals(StoryToolCode.INVALID_ARGUMENT, result.code)
+            assertEquals("/narration_cue", result.fieldPath)
+        }
+        assertFalse(pending.unsafeSettlementOutput)
+        val result = submit(JsonPrimitive("  $secret  "))
+        assertEquals(StoryToolCode.PRIVATE_WORLD_TEXT, result.code)
+        assertEquals("/narration_cue", result.fieldPath)
+        assertTrue(pending.unsafeSettlementOutput)
+        assertFalse(secret in result.body)
+    }
+
     @Test fun diceReceiptUsesInclusiveThresholdAndOmitsRuleForRawRolls() {
         val pending = StoryToolBuffer(initial)
         fun call(args: String) = bridge.execute(context(a), pending, ProtocolToolCall("dice", "roll_dice", args))
@@ -287,6 +316,17 @@ class StoryToolBridgeTest {
         assertTrue(call(context(a), "state_get", """{"target":"shared"}""").body.contains("公开"))
         assertFalse(call(context(a), "state_define", fields(a.id)).ok)
         assertTrue(call(context(a, self = true), "state_define", fields(a.id)).ok)
+        assertEquals(listOf(a.id, "PLAYER", "GM"), pending.board.cards.single { it.id == a.id }.fieldAcl.getValue("flag").visibleTo)
+        val oneToOne = context(a, self = true, audience = listOf(a.id, "PLAYER"))
+        val authorizedGroup = context(a, self = true, audience = listOf(a.id, "PLAYER", "GM"))
+        val bond = fields(a.id).replace("flag", "bond")
+        assertFalse(call(oneToOne, "state_define", bond).ok)
+        assertTrue(call(authorizedGroup, "state_define", bond).ok)
+        assertTrue(call(oneToOne, "state_get", """{"target":"${a.id}","key":"bond"}""").ok)
+        assertTrue(call(authorizedGroup, "state_update",
+            """{"target":"${a.id}","operations":[{"key":"bond","op":"set","value":"已更新"}]}""").body.contains("已更新"))
+        assertFalse(call(context(b, audience = listOf(a.id, b.id, "PLAYER")),
+            "state_get", """{"target":"${a.id}","key":"bond"}""").ok)
         assertEquals(StoryToolCode.UNAUTHORIZED_TARGET,
             call(context(a, self = true), "state_define", fields(b.id)).code)
         assertEquals(StoryToolCode.SHARED_BOARD_HOST_ONLY,

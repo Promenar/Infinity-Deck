@@ -445,6 +445,14 @@ internal fun TheaterRoomRoute(
                     onError = showError,
                 )
             },
+            onNarrowNpcPublicFields = { cardId, fieldIds ->
+                vm.narrowNpcPublicFieldsToActorPlayer(
+                    cardId = cardId,
+                    fieldIds = fieldIds,
+                    onSuccess = { count -> showSuccess(resources.getString(R.string.theater_state_narrow_npc_done, count)) },
+                    onError = showError,
+                )
+            },
             onUpdateRoomModel = { modelId -> vm.updateRoomModel(modelId, showError) },
             onBindLorebook = { bookId, title ->
                 vm.bindLorebook(
@@ -582,6 +590,7 @@ private fun TheaterStageScreen(
     onDeleteManualStateField: (StoryStateTarget, String) -> Unit,
     onReorderOrMoveManualStateField: (StoryStateTarget, String, StoryStateTarget, Int, StoryStateFieldVisibility?, () -> Unit) -> Unit,
     onUpdateStateFieldVisibility: (StoryStateTarget, String, StoryStateTarget, StoryStateFieldVisibility) -> Unit,
+    onNarrowNpcPublicFields: (String, List<String>) -> Unit,
     onUpdateRoomModel: (String?) -> Unit,
     onBindLorebook: (bookId: String, title: String) -> Unit,
     onUnbindLorebook: (bindingId: String, title: String) -> Unit,
@@ -1140,6 +1149,7 @@ private fun TheaterStageScreen(
                             onDeleteManualStateField = onDeleteManualStateField,
                             onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                             onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
+                            onNarrowNpcPublicFields = onNarrowNpcPublicFields,
                             onUpdateRoomModel = onUpdateRoomModel,
                             onUpdateRoomPortraitMode = onUpdateRoomPortraitMode,
                             onBindLorebook = onBindLorebook,

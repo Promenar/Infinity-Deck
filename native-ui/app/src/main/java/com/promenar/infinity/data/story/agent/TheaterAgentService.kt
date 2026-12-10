@@ -208,14 +208,15 @@ internal class TheaterAgentService(
         }
         val moveToPlayer = from == StoryStateTarget.Shared && to == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) &&
             visibility == StoryStateFieldVisibility.PLAYER_PRIVATE
+        val npcNarrowing = from.isNpcActorPlayerNarrowing(to, visibility)
         val operation = if (moveToPlayer) "MOVE_STATE_TO_PLAYER" else "UPDATE_STATE_VISIBILITY"
         val (result, headRevision) = try {
             db.withTransaction {
                 val room = if (dryRun) rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
                     else writableRoom(id)
                 val viewer = queries.viewer(room)
-                if (!moveToPlayer && viewer != StoryReader.Director) {
-                    theaterFailure("玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE)，其余迁移须房间处于未锁定的导演模式。",
+                if (!moveToPlayer && !npcNarrowing && viewer != StoryReader.Director) {
+                    theaterFailure("玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE) 或同一角色卡内 PUBLIC -> ACTOR_PLAYER，其余迁移须房间处于未锁定的导演模式。",
                         TheaterError.ACCESS_DENIED)
                 }
                 if (expected != null && expected != room.stateBoardEditRevision()) {

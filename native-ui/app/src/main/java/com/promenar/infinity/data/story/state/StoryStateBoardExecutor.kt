@@ -252,7 +252,7 @@ object StoryStateBoardExecutor {
             acl.visibleTo.orEmpty().toSet() == audience.orEmpty().toSet()
         if (acl == PublicStoryField) return true
         val owner = (viewer as? StoryStateViewer.CHARACTER)?.participantId ?: return false
-        return ownActorSecrets && target == StoryStateTarget.Card(owner) && acl.isActorSecret(owner)
+        return ownActorSecrets && target == StoryStateTarget.Card(owner) && acl.isActorOwnedSecret(owner)
     }
 
     private fun writeVisibility(access: StoryStateAccess, visibility: StoryVisibility?, visibleTo: List<String>?): StoryVisibility? {
@@ -314,7 +314,7 @@ object StoryStateBoardExecutor {
                 return access.viewer.canSee(acl.visibility, acl.visibleTo)
             }
             val ownSecret = access.ownActorSecrets && card?.ownerId?.let { owner ->
-                access.viewer == StoryStateViewer.CHARACTER(owner) && acl.isActorSecret(owner)
+                access.viewer == StoryStateViewer.CHARACTER(owner) && acl.isActorOwnedSecret(owner)
             } == true
             return (acl.visibility == StoryVisibility.PUBLIC || access.phase == StoryStatePhase.PRIVATE || ownSecret) && access.viewer.canSee(acl.visibility, acl.visibleTo)
         }
@@ -326,7 +326,7 @@ object StoryStateBoardExecutor {
             partition.board.fields.filter {
                 val acl = effectiveAcl(it.key)
                 val ownSecret = access.phase == StoryStatePhase.PUBLIC && access.ownActorSecrets && card?.ownerId?.let { owner ->
-                    access.viewer == StoryStateViewer.CHARACTER(owner) && acl.isActorSecret(owner)
+                    access.viewer == StoryStateViewer.CHARACTER(owner) && acl.isActorOwnedSecret(owner)
                 } == true
                 (acl.visibility == scope || access.isCrossLaneHost() || ownSecret) &&
                     canRead(it.key, access) && matchesAudience(it.key, visibleTo)

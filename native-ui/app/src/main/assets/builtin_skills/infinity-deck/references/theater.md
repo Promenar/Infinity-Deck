@@ -15,13 +15,14 @@
 | `shared` | `PUBLIC`（唯一可用） | 玩家、旁白、主持人与所有角色。放地点、天气、公告等客观环境。 |
 | `PLAYER` | `PLAYER_PRIVATE`（默认） | `[PLAYER, GM]`，主角与主持人。放属性、现金、库存、金手指和重生记忆。 |
 | `PLAYER` | `GM_ONLY` | 仅主持人。放主角相关的幕后暗值。 |
-| 角色卡 | `ACTOR_SECRET`（默认） | `[该角色, 主持人]`。放该角色的心理、好感和秘密。 |
+| 角色卡 | `ACTOR_PLAYER`（默认） | 主角、该角色与主持人可见，其他角色与旁白不可见。可记录主角与角色共同知晓的约定。 |
+| 角色卡 | `ACTOR_SECRET` | 仅该角色与主持人可见。可记录角色独有的秘密。 |
 | 角色卡 | `PUBLIC` | 玩家、旁白、主持人与其他角色可见的外在状态。 |
 | 角色卡 | `GM_ONLY` | 仅主持人。放该角色相关的幕后暗值。 |
 
 角色卡不支持 `PLAYER_PRIVATE`。上表是剧情受众，用户在未锁定的导演模式可检查各层字段。用 `initial_state` 建立初始分区，`opening` 写开场叙事。
 
-跨卡迁移用 `theater_room(action="inspect_state_board", room_id=...)` 核对稳定字段 ID。目标分区的同名 `key` 与相同可见域会冲突。多个角色卡的同名字段不能直接合并到同一张 `PLAYER` 卡的同一可见域。
+收窄可见域或跨卡迁移前，用 `theater_room(action="inspect_state_board", room_id=...)` 核对稳定字段 ID。目标分区的同名 `key` 与相同可见域会冲突。多个角色卡的同名字段不能直接合并到同一张 `PLAYER` 卡的同一可见域。
 
 1. 用 `theater_room(action="migrate_state_fields", dry_run=true, ...)` 传入房间 ID、字段 ID 列表、来源、目标与可见域。
 2. 用相同参数传 `dry_run=false`，将预览返回的 `revision` 填入 `expected_revision`。版本变化时重新查询和预览。
@@ -29,8 +30,12 @@
 ## 玩家模式、导演模式与防剧透锁
 
 - `theater_query` 和 `inspect_state_board` 按房间当前持久化模式披露房间内容。状态板检查只接受 `action` 和 `room_id`。
-- 玩家模式下，`migrate_state_fields` 仅允许把 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`。角色卡、`GM_ONLY` 和其他归属变更需要未锁定的导演模式。
+- 玩家模式下，`migrate_state_fields` 可将 `shared` 公开字段迁入 `PLAYER` 的 `PLAYER_PRIVATE`，也可将同一角色卡内的 `PUBLIC` 字段收窄为 `ACTOR_PLAYER`。这两种收窄在防剧透锁开启时也可执行。存量公开字段在主动收窄前保留原权限。其他迁移需要未锁定的导演模式。
 - 切换导演模式由用户在状态面板操作，或经 `theater_admin(action="update_started_room", perspective="DIRECTOR")` 逐次审批。防剧透锁只能由用户在剧场内解除。
+
+## 幕后结算与公开旁白
+
+常规幕后结算用 `submit_host_settlement` 提交 `actions`。本轮无状态动作时可提交空数组。可选 `narration_cue` 接受最多 240 字的单行提示，用 1～2 句描述可公开的神态、语气、体态或氛围，供紧随其后的公开旁白参考。提示中禁止包含原始数值、私聊原文、随身空间、状态卡面板和任何未公开秘密。
 
 ## 工具分工
 

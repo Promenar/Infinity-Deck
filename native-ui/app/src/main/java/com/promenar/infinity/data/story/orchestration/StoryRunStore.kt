@@ -673,19 +673,29 @@ internal class StoryRunStore(
     suspend fun migrateStateFields(
         sessionId: String, source: StoryStateTarget, fieldIds: List<String>, destination: StoryStateTarget,
         visibility: StoryStateFieldVisibility, viewer: StoryReader, expectedRevision: Long?, dryRun: Boolean,
+        narrowNpcPublicOnly: Boolean = false,
     ): StoryStateBoardVersionEntity? = db.withTransaction {
         val playerMove = source == StoryStateTarget.Shared && destination == StoryStateTarget.Card(STORY_PLAYER_CARD_ID) &&
             visibility == StoryStateFieldVisibility.PLAYER_PRIVATE
-        checkManualFieldViewer(viewer, directorOnly = !playerMove)
+        val npcNarrowing = source.isNpcActorPlayerNarrowing(destination, visibility)
+        require(!narrowNpcPublicOnly || npcNarrowing) { "目标状态板不可用" }
+        checkManualFieldViewer(viewer, directorOnly = !playerMove && !npcNarrowing)
         val scope = access.openScope(sessionId, viewer, StoryReader.Player)
         require(expectedRevision == null || expectedRevision == scope.room.stateBoardEditRevision()) { "状态板已变化，请重新检查和预览" }
         val versions = artifacts.getStateVersions(sessionId)
         val before = StoryStateBoardHistory.restore(scope, versions)
-        val edited = if (playerMove) StoryManualStateFields.moveToPlayer(before, fieldIds) else {
-            require(fieldIds.isNotEmpty() && fieldIds.distinct().size == fieldIds.size) { "请选择不重复的状态字段" }
-            requireStateDestination(scope, before, destination)
-            fieldIds.fold(before) { board, id ->
-                StoryManualStateFields.changeVisibility(board, source, id, destination, visibility)
+        val edited = when {
+            playerMove -> StoryManualStateFields.moveToPlayer(before, fieldIds)
+            npcNarrowing && (viewer == StoryReader.Player || narrowNpcPublicOnly) -> {
+                requireStateDestination(scope, before, destination)
+                StoryManualStateFields.narrowNpcPublicToActorPlayer(before, source, fieldIds)
+            }
+            else -> {
+                require(fieldIds.isNotEmpty() && fieldIds.distinct().size == fieldIds.size) { "请选择不重复的状态字段" }
+                requireStateDestination(scope, before, destination)
+                fieldIds.fold(before) { board, id ->
+                    StoryManualStateFields.changeVisibility(board, source, id, destination, visibility)
+                }
             }
         }
         if (dryRun) return@withTransaction null
@@ -807,8 +817,11 @@ internal class StoryRunStore(
             val npcCard = card?.let { scope.participants[it.ownerId]?.kind == "CHARACTER" } == true
             val visible = this.board.fields.filter {
                 val acl = acl(it.key).within(cardAcl)
-                val permitted = if (npcCard) acl == PublicStoryField else
+                val permitted = if (npcCard) {
+                    card.visibility == StoryVisibility.PUBLIC && (acl == PublicStoryField || acl.isActorPlayer(card.ownerId))
+                } else {
                     runCatching { scope.access.isVisibleToReader(acl.audienceJson(scope), StoryReader.Player) }.getOrDefault(false)
+                }
                 permitted && (stableId(it.key) to displayKey(it.key)) in identifiers
             }
             val used = hashSetOf<String>()

@@ -88,6 +88,7 @@ internal class StoryToolBuffer(
     val planningDiceReceipts = mutableMapOf<StoryPlanningDice, String>()
     var plan: List<StorySpeakerStep> = emptyList()
     var unsafeSettlementOutput = false
+    var narrationCue = ""
     var expressionMood: String? = null
     var quickChoices: List<String> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
@@ -97,6 +98,7 @@ internal class StoryToolBuffer(
     fun applySettlement(snapshot: StoryToolBuffer) {
         board = snapshot.board
         quickChoices = snapshot.quickChoices
+        narrationCue = snapshot.narrationCue
         presenceChanges.clear()
         presenceChanges.addAll(snapshot.presenceChanges)
     }
@@ -204,12 +206,12 @@ class StoryToolBridge(
             } else if (context.hostStage != null && context.worldSettlement == null) {
                 StoryJson.decode(call.arguments) as? JsonObject ?: invalid()
             } else Json.parseToJsonElement(call.arguments).jsonObject
+            if (call.name == SETTLEMENT_TOOL) return submitSettlement(context, buffer, args)
             if (context.publicEffectGuard?.let { args.exposesPrivateText(it) } == true) {
                 buffer.unsafeSettlementOutput = true
                 return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
             }
-            if (call.name == SETTLEMENT_TOOL) submitSettlement(context, buffer, args)
-            else executeAction(context, buffer, call.name, args, callKey)
+            executeAction(context, buffer, call.name, args, callKey)
         } catch (invalid: StoryToolValidation) {
             if (isPlan) rejectPlan(context, buffer, invalid.code, invalid.fieldPath)
             else rejected(invalid.code, invalid.fieldPath)
@@ -276,10 +278,33 @@ class StoryToolBridge(
     private fun submitSettlement(
         ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject,
     ): StoryToolReceipt {
-        args.allowOnly("actions")
+        args.allowOnly("actions", "narration_cue")
         val actions = args["actions"] as? JsonArray ?: return rejected(StoryToolCode.INVALID_ARGUMENT, "/actions")
         if (actions.size > STORY_MAX_TOOLS_PER_ROUND) return rejected(StoryToolCode.ACTION_LIMIT_EXCEEDED, "/actions")
+        val cuePath = "/narration_cue"
+        val rawCue = args["narration_cue"]?.takeUnless { it == JsonNull }?.let {
+            (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+                ?: return rejected(StoryToolCode.INVALID_ARGUMENT, cuePath)
+        }.orEmpty()
+        val cue = rawCue.trim()
+        if (rawCue.any { it.isISOControl() || it == '\u2028' || it == '\u2029' } ||
+            cue.codePointCount(0, cue.length) > MAX_NARRATION_CUE_CODE_POINTS || containsStoryPanel(cue)
+        ) {
+            return rejected(StoryToolCode.INVALID_ARGUMENT, cuePath)
+        }
+        val guard = ctx.publicEffectGuard
+        if (guard != null) {
+            if (guard.repeatsPrivateText(cue)) {
+                buffer.unsafeSettlementOutput = true
+                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, cuePath)
+            }
+            if (args.exposesPrivateText(guard)) {
+                buffer.unsafeSettlementOutput = true
+                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
+            }
+        }
         val snapshot = buffer.settlementSnapshot()
+        snapshot.narrationCue = cue
         val available = settlementActionTools(ctx.quickChoicesEnabled).mapTo(hashSetOf()) { it.function.name }
         for ((index, element) in actions.withIndex()) {
             val path = "/actions/$index"
@@ -610,7 +635,7 @@ class StoryToolBridge(
             """{
                 "target":{"type":"string","description":"公共状态板填写 shared，主角卡填写 PLAYER，角色卡填写席位 participant_id 或当前状态卡 ID。"},
                 "title":{"type":"string"},
-                "visibility":{"type":"string","enum":["PUBLIC","PLAYER_PRIVATE","ACTOR_SECRET","GM_ONLY"],"description":"shared 仅支持 PUBLIC。PLAYER 默认 PLAYER_PRIVATE，也可设为 GM_ONLY。角色卡默认 ACTOR_SECRET，外在特征可设 PUBLIC，角色本人未知的数值可设 GM_ONLY。"},
+                "visibility":{"type":"string","enum":["PUBLIC","PLAYER_PRIVATE","ACTOR_PLAYER","ACTOR_SECRET","GM_ONLY"],"description":"shared 仅支持 PUBLIC。PLAYER 默认 PLAYER_PRIVATE，也可设为 GM_ONLY。角色卡默认 ACTOR_PLAYER（主角、该角色与主持可见，其他角色和旁白不可见），也可设 ACTOR_SECRET（该角色与主持可见）、PUBLIC（全员外在可见）或 GM_ONLY（仅主持可见）。"},
                 "fields":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string","description":"以小写字母开头，使用小写字母、数字和下划线标识字段。"},
                     "label":{"type":"string"},
@@ -663,7 +688,12 @@ class StoryToolBridge(
             add("set_actor_presence: participant_id、presence，note 可省略")
             if (choicesEnabled) add("propose_player_choices: choices")
         }.joinToString("；")
-        return tool(SETTLEMENT_TOOL, "按顺序原子提交幕后结算并结束阶段。空 actions 表示无变更。", buildJsonObject {
+        return tool(SETTLEMENT_TOOL, "按顺序原子提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
+            putJsonObject("narration_cue") {
+                put("type", "string")
+                put("maxLength", MAX_NARRATION_CUE_CODE_POINTS)
+                put("description", "给紧随其后的公开旁白提供 1～2 句可公开的神态、语气、体态或氛围描写提示。禁止包含原始数值、私聊原文、随身空间或任何未公开秘密。")
+            }
             putJsonObject("actions") {
                 put("type", "array")
                 put("maxItems", STORY_MAX_TOOLS_PER_ROUND)
@@ -761,7 +791,9 @@ internal fun filterBoardForStatePrompt(
             acl == PublicStoryField -> true
             canSettle -> acl.isHostReadable()
             publicOnly -> false
-            actorId != null && card?.ownerId == actorId && ownActorSecrets && audience == null && acl.isActorSecret(actorId) -> true
+            actorId != null && card?.ownerId == actorId && acl.isActorOwnedSecret(actorId) &&
+                ((ownActorSecrets && audience == null) || audience.isPlayerWhisperWith(actorId)) -> true
+            actorId != null && card != null && card.ownerId != actorId && acl.isActorPlayer(card.ownerId) -> false
             else -> permits(acl)
         }
     }
@@ -783,6 +815,7 @@ private fun filterStateBoard(
 private val stateWriteTools = setOf("state_define", "state_update", "state_remove")
 private const val PLAN_TOOL = "propose_next_speakers"
 private const val SETTLEMENT_TOOL = "submit_host_settlement"
+private const val MAX_NARRATION_CUE_CODE_POINTS = 240
 private val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
 private val worldSettlementTools = stateWriteTools + "set_actor_presence"
 private val settlementActions = worldSettlementTools + "propose_player_choices"

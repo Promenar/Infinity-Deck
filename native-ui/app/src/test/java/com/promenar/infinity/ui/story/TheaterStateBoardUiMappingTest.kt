@@ -68,6 +68,7 @@ class TheaterStateBoardUiMappingTest {
                     board = StateBoard(
                         "苏晚",
                         listOf(
+                            StateField("affection", "好感度", "number", JsonPrimitive(68)),
                             StateField("look", "外在表现", "text", JsonPrimitive("拎着关东煮")),
                             StateField(
                                 "bag",
@@ -79,6 +80,7 @@ class TheaterStateBoardUiMappingTest {
                         ),
                     ),
                     fieldAcl = mapOf(
+                        "affection" to StoryFieldAcl(StoryVisibility.SECRET, listOf(npcId, "PLAYER", "GM")),
                         "bag" to StoryFieldAcl(StoryVisibility.SECRET, listOf(npcId, "GM")),
                         "trust" to StoryFieldAcl(StoryVisibility.SECRET, listOf("GM")),
                     ),
@@ -100,8 +102,15 @@ class TheaterStateBoardUiMappingTest {
         assertThat(formatStateFieldCompactSummary(playerCard.partition.fields.single())).isEqualTo("128 / 1000 m³")
 
         val playerNpc = playerProjected.cards.first { it.ownerId == npcId }
-        assertThat(playerNpc.partition.fields.map { it.key }).containsExactly("look")
+        assertThat(playerNpc.partition.fields.map { it.key }).containsExactly("affection", "look").inOrder()
         assertThat(playerNpc.partition.hiddenFieldCount).isEqualTo(2)
+        val playerNpcBuckets = playerNpc.partition.fields.associate {
+            it.key to classifyProjectedStateField(it, npcId, isDirectorView = false)
+        }
+        assertThat(playerNpcBuckets).containsExactly(
+            "affection", TheaterStateFieldBucket.ACTOR_PLAYER,
+            "look", TheaterStateFieldBucket.PUBLIC,
+        )
 
         // 导演视角：准确区分外在公开、仅角色与主持、仅主角与主持、仅主持人
         val directorProjected = StoryStateBoardProjector.projectForViewer(
@@ -121,6 +130,7 @@ class TheaterStateBoardUiMappingTest {
             it.key to classifyProjectedStateField(it, npcId, isDirectorView = true)
         }
         assertThat(dirNpcBuckets).containsExactly(
+            "affection", TheaterStateFieldBucket.ACTOR_PLAYER,
             "look", TheaterStateFieldBucket.PUBLIC,
             "bag", TheaterStateFieldBucket.ACTOR_SECRET,
             "trust", TheaterStateFieldBucket.GM_ONLY,
@@ -136,11 +146,12 @@ class TheaterStateBoardUiMappingTest {
         assertThat(defaultManualFieldVisibility(StoryStateTarget.Card(STORY_PLAYER_CARD_ID)))
             .isEqualTo(StoryStateFieldVisibility.PLAYER_PRIVATE)
         assertThat(defaultManualFieldVisibility(StoryStateTarget.Card("npc-1")))
-            .isEqualTo(StoryStateFieldVisibility.ACTOR_SECRET)
+            .isEqualTo(StoryStateFieldVisibility.ACTOR_PLAYER)
 
         assertThat(isWideningToPublic(TheaterStateFieldBucket.PUBLIC, StoryStateFieldVisibility.PUBLIC)).isFalse()
         assertThat(isWideningToPublic(TheaterStateFieldBucket.PLAYER_PRIVATE, StoryStateFieldVisibility.GM_ONLY)).isFalse()
         assertThat(isWideningToPublic(TheaterStateFieldBucket.PLAYER_PRIVATE, StoryStateFieldVisibility.PUBLIC)).isTrue()
+        assertThat(isWideningToPublic(TheaterStateFieldBucket.ACTOR_PLAYER, StoryStateFieldVisibility.PUBLIC)).isTrue()
         assertThat(isWideningToPublic(TheaterStateFieldBucket.ACTOR_SECRET, StoryStateFieldVisibility.PUBLIC)).isTrue()
         assertThat(isWideningToPublic(TheaterStateFieldBucket.GM_ONLY, StoryStateFieldVisibility.PUBLIC)).isTrue()
     }
@@ -164,15 +175,18 @@ class TheaterStateBoardUiMappingTest {
 
         val npcTarget = StoryStateTarget.Card("npc-1")
         assertThat(allowedFieldVisibilities(npcTarget)).containsExactly(
+            StoryStateFieldVisibility.ACTOR_PLAYER,
             StoryStateFieldVisibility.ACTOR_SECRET,
             StoryStateFieldVisibility.PUBLIC,
             StoryStateFieldVisibility.GM_ONLY,
         ).inOrder()
+        assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.ACTOR_PLAYER))
+            .isEqualTo(StoryStateFieldVisibility.ACTOR_SECRET)
         assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.ACTOR_SECRET))
             .isEqualTo(StoryStateFieldVisibility.PUBLIC)
         assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.PUBLIC))
             .isEqualTo(StoryStateFieldVisibility.GM_ONLY)
         assertThat(nextQuickFieldVisibility(npcTarget, StoryStateFieldVisibility.GM_ONLY))
-            .isEqualTo(StoryStateFieldVisibility.ACTOR_SECRET)
+            .isEqualTo(StoryStateFieldVisibility.ACTOR_PLAYER)
     }
 }

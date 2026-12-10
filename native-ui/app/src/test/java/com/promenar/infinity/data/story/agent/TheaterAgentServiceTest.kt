@@ -57,7 +57,8 @@ class TheaterAgentServiceTest : StoryTestRoom() {
                 {"key":"bag","label":"随身","type":"text","value":"主角库存密文"},
                 {"key":"switch","label":"暗线","type":"text","value":"主持隐藏正文","visibility":"GM_ONLY"}],
               "cards":[{"participant_index":1,"fields":[
-                {"key":"secret","label":"角色私密标签","type":"text","value":"角色私密正文"},
+                {"key":"bond","label":"主角与角色的约定","type":"text","value":"主角角色约定正文"},
+                {"key":"secret","label":"角色私密标签","type":"text","value":"角色私密正文","visibility":"ACTOR_SECRET"},
                 {"key":"dress","label":"披风","type":"text","value":"公开外观正文","visibility":"PUBLIC"}
               ]}]}}""").getValue("id").jsonPrimitive.content
         suspend fun inspect() = call("""{"action":"inspect_state_board","room_id":"$id"}""")
@@ -65,11 +66,35 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(board["viewer"]).isEqualTo(JsonPrimitive("PLAYER"))
         assertThat(board.toString()).contains("主角随身")
         assertThat(board.toString()).contains("PLAYER_PRIVATE")
-        listOf("主角库存密文", "主持隐藏正文", "角色私密标签", "角色私密正文", "公开外观正文", "暗线").forEach {
+        val npc = board.getValue("cards").jsonArray.map { it.jsonObject }.single { it["target"] != JsonPrimitive("PLAYER") }
+        val npcFields = npc.getValue("fields").jsonArray.map { it.jsonObject }
+        assertThat(npcFields.associate { it.getValue("key").jsonPrimitive.content to it["visibility"] }).containsExactly(
+            "bond", JsonPrimitive("ACTOR_PLAYER"), "dress", JsonPrimitive("PUBLIC"),
+        )
+        assertThat(npcFields.none { "visible_to" in it }).isTrue()
+        listOf("主角库存密文", "主持隐藏正文", "角色私密标签", "角色私密正文", "公开外观正文", "主角角色约定正文", "暗线").forEach {
             assertThat(board.toString()).doesNotContain(it)
         }
         assertThat(board["cards"]!!.jsonArray).hasSize(2)
-        val rev = board["revision"]!!.jsonPrimitive.long
+        val target = npc.getValue("target").jsonPrimitive.content
+        val narrow = """{"action":"migrate_state_fields","room_id":"$id","source_target":"$target","dest_target":"$target","visibility":"ACTOR_PLAYER","field_ids":["dress"]"""
+        val narrowPreview = call("$narrow}")
+        val narrowRevision = narrowPreview.getValue("revision").jsonPrimitive.long
+        for (body in listOf(
+            narrow.replace("dress", "missing") + "}",
+            narrow.replace("dress", npcFields.single { it["key"] == JsonPrimitive("bond") }.getValue("id").jsonPrimitive.content) + "}",
+            narrow.replace("ACTOR_PLAYER", "PUBLIC") + "}",
+        )) {
+            assertThat(runCatching { call(body) }.exceptionOrNull()).isInstanceOf(TheaterToolException::class.java)
+        }
+        call("""$narrow,"dry_run":false,"expected_revision":$narrowRevision}""")
+        val narrowed = inspect()
+        assertThat(narrowed.toString()).contains("ACTOR_PLAYER")
+        assertThat(narrowed.toString()).doesNotContain("visible_to")
+        val dress = narrowed.getValue("cards").jsonArray.flatMap { it.jsonObject.getValue("fields").jsonArray }
+            .map { it.jsonObject }.single { it["key"] == JsonPrimitive("dress") }
+        assertThat(dress["visibility"]).isEqualTo(JsonPrimitive("ACTOR_PLAYER"))
+        val rev = narrowed["revision"]!!.jsonPrimitive.long
         val move = """{"action":"migrate_state_fields","room_id":"$id","field_ids":["old_bag"]"""
         val preview = call("$move}")
         assertThat(preview["dry_run"]).isEqualTo(JsonPrimitive(true))
@@ -127,7 +152,7 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         reject("""$move,"dest_target":"PLAYER","visibility":"PUBLIC"}""", TheaterError.INVALID_ARGUMENT,
             "PLAYER 仅支持 PLAYER_PRIVATE 或 GM_ONLY")
         reject("""$move,"dest_target":"$actor","visibility":"PLAYER_PRIVATE"}""", TheaterError.INVALID_ARGUMENT,
-            "角色卡仅支持 ACTOR_SECRET、PUBLIC 或 GM_ONLY")
+            "角色卡仅支持 ACTOR_PLAYER、ACTOR_SECRET、PUBLIC 或 GM_ONLY")
         reject("""$move,"dest_target":"PLAYER","visibility":"GM_ONLY"}""", TheaterError.ACCESS_DENIED,
             "玩家模式仅允许 shared -> PLAYER (PLAYER_PRIVATE)")
         reject("""$move,"title":"状态密文"}""", TheaterError.UNKNOWN_ARGUMENT, "未声明参数")

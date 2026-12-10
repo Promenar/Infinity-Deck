@@ -22,6 +22,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,12 +47,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -125,6 +130,7 @@ import kotlinx.serialization.json.jsonPrimitive
 internal enum class TheaterStateFieldBucket {
     PUBLIC,
     PLAYER_PRIVATE,
+    ACTOR_PLAYER,
     ACTOR_SECRET,
     GM_ONLY,
 }
@@ -138,10 +144,10 @@ internal fun classifyProjectedStateField(
         return TheaterStateFieldBucket.PUBLIC
     }
     if (!isDirectorView) {
-        return if (cardOwnerId == STORY_PLAYER_OWNER_ID) {
-            TheaterStateFieldBucket.PLAYER_PRIVATE
-        } else {
-            TheaterStateFieldBucket.GM_ONLY
+        return when (cardOwnerId) {
+            STORY_PLAYER_OWNER_ID -> TheaterStateFieldBucket.PLAYER_PRIVATE
+            null -> TheaterStateFieldBucket.GM_ONLY
+            else -> TheaterStateFieldBucket.ACTOR_PLAYER
         }
     }
     val audience = field.acl.visibleTo.orEmpty().toSet()
@@ -149,6 +155,7 @@ internal fun classifyProjectedStateField(
         cardOwnerId == STORY_PLAYER_OWNER_ID -> {
             if ("PLAYER" in audience) TheaterStateFieldBucket.PLAYER_PRIVATE else TheaterStateFieldBucket.GM_ONLY
         }
+        cardOwnerId != null && cardOwnerId in audience && "PLAYER" in audience -> TheaterStateFieldBucket.ACTOR_PLAYER
         cardOwnerId != null && cardOwnerId in audience -> TheaterStateFieldBucket.ACTOR_SECRET
         "PLAYER" in audience -> TheaterStateFieldBucket.PLAYER_PRIVATE
         else -> TheaterStateFieldBucket.GM_ONLY
@@ -158,6 +165,7 @@ internal fun classifyProjectedStateField(
 internal fun TheaterStateFieldBucket.toFieldVisibility(): StoryStateFieldVisibility = when (this) {
     TheaterStateFieldBucket.PUBLIC -> StoryStateFieldVisibility.PUBLIC
     TheaterStateFieldBucket.PLAYER_PRIVATE -> StoryStateFieldVisibility.PLAYER_PRIVATE
+    TheaterStateFieldBucket.ACTOR_PLAYER -> StoryStateFieldVisibility.ACTOR_PLAYER
     TheaterStateFieldBucket.ACTOR_SECRET -> StoryStateFieldVisibility.ACTOR_SECRET
     TheaterStateFieldBucket.GM_ONLY -> StoryStateFieldVisibility.GM_ONLY
 }
@@ -170,7 +178,7 @@ internal fun isWideningToPublic(
 internal fun defaultManualFieldVisibility(target: StoryStateTarget): StoryStateFieldVisibility = when (target) {
     StoryStateTarget.Shared -> StoryStateFieldVisibility.PUBLIC
     StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> StoryStateFieldVisibility.PLAYER_PRIVATE
-    is StoryStateTarget.Card -> StoryStateFieldVisibility.ACTOR_SECRET
+    is StoryStateTarget.Card -> StoryStateFieldVisibility.ACTOR_PLAYER
 }
 
 internal fun allowedFieldVisibilities(target: StoryStateTarget): List<StoryStateFieldVisibility> = when (target) {
@@ -180,6 +188,7 @@ internal fun allowedFieldVisibilities(target: StoryStateTarget): List<StoryState
         StoryStateFieldVisibility.GM_ONLY,
     )
     is StoryStateTarget.Card -> listOf(
+        StoryStateFieldVisibility.ACTOR_PLAYER,
         StoryStateFieldVisibility.ACTOR_SECRET,
         StoryStateFieldVisibility.PUBLIC,
         StoryStateFieldVisibility.GM_ONLY,
@@ -243,6 +252,12 @@ private data class WidenVisibilityConfirm(
     val targetVisibility: StoryStateFieldVisibility,
 )
 
+private data class NarrowNpcPublicRequest(
+    val cardId: String,
+    val actorName: String,
+    val publicFields: List<StoryProjectedField>,
+)
+
 @Composable
 internal fun TheaterStateBoardTab(
     stateBoard: StoryProjectedStateBoard,
@@ -290,6 +305,7 @@ internal fun TheaterStateBoardTab(
         destTarget: StoryStateTarget,
         visibility: StoryStateFieldVisibility,
     ) -> Unit,
+    onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -319,6 +335,7 @@ internal fun TheaterStateBoardTab(
     var deleteConfirm by remember { mutableStateOf<DeleteFieldConfirm?>(null) }
     var widenDropConfirm by remember { mutableStateOf<WidenDropConfirm?>(null) }
     var widenVisConfirm by remember { mutableStateOf<WidenVisibilityConfirm?>(null) }
+    var narrowNpcRequest by remember { mutableStateOf<NarrowNpcPublicRequest?>(null) }
 
     LaunchedEffect(isDirectorView) {
         if (!isDirectorView) {
@@ -327,6 +344,8 @@ internal fun TheaterStateBoardTab(
             deleteConfirm = null
             widenDropConfirm = null
             widenVisConfirm = null
+        } else {
+            narrowNpcRequest = null
         }
     }
 
@@ -561,6 +580,17 @@ internal fun TheaterStateBoardTab(
                                 isGm = isGm,
                                 isDirectorView = isDirectorView,
                                 palette = palette,
+                                onRequestNarrowPublic = if (!isDirectorView && !isGm) {
+                                    { publicFields ->
+                                        narrowNpcRequest = NarrowNpcPublicRequest(
+                                            cardId = card.id,
+                                            actorName = cardTitle,
+                                            publicFields = publicFields,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -668,6 +698,19 @@ internal fun TheaterStateBoardTab(
                 )
             },
             onCancel = { widenVisConfirm = null },
+        )
+    }
+
+    val pendingNarrowNpc = narrowNpcRequest
+    if (!isDirectorView && pendingNarrowNpc != null) {
+        TheaterNpcNarrowPublicSheet(
+            request = pendingNarrowNpc,
+            palette = palette,
+            onDismiss = { narrowNpcRequest = null },
+            onConfirm = { fieldIds ->
+                narrowNpcRequest = null
+                onNarrowNpcPublicFields(pendingNarrowNpc.cardId, fieldIds)
+            },
         )
     }
 }
@@ -1244,8 +1287,9 @@ private fun StateEditCompactFieldRow(
     val domain = MaterialTheme.infinityDomainColors
     val shape = RoundedCornerShape(12.dp)
     val accent = when (visibility) {
-        StoryStateFieldVisibility.PUBLIC -> scheme.primary
+        StoryStateFieldVisibility.PUBLIC -> scheme.onSurfaceVariant
         StoryStateFieldVisibility.PLAYER_PRIVATE -> scheme.primary
+        StoryStateFieldVisibility.ACTOR_PLAYER -> scheme.primary
         StoryStateFieldVisibility.ACTOR_SECRET -> domain.warning
         StoryStateFieldVisibility.GM_ONLY -> scheme.error
     }
@@ -1449,6 +1493,11 @@ private fun StateEditVisibilityBadgePill(
             scheme.primary,
             Icons.Rounded.Lock,
             stringResource(R.string.theater_state_vis_short_player),
+        )
+        StoryStateFieldVisibility.ACTOR_PLAYER -> Triple(
+            scheme.primary,
+            Icons.Rounded.Group,
+            stringResource(R.string.theater_state_vis_short_actor_player, actorShortName.orEmpty()),
         )
         StoryStateFieldVisibility.ACTOR_SECRET -> Triple(
             domain.warning,
@@ -1700,9 +1749,15 @@ private fun ActorTieredStateCard(
     isGm: Boolean,
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
+    onRequestNarrowPublic: ((List<StoryProjectedField>) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val actorPlayerFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
+        card.partition.fields.filter {
+            classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.ACTOR_PLAYER
+        }
+    }
     val publicFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
         card.partition.fields.filter {
             classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.PUBLIC
@@ -1731,8 +1786,16 @@ private fun ActorTieredStateCard(
     val scopeNote = when {
         isGm -> stringResource(R.string.theater_state_gm_legacy_scope_note)
         isDirectorView -> stringResource(R.string.theater_state_npc_tiered_scope_note)
+        actorPlayerFields.isNotEmpty() && publicFields.isNotEmpty() -> stringResource(R.string.theater_state_npc_mixed_scope_note)
+        actorPlayerFields.isNotEmpty() -> stringResource(R.string.theater_state_npc_actor_player_scope_note)
         else -> stringResource(R.string.theater_state_npc_public_scope_note)
     }
+    val scopeIcon = when {
+        isGm -> Icons.Rounded.Shield
+        !isDirectorView && actorPlayerFields.isNotEmpty() -> Icons.Rounded.Group
+        else -> Icons.Rounded.Visibility
+    }
+    val scopeTint = if (!isGm && !isDirectorView && actorPlayerFields.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1769,9 +1832,9 @@ private fun ActorTieredStateCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = if (isGm) Icons.Rounded.Shield else Icons.Rounded.Visibility,
+                            imageVector = scopeIcon,
                             contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
+                            tint = scopeTint,
                             modifier = Modifier.size(11.dp),
                         )
                         Text(
@@ -1785,27 +1848,76 @@ private fun ActorTieredStateCard(
                 }
             }
 
-            if (publicFields.isEmpty() && actorSecretFields.isEmpty() && gmOnlyFields.isEmpty() && card.partition.hiddenFieldCount == 0) {
+            if (actorPlayerFields.isEmpty() && publicFields.isEmpty() && actorSecretFields.isEmpty() &&
+                gmOnlyFields.isEmpty() && card.partition.hiddenFieldCount == 0
+            ) {
                 Text(
                     text = "—",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             } else {
+                var renderedSection = false
+                if (actorPlayerFields.isNotEmpty()) {
+                    StateTierSubsectionHeader(
+                        label = stringResource(R.string.theater_state_group_actor_player, title),
+                        icon = Icons.Rounded.Group,
+                        accent = scheme.primary,
+                    )
+                    actorPlayerFields.forEach { field ->
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                    }
+                    renderedSection = true
+                }
                 if (publicFields.isNotEmpty()) {
-                    if (isDirectorView && (actorSecretFields.isNotEmpty() || gmOnlyFields.isNotEmpty())) {
+                    if (renderedSection) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    val showPublicHeader = renderedSection || isDirectorView || onRequestNarrowPublic != null
+                    if (showPublicHeader) {
                         StateTierSubsectionHeader(
                             label = stringResource(R.string.theater_state_group_public),
                             icon = Icons.Rounded.Public,
                             accent = scheme.onSurfaceVariant,
+                            trailingAction = onRequestNarrowPublic?.let { onNarrow ->
+                                {
+                                    Surface(
+                                        onClick = { onNarrow(publicFields) },
+                                        shape = CircleShape,
+                                        color = scheme.primary.copy(alpha = 0.12f),
+                                        border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.34f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = null,
+                                                tint = scheme.primary,
+                                                modifier = Modifier.size(11.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.theater_state_narrow_npc_action),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = scheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
+                    val publicAccent = if (actorPlayerFields.isNotEmpty()) scheme.onSurfaceVariant else scheme.primary
                     publicFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = publicAccent)
                     }
+                    renderedSection = true
                 }
                 if (actorSecretFields.isNotEmpty()) {
-                    if (publicFields.isNotEmpty()) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    if (renderedSection) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
                         label = stringResource(R.string.theater_state_group_actor_secret, title),
                         icon = Icons.Rounded.Lock,
@@ -1814,11 +1926,10 @@ private fun ActorTieredStateCard(
                     actorSecretFields.forEach { field ->
                         ProjectedStateFieldItem(field = field, palette = palette, accentColor = domain.warning)
                     }
+                    renderedSection = true
                 }
                 if (gmOnlyFields.isNotEmpty()) {
-                    if (publicFields.isNotEmpty() || actorSecretFields.isNotEmpty()) {
-                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
-                    }
+                    if (renderedSection) HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                     StateTierSubsectionHeader(
                         label = stringResource(R.string.theater_state_group_gm_only),
                         icon = Icons.Rounded.Shield,
@@ -1845,20 +1956,29 @@ private fun StateTierSubsectionHeader(
     label: String,
     icon: ImageVector,
     accent: Color,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        trailingAction?.invoke()
     }
 }
 
@@ -2020,7 +2140,7 @@ private fun ProjectedStateFieldItem(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TheaterStateFieldEditorSheet(
     request: FieldEditorRequest,
@@ -2413,18 +2533,19 @@ private fun TheaterStateFieldEditorSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
-                    val visScroll = rememberScrollState()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalFadingEdges(visScroll)
-                            .horizontalScroll(visScroll),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         legalVisibilities.forEach { vis ->
                             val visLabel = when (vis) {
                                 StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_public)
                                 StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_player)
+                                StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(
+                                    R.string.theater_state_perm_actor_player,
+                                    selectedActorName.orEmpty(),
+                                )
                                 StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(
                                     R.string.theater_state_perm_actor,
                                     selectedActorName.orEmpty(),
@@ -2437,6 +2558,47 @@ private fun TheaterStateFieldEditorSheet(
                                 label = { Text(visLabel, maxLines = 1, softWrap = false) },
                             )
                         }
+                    }
+                    val visHint = when (selectedVisibility) {
+                        StoryStateFieldVisibility.PUBLIC -> stringResource(R.string.theater_state_perm_hint_public)
+                        StoryStateFieldVisibility.PLAYER_PRIVATE -> stringResource(R.string.theater_state_perm_hint_player)
+                        StoryStateFieldVisibility.ACTOR_PLAYER -> stringResource(
+                            R.string.theater_state_perm_hint_actor_player,
+                            selectedActorName.orEmpty(),
+                        )
+                        StoryStateFieldVisibility.ACTOR_SECRET -> stringResource(
+                            R.string.theater_state_perm_hint_actor,
+                            selectedActorName.orEmpty(),
+                        )
+                        StoryStateFieldVisibility.GM_ONLY -> stringResource(R.string.theater_state_perm_hint_gm)
+                    }
+                    val hintAccent = when (selectedVisibility) {
+                        StoryStateFieldVisibility.ACTOR_PLAYER, StoryStateFieldVisibility.PLAYER_PRIVATE -> scheme.primary
+                        StoryStateFieldVisibility.ACTOR_SECRET -> domain.warning
+                        StoryStateFieldVisibility.GM_ONLY -> scheme.error
+                        StoryStateFieldVisibility.PUBLIC -> scheme.onSurfaceVariant
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(hintAccent.copy(alpha = 0.08f))
+                            .border(0.5.dp, hintAccent.copy(alpha = 0.24f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            tint = hintAccent,
+                            modifier = Modifier.padding(top = 1.dp).size(13.dp),
+                        )
+                        Text(
+                            text = visHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
                 }
 
@@ -2530,6 +2692,139 @@ private fun TheaterStateFieldEditorSheet(
                     variant = InfinityButtonVariant.Primary,
                     size = InfinityButtonSize.Standard,
                     modifier = Modifier.widthIn(min = 84.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TheaterNpcNarrowPublicSheet(
+    request: NarrowNpcPublicRequest,
+    palette: TheaterObsidianPalette,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val selectedIds = remember(request) {
+        mutableStateListOf<String>().apply { addAll(request.publicFields.map { it.id }) }
+    }
+
+    InfinityModalSheet(
+        onDismissRequest = onDismiss,
+        height = InfinitySheetHeight.Content,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.theater_state_narrow_npc_title, request.actorName),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                InfinityIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.common_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityIconButtonVariant.Ghost,
+                    size = InfinityIconButtonSize.Compact,
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.theater_state_narrow_npc_desc, request.actorName),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                request.publicFields.forEach { field ->
+                    val checked = field.id in selectedIds
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(if (checked) scheme.primary.copy(alpha = 0.08f) else palette.card)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (checked) scheme.primary.copy(alpha = 0.40f) else palette.hairline,
+                                shape = shape,
+                            )
+                            .clickable(role = Role.Checkbox) {
+                                if (checked) selectedIds.remove(field.id) else selectedIds.add(field.id)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = null,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = field.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val summary = formatStateFieldCompactSummary(field)
+                            if (summary.isNotBlank()) {
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Spacer(Modifier.weight(1f))
+                InfinityButton(
+                    text = stringResource(R.string.common_cancel),
+                    onClick = onDismiss,
+                    variant = InfinityButtonVariant.Surface,
+                    size = InfinityButtonSize.Standard,
+                )
+                InfinityButton(
+                    text = stringResource(R.string.theater_state_narrow_npc_confirm, selectedIds.size),
+                    onClick = { onConfirm(selectedIds.toList()) },
+                    enabled = selectedIds.isNotEmpty(),
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Standard,
                 )
             }
         }

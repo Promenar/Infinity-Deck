@@ -10,7 +10,7 @@ const val STORY_PLAYER_CARD_ID = "PLAYER"
 const val STORY_PLAYER_OWNER_ID = "PLAYER"
 
 @Serializable
-enum class StoryStateFieldVisibility { PUBLIC, PLAYER_PRIVATE, ACTOR_SECRET, GM_ONLY }
+enum class StoryStateFieldVisibility { PUBLIC, PLAYER_PRIVATE, ACTOR_PLAYER, ACTOR_SECRET, GM_ONLY }
 
 @Serializable
 enum class StoryStateCommitType { HOST_SETTLEMENT, MANUAL_MIGRATION, PUBLIC_TURN, PRIVATE_TURN }
@@ -162,13 +162,13 @@ internal fun normalizeStoryFieldAcl(stored: StoryFieldAcl?, stableId: String?): 
 internal fun StoryStateTarget.defaultFieldVisibility(): StoryStateFieldVisibility = when (this) {
     StoryStateTarget.Shared -> StoryStateFieldVisibility.PUBLIC
     StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> StoryStateFieldVisibility.PLAYER_PRIVATE
-    else -> StoryStateFieldVisibility.ACTOR_SECRET
+    else -> StoryStateFieldVisibility.ACTOR_PLAYER
 }
 
 internal fun StoryStateTarget.visibilityOptions(): String = when (this) {
     StoryStateTarget.Shared -> "shared 仅支持 PUBLIC"
     StoryStateTarget.Card(STORY_PLAYER_CARD_ID) -> "PLAYER 仅支持 PLAYER_PRIVATE 或 GM_ONLY"
-    else -> "角色卡仅支持 ACTOR_SECRET、PUBLIC 或 GM_ONLY，不支持 PLAYER_PRIVATE"
+    else -> "角色卡仅支持 ACTOR_PLAYER、ACTOR_SECRET、PUBLIC 或 GM_ONLY"
 }
 
 internal fun StoryStateTarget.fieldAcl(visibility: StoryStateFieldVisibility): StoryFieldAcl? = when (this) {
@@ -177,6 +177,8 @@ internal fun StoryStateTarget.fieldAcl(visibility: StoryStateFieldVisibility): S
         visibility == StoryStateFieldVisibility.GM_ONLY -> StoryFieldAcl(StoryVisibility.SECRET, listOf("GM"))
         participantId == STORY_PLAYER_OWNER_ID -> StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER", "GM"))
             .takeIf { visibility == StoryStateFieldVisibility.PLAYER_PRIVATE }
+        visibility == StoryStateFieldVisibility.ACTOR_PLAYER ->
+            StoryFieldAcl(StoryVisibility.SECRET, listOf(participantId, "PLAYER", "GM"))
         visibility == StoryStateFieldVisibility.ACTOR_SECRET -> StoryFieldAcl(StoryVisibility.SECRET, listOf(participantId, "GM"))
         visibility == StoryStateFieldVisibility.PUBLIC -> PublicStoryField
         else -> null
@@ -189,6 +191,20 @@ internal fun StoryFieldAcl.isHostReadable() =
 internal fun StoryFieldAcl.isActorSecret(ownerId: String): Boolean =
     visibility == StoryVisibility.SECRET && (visibleTo == listOf(ownerId) ||
         visibleTo?.let { it.size == 2 && it.toSet() == setOf(ownerId, "GM") } == true)
+internal fun StoryFieldAcl.isActorPlayer(ownerId: String): Boolean =
+    visibility == StoryVisibility.SECRET &&
+        visibleTo?.let { it.size == 3 && it.toSet() == setOf(ownerId, "PLAYER", "GM") } == true
+
+internal fun StoryFieldAcl.isActorOwnedSecret(ownerId: String): Boolean =
+    isActorSecret(ownerId) || isActorPlayer(ownerId)
+
+internal fun List<String>?.isPlayerWhisperWith(ownerId: String): Boolean = this?.toSet() == setOf(ownerId, "PLAYER")
+
+internal fun StoryStateTarget.isNpcActorPlayerNarrowing(
+    destination: StoryStateTarget, visibility: StoryStateFieldVisibility,
+): Boolean = this is StoryStateTarget.Card && participantId != STORY_PLAYER_CARD_ID &&
+    this == destination && visibility == StoryStateFieldVisibility.ACTOR_PLAYER
+
 internal fun StoryBoardPartition.displayKey(physicalKey: String): String = fieldKeys[physicalKey] ?: physicalKey
 internal fun StoryBoardPartition.stableId(physicalKey: String): String = fieldIds[physicalKey] ?: physicalKey
 

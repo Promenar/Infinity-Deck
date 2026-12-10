@@ -104,6 +104,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val id = room.sessionId
         val (host, a, b) = rooms.getParticipants(id)
         val engine = StoryRoomOrchestrator(db, gateway)
+        val cue = "甲将披风拉紧，厅中一时静了下来。"
         fun action(target: String, key: String, value: String, visibility: String?) = buildJsonObject {
             put("tool", "state_define")
             putJsonObject("arguments") {
@@ -119,23 +120,30 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
             when (index) {
                 0 -> {
                     assertTrue("主角库存内容" in prompt)
-                    val args = buildJsonObject { put("actions", JsonArray(listOf(
-                        action("shared", "weather", "公共天气内容", null),
-                        action("PLAYER", "system", "主角私密数值", null),
-                        action(a.id, "carry", "甲私密物品内容", null),
-                        action(a.id, "hidden", "主持隐藏数值", "GM_ONLY"),
-                        action(a.id, "clothes", "甲公开披风", "PUBLIC"),
-                    ))) }
+                    val args = buildJsonObject {
+                        put("narration_cue", cue)
+                        put("actions", JsonArray(listOf(
+                            action("shared", "weather", "公共天气内容", null),
+                            action("PLAYER", "system", "主角私密数值", null),
+                            action(a.id, "carry", "甲私密物品内容", null),
+                            action(a.id, "own", "只有甲知道的约定", "ACTOR_SECRET"),
+                            action(a.id, "hidden", "主持隐藏数值", "GM_ONLY"),
+                            action(a.id, "clothes", "甲公开披风", "PUBLIC"),
+                        )))
+                    }
                     tools(ProtocolToolCall("settle", "submit_host_settlement", args.toString()))
                 }
                 1 -> {
                     assertTrue("公共天气内容" in prompt)
+                    assertTrue("本回合主持人提供的外在神态与氛围提示（仅作场景描写参考，禁止暴露数值或未公开秘密）：$cue" in prompt)
                     assertTrue("甲公开披风" in prompt)
-                    assertFalse(listOf("主角库存内容", "主角私密数值", "甲私密物品内容", "主持隐藏数值", "\"id\":\"PLAYER\"").any { it in prompt })
+                    assertFalse(listOf("主角库存内容", "主角私密数值", "甲私密物品内容", "主持隐藏数值", "只有甲知道的约定", "\"id\":\"PLAYER\"").any { it in prompt })
                     finish("雷雨降临")
                 }
                 2 -> {
                     assertTrue(prompt, "甲私密物品内容" in prompt)
+                    assertTrue("只有甲知道的约定" in prompt)
+                    assertFalse(cue in prompt)
                     assertFalse(listOf("主角库存内容", "主角私密数值", "主持隐藏数值").any { it in prompt })
                     finish("甲整理披风")
                 }
@@ -153,10 +161,27 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val player = snapshots.observeRoomSnapshot(id, StoryReader.Player).first()!!.stateBoard
         assertFalse(player.cards.any { it.ownerId == host.id })
         assertEquals(listOf("bag", "system"), player.cards.single { it.id == "PLAYER" }.partition.fields.map { it.key })
-        assertEquals(2, player.cards.single { it.ownerId == a.id }.partition.hiddenFieldCount)
+        val npc = player.cards.single { it.ownerId == a.id }.partition
+        assertEquals(listOf("carry", "clothes"), npc.fields.map { it.key })
+        assertTrue(npc.fields.all { it.acl.visibleTo == null })
+        assertEquals(2, npc.hiddenFieldCount)
         val director = snapshots.observeRoomSnapshot(id, StoryReader.Director).first()!!.stateBoard
-        assertEquals(listOf(a.id, "GM"), director.cards.single { it.ownerId == a.id }.partition.fields.single { it.key == "carry" }.acl.visibleTo)
+        assertEquals(listOf(a.id, "PLAYER", "GM"), director.cards.single { it.ownerId == a.id }.partition.fields.single { it.key == "carry" }.acl.visibleTo)
         assertEquals(listOf("GM"), director.cards.single { it.ownerId == a.id }.partition.fields.single { it.key == "hidden" }.acl.visibleTo)
+        val access = StoryAccessPolicy(db)
+        val projection = StoryStateProjection(db)
+        suspend fun prompt(speaker: StoryReader, audience: List<String>?, settlement: Boolean = false, publicOnly: Boolean = false) =
+            projection.format(access.openScope(id, speaker, speaker, audience), hostSettlement = settlement,
+                publicOnly = publicOnly, ownActorSecrets = speaker is StoryReader.Character && audience == null)
+        val owner = StoryReader.Character(a.id)
+        val other = StoryReader.Character(b.id)
+        assertTrue("甲私密物品内容" in prompt(StoryReader.Gm, null, settlement = true))
+        assertTrue("甲私密物品内容" in prompt(owner, listOf("PLAYER", a.id)))
+        assertTrue("只有甲知道的约定" in prompt(owner, listOf("PLAYER", a.id)))
+        assertFalse("甲私密物品内容" in prompt(other, listOf("PLAYER", b.id)))
+        assertFalse("甲私密物品内容" in prompt(owner, listOf("PLAYER", a.id, b.id)))
+        assertFalse("甲私密物品内容" in prompt(other, listOf("PLAYER", a.id, b.id)))
+        assertFalse("甲私密物品内容" in prompt(owner, null, publicOnly = true))
         assertEquals("COMPLETED", engine.triggerActorTurn(id, a.id).status)
         assertEquals("COMPLETED", engine.triggerActorTurn(id, b.id).status)
         val late = manager.addParticipant(id, actor("晚到"))
@@ -327,9 +352,9 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val actor = StoryStateTarget.Card(first.id)
         engine.reorderOrMoveManualStateField(id, player, "bag", actor, Int.MAX_VALUE, null, director)
         val ownerBoard = board().cards.single { it.id == first.id }.toPartition()
-        assertEquals(listOf(first.id, "GM"), ownerBoard.acl("bag").visibleTo)
+        assertEquals(listOf(first.id, "PLAYER", "GM"), ownerBoard.acl("bag").visibleTo)
         val added = engine.addManualStateField(id, StoryStateTarget.Card(other.id), StateField("bag", "同名", "text"),
-            StoryStateFieldVisibility.ACTOR_SECRET, director)
+            StoryStateFieldVisibility.ACTOR_PLAYER, director)
         val otherField = checkNotNull(added.decodeBoard()).cards.single { it.id == other.id }.toPartition().stableId("bag")
         val before = rooms.getRoom(id)
         assertTrue(runCatching {
@@ -382,6 +407,64 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertTrue("旧公开库存" in actorPrompt())
         engine.switchBranchHead(id, branch.id)
         assertTrue("旧公开库存" in actorPrompt())
+    }
+
+    @Test fun `玩家收窄角色公开字段后历史分支保留字段值与授权`() = runBlocking<Unit> {
+        val initialFields = listOf(
+            StateField("coat", "灰色旧披风", "number", JsonPrimitive(2), "件"),
+            StateField("owner_secret", "角色独知", "text", JsonPrimitive("角色秘密正文")),
+            StateField("host_secret", "主持独知", "text", JsonPrimitive("主持秘密正文")),
+        )
+        val draft = StoryInitialStateCardDraft(participantIndex = 0, fields = initialFields,
+            fieldVisibility = mapOf("coat" to StoryStateFieldVisibility.PUBLIC,
+                "owner_secret" to StoryStateFieldVisibility.ACTOR_SECRET, "host_secret" to StoryStateFieldVisibility.GM_ONLY))
+        val room = manager.createRoom(StoryRoomDraft("旧角色卡", listOf(actor("甲"), actor("乙")), opening = "开场",
+            spoilerLocked = true, initialState = StoryInitialStateDraft(cards = listOf(draft))))
+        val id = room.sessionId
+        val (owner, other) = rooms.getParticipants(id)
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val access = StoryAccessPolicy(db)
+        val store = StoryRunStore(db, access) { 1L }
+        suspend fun board() = store.boardFor(access.openScope(id, StoryReader.Player, StoryReader.Player))
+        suspend fun otherPrompt() = StoryStateProjection(db).format(
+            access.openScope(id, StoryReader.Character(other.id), StoryReader.Character(other.id)), ownActorSecrets = true,
+        )
+        val first = board().cards.single { it.id == owner.id }.toPartition()
+        val before = rooms.getRoom(id)
+        val parallel = message(id, "旧分支", room.activeHeadMessageId, makeHead = false)
+        assertTrue("灰色旧披风" in otherPrompt())
+        for (unavailable in listOf("missing", first.stableId("owner_secret"), first.stableId("host_secret"))) {
+            assertTrue(runCatching {
+                engine.narrowNpcPublicFieldsToActorPlayer(id, owner.id, listOf("coat", unavailable), StoryReader.Player)
+            }.isFailure)
+            assertEquals(before, rooms.getRoom(id))
+            assertEquals(PublicStoryField, board().cards.single { it.id == owner.id }.toPartition().acl("coat"))
+        }
+        val applied = engine.narrowNpcPublicFieldsToActorPlayer(id, owner.id, listOf("coat"), StoryReader.Player)
+        assertFalse(listOf("角色秘密正文", "主持秘密正文").any { it in applied.snapshotJson })
+        val safe = applied.decodeBoard()!!.cards.single { it.id == owner.id }.toPartition()
+        assertEquals(first.board.fields.first(), safe.board.fields.single())
+        assertEquals(listOf("PLAYER"), safe.acl("coat").visibleTo)
+        assertEquals(first.stableId("coat"), safe.stableId("coat"))
+        val rule = board().fieldNarrowing.single()
+        assertEquals(PublicStoryField, rule.sourceAcl)
+        assertTrue(rule.acl.isActorPlayer(owner.id))
+        assertEquals(rule.sourceTarget, rule.destTarget)
+        for (head in listOf(parallel.id, requireNotNull(room.activeHeadMessageId), applied.anchorMessageId)) {
+            engine.switchBranchHead(id, head)
+            assertFalse("灰色旧披风" in otherPrompt())
+            val projected = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
+                .stateBoard.cards.single { it.id == owner.id }.partition
+            assertEquals(listOf("coat"), projected.fields.map { it.id })
+            assertEquals(JsonPrimitive(2), projected.fields.single().value)
+            assertEquals("件", projected.fields.single().unit)
+            assertNull(projected.fields.single().acl.visibleTo)
+            assertEquals(2, projected.hiddenFieldCount)
+        }
+        assertTrue(runCatching {
+            engine.updateManualStateFieldVisibility(id, StoryStateTarget.Card(owner.id), "coat",
+                StoryStateTarget.Card(owner.id), StoryStateFieldVisibility.PUBLIC, StoryReader.Player)
+        }.isFailure)
     }
 
     @Test fun `同源公开字段移到别的卡后切换分支仍受最新收窄规则约束`() = runBlocking<Unit> {
@@ -1696,6 +1779,39 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         } finally {
             engine.endRoomDeletion(id)
         }
+    }
+
+    @Test fun `同步回合的常规结算阻止私聊提示进入公开旁白`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("同步私聊", listOf(actor("主持", true), actor("甲")),
+            opening = "门厅寂静", scheduling = StoryScheduling.GM_LED))
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).single { it.kind == "CHARACTER" }
+        val secret = "暗线接头口令藏在旧钟柜里"
+        var narratorCalled = false
+        gateway.reply = { _, request ->
+            val instruction = request.messages.first().content
+            when {
+                request.tools.any { it.function.name == "submit_host_settlement" } -> {
+                    assertFalse(request.messages.any { secret in it.content })
+                    tools(ProtocolToolCall("settle", "submit_host_settlement",
+                        """{"actions":[],"narration_cue":"$secret"}"""))
+                }
+                "幕后规划" in instruction -> tools(ProtocolToolCall("plan", "propose_next_speakers",
+                    """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+                "公开旁白" in instruction -> {
+                    narratorCalled = true
+                    finish("门厅传来回声")
+                }
+                else -> finish("甲轻轻颔首")
+            }
+        }
+        val run = StoryRoomOrchestrator(db, gateway).sendSyncTurn(id, listOf(
+            StorySyncActionInput(StorySyncActionChannel.PUBLIC, "我推门进入"),
+            StorySyncActionInput(StorySyncActionChannel.PRIVATE, secret, listOf(npc.id)),
+        ))
+        assertEquals("FAILED", run.status)
+        assertFalse(narratorCalled)
+        assertFalse(rooms.getMessages(id).any { it.visibleToJson == null && secret in it.content })
     }
 
     @Test fun privateSettlementSharesOnlyItsExchangeAndRelaysPublicEffects() = runBlocking<Unit> {

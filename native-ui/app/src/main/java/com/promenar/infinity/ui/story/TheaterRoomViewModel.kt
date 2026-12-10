@@ -1248,6 +1248,25 @@ internal class TheaterRoomViewModel(
         }
     }
 
+    fun narrowNpcPublicFieldsToActorPlayer(
+        cardId: String,
+        fieldIds: List<String>,
+        onSuccess: (Int) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (fieldIds.isEmpty()) return
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.narrowNpcPublicFieldsToActorPlayer(sessionId, cardId, fieldIds, viewer)
+            }.onSuccess {
+                onSuccess(fieldIds.size)
+            }.onFailure { err ->
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
     fun updateManualStateFieldVisibility(
         sourceTarget: StoryStateTarget,
         fieldId: String,

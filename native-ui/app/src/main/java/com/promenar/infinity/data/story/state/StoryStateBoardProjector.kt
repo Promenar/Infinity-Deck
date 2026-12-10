@@ -15,9 +15,11 @@ object StoryStateBoardProjector {
                 if (card.ownerId in gmSeatIds && card.board.fields.isEmpty()) return@mapNotNull null
                 if (!viewer.canSee(card.visibility, card.visibleTo)) return@mapNotNull null
                 val partition = card.toPartition()
-                val publicKeys = if (viewer == StoryStateViewer.PLAYER && card.ownerId in npcSeatIds) {
-                    partition.board.fields.filter { partition.acl(it.key) == PublicStoryField && card.visibility == StoryVisibility.PUBLIC }
-                        .mapTo(hashSetOf()) { it.key }
+                val playerKeys = if (viewer == StoryStateViewer.PLAYER && card.ownerId in npcSeatIds) {
+                    partition.board.fields.filter {
+                        val acl = partition.acl(it.key)
+                        card.visibility == StoryVisibility.PUBLIC && (acl == PublicStoryField || acl.isActorPlayer(card.ownerId))
+                    }.mapTo(hashSetOf()) { it.key }
                 } else null
                 StoryProjectedCard(
                     id = card.id,
@@ -26,7 +28,7 @@ object StoryStateBoardProjector {
                     visibleTo = card.visibleTo.takeIf { viewer.isPrivileged() },
                     partition = projectPartition(
                         partition, viewer, hiddenCount = viewer == StoryStateViewer.PLAYER,
-                        cardAcl = StoryFieldAcl(card.visibility, card.visibleTo), keys = publicKeys,
+                        cardAcl = StoryFieldAcl(card.visibility, card.visibleTo), keys = playerKeys,
                     ),
                 )
             },

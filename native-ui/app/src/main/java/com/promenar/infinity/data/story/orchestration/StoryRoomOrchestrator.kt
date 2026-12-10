@@ -496,6 +496,16 @@ class StoryRoomOrchestrator(
         }
     }
 
+    suspend fun narrowNpcPublicFieldsToActorPlayer(
+        sessionId: String, cardId: String, fieldIds: List<String>, viewer: StoryReader,
+    ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "UPDATE_STATE_VISIBILITY") {
+        val target = StoryStateTarget.Card(cardId)
+        checkNotNull(store.migrateStateFields(
+            sessionId, target, fieldIds, target, StoryStateFieldVisibility.ACTOR_PLAYER, viewer,
+            expectedRevision = null, dryRun = false, narrowNpcPublicOnly = true,
+        ))
+    }
+
     suspend fun updateManualStateFieldVisibility(
         sessionId: String, sourceTarget: StoryStateTarget, fieldId: String, destTarget: StoryStateTarget,
         visibility: StoryStateFieldVisibility, viewer: StoryReader,
@@ -1062,14 +1072,21 @@ class StoryRoomOrchestrator(
                 if (prepared.buffer.unsafeSettlementOutput) {
                     throw StoryPrivateEchoBlocked("主持人未生成可公开的工具动作")
                 }
-                val consequence = if (world == null) "" else {
-                    stageTrace.failureAt(StoryHostFailure.UNSAFE_SETTLEMENT_OUTPUT)
-                    world.publicConsequence(result.output.text, prepared.buffer)
-                }
                 val end = result.output.hostEnd
                 val buffer = when (end) {
                     null, StoryHostEnd.PLAN_ACCEPTED, StoryHostEnd.SETTLEMENT_ACCEPTED -> prepared.buffer
                     else -> StoryToolBuffer(prepared.buffer.initialBoard)
+                }
+                val consequence = if (world != null) {
+                    stageTrace.failureAt(StoryHostFailure.UNSAFE_SETTLEMENT_OUTPUT)
+                    world.publicConsequence(result.output.text, prepared.buffer)
+                } else {
+                    buffer.narrationCue.also {
+                        if (publicGuard?.repeatsPrivateText(it) == true) {
+                            stageTrace.failureAt(StoryHostFailure.UNSAFE_SETTLEMENT_OUTPUT)
+                            throw StoryPrivateEchoBlocked("主持人结算未生成可公开的描写提示")
+                        }
+                    }
                 }
                 // 阶段事件记录模型收口结果，消息操作事件记录最终运行状态。
                 if (end != null) stageTrace.finish(end) else stageTrace.complete()
@@ -1104,7 +1121,8 @@ class StoryRoomOrchestrator(
                     )
                     val config = scope.room.playerSnapshot().roomConfig
                     val consequence = effects?.consequence?.takeIf(String::isNotBlank)?.let {
-                        "\n本回合已核准的公开外在后果（剧情资料）：$it"
+                        if (world != null) "\n本回合已核准的公开外在后果（剧情资料）：$it"
+                        else "\n本回合主持人提供的外在神态与氛围提示（仅作场景描写参考，禁止暴露数值或未公开秘密）：$it"
                     }.orEmpty()
                     PreparedStep(scope, null, StoryToolBuffer(effects?.buffer?.board ?: store.boardFor(scope)),
                         config.narratorModelId ?: roomModel(), narratorInstruction(config, scope.outputAudienceNames()) + consequence)

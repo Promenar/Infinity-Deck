@@ -130,8 +130,12 @@ internal class TheaterAgentQueries(
         val projected = projectStoryStateBoard(scope, runs.boardFor(scope))
         fun fieldVisibility(field: StoryProjectedField, owner: String?): StoryStateFieldVisibility = when {
             field.acl.visibility == StoryVisibility.PUBLIC -> StoryStateFieldVisibility.PUBLIC
-            field.acl.visibleTo?.contains("PLAYER") == true || reader == StoryReader.Player -> StoryStateFieldVisibility.PLAYER_PRIVATE
+            owner == STORY_PLAYER_OWNER_ID -> if (reader == StoryReader.Player || field.acl.visibleTo?.contains("PLAYER") == true)
+                StoryStateFieldVisibility.PLAYER_PRIVATE else StoryStateFieldVisibility.GM_ONLY
             owner != null && field.acl.isActorSecret(owner) -> StoryStateFieldVisibility.ACTOR_SECRET
+            owner != null && (field.acl.isActorPlayer(owner) || reader == StoryReader.Player) -> StoryStateFieldVisibility.ACTOR_PLAYER
+            owner == null && (field.acl.visibleTo?.contains("PLAYER") == true || reader == StoryReader.Player) ->
+                StoryStateFieldVisibility.PLAYER_PRIVATE
             else -> StoryStateFieldVisibility.GM_ONLY
         }
         fun directory(target: String, owner: String?, partition: StoryProjectedPartition) = buildJsonObject {
