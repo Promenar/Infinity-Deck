@@ -1201,7 +1201,9 @@ class StoryRoomOrchestrator(
                     val player = branch.room.playerSnapshot()
                     val scope = access.withSpeaker(branch, StoryReader.Player, audience)
                     val encodedAudience = scope.access.encode(scope.outputAudience)
-                    val otherLanes = scope.activeChain.filter { it.visibleToJson != encodedAudience }.mapTo(hashSetOf()) { it.id }
+                    val otherLanes = scope.activeChain
+                        .filter { it.visibleToJson != null && it.visibleToJson != encodedAudience }
+                        .mapTo(hashSetOf()) { it.id }
                     val lane = access.excludingStageMessages(scope, scope.excludedStageMessageIds + otherLanes)
                     val config = player.roomConfig
                     val step = PreparedStep(lane, null, StoryToolBuffer(store.boardFor(scope)),

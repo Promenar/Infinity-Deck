@@ -177,7 +177,8 @@ class StoryPlayerIntentTest : StoryTestRoom() {
         val (host, a, b) = rooms.getParticipants(id)
         val aHistory = message(id, "甲与主角的同频道历史", room.activeHeadMessageId, audience = listOf(a.id, "PLAYER"))
         val bHistory = message(id, "乙与主角的跨频道历史", aHistory.id, audience = listOf(b.id, "PLAYER"))
-        message(id, "三方共享但受众不同的历史", bHistory.id, audience = listOf(a.id, b.id, "PLAYER"))
+        val sharedHistory = message(id, "三方共享但受众不同的历史", bHistory.id, audience = listOf(a.id, b.id, "PLAYER"))
+        message(id, "主持幕后历史", sharedHistory.id, author = "GM", seat = host.id, audience = listOf("GM"))
         val actions = listOf(
             StorySyncActionInput(StorySyncActionChannel.PUBLIC, "公开指令", expandIntent = true),
             StorySyncActionInput(StorySyncActionChannel.PRIVATE, "甲的私聊指令", listOf(a.id), expandIntent = true),
@@ -205,14 +206,15 @@ class StoryPlayerIntentTest : StoryTestRoom() {
                 assertTrue("缺少玩家可见内容 $allowed", prompt.contains(allowed))
             }
             for (hidden in listOf("甲的独有秘密", "主持人暗值", "剧本隐藏真相", "乙与主角的跨频道历史",
-                "三方共享但受众不同的历史", "乙的原样发言", "请主持人解释规则", "单独召回的世界书正文")) {
+                "三方共享但受众不同的历史", "主持幕后历史", "乙的原样发言", "请主持人解释规则", "单独召回的世界书正文")) {
                 assertFalse("出站提示包含未获授权内容 $hidden", prompt.contains(hidden))
             }
         }
         assertTrue(public.contains("大厅公开开场"))
         assertFalse(public.contains("甲与主角的同频道历史"))
+        assertTrue("私聊扩写缺少已提交的公开场景历史", private.contains("大厅公开开场"))
         assertTrue(private.contains("甲与主角的同频道历史"))
-        assertFalse(private.contains("玩家迈入大厅"))
+        assertFalse("私聊扩写包含同回合尚未提交的公开分轨正文", private.contains("玩家迈入大厅"))
         val snapshot = checkNotNull(StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first())
         val group = snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().single { it.syncSegments.isNotEmpty() }
         assertEquals(listOf("公开指令", "甲的私聊指令", null, null, null), group.syncSegments.map { it.sourceIntent })
