@@ -37,6 +37,8 @@ class TagWrapContractTest {
         "settings/ProxySettingsScreen.kt",
         "settings/TailscalePeerPath.kt",
         "settings/ThemeScreen.kt",
+        // 房间设置「主角扩写人称」仅含 4 项固定人称枚举，两行全可见防窄屏大字号横向裁切。
+        "story/TheaterInspectorPanel.kt",
         // 字段编辑器「可见范围」仅含 1–4 项固定权限枚举，两行全可见防窄屏大字号横向裁切。
         "story/TheaterStateBoardComponents.kt",
         // 新手引导下拉预设行与已选摘要行复用同等至多 2 枚固定权益微标。

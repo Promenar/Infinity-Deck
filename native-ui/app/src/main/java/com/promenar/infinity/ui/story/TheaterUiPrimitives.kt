@@ -454,6 +454,8 @@ internal fun TheaterSelectRow(
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    accentValue: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -464,7 +466,12 @@ internal fun TheaterSelectRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (accentValue) scheme.primary else scheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -477,10 +484,19 @@ internal fun TheaterSelectRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (accentValue) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.86f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

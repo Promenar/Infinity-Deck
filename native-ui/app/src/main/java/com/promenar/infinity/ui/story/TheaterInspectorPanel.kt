@@ -20,6 +20,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Portrait
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -102,8 +106,10 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
@@ -185,6 +191,13 @@ internal data class TheaterRoomConfigPatch(
     val narratorWordTarget: Int? = null,
     val narratorModelId: String? = null,
     val clearNarratorModel: Boolean = false,
+    val hostModelId: String? = null,
+    val clearHostModel: Boolean = false,
+    val intentExpanderModelId: String? = null,
+    val clearIntentExpanderModel: Boolean = false,
+    val playerIntentWordTarget: Int? = null,
+    val playerIntentPov: StoryIntentPov? = null,
+    val defaultInputMode: StoryPlayerInputMode? = null,
 )
 
 internal enum class TheaterSettingsSectionTarget { NONE, LOREBOOKS, EXTERNAL_KNOWLEDGE }
@@ -1762,12 +1775,23 @@ private fun TheaterRoomSettingsTab(
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: followTheaterLabel
     val followRoomLabel = stringResource(R.string.theater_follow_room_model, roomModelLabel)
+    val gmSeat = activeCast.firstOrNull { it.kind == "GM" }
+    val effectiveHostModelId = config.hostModelId?.takeIf(String::isNotBlank)
+        ?: gmSeat?.modelId?.takeIf(String::isNotBlank)
+    val hostModelLabel = effectiveHostModelId
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+        ?: followRoomLabel
     val narratorModelLabel = config.narratorModelId?.takeIf(String::isNotBlank)
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+        ?: followRoomLabel
+    val expanderModelLabel = config.intentExpanderModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: followRoomLabel
 
     var showRoomModelPicker by remember { mutableStateOf(false) }
+    var showHostModelPicker by remember { mutableStateOf(false) }
     var showNarratorModelPicker by remember { mutableStateOf(false) }
+    var showExpanderModelPicker by remember { mutableStateOf(false) }
     var showRoomPortraitModePicker by remember { mutableStateOf(false) }
     var showLorebookPicker by remember { mutableStateOf(false) }
     var showPersonaPicker by remember { mutableStateOf(false) }
@@ -1999,14 +2023,36 @@ private fun TheaterRoomSettingsTab(
             )
         }
 
-        // 0.65 发言篇幅引导（软约束，宽范围滑块，角色与旁白独立可配）
+        // 0.65 主角指令扩写与篇幅引导（人称 4 档芯片 + 主角/角色/旁白软约束滑块，对齐原型 theater-intent-expansion-v2 帧 3）
         Text(
-            text = stringResource(R.string.theater_settings_word_target_section),
+            text = stringResource(R.string.theater_settings_intent_section),
             style = MaterialTheme.typography.labelMedium,
             color = scheme.primary,
             fontWeight = FontWeight.SemiBold,
         )
+        val protagonistDisplayName = playerProfile.name.ifBlank { stringResource(R.string.theater_state_filter_player) }
         BettboxListGroup {
+            TheaterIntentPovSelectorRow(
+                selectedPov = config.playerIntentPov,
+                protagonistName = protagonistDisplayName,
+                onSelectPov = { pov ->
+                    if (pov != config.playerIntentPov) {
+                        onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentPov = pov))
+                    }
+                },
+            )
+            InfinityGroupDivider()
+            TheaterWordTargetSliderRow(
+                title = stringResource(R.string.theater_settings_intent_word_target),
+                savedValue = config.playerIntentWordTarget,
+                maxWords = 1000,
+                stepWords = 20,
+                onCommit = { target ->
+                    onUpdateRoomConfig(TheaterRoomConfigPatch(playerIntentWordTarget = target))
+                },
+                description = stringResource(R.string.theater_settings_intent_word_target_desc),
+            )
+            InfinityGroupDivider()
             TheaterWordTargetSliderRow(
                 title = stringResource(R.string.theater_settings_char_word_target),
                 savedValue = config.characterWordTarget,
@@ -2064,15 +2110,36 @@ private fun TheaterRoomSettingsTab(
             TheaterSelectRow(
                 icon = Icons.Rounded.SmartToy,
                 title = stringResource(R.string.theater_room_chat_model),
+                subtitle = stringResource(R.string.theater_settings_room_model_desc),
                 value = roomModelLabel,
                 onClick = { showRoomModelPicker = true },
             )
             InfinityGroupDivider()
             TheaterSelectRow(
+                icon = Icons.Rounded.Psychology,
+                title = stringResource(R.string.theater_settings_host_model),
+                subtitle = stringResource(R.string.theater_settings_host_model_desc),
+                value = hostModelLabel,
+                accentValue = effectiveHostModelId != null,
+                onClick = { showHostModelPicker = true },
+            )
+            InfinityGroupDivider()
+            TheaterSelectRow(
                 icon = Icons.Rounded.Campaign,
                 title = stringResource(R.string.theater_settings_narrator_model),
+                subtitle = stringResource(R.string.theater_settings_narrator_model_desc),
                 value = narratorModelLabel,
+                accentValue = !config.narratorModelId.isNullOrBlank(),
                 onClick = { showNarratorModelPicker = true },
+            )
+            InfinityGroupDivider()
+            TheaterSelectRow(
+                icon = Icons.Rounded.AutoFixHigh,
+                title = stringResource(R.string.theater_settings_expander_model),
+                subtitle = stringResource(R.string.theater_settings_expander_model_desc),
+                value = expanderModelLabel,
+                accentValue = !config.intentExpanderModelId.isNullOrBlank(),
+                onClick = { showExpanderModelPicker = true },
             )
             InfinityGroupDivider()
             TheaterSelectRow(
@@ -2347,6 +2414,22 @@ private fun TheaterRoomSettingsTab(
     )
 
     TheaterModelPickerSheet(
+        show = showHostModelPicker,
+        title = stringResource(R.string.theater_settings_host_model),
+        defaultLabel = followRoomLabel,
+        selectedModelId = effectiveHostModelId,
+        models = chatModels,
+        onSelect = { selected ->
+            if (selected.isNullOrBlank()) {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(clearHostModel = true))
+            } else {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(hostModelId = selected))
+            }
+        },
+        onDismiss = { showHostModelPicker = false },
+    )
+
+    TheaterModelPickerSheet(
         show = showNarratorModelPicker,
         title = stringResource(R.string.theater_settings_narrator_model),
         defaultLabel = followRoomLabel,
@@ -2360,6 +2443,22 @@ private fun TheaterRoomSettingsTab(
             }
         },
         onDismiss = { showNarratorModelPicker = false },
+    )
+
+    TheaterModelPickerSheet(
+        show = showExpanderModelPicker,
+        title = stringResource(R.string.theater_settings_expander_model),
+        defaultLabel = followRoomLabel,
+        selectedModelId = config.intentExpanderModelId,
+        models = chatModels,
+        onSelect = { selected ->
+            if (selected.isNullOrBlank()) {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(clearIntentExpanderModel = true))
+            } else {
+                onUpdateRoomConfig(TheaterRoomConfigPatch(intentExpanderModelId = selected))
+            }
+        },
+        onDismiss = { showExpanderModelPicker = false },
     )
 
     TheaterCompactOptionSheet(
@@ -2504,6 +2603,57 @@ private fun theaterTwoLineRowMinHeight(): Dp {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TheaterIntentPovSelectorRow(
+    selectedPov: StoryIntentPov,
+    protagonistName: String,
+    onSelectPov: (StoryIntentPov) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val povOptions = listOf(
+        StoryIntentPov.AUTO to stringResource(R.string.theater_settings_intent_pov_auto),
+        StoryIntentPov.FIRST_PERSON to stringResource(R.string.theater_settings_intent_pov_first),
+        StoryIntentPov.SECOND_PERSON to stringResource(R.string.theater_settings_intent_pov_second),
+        StoryIntentPov.THIRD_PERSON to stringResource(R.string.theater_settings_intent_pov_third, protagonistName),
+    )
+    val helperText = when (selectedPov) {
+        StoryIntentPov.AUTO -> stringResource(R.string.theater_settings_intent_pov_desc_auto)
+        StoryIntentPov.FIRST_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_first)
+        StoryIntentPov.SECOND_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_second)
+        StoryIntentPov.THIRD_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_third, protagonistName)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.theater_settings_intent_pov_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            povOptions.forEach { (pov, label) ->
+                InfinityFilterChip(
+                    selected = selectedPov == pov,
+                    onClick = { onSelectPov(pov) },
+                    label = { Text(label, maxLines = 1, softWrap = false) },
+                )
+            }
+        }
+        Text(
+            text = helperText,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun TheaterWordTargetSliderRow(
     title: String,
@@ -2511,6 +2661,7 @@ private fun TheaterWordTargetSliderRow(
     maxWords: Int,
     stepWords: Int,
     onCommit: (Int) -> Unit,
+    description: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var draft by remember(savedValue) { mutableIntStateOf(savedValue.coerceIn(0, maxWords)) }
@@ -2578,6 +2729,14 @@ private fun TheaterWordTargetSliderRow(
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
+            )
+        }
+        if (!description.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
             )
         }
     }

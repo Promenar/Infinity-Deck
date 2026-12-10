@@ -179,11 +179,7 @@ private val roomContextFields get() = mapOf(
     "narrator_model_id" to nullableModelId,
     "host_model_id" to nullableModelId,
     "intent_expander_model_id" to nullableModelId,
-    "player_intent_word_target" to buildJsonObject {
-        put("type", "integer")
-        put("minimum", 0)
-        put("maximum", 1000)
-    },
+    "player_intent_word_target" to integer,
     "player_intent_pov" to enumSchema("AUTO", "FIRST_PERSON", "SECOND_PERSON", "THIRD_PERSON"),
     "default_input_mode" to enumSchema("INTENT", "PROSE"),
     "graph_enabled" to boolean,

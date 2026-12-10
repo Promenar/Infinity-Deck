@@ -13,6 +13,7 @@ internal data class TheaterQueuedSyncActionDraft(
     val content: String,
     val privateTargetIds: List<String> = emptyList(),
     val settleWorldEffects: Boolean = false,
+    val expandIntent: Boolean = false,
 )
 
 @Serializable
@@ -45,6 +46,7 @@ internal data class TheaterComposerDraftSnapshot(
             content = content,
             privateTargetIds = item.privateTargetIds.distinct(),
             settleWorldEffects = item.settleWorldEffects && channel == StorySyncActionChannel.PRIVATE,
+            expandIntent = item.expandIntent && channel != StorySyncActionChannel.NARRATOR,
         )
     }
 
@@ -70,6 +72,7 @@ internal data class TheaterComposerDraftSnapshot(
                     content = action.content,
                     privateTargetIds = action.privateTargetIds,
                     settleWorldEffects = action.settleWorldEffects,
+                    expandIntent = action.expandIntent,
                 )
             },
         )

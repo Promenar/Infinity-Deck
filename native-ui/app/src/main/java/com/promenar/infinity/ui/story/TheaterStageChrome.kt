@@ -18,9 +18,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hub
@@ -125,11 +128,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.context.StoryContextUsageSummary
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
@@ -691,9 +696,10 @@ internal fun TheaterStageComposerDock(
     sessionKey: String?,
     presentActors: List<SessionParticipantEntity>,
     hasPresentHost: Boolean,
-    quickChoices: List<String>,
+    quickChoices: List<StoryQuickChoice>,
     quickChoicesVisible: Boolean,
     composerMode: TheaterComposerMode,
+    inputMode: StoryPlayerInputMode,
     draftText: String,
     privateTargetIds: Set<String>,
     cueParticipantId: String?,
@@ -709,6 +715,7 @@ internal fun TheaterStageComposerDock(
     defaultPortraitMode: StoryPortraitDisplayMode,
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
+    onToggleInputMode: () -> Unit,
     onTogglePrivateTarget: (String) -> Unit,
     onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
@@ -721,7 +728,8 @@ internal fun TheaterStageComposerDock(
     onOpenCastInspector: () -> Unit,
     onOpenRunInspector: () -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
-    onSelectQuickChoice: (String) -> Unit,
+    onSelectQuickChoice: (StoryQuickChoice) -> Unit,
+    onLongPressQuickChoice: (StoryQuickChoice) -> Unit,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
     modifier: Modifier = Modifier,
@@ -735,20 +743,33 @@ internal fun TheaterStageComposerDock(
             .filter { it.id in privateTargetIds }
             .map { if (it.kind == "GM") hostLabel else it.displayName }
     }
+    val isGmOnlyPrivate = remember(composerMode, presentActors, privateTargetIds) {
+        composerMode == TheaterComposerMode.PRIVATE &&
+            privateTargetIds.isNotEmpty() &&
+            privateTargetIds.all { id -> presentActors.firstOrNull { it.id == id }?.kind == "GM" }
+    }
+    val supportsIntentMode = composerMode == TheaterComposerMode.PUBLIC ||
+        (composerMode == TheaterComposerMode.PRIVATE && !isGmOnlyPrivate)
+    val effectiveIntentActive = supportsIntentMode && inputMode == StoryPlayerInputMode.INTENT
     var speechModeMenuOpen by remember { mutableStateOf(false) }
     var portraitModeMenuOpen by remember { mutableStateOf(false) }
 
     val placeholder = when (composerMode) {
-        TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_hint_public)
+        TheaterComposerMode.PUBLIC -> stringResource(
+            if (effectiveIntentActive) R.string.theater_composer_hint_public_intent
+            else R.string.theater_composer_hint_public,
+        )
         TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_hint_narrator)
         TheaterComposerMode.PRIVATE -> when {
             privateNames.isEmpty() -> stringResource(R.string.theater_composer_hint_private_pick)
             settleWorldEffects -> stringResource(
-                R.string.theater_composer_hint_private_settle,
+                if (effectiveIntentActive) R.string.theater_composer_hint_private_settle_intent
+                else R.string.theater_composer_hint_private_settle,
                 privateNames.joinToString("、"),
             )
             else -> stringResource(
-                R.string.theater_composer_hint_private,
+                if (effectiveIntentActive) R.string.theater_composer_hint_private_intent
+                else R.string.theater_composer_hint_private,
                 privateNames.joinToString("、"),
             )
         }
@@ -756,7 +777,9 @@ internal fun TheaterStageComposerDock(
     val borderOverride = when (composerMode) {
         TheaterComposerMode.PRIVATE -> BorderStroke(1.25.dp, scheme.primary.copy(alpha = 0.50f))
         TheaterComposerMode.NARRATOR -> BorderStroke(1.25.dp, domain.warning.copy(alpha = 0.45f))
-        TheaterComposerMode.PUBLIC -> null
+        TheaterComposerMode.PUBLIC -> if (effectiveIntentActive) {
+            BorderStroke(0.95.dp, scheme.primary.copy(alpha = 0.34f))
+        } else null
     }
 
     Column(
@@ -772,6 +795,7 @@ internal fun TheaterStageComposerDock(
                 choices = quickChoices,
                 enabled = !isGenerating,
                 onSelectChoice = onSelectQuickChoice,
+                onLongPressChoice = onLongPressQuickChoice,
             )
         }
 
@@ -854,7 +878,7 @@ internal fun TheaterStageComposerDock(
                     .horizontalFadingEdges(toolbarScroll)
                     .horizontalScroll(toolbarScroll),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box {
                     ChatComposerToolChip(
@@ -899,6 +923,24 @@ internal fun TheaterStageComposerDock(
                         )
                     }
                 }
+
+                val inputModeToggleCd = stringResource(R.string.theater_input_mode_toggle_cd)
+                ChatComposerToolChip(
+                    icon = if (effectiveIntentActive) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
+                    label = stringResource(
+                        if (effectiveIntentActive) R.string.theater_input_mode_intent
+                        else R.string.theater_input_mode_prose,
+                    ),
+                    containerColor = islandMaterial.chip,
+                    selected = effectiveIntentActive,
+                    showArrow = false,
+                    enabled = supportsIntentMode && !isGenerating,
+                    onClick = onToggleInputMode,
+                    modifier = Modifier.semantics {
+                        contentDescription = inputModeToggleCd
+                        selected = effectiveIntentActive
+                    },
+                )
 
                 Box {
                     val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
@@ -1055,14 +1097,17 @@ internal fun TheaterStageComposerDock(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TheaterStageQuickChoicesBar(
-    choices: List<String>,
+    choices: List<StoryQuickChoice>,
     enabled: Boolean,
-    onSelectChoice: (String) -> Unit,
+    onSelectChoice: (StoryQuickChoice) -> Unit,
+    onLongPressChoice: (StoryQuickChoice) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
     val scroll = rememberScrollState()
     Row(
         modifier = Modifier
@@ -1074,6 +1119,7 @@ private fun TheaterStageQuickChoicesBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         choices.forEach { choice ->
+            val choiceCd = stringResource(R.string.theater_quick_choice_cd, choice.label)
             Surface(
                 shape = CircleShape,
                 color = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.86f) else InfinityPureWhite.copy(alpha = 0.92f),
@@ -1083,7 +1129,16 @@ private fun TheaterStageQuickChoicesBar(
                 ),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button) { onSelectChoice(choice) },
+                    .combinedClickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = { onSelectChoice(choice) },
+                        onLongClick = {
+                            haptics.perform(InfinityHapticEvent.SELECTION)
+                            onLongPressChoice(choice)
+                        },
+                    )
+                    .semantics { contentDescription = choiceCd },
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1097,7 +1152,7 @@ private fun TheaterStageQuickChoicesBar(
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
-                        text = choice,
+                        text = choice.label,
                         style = InfinityTypography.labelMedium,
                         color = scheme.onSurface,
                         maxLines = 1,

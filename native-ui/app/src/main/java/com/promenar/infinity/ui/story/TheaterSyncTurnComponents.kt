@@ -32,7 +32,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promenar.infinity.R
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StorySyncActionChannel
@@ -104,22 +108,35 @@ internal data class TheaterQueuedSyncAction(
     val content: String,
     val privateTargetIds: List<String> = emptyList(),
     val settleWorldEffects: Boolean = false,
+    val expandIntent: Boolean = false,
 ) {
     fun toStorySyncActionInput(): StorySyncActionInput = when (channel) {
         StorySyncActionChannel.PUBLIC -> StorySyncActionInput(
             channel = StorySyncActionChannel.PUBLIC,
             content = content.trim(),
+            expandIntent = expandIntent,
         )
         StorySyncActionChannel.NARRATOR -> StorySyncActionInput(
             channel = StorySyncActionChannel.NARRATOR,
             content = content,
+            expandIntent = false,
         )
         StorySyncActionChannel.PRIVATE -> StorySyncActionInput(
             channel = StorySyncActionChannel.PRIVATE,
             content = content.trim(),
             audience = privateTargetIds,
             settleWorldEffects = settleWorldEffects,
+            expandIntent = expandIntent,
         )
+    }
+
+    fun supportsIntentExpansion(presentActors: List<SessionParticipantEntity>): Boolean = when (channel) {
+        StorySyncActionChannel.PUBLIC -> true
+        StorySyncActionChannel.NARRATOR -> false
+        StorySyncActionChannel.PRIVATE -> {
+            val gmIds = presentActors.filter { it.kind == "GM" }.mapTo(hashSetOf()) { it.id }
+            privateTargetIds.any { it != "GM" && it !in gmIds }
+        }
     }
 }
 
@@ -149,9 +166,10 @@ internal fun List<StorySyncSegmentSnapshot>.toEditableSyncActions(
         TheaterQueuedSyncAction(
             id = seg.messageId,
             channel = seg.channel,
-            content = seg.content,
+            content = seg.sourceIntent ?: seg.content,
             privateTargetIds = if (seg.channel == StorySyncActionChannel.PRIVATE) mappedTargets else emptyList(),
             settleWorldEffects = seg.channel == StorySyncActionChannel.PRIVATE && seg.settleWorldEffects,
+            expandIntent = seg.sourceIntent != null && seg.channel != StorySyncActionChannel.NARRATOR,
         )
     }
 }
@@ -328,6 +346,8 @@ internal fun TheaterSyncQueueTray(
                     presentActors = presentActors,
                     hostLabel = hostLabel,
                 )
+                val showIntentModeTag = action.supportsIntentExpansion(presentActors)
+                val isIntentTrack = showIntentModeTag && action.expandIntent
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -340,7 +360,7 @@ internal fun TheaterSyncQueueTray(
                         }
                         .padding(start = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
                         imageVector = action.channel.syncIcon(),
@@ -356,6 +376,29 @@ internal fun TheaterSyncQueueTray(
                         maxLines = 1,
                         softWrap = false,
                     )
+                    if (showIntentModeTag) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isIntentTrack) {
+                                scheme.primary.copy(alpha = if (dark) 0.22f else 0.12f)
+                            } else {
+                                scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.72f else 0.90f)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (isIntentTrack) R.string.theater_input_mode_intent
+                                    else R.string.theater_input_mode_prose,
+                                ),
+                                style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                     if (action.settleWorldEffects) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -593,6 +636,66 @@ internal fun TheaterSyncTurnAggregatedBubble(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    if (!seg.sourceIntent.isNullOrBlank()) {
+                                        var showSegIntent by remember(seg.messageId) { mutableStateOf(false) }
+                                        val segToggleCd = stringResource(R.string.theater_source_intent_toggle_cd)
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = scheme.primary.copy(alpha = if (dark) 0.14f else 0.08f),
+                                            border = BorderStroke(0.5.dp, scheme.primary.copy(alpha = if (dark) 0.30f else 0.22f)),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(role = Role.Button, onClickLabel = segToggleCd) {
+                                                    showSegIntent = !showSegIntent
+                                                },
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = scheme.primary,
+                                                        modifier = Modifier.size(11.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.theater_source_intent_label),
+                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = scheme.primary,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                    Text(
+                                                        text = InfinityMetaSeparator,
+                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = scheme.primary.copy(alpha = 0.65f),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                    Text(
+                                                        text = seg.sourceIntent,
+                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = scheme.primary,
+                                                        maxLines = if (showSegIntent) Int.MAX_VALUE else 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
+                                                    Icon(
+                                                        imageVector = if (showSegIntent) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                                        contentDescription = null,
+                                                        tint = scheme.primary.copy(alpha = 0.8f),
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = seg.content,
                                         style = InfinityTypography.bodyLarge.copy(
@@ -654,6 +757,7 @@ internal fun TheaterSyncTurnManageSheet(
     onDismiss: (latestActions: List<TheaterQueuedSyncAction>) -> Unit,
     onClearQueue: (() -> Unit)?,
     onSubmit: (List<TheaterQueuedSyncAction>) -> Unit,
+    defaultInputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = MaterialTheme.infinityDomainColors.isDark
@@ -723,6 +827,7 @@ internal fun TheaterSyncTurnManageSheet(
                                 TheaterQueuedSyncAction(
                                     channel = StorySyncActionChannel.PUBLIC,
                                     content = "",
+                                    expandIntent = defaultInputMode == StoryPlayerInputMode.INTENT,
                                 ),
                             )
                         }
@@ -805,6 +910,7 @@ internal fun TheaterSyncTurnManageSheet(
                                                         privateTargetIds = nextTargets,
                                                         settleWorldEffects = ch == StorySyncActionChannel.PRIVATE &&
                                                             action.settleWorldEffects && hasPresentHost,
+                                                        expandIntent = if (ch == StorySyncActionChannel.NARRATOR) false else action.expandIntent,
                                                     )
                                                 }
                                                 .semantics { this.selected = selected }
@@ -823,6 +929,53 @@ internal fun TheaterSyncTurnManageSheet(
                                                 style = InfinityTypography.labelSmall,
                                                 color = if (selected) chAccent else scheme.onSurfaceVariant,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                    if (action.supportsIntentExpansion(presentActors)) {
+                                        val isIntentTrack = action.expandIntent
+                                        val trackModeCd = stringResource(R.string.theater_sync_track_mode_toggle_cd)
+                                        Row(
+                                            modifier = Modifier
+                                                .height(26.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isIntentTrack) scheme.primary.copy(alpha = if (dark) 0.22f else 0.14f)
+                                                    else scheme.surfaceContainerHighest.copy(alpha = 0.55f),
+                                                )
+                                                .border(
+                                                    0.6.dp,
+                                                    if (isIntentTrack) scheme.primary.copy(alpha = 0.52f) else borderColor,
+                                                    CircleShape,
+                                                )
+                                                .clickable(role = Role.Button, onClickLabel = trackModeCd) {
+                                                    haptics.toggle(!isIntentTrack)
+                                                    items[idx] = action.copy(expandIntent = !isIntentTrack)
+                                                }
+                                                .semantics {
+                                                    contentDescription = trackModeCd
+                                                    selected = isIntentTrack
+                                                }
+                                                .padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isIntentTrack) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
+                                                contentDescription = null,
+                                                tint = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    if (isIntentTrack) R.string.theater_input_mode_intent
+                                                    else R.string.theater_input_mode_prose,
+                                                ),
+                                                style = InfinityTypography.labelSmall,
+                                                color = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
+                                                fontWeight = if (isIntentTrack) FontWeight.SemiBold else FontWeight.Normal,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )

@@ -96,6 +96,71 @@ class TheaterSyncTurnUiStateTest {
         }
     }
 
+    @Test
+    fun `同步分轨保留指令扩写标记且纯主持人私聊与旁白不支持扩写`() {
+        val presentActors = listOf(
+            participant(id = "host-seat", kind = "GM", name = "主持人"),
+            participant(id = "npc-suwan", kind = "CHARACTER", name = "苏晚"),
+        )
+        val publicIntent = TheaterQueuedSyncAction(
+            channel = StorySyncActionChannel.PUBLIC,
+            content = "试探苏晚明天安排",
+            expandIntent = true,
+        )
+        assertThat(publicIntent.supportsIntentExpansion(presentActors)).isTrue()
+        assertThat(publicIntent.toStorySyncActionInput().expandIntent).isTrue()
+
+        val gmOnlyPrivate = TheaterQueuedSyncAction(
+            channel = StorySyncActionChannel.PRIVATE,
+            content = "帮我确认当前暗骰规则",
+            privateTargetIds = listOf("host-seat"),
+            expandIntent = true,
+        )
+        assertThat(gmOnlyPrivate.supportsIntentExpansion(presentActors)).isFalse()
+
+        val npcPrivate = TheaterQueuedSyncAction(
+            channel = StorySyncActionChannel.PRIVATE,
+            content = "压低声音提醒关窗",
+            privateTargetIds = listOf("npc-suwan"),
+            expandIntent = true,
+        )
+        assertThat(npcPrivate.supportsIntentExpansion(presentActors)).isTrue()
+        assertThat(npcPrivate.toStorySyncActionInput().expandIntent).isTrue()
+
+        val narrator = TheaterQueuedSyncAction(
+            channel = StorySyncActionChannel.NARRATOR,
+            content = "风雪压低了窗棂。",
+            expandIntent = true,
+        )
+        assertThat(narrator.supportsIntentExpansion(presentActors)).isFalse()
+        assertThat(narrator.toStorySyncActionInput().expandIntent).isFalse()
+
+        val restored = listOf(
+            StorySyncSegmentSnapshot(
+                messageId = "seg-1",
+                channel = StorySyncActionChannel.PUBLIC,
+                content = "你端起水杯，语气平稳地问她明天的安排。",
+                audienceIds = null,
+                audienceNames = null,
+                settleWorldEffects = false,
+                sourceIntent = "试探苏晚明天安排",
+            ),
+            StorySyncSegmentSnapshot(
+                messageId = "seg-2",
+                channel = StorySyncActionChannel.PRIVATE,
+                content = "“别慌。”",
+                audienceIds = listOf("npc-suwan"),
+                audienceNames = listOf("苏晚"),
+                settleWorldEffects = false,
+                sourceIntent = null,
+            ),
+        ).toEditableSyncActions(presentActors)
+        assertThat(restored[0].content).isEqualTo("试探苏晚明天安排")
+        assertThat(restored[0].expandIntent).isTrue()
+        assertThat(restored[1].content).isEqualTo("“别慌。”")
+        assertThat(restored[1].expandIntent).isFalse()
+    }
+
     private fun participant(id: String, kind: String, name: String) = SessionParticipantEntity(
         id = id,
         sessionId = "room-1",

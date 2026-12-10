@@ -18,6 +18,7 @@ class TheaterComposerDraftStoreTest {
                     id = "q-1",
                     channel = StorySyncActionChannel.PUBLIC,
                     content = "先朝楼道看一眼",
+                    expandIntent = true,
                 ),
                 TheaterQueuedSyncAction(
                     id = "q-2",
@@ -25,11 +26,13 @@ class TheaterComposerDraftStoreTest {
                     content = "暗中确认空间剩余体积",
                     privateTargetIds = listOf("host-1"),
                     settleWorldEffects = true,
+                    expandIntent = false,
                 ),
                 TheaterQueuedSyncAction(
                     id = "q-3",
                     channel = StorySyncActionChannel.NARRATOR,
                     content = "  楼道冷风灌进玄关。",
+                    expandIntent = true,
                 ),
             ),
         )
@@ -48,11 +51,14 @@ class TheaterComposerDraftStoreTest {
         assertThat(parsedQueue).hasSize(3)
         assertThat(parsedQueue[0].channel).isEqualTo(StorySyncActionChannel.PUBLIC)
         assertThat(parsedQueue[0].content).isEqualTo("先朝楼道看一眼")
+        assertThat(parsedQueue[0].expandIntent).isTrue()
         assertThat(parsedQueue[1].channel).isEqualTo(StorySyncActionChannel.PRIVATE)
         assertThat(parsedQueue[1].privateTargetIds).containsExactly("host-1")
         assertThat(parsedQueue[1].settleWorldEffects).isTrue()
+        assertThat(parsedQueue[1].expandIntent).isFalse()
         assertThat(parsedQueue[2].channel).isEqualTo(StorySyncActionChannel.NARRATOR)
         assertThat(parsedQueue[2].content).isEqualTo("  楼道冷风灌进玄关。")
+        assertThat(parsedQueue[2].expandIntent).isFalse()
     }
 
     @Test

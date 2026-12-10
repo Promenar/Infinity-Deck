@@ -97,6 +97,7 @@ import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -112,6 +113,7 @@ import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
+import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.state.StoryStateTarget
@@ -275,6 +277,7 @@ internal fun TheaterRoomRoute(
             onNavigateBack = onNavigateBack,
             onDraftChange = vm::setDraftText,
             onModeChange = vm::setComposerMode,
+            onToggleInputMode = { vm.toggleInputMode(showError) },
             onTogglePrivateTarget = vm::togglePrivateTarget,
             onToggleSettleWorldEffects = vm::toggleSettleWorldEffects,
             onCueActor = {
@@ -348,8 +351,8 @@ internal fun TheaterRoomRoute(
                     onError = showError,
                 )
             },
-            onEditAndRegeneratePlayer = { msgId, newContent ->
-                vm.editAndRegeneratePlayerMessage(msgId, newContent, showError)
+            onEditAndRegeneratePlayer = { msgId, newContent, expandIntent ->
+                vm.editAndRegeneratePlayerMessage(msgId, newContent, showError, expandIntent = expandIntent)
             },
             onRegenerateFromPlayer = { msgId ->
                 vm.regenerateFromPlayerMessage(msgId, showError)
@@ -494,6 +497,10 @@ internal fun TheaterRoomRoute(
             },
             onUpdateRoomPortraitMode = { mode -> vm.updateRoomPortraitMode(mode, showError) },
             onSelectQuickChoice = { choice -> vm.sendQuickChoice(choice, showError) },
+            onLongPressQuickChoice = { choice ->
+                vm.prefillQuickChoiceToDraft(choice)
+                showInfo(resources.getString(R.string.theater_quick_choice_prefilled))
+            },
             onUpdateRoomConfig = { patch ->
                 vm.updateRoomConfig(
                     ragEnabled = patch.ragEnabled,
@@ -507,6 +514,13 @@ internal fun TheaterRoomRoute(
                     narratorWordTarget = patch.narratorWordTarget,
                     narratorModelId = patch.narratorModelId,
                     clearNarratorModel = patch.clearNarratorModel,
+                    hostModelId = patch.hostModelId,
+                    clearHostModel = patch.clearHostModel,
+                    intentExpanderModelId = patch.intentExpanderModelId,
+                    clearIntentExpanderModel = patch.clearIntentExpanderModel,
+                    playerIntentWordTarget = patch.playerIntentWordTarget,
+                    playerIntentPov = patch.playerIntentPov,
+                    defaultInputMode = patch.defaultInputMode,
                     onError = showError,
                 )
             },
@@ -553,6 +567,7 @@ private fun TheaterStageScreen(
     onNavigateBack: () -> Unit,
     onDraftChange: (String) -> Unit,
     onModeChange: (TheaterComposerMode) -> Unit,
+    onToggleInputMode: () -> Unit,
     onTogglePrivateTarget: (String) -> Unit,
     onToggleSettleWorldEffects: () -> Unit,
     onCueActor: (String) -> Unit,
@@ -573,7 +588,7 @@ private fun TheaterStageScreen(
     onReroll: (String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onEditMessage: (String, String) -> Unit,
-    onEditAndRegeneratePlayer: (String, String) -> Unit,
+    onEditAndRegeneratePlayer: (String, String, Boolean) -> Unit,
     onRegenerateFromPlayer: (String) -> Unit,
     onSettleWorldEffects: (String) -> Unit,
     onSwitchBranch: (String) -> Unit,
@@ -598,7 +613,8 @@ private fun TheaterStageScreen(
     onSwitchPlayerPersona: (String?) -> Unit,
     onUpdatePlayerPersona: (name: String, description: String, secretNotes: String?, writeBackToLibrary: Boolean) -> Unit,
     onUpdateRoomPortraitMode: (StoryPortraitDisplayMode?) -> Unit,
-    onSelectQuickChoice: (String) -> Unit,
+    onSelectQuickChoice: (StoryQuickChoice) -> Unit,
+    onLongPressQuickChoice: (StoryQuickChoice) -> Unit,
     onUpdateRoomConfig: (TheaterRoomConfigPatch) -> Unit,
     onUpdateRoomScenario: (StoryRoomScenario) -> Unit,
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
@@ -1006,6 +1022,7 @@ private fun TheaterStageScreen(
             else -> seat?.displayName
         }
         when (state.liveState.stage) {
+            StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(R.string.theater_rundock_expanding_intent)
             StoryLiveStage.COMPACTION -> stringResource(R.string.theater_rundock_compacting)
             StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_rundock_host_planning)
             StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_rundock_host_settlement)
@@ -1458,11 +1475,11 @@ private fun TheaterStageScreen(
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onRegenerateFromPlayer(item.messageId)
                                                     },
-                                                    onEditPlayerSubmit = { newContent ->
+                                                    onEditPlayerSubmit = { newContent, expandIntent ->
                                                         pendingBranchSwitch = null
                                                         activeBranchTransition = null
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
-                                                        onEditAndRegeneratePlayer(item.messageId, newContent)
+                                                        onEditAndRegeneratePlayer(item.messageId, newContent, expandIntent)
                                                     },
                                                     onEditSyncTurn = {
                                                         editingSyncTurnTarget = item
@@ -1560,9 +1577,10 @@ private fun TheaterStageScreen(
                                         sessionKey = sessionId,
                                         presentActors = presentActors,
                                         hasPresentHost = hasPresentHost,
-                                        quickChoices = snapshot?.quickChoices.orEmpty(),
+                                        quickChoices = snapshot?.quickChoiceItems.orEmpty(),
                                         quickChoicesVisible = snapshot?.roomConfig?.quickChoicesEnabled == true,
                                         composerMode = state.composerMode,
+                                        inputMode = state.inputMode,
                                         draftText = state.draftText,
                                         privateTargetIds = state.privateTargetIds,
                                         cueParticipantId = state.cueParticipantId,
@@ -1578,6 +1596,7 @@ private fun TheaterStageScreen(
                                         defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,
                                         onDraftChange = onDraftChange,
                                         onModeChange = onModeChange,
+                                        onToggleInputMode = onToggleInputMode,
                                         onTogglePrivateTarget = onTogglePrivateTarget,
                                         onToggleSettleWorldEffects = onToggleSettleWorldEffects,
                                         onCueActor = onCueActor,
@@ -1599,6 +1618,7 @@ private fun TheaterStageScreen(
                                             autoFollowState = ChatAutoFollowState.FOLLOWING
                                             onSelectQuickChoice(it)
                                         },
+                                        onLongPressQuickChoice = onLongPressQuickChoice,
                                         onSend = {
                                             autoFollowState = ChatAutoFollowState.FOLLOWING
                                             onSend()
@@ -1976,6 +1996,8 @@ private fun TheaterStageScreen(
                         state.privateTargetIds.toList()
                     } else emptyList(),
                     settleWorldEffects = state.composerMode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                    expandIntent = state.inputMode == StoryPlayerInputMode.INTENT &&
+                        state.composerMode != TheaterComposerMode.NARRATOR,
                 )
             } else {
                 state.queuedSyncActions
@@ -2000,6 +2022,7 @@ private fun TheaterStageScreen(
                 autoFollowState = ChatAutoFollowState.FOLLOWING
                 onSendSyncTurnFromSheet(submitted)
             },
+            defaultInputMode = state.inputMode,
         )
     }
 
@@ -2021,6 +2044,7 @@ private fun TheaterStageScreen(
                 autoFollowState = ChatAutoFollowState.FOLLOWING
                 onEditAndRegenerateSyncTurn(target.messageId, submitted)
             },
+            defaultInputMode = state.inputMode,
         )
     }
 

@@ -1,6 +1,9 @@
 package com.promenar.infinity.ui.story
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -33,11 +37,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.HorizontalDivider
@@ -96,16 +104,20 @@ import com.promenar.infinity.ui.common.GenerationDots
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFilterChip
+import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.pressFeedback
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InlineEditorKeyAction
 import com.promenar.infinity.ui.common.MarkdownText
 import com.promenar.infinity.ui.common.infinityImeSafeKeyEvent
 import com.promenar.infinity.ui.common.infinityMenuTouch
 import com.promenar.infinity.ui.common.rememberInfinityMenuTouch
 import com.promenar.infinity.ui.common.resolveInlineEditorKeyAction
+import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
@@ -240,7 +252,7 @@ internal fun TheaterStageVisibleRow(
     onReadAloud: () -> Unit,
     onReroll: () -> Unit,
     onRegeneratePlayer: () -> Unit,
-    onEditPlayerSubmit: (String) -> Unit,
+    onEditPlayerSubmit: (String, Boolean) -> Unit,
     onEditSyncTurn: () -> Unit,
     onEditInlineSubmit: (String) -> Unit,
     onRequestDelete: () -> Unit,
@@ -322,52 +334,192 @@ internal fun TheaterStageVisibleRow(
                     createdAt = item.createdAt,
                 )
             }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!privateNames.isNullOrEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
-                            style = InfinityTypography.labelSmall,
-                            color = scheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            val sourceIntent = item.sourceIntent?.takeIf(String::isNotBlank)
+            val hasSourceIntent = sourceIntent != null && item.syncGroupId == null
+            var showSourceIntent by rememberSaveable(item.messageId) { mutableStateOf(false) }
+            var isEditingIntentPlayer by rememberSaveable(item.messageId) { mutableStateOf(false) }
+            val animationsEnabled = rememberAnimationsEnabled()
+            val haptics = LocalInfinityHaptics.current
+            LaunchedEffect(item.canEdit, busy, hasSourceIntent) {
+                if (!item.canEdit || busy || !hasSourceIntent) isEditingIntentPlayer = false
+            }
+
+            AnimatedContent(
+                targetState = isEditingIntentPlayer && hasSourceIntent && item.canEdit && !busy,
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        (fadeIn(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)) +
+                            expandVertically(tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate)))
+                            .togetherWith(
+                                fadeOut(tween(InfinityMotion.DurationShort)) +
+                                    shrinkVertically(tween(InfinityMotion.DurationShort)),
+                            )
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
                     }
-                }
-                UserMessageBubble(
-                    message = syntheticMessage,
-                    fontSize = fontSize,
-                    onCopy = onCopy,
-                    onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
-                    onEditSubmit = if (item.canEdit && !busy) { payload ->
-                        if (item.syncGroupId != null) onEditSyncTurn()
-                        else onEditPlayerSubmit(payload.content)
-                    } else null,
-                    onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                    extraMenuItems = settleMenuBlock,
-                )
-                if (totalBranches > 1) {
-                    TheaterInlineBranchStepper(
-                        branchIds = branchIds,
-                        currentIndex = item.branchIndex,
-                        totalBranches = totalBranches,
-                        busy = busy,
-                        onSwitchBranch = onSwitchBranch,
+                },
+                label = "theater_player_intent_edit",
+                modifier = Modifier.fillMaxWidth(),
+            ) { editingIntent ->
+                if (editingIntent && sourceIntent != null) {
+                    TheaterPlayerIntentEditorCard(
+                        sourceIntent = sourceIntent,
+                        currentProse = item.content,
+                        fontSize = fontSize,
+                        onCancel = { isEditingIntentPlayer = false },
+                        onSubmit = { updatedText, expandAsIntent ->
+                            isEditingIntentPlayer = false
+                            onEditPlayerSubmit(updatedText, expandAsIntent)
+                        },
                     )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (!privateNames.isNullOrEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(end = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_badge_private_to, privateNames.joinToString("、")),
+                                    style = InfinityTypography.labelSmall,
+                                    color = scheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (hasSourceIntent) {
+                            val collapsedLabel = item.sourceChoiceLabel?.takeIf(String::isNotBlank) ?: sourceIntent
+                            val toggleIntentCd = stringResource(R.string.theater_source_intent_toggle_cd)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = scheme.primary.copy(alpha = if (darkSurface) 0.14f else 0.08f),
+                                border = BorderStroke(
+                                    0.65.dp,
+                                    scheme.primary.copy(alpha = if (darkSurface) 0.34f else 0.24f),
+                                ),
+                                modifier = Modifier
+                                    .widthIn(max = 316.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button, onClickLabel = toggleIntentCd) {
+                                        haptics.perform(InfinityHapticEvent.SELECTION)
+                                        showSourceIntent = !showSourceIntent
+                                    },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = scheme.primary,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.theater_source_intent_label),
+                                            style = InfinityTypography.labelSmall,
+                                            color = scheme.primary,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Text(
+                                            text = InfinityMetaSeparator,
+                                            style = InfinityTypography.labelSmall,
+                                            color = scheme.primary.copy(alpha = 0.65f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Text(
+                                            text = collapsedLabel,
+                                            style = InfinityTypography.labelSmall,
+                                            color = scheme.primary,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Icon(
+                                            imageVector = if (showSourceIntent) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = scheme.primary.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = showSourceIntent,
+                                        enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                                        exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+                                    ) {
+                                        Text(
+                                            text = sourceIntent,
+                                            style = InfinityTypography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val combinedExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
+                            if ((hasSourceIntent && item.canEdit && !busy) || settleMenuBlock != null) {
+                                { dismiss ->
+                                    if (hasSourceIntent && item.canEdit && !busy) {
+                                        InfinityMenuItem(
+                                            text = { Text(stringResource(R.string.chat_action_edit)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Edit,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                dismiss()
+                                                isEditingIntentPlayer = true
+                                            },
+                                        )
+                                    }
+                                    settleMenuBlock?.invoke(dismiss)
+                                }
+                            } else null
+                        UserMessageBubble(
+                            message = syntheticMessage,
+                            fontSize = fontSize,
+                            onCopy = onCopy,
+                            onRegenerate = if (item.canRegenerate && !busy) onRegeneratePlayer else null,
+                            onEditSubmit = if (!hasSourceIntent && item.canEdit && !busy) { payload ->
+                                if (item.syncGroupId != null) onEditSyncTurn()
+                                else onEditPlayerSubmit(payload.content, false)
+                            } else null,
+                            onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                            extraMenuItems = combinedExtraMenu,
+                        )
+                        if (totalBranches > 1) {
+                            TheaterInlineBranchStepper(
+                                branchIds = branchIds,
+                                currentIndex = item.branchIndex,
+                                totalBranches = totalBranches,
+                                busy = busy,
+                                onSwitchBranch = onSwitchBranch,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -813,6 +965,174 @@ internal fun TheaterStageVisibleRow(
 }
 
 /**
+ * 已扩写主角发言的双模式原位内联编辑卡（1:1 对齐已确认原型 theater-intent-expansion-v2 帧 2）：
+ * 支持在「改原指令重扩」与「直接改正文」之间一键切换，提交后从当前消息父节点开启新分支。
+ */
+@Composable
+private fun TheaterPlayerIntentEditorCard(
+    sourceIntent: String,
+    currentProse: String,
+    fontSize: Int,
+    onCancel: () -> Unit,
+    onSubmit: (String, Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focusRequester = remember { FocusRequester() }
+    var editAsIntent by rememberSaveable(sourceIntent, currentProse) { mutableStateOf(true) }
+    var intentDraft by remember(sourceIntent) {
+        mutableStateOf(TextFieldValue(text = sourceIntent, selection = TextRange(sourceIntent.length)))
+    }
+    var proseDraft by remember(currentProse) {
+        mutableStateOf(TextFieldValue(text = currentProse, selection = TextRange(currentProse.length)))
+    }
+    val activeField = if (editAsIntent) intentDraft else proseDraft
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+    val canSave = activeField.text.trim().isNotEmpty()
+
+    Surface(
+        shape = InfinityShapeTokens.ListGroup,
+        color = scheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.42f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.theater_player_edit_title),
+                    style = InfinityTypography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfinityFilterChip(
+                    selected = editAsIntent,
+                    onClick = { editAsIntent = true },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.theater_player_edit_mode_intent),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                )
+                InfinityFilterChip(
+                    selected = !editAsIntent,
+                    onClick = { editAsIntent = false },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.theater_player_edit_mode_prose),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                )
+            }
+            Surface(
+                shape = InfinityShapeTokens.Field,
+                color = scheme.surfaceContainerLowest,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                BasicTextField(
+                    value = activeField,
+                    onValueChange = { updated ->
+                        if (editAsIntent) intentDraft = updated else proseDraft = updated
+                    },
+                    textStyle = InfinityTypography.bodyLarge.copy(
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.5).sp,
+                        color = scheme.onSurface,
+                    ).forInput(),
+                    cursorBrush = SolidColor(scheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 72.dp, max = 240.dp)
+                        .focusRequester(focusRequester)
+                        .infinityImeSafeKeyEvent { keyEvent ->
+                            when (
+                                resolveInlineEditorKeyAction(
+                                    key = keyEvent.key,
+                                    type = keyEvent.type,
+                                    isShiftPressed = keyEvent.isShiftPressed,
+                                    isCtrlPressed = keyEvent.isCtrlPressed,
+                                    isAltPressed = keyEvent.isAltPressed,
+                                    isMetaPressed = keyEvent.isMetaPressed,
+                                    isComposing = activeField.composition != null,
+                                    canSubmit = canSave,
+                                )
+                            ) {
+                                InlineEditorKeyAction.CANCEL -> {
+                                    onCancel()
+                                    true
+                                }
+                                InlineEditorKeyAction.SUBMIT -> {
+                                    onSubmit(activeField.text.trim(), editAsIntent)
+                                    true
+                                }
+                                InlineEditorKeyAction.CONSUME_NOOP -> true
+                                InlineEditorKeyAction.PASS_THROUGH -> false
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+            Text(
+                text = stringResource(
+                    if (editAsIntent) R.string.theater_player_edit_hint_intent
+                    else R.string.theater_player_edit_hint_prose,
+                ),
+                style = InfinityTypography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InfinityButton(
+                    text = stringResource(R.string.common_btn_cancel),
+                    onClick = onCancel,
+                    variant = InfinityButtonVariant.Outline,
+                    size = InfinityButtonSize.Compact,
+                )
+                InfinityButton(
+                    text = stringResource(
+                        if (editAsIntent) R.string.theater_player_edit_submit_intent
+                        else R.string.theater_player_edit_submit_prose,
+                    ),
+                    onClick = { if (canSave) onSubmit(activeField.text.trim(), editAsIntent) },
+                    variant = InfinityButtonVariant.Primary,
+                    size = InfinityButtonSize.Compact,
+                    icon = if (editAsIntent) Icons.Rounded.AutoAwesome else null,
+                    enabled = canSave,
+                )
+            }
+        }
+    }
+}
+
+/**
  * 原位内联编辑卡：1:1 对齐 ChatScreen UserMessageInlineEditorCard 的黑曜石槽位与编辑手感，
  * 替代过去割裂的确认弹窗编辑。
  */
@@ -1227,6 +1547,64 @@ internal fun TheaterStageStreamingRow(
             }
             if (retrievalHint != null) {
                 TheaterStreamingRetrievalBadge(hint = retrievalHint)
+            }
+        }
+        return
+    }
+
+    if (liveState.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
+        val dark = MaterialTheme.infinityDomainColors.isDark
+        val protagonistName = liveState.activeSpeakerName?.takeIf(String::isNotBlank)
+            ?: stringResource(R.string.theater_state_filter_player)
+        val hasBody = liveState.streamingText.isNotBlank()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoFixHigh,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = stringResource(R.string.theater_live_expanding_intent, protagonistName),
+                    style = InfinityTypography.labelSmall,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!hasBody) {
+                    GenerationDots()
+                }
+            }
+            if (hasBody) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                    color = scheme.primary.copy(alpha = if (dark) 0.12f else 0.08f),
+                    border = BorderStroke(0.9.dp, scheme.primary.copy(alpha = 0.42f)),
+                    modifier = Modifier.widthIn(max = 316.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MarkdownText(
+                            markdown = liveState.streamingText,
+                            isStreaming = true,
+                            fontSize = fontSize,
+                            compactSpacing = false,
+                        )
+                        GenerationDots()
+                    }
+                }
             }
         }
         return

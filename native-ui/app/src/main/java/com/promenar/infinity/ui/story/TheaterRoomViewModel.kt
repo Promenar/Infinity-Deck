@@ -13,8 +13,10 @@ import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
@@ -26,6 +28,7 @@ import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidat
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
+import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
 import com.promenar.infinity.data.story.orchestration.StorySyncActionChannel
 import com.promenar.infinity.data.story.orchestration.StorySyncActionInput
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
@@ -79,6 +82,7 @@ internal data class TheaterRoomUiState(
     val liveState: StoryOrchestratorLiveState = StoryOrchestratorLiveState(),
     val backgroundStatus: StoryRoomBackgroundStatus = StoryRoomBackgroundStatus(),
     val composerMode: TheaterComposerMode = TheaterComposerMode.PUBLIC,
+    val inputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
     val draftText: String = "",
     val privateTargetIds: Set<String> = emptySet(),
     val cueParticipantId: String? = null,
@@ -124,6 +128,7 @@ internal class TheaterRoomViewModel(
     private val cueParticipantId = MutableStateFlow<String?>(null)
     private val settleWorldEffects = MutableStateFlow(cachedDraft?.settleWorldEffects == true)
     private val queuedSyncActions = MutableStateFlow(cachedDraft?.parsedQueuedActions().orEmpty())
+    private val localInputModeOverride = MutableStateFlow<StoryPlayerInputMode?>(null)
     private var composerMutatedLocally = false
     private var roomDeleted = false
     private var draftPersistJob: Job? = null
@@ -147,8 +152,9 @@ internal class TheaterRoomViewModel(
             mode, draft, targets, cue, settle -> ComposerInputs(mode, draft, targets, cue, settle)
         },
         queuedSyncActions,
-    ) { inputs, queued ->
-        inputs.copy(queuedSyncActions = queued)
+        localInputModeOverride,
+    ) { inputs, queued, modeOverride ->
+        inputs.copy(queuedSyncActions = queued, inputModeOverride = modeOverride)
     }
 
     private val libraryFlow = combine(
@@ -203,6 +209,9 @@ internal class TheaterRoomViewModel(
             liveState = projection.live,
             backgroundStatus = bgStatus,
             composerMode = composer.mode,
+            inputMode = composer.inputModeOverride
+                ?: snapshot?.roomConfig?.defaultInputMode
+                ?: StoryPlayerInputMode.INTENT,
             draftText = composer.draft,
             privateTargetIds = filteredTargets,
             cueParticipantId = filteredCue,
@@ -297,6 +306,20 @@ internal class TheaterRoomViewModel(
         syncComposerDraft(immediate = text.isEmpty())
     }
 
+    fun setInputMode(mode: StoryPlayerInputMode, onError: (String) -> Unit = {}) {
+        localInputModeOverride.value = mode
+        updateRoomConfig(defaultInputMode = mode, onError = onError)
+    }
+
+    fun toggleInputMode(onError: (String) -> Unit = {}) {
+        val next = if (uiState.value.inputMode == StoryPlayerInputMode.INTENT) {
+            StoryPlayerInputMode.PROSE
+        } else {
+            StoryPlayerInputMode.INTENT
+        }
+        setInputMode(next, onError)
+    }
+
     fun setComposerMode(mode: TheaterComposerMode) {
         composerMode.value = mode
         if (mode != TheaterComposerMode.PRIVATE) {
@@ -372,6 +395,7 @@ internal class TheaterRoomViewModel(
             content = content,
             privateTargetIds = if (mode == TheaterComposerMode.PRIVATE) targets else emptyList(),
             settleWorldEffects = mode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+            expandIntent = state.inputMode == StoryPlayerInputMode.INTENT && mode != TheaterComposerMode.NARRATOR,
         )
         queuedSyncActions.value = state.queuedSyncActions + item
         draftText.value = ""
@@ -402,12 +426,21 @@ internal class TheaterRoomViewModel(
                             state.privateTargetIds.toList()
                         } else emptyList(),
                         settleWorldEffects = state.composerMode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                        expandIntent = state.inputMode == StoryPlayerInputMode.INTENT &&
+                            state.composerMode != TheaterComposerMode.NARRATOR,
                     ),
                 )
             }
         }
         queuedSyncActions.value = remaining
         composerMode.value = target.channel.toComposerMode()
+        if (target.channel != StorySyncActionChannel.NARRATOR) {
+            localInputModeOverride.value = if (target.expandIntent) {
+                StoryPlayerInputMode.INTENT
+            } else {
+                StoryPlayerInputMode.PROSE
+            }
+        }
         if (target.channel == StorySyncActionChannel.PRIVATE && target.privateTargetIds.isNotEmpty()) {
             privateTargetIds.value = target.privateTargetIds.toCollection(linkedSetOf())
         }
@@ -452,6 +485,8 @@ internal class TheaterRoomViewModel(
                             content = content,
                             privateTargetIds = if (mode == TheaterComposerMode.PRIVATE) targets else emptyList(),
                             settleWorldEffects = mode == TheaterComposerMode.PRIVATE && state.settleWorldEffects,
+                            expandIntent = state.inputMode == StoryPlayerInputMode.INTENT &&
+                                mode != TheaterComposerMode.NARRATOR,
                         ),
                     )
                 }
@@ -491,6 +526,7 @@ internal class TheaterRoomViewModel(
             onError("请先选择至少一位私聊对象")
             return
         }
+        val expandIntent = state.inputMode == StoryPlayerInputMode.INTENT
         draftText.value = ""
         cueParticipantId.value = null
         syncComposerDraft(immediate = true)
@@ -502,6 +538,7 @@ internal class TheaterRoomViewModel(
                         content = content,
                         audience = null,
                         explicitTargetParticipantId = explicitTarget,
+                        expandIntent = expandIntent,
                     )
                     TheaterComposerMode.PRIVATE -> orchestrator.sendPlayerMessage(
                         sessionId = sessionId,
@@ -509,6 +546,7 @@ internal class TheaterRoomViewModel(
                         audience = targets,
                         explicitTargetParticipantId = targets.singleOrNull(),
                         settleWorldEffects = state.settleWorldEffects,
+                        expandIntent = expandIntent,
                     )
                     TheaterComposerMode.NARRATOR -> orchestrator.sendNarratorMessage(
                         sessionId = sessionId,
@@ -581,23 +619,34 @@ internal class TheaterRoomViewModel(
         }
     }
 
-    fun sendQuickChoice(choice: String, onError: (String) -> Unit) {
-        val text = choice.trim()
-        if (text.isEmpty()) return
+    fun sendQuickChoice(choice: StoryQuickChoice, onError: (String) -> Unit) {
+        val intent = choice.intent.trim().ifEmpty { choice.label.trim() }
+        if (intent.isEmpty()) return
         composerMode.value = TheaterComposerMode.PUBLIC
         cueParticipantId.value = null
         viewModelScope.launch {
             runCatching {
-                orchestrator.sendPlayerMessage(
+                orchestrator.sendQuickChoice(
                     sessionId = sessionId,
-                    content = text,
-                    audience = null,
-                    explicitTargetParticipantId = null,
+                    choice = choice,
                 )
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
+    }
+
+    fun prefillQuickChoiceToDraft(choice: StoryQuickChoice) {
+        val text = choice.intent.trim().ifEmpty { choice.label.trim() }
+        if (text.isEmpty()) return
+        composerMode.value = TheaterComposerMode.PUBLIC
+        settleWorldEffects.value = false
+        cueParticipantId.value = null
+        if (uiState.value.inputMode != StoryPlayerInputMode.INTENT) {
+            setInputMode(StoryPlayerInputMode.INTENT)
+        }
+        draftText.value = text
+        syncComposerDraft(immediate = true)
     }
 
     val isCompressing: StateFlow<Boolean> = snapshotFlow.map { it.live.stage == StoryLiveStage.COMPACTION }
@@ -649,6 +698,13 @@ internal class TheaterRoomViewModel(
         narratorWordTarget: Int? = null,
         narratorModelId: String? = null,
         clearNarratorModel: Boolean = false,
+        hostModelId: String? = null,
+        clearHostModel: Boolean = false,
+        intentExpanderModelId: String? = null,
+        clearIntentExpanderModel: Boolean = false,
+        playerIntentWordTarget: Int? = null,
+        playerIntentPov: StoryIntentPov? = null,
+        defaultInputMode: StoryPlayerInputMode? = null,
     ) {
         viewModelScope.launch {
             runCatching {
@@ -667,9 +723,23 @@ internal class TheaterRoomViewModel(
                         narratorWordTarget = narratorWordTarget,
                         narratorModelId = narratorModelId,
                         clearNarratorModel = clearNarratorModel,
+                        hostModelId = hostModelId,
+                        clearHostModel = clearHostModel,
+                        intentExpanderModelId = intentExpanderModelId,
+                        clearIntentExpanderModel = clearIntentExpanderModel,
+                        playerIntentWordTarget = playerIntentWordTarget,
+                        playerIntentPov = playerIntentPov,
+                        defaultInputMode = defaultInputMode,
                     )
                 }
+            }.onSuccess {
+                if (defaultInputMode != null && localInputModeOverride.value == defaultInputMode) {
+                    localInputModeOverride.value = null
+                }
             }.onFailure { err ->
+                if (defaultInputMode != null && localInputModeOverride.value == defaultInputMode) {
+                    localInputModeOverride.value = null
+                }
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -801,6 +871,7 @@ internal class TheaterRoomViewModel(
         playerMessageId: String,
         newContent: String,
         onError: (String) -> Unit,
+        expandIntent: Boolean = false,
     ) {
         val trimmed = newContent.trim()
         if (trimmed.isEmpty()) return
@@ -814,6 +885,7 @@ internal class TheaterRoomViewModel(
                     newContent = trimmed,
                     viewer = viewer,
                     settleWorldEffects = state.settleWorldEffects,
+                    expandIntent = expandIntent,
                 )
             }.onFailure { err ->
                 onError(err.message ?: err.javaClass.simpleName)
@@ -1337,6 +1409,7 @@ internal class TheaterRoomViewModel(
         val cue: String?,
         val settleWorldEffects: Boolean,
         val queuedSyncActions: List<TheaterQueuedSyncAction> = emptyList(),
+        val inputModeOverride: StoryPlayerInputMode? = null,
     )
 
     private data class LibraryInputs(
