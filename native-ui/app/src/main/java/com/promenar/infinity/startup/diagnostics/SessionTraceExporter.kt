@@ -42,16 +42,28 @@ internal class SessionTraceExporter(
         rich?.export(session, target, format, deadline, ::resolveSession, diagnostics)
     } else null
 
-    suspend fun listRecentSessions(limit: Int): List<String> =
-        recentSessions(limit).map { session ->
-            val locked = mode == DiagnosticTraceMode.ADB_LOCAL && adbPolicy.spoilerLocked(session)
+    suspend fun listRecentSessions(limit: Int): List<String> {
+        if (limit <= 0) return emptyList()
+        val adb = mode == DiagnosticTraceMode.ADB_LOCAL
+        val list = if (adb) {
+            (sessions.getAll().asSequence() + sessions.getTheaterSessions().asSequence())
+                .filterNot(::isSystemSession)
+                .sortedByDescending { it.updatedAt }
+                .distinctBy { it.id }
+                .take(limit)
+                .toList()
+        } else recentSessions(limit)
+        return list.map { session ->
+            adbDeadline?.check()
             traceLine("trace.session") {
                 put("sessionId", DiagnosticRedactor.correlationId(session.id))
-                put("title", traceTitle(session, locked))
+                put("title", traceTitle(session, locked = false))
+                if (adb) put("sessionMode", if (session.isTheaterTrace()) "theater" else "chat")
                 put("runMode", SessionRunMode.fromStored(session.runMode)?.name)
                 put("updatedAt", session.updatedAt)
             }
         }
+    }
 
     suspend fun recentSessionSummaries(limit: Int = 20): List<TraceSessionSummary> {
         val list = recentSessions(limit)
@@ -84,51 +96,108 @@ internal class SessionTraceExporter(
         }
         val toolEvents = events.asSequence().filter { it.event == "tool.approval" || it.event == "tool.end" }
             .groupBy { it.fieldText("messageId").orEmpty() to it.fieldText("callId").orEmpty() }
+        val header = traceLine("trace.header") {
+            diagnosticBuildFields().forEach { (key, value) -> put(key, value) }
+            put("sessionId", safeSessionId)
+            put("title", traceTitle(session, snapshot.spoilerLocked))
+            put("runMode", SessionRunMode.fromStored(session.runMode)?.name)
+            put("exportedAt", clock())
+            put("appDiagnosticsIncluded", page == null)
+        }
+        val limitOutput = mode == DiagnosticTraceMode.ADB_LOCAL && adbPolicy.allowText
+        var bytes = if (limitOutput) header.traceLineBytes() else 0
+        // 预留结束记录空间，超限时仍可按最早已输出消息的游标续查。
+        val budget = ADB_TRACE_PAGE_BYTES - 512
+        val groups = mutableListOf<List<String>>()
+        var oldestEmitted: String? = null
+        var next = snapshot.nextBeforeMessageId
+        var truncated: String? = null
+        val turns = if (limitOutput) snapshot.turns.asReversed() else snapshot.turns
+        for (turn in turns) {
+            coroutineContext.ensureActive()
+            adbDeadline?.check()
+            val group = renderTurn(snapshot, turn, toolEvents, limitOutput)
+            if (limitOutput) {
+                val size = group.sumOf { it.traceLineBytes() }
+                if (bytes + size > budget) {
+                    next = oldestEmitted
+                    truncated = "page_output_limit"
+                    break
+                }
+                bytes += size
+                oldestEmitted = DiagnosticRedactor.correlationId(turn.message.id)
+            }
+            groups += group
+        }
         val context = coroutineContext
         return buildList {
-            add(traceLine("trace.header") {
-                diagnosticBuildFields().forEach { (key, value) -> put(key, value) }
-                put("sessionId", safeSessionId)
-                put("title", traceTitle(session, snapshot.spoilerLocked))
-                put("runMode", SessionRunMode.fromStored(session.runMode)?.name)
-                put("exportedAt", clock())
-                put("appDiagnosticsIncluded", page == null)
-            })
-            for (turn in snapshot.turns) {
-                context.ensureActive()
-                adbDeadline?.check()
-                val protected = snapshot.spoilerLocked || turn.privacy.spoilerLocked
-                add(turnLine(turn.message, protected, turn.privacy.receiptOmission))
-                val calls = decodeList<ToolCall>(boundedStoredJson(turn.message.toolCalls)).associateBy(ToolCall::id)
-                val entries = turn.ledger.associateBy(ToolExecutionLedgerEntity::toolCallId)
-                val messageKey = DiagnosticRedactor.correlationId(turn.message.id)
-                for (callId in calls.keys + entries.keys) {
-                    context.ensureActive()
-                    val related = toolEvents[messageKey to DiagnosticRedactor.correlationId(callId)].orEmpty()
-                    val omission = when {
-                        protected -> TRACE_SPOILER_LOCKED
-                        callId in turn.privacy.secretIds -> TRACE_SECRET_TOOL
-                        callId in turn.privacy.theaterStateIds -> TRACE_THEATER_STATE
-                        callId in turn.privacy.unverifiedIds -> "unverified_source"
-                        else -> null
-                    }
-                    add(toolLine(turn.message, callId, calls[callId], entries[callId], related, omission))
-                }
-            }
+            add(header)
+            val ordered = if (limitOutput) groups.asReversed() else groups
+            ordered.forEach { addAll(it) }
             for (event in events) {
                 context.ensureActive()
-                if (DiagnosticRedactor.isTheaterEvent(event.event)) add(event.projectTheaterEvent().toJsonLine())
-                else if (page == null) {
-                    val exported = if (session.isTheaterTrace()) {
-                        event.copy(fields = JsonObject(event.fields - "callId"), exception = null)
-                    } else event
-                    add(exported.toJsonLine())
+                val exported = when {
+                    DiagnosticRedactor.isTheaterEvent(event.event) -> event.projectTheaterEvent()
+                    page != null -> continue
+                    session.isTheaterTrace() -> event.copy(fields = JsonObject(event.fields - "callId"), exception = null)
+                    else -> event
                 }
+                val line = exported.toJsonLine()
+                if (limitOutput) {
+                    adbDeadline?.check()
+                    bytes += line.traceLineBytes()
+                    if (bytes > budget) {
+                        truncated = "page_output_limit"
+                        break
+                    }
+                }
+                add(line)
             }
             add(traceLine("trace.end") {
-                put("turnCount", snapshot.turns.size)
-                if (page != null) put("nextBeforeMessageId", snapshot.nextBeforeMessageId)
+                put("turnCount", groups.size)
+                if (page != null || next != null) put("nextBeforeMessageId", next)
+                truncated?.let { put("truncatedReason", it) }
             })
+        }
+    }
+
+    private suspend fun renderTurn(
+        snapshot: TraceSnapshot,
+        turn: TraceTurn,
+        toolEvents: Map<Pair<String, String>, List<UnifiedDiagnosticRecord>>,
+        limitOutput: Boolean,
+    ): List<String> {
+        val context = coroutineContext
+        val locked = snapshot.spoilerLocked || turn.privacy.spoilerLocked
+        val theater = snapshot.session.isTheaterTrace()
+        return buildList {
+            add(turnLine(turn.message, theater, locked, turn.privacy.receiptOmission))
+            val calls = decodeList<ToolCall>(boundedStoredJson(turn.message.toolCalls)).associateBy(ToolCall::id)
+            val entries = turn.ledger.associateBy(ToolExecutionLedgerEntity::toolCallId)
+            val messageKey = DiagnosticRedactor.correlationId(turn.message.id)
+            var toolBytes = 0
+            for (callId in calls.keys + entries.keys) {
+                context.ensureActive()
+                adbDeadline?.check()
+                val related = toolEvents[messageKey to DiagnosticRedactor.correlationId(callId)].orEmpty()
+                val omission = when {
+                    locked -> TRACE_SPOILER_LOCKED
+                    callId in turn.privacy.secretIds -> TRACE_SECRET_TOOL
+                    callId in turn.privacy.theaterStateIds -> TRACE_THEATER_STATE
+                    callId in turn.privacy.unverifiedIds -> "unverified_source"
+                    else -> null
+                }
+                val line = toolLine(turn.message, callId, calls[callId], entries[callId], related, omission)
+                if (limitOutput) {
+                    toolBytes += line.traceLineBytes()
+                    if (toolBytes > ADB_TRACE_TURN_TOOLS_BYTES) {
+                        this[0] = turnLine(turn.message, theater, locked, turn.privacy.receiptOmission,
+                            truncated = "turn_tool_output_limit")
+                        break
+                    }
+                }
+                add(line)
+            }
         }
     }
 
@@ -161,9 +230,9 @@ internal class SessionTraceExporter(
         val locked = adb && adbPolicy.spoilerLocked(session)
         val rows = when {
             session.isTheaterTrace() -> {
-                // 历史 JSONL 与富轨迹共享当前分支的公开消息投影。
-                if (rich == null || adbDeadline == null) emptyList()
-                else rich.publicTheaterRows(session.id, page, adbDeadline) ?: return null
+                // ADB 的两种 JSONL 格式共用活跃分支及渠道过滤。
+                if (!adb || rich == null || adbDeadline == null) emptyList()
+                else rich.activeTheaterRows(session.id, page, adbDeadline) ?: return null
             }
             page == null -> messages.getBySession(session.id)
             else -> {
@@ -184,7 +253,7 @@ internal class SessionTraceExporter(
                 !adb || locked -> LegacyTracePrivacy()
                 rich != null && adbDeadline != null -> rich.legacyPrivacy(session, message, entries, adbDeadline)
                 isSecretReceipt(message) -> LegacyTracePrivacy(receiptOmission = TRACE_SECRET_TOOL)
-                message.role == "tool" && isTheaterStateTracePayload(listOfNotNull(message.name), null) ->
+                message.role == "tool" && adbPolicy.omitsTheaterState(listOfNotNull(message.name), null) ->
                     LegacyTracePrivacy(receiptOmission = TRACE_THEATER_STATE)
                 else -> LegacyTracePrivacy()
             }
@@ -213,20 +282,23 @@ internal class SessionTraceExporter(
                 (it.length > MAX_ADB_STORED_JSON_CHARS || !AdbTraceRedactor.hasBoundedNesting(it))
         }
 
-    private fun turnLine(message: MessageEntity, locked: Boolean, receiptOmission: String?): String = traceLine("trace.turn") {
-        val syncMessage = message.isSyncTurnTraceMessage()
+    private fun turnLine(
+        message: MessageEntity, theater: Boolean, locked: Boolean, receiptOmission: String?, truncated: String? = null,
+    ): String = traceLine("trace.turn") {
+        val adbText = mode == DiagnosticTraceMode.ADB_LOCAL && adbPolicy.allowText
         put("messageId", DiagnosticRedactor.correlationId(message.id))
         put("role", message.role.takeIf { it in setOf("user", "assistant", "tool", "system", "function", "developer") })
-        message.storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }
-            ?.let { put("storyAuthorKind", it) }
+        message.traceStoryAuthorKind()?.let { put("storyAuthorKind", it) }
+        if (adbText && theater && message.visibleToJson != null) put("isPrivate", true)
         put("modelId", message.modelId?.let(DiagnosticRedactor::safeLabel))
         put("createdAt", message.createdAt)
-        if (!syncMessage) put("contentLength", message.content.length)
+        if (adbText || !message.isSyncTurnTraceMessage()) put("contentLength", message.content.length)
         val steps = boundedStoredJson(message.executionSteps)?.let {
             runCatching { diagnosticJson.parseToJsonElement(it) }.getOrNull()
         }
         put("stepCount", (steps as? JsonArray)?.size ?: 0)
         put("isError", message.isError != 0)
+        truncated?.let { put("truncatedReason", it) }
         if (message.name == SystemTriggerMessage.MESSAGE_NAME) {
             put("messageName", SystemTriggerMessage.MESSAGE_NAME)
             SystemTriggerMessage.parse(message.content)?.let { parsed ->
@@ -239,7 +311,6 @@ internal class SessionTraceExporter(
             val reason = when {
                 locked -> TRACE_SPOILER_LOCKED
                 !adbPolicy.allowText -> TRACE_DISTRIBUTION
-                syncMessage -> TRACE_SYNC_TURN
                 else -> receiptOmission
             }
             put("errorPreview", reason?.let(::traceOmitted) ?: AdbTraceRedactor.errorPreview(message.content))
@@ -265,7 +336,7 @@ internal class SessionTraceExporter(
         val omission = if (mode != DiagnosticTraceMode.ADB_LOCAL) null else sourceOmission ?: when {
             isSecretTraceTool(entry?.toolName) || isSecretTraceTool(call?.name) ||
                 isSecretTraceCapture(parseArgumentObject(call?.arguments)) -> TRACE_SECRET_TOOL
-            isTheaterStateTracePayload(listOfNotNull(entry?.toolName, call?.name), parseArgumentObject(call?.arguments)) ->
+            adbPolicy.omitsTheaterState(listOfNotNull(entry?.toolName, call?.name), parseArgumentObject(call?.arguments)) ->
                 TRACE_THEATER_STATE
             else -> null
         }
@@ -340,6 +411,8 @@ private fun traceLine(event: String, fields: kotlinx.serialization.json.JsonObje
         put("event", event)
         fields()
     }.toString()
+
+private fun String.traceLineBytes(): Int = toByteArray().size + 1
 
 internal fun UnifiedDiagnosticRecord.fieldText(key: String): String? =
     (fields[key] as? JsonPrimitive)?.contentOrNull?.takeUnless { it == "[omitted]" }

@@ -96,7 +96,7 @@ class StoryTurnContextBuilder(
             )
             val historyScope = if (options.publicPlanningHistory) publicScope else scope
             val history = projector.attributed(historyScope)
-            val historyText = historyScope.stageMessages().map { it.content }
+            val historyText = historyScope.stageMessages().map(historyScope::cleanStoryHistoryText).filter(String::isNotBlank)
             val query = options.query ?: historyText.lastOrNull().orEmpty()
             val player = scope.room.playerSnapshot()
             val config = player.roomConfig
@@ -207,7 +207,8 @@ class StoryTurnContextBuilder(
             )
             val memory = selected.memory
             val external = selected.external
-            val publicHistory = if (publicScope === scope) historyText else publicScope.stageMessages().map { it.content }
+            val publicHistory = if (publicScope === scope) historyText else
+                publicScope.stageMessages().map(publicScope::cleanStoryHistoryText).filter(String::isNotBlank)
             val publicQuery = publicHistory.lastOrNull().orEmpty()
             val publicLore = if (publicScope === scope) lore else matchLore(publicScope,
                 publicHistory, effective.copy(queryEmbedding = null), ::expand)
@@ -222,6 +223,7 @@ class StoryTurnContextBuilder(
             fun loreText(position: LoreInsertionPosition) =
                 lore.byPosition[position].orEmpty().joinToString("\n") { expand(it.entry.content) }
 
+            // 检索已按授权来源清洗正文，注入与预算共用同一份文本。
             val memoryText = if (memory.isEmpty()) "" else "## 剧场记忆\n" + memory.joinToString("\n") { it.text }
             val externalText = listOfNotNull(
                 external?.let { referenceBlock(it.snippets, it.graphPaths, backstage = false) },

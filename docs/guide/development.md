@@ -2,7 +2,7 @@
 
 > 所属：[使用指南](README.md)
 
-当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.109.4-beta` / `versionCode 319`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
+当前源码版本位于 `native-ui/app/build.gradle.kts`（当前为 **`v0.109.5-beta` / `versionCode 320`**），完整渠道说明与底层原生依赖细节见 [发行渠道构建说明](../distribution-builds.md)。
 
 ---
 
@@ -102,7 +102,7 @@ adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.
 adb shell dumpsys activity provider com.promenar.infinity/com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider --threads
 ```
 
-脱敏与安全边界：Sideload 正式版与 Debug 版开放本地 ADB 脱敏正文与深层类型保真 JSON 入参/回执，Play 正式版自动走 `distribution_policy` 省略；密钥工具（`request_secret` / `show_secret` / `capture_secret`）与开启防剧透锁（`spoiler_locked`）的剧场房间正文始终硬省略，普通持久化文本先全量清洗凭据再裁剪。新增或改动核心业务逻辑、工具契约或持久化字段时，应同步检查并更新诊断导出覆盖度。
+脱敏与安全边界：Sideload 正式版与 Debug 版在同时开启开发者模式与「ADB 实时调试桥」后，开放本地 ADB 脱敏正文与深层类型保真 JSON 入参/回执，涵盖普通会话与剧场房间（含 `sessions` 合并列表、剧场活跃分支私聊消息、思考过程 `reasoning`、同步回合、状态板工具载荷及防剧透锁定房间业务正文）；Play 正式版自动走 `distribution_policy` 省略，应用内分享导出仍维持严格模式。密钥工具（`request_secret` / `show_secret` / `capture_secret` 及保密回执）始终硬省略，普通持久化文本先全量清洗凭据再裁剪。新增或改动核心业务逻辑、工具契约或持久化字段时，应同步检查并更新诊断导出覆盖度。
 
 ---
 

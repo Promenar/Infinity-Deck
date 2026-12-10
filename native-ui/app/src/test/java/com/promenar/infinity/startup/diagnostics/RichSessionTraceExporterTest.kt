@@ -41,24 +41,35 @@ class RichSessionTraceExporterTest {
 
     @After fun close() = db.close()
 
-    @Test fun `未锁定房间也隐藏状态工具入参和回执正文`() = runBlocking {
-        val arguments = """{"action":"create","initial_state":{"player_fields":[{"value":"主角状态密文"}]}}"""
-        insertAssistant("state-creator", "state-call", arguments, 10, name = "theater_room", reasoning = "隐藏思考正文",
-            steps = """[{"type":"toolResult","toolCallId":"state-call","toolName":"theater_room","content":"隐藏步骤正文"}]""")
-        insertReceipt("state-result", "state-creator", "state-call", 11, "隐藏回执正文")
-        val targets = listOf(
-            arrayOf("--call", "chat", "state-call"),
-            arrayOf("--message", "chat", "state-result"),
-            arrayOf("--trace", "chat", "--format", "rich-jsonl", "--include", "content,reasoning,arguments,results,steps"),
-        )
-        for (target in targets) {
-            val exported = records(*target).joinToString()
-            assertThat(exported).contains("[omitted:theater_state]")
-            assertThat(exported).doesNotContain("主角状态密文")
-            assertThat(exported).doesNotContain("隐藏思考正文")
-            assertThat(exported).doesNotContain("隐藏步骤正文")
-            assertThat(exported).doesNotContain("隐藏回执正文")
+    @Test fun `本地状态工具保留业务入参 步骤和回执并清洗凭据`() = runBlocking {
+        val names = listOf("state_get", "state_define", "state_update", "state_remove", "submit_host_settlement", "theater_room")
+        names.forEachIndexed { index, name ->
+            val call = "state-call-$index"
+            val owner = "state-owner-$index"
+            val result = "state-result-$index"
+            val arguments = """{"action":"inspect_state_board","value":"主角状态","api_key":"fixture-state-key"}"""
+            insertAssistant(owner, call, arguments, 10L + index * 2, name = name, reasoning = "检查主角状态",
+                steps = """[{"type":"toolResult","toolCallId":"$call","toolName":"$name","content":"状态校验完成"}]""")
+            insertReceipt(result, owner, call, 11L + index * 2, "状态回执\nCookie: fixture-state-cookie")
+            val detail = records("--call", "chat", call).single { it.field("event") == "trace.tool_call" }
+            assertThat(detail.getValue("arguments").jsonObject.field("value")).isEqualTo("主角状态")
+            assertThat(detail.field("result")).contains("状态回执")
+            assertThat(detail.toString()).contains("状态校验完成")
+            assertThat(detail.toString()).doesNotContain("fixture-state-key")
+            assertThat(detail.toString()).doesNotContain("fixture-state-cookie")
+            val receipt = records("--message", "chat", result).single { it.field("event") == "trace.turn" }
+            assertThat(receipt.field("content")).contains("状态回执")
         }
+        val timeline = records("--trace", "chat", "--format", "rich-jsonl", "--include",
+            "content,reasoning,arguments,results,steps").joinToString()
+        assertThat(timeline).contains("检查主角状态")
+        val legacy = records("--trace", "chat", "--format", "jsonl").joinToString()
+        assertThat(legacy).contains("主角状态")
+        assertThat(legacy).contains("状态回执")
+        assertThat(timeline + legacy).doesNotContain("fixture-state-")
+        val play = records("--trace", "chat", "--format", "rich-jsonl", allowText = false).joinToString()
+        assertThat(play).doesNotContain("主角状态")
+        assertThat(play).doesNotContain("状态回执")
         val event = DiagnosticRedactor.projectStructuredFields("theater.message_operation", mapOf(
             "sessionId" to JsonPrimitive("room"),
             "operation" to JsonPrimitive("MOVE_STATE_TO_PLAYER"),
@@ -186,29 +197,55 @@ class RichSessionTraceExporterTest {
         }
     }
 
-    @Test fun `剧场房间锁与 Play 策略适用于所有富入口`() = runBlocking {
-        val room = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, title = "剧透标题", createdAt = 1, updatedAt = 2,
+    @Test fun `本地轨迹展示锁定房间及关联会话内容而 Play 省略正文`() = runBlocking {
+        val room = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, title = "剧透标题", createdAt = 1, updatedAt = 3,
             sessionMode = THEATER_SESSION_MODE)
         db.storyRoomDao().createRoom(room, StoryRoomEntity("room", playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
             schedulingMode = "ROUND_ROBIN", spoilerLocked = true, createdAt = 1, updatedAt = 2))
         insertAssistant("backstage", "actor", """{"value":"幕后安排"}""", 10, session = "room")
         insertReceipt("backstage-receipt", "backstage", "actor", 11, "幕后回执", session = "room")
         val storedRoom = db.storyRoomDao().getRoom("room")!!
-        db.storyRoomDao().updateRoom(storedRoom.copy(activeHeadMessageId = "backstage"))
-        val spoiler = records("--message", "room", "backstage").joinToString()
-        assertThat(spoiler).contains("[omitted:spoiler_locked]")
-        listOf("剧透标题", "幕后安排", "幕后回执", "持久化思考", "回复正文").forEach {
-            assertThat(spoiler).doesNotContain(it)
+        db.storyRoomDao().updateRoom(storedRoom.copy(activeHeadMessageId = "backstage-receipt"))
+        val rooms = records("--sessions")
+        assertThat(rooms.first().field("sessionId")).isEqualTo(room.id)
+        assertThat(rooms.first().field("sessionMode")).isEqualTo("theater")
+        assertThat(rooms.first().field("title")).isEqualTo(room.title)
+        assertThat(records("--sessions", allowText = false).first().field("title"))
+            .isEqualTo("[omitted:distribution_policy]")
+        val targets = listOf(
+            arrayOf("--message", "room", "backstage"),
+            arrayOf("--call", "room", "actor"),
+            arrayOf("--trace", "room", "--format", "rich-jsonl", "--include", "content,reasoning,arguments,results"),
+        )
+        for (target in targets) {
+            val local = records(*target).joinToString()
+            assertThat(local).contains("剧透标题")
+            assertThat(local).contains("幕后安排")
+            assertThat(local).contains("幕后回执")
+            val play = records(*target, allowText = false).joinToString()
+            listOf("剧透标题", "幕后安排", "幕后回执", "持久化思考", "回复正文").forEach {
+                assertThat(play).doesNotContain(it)
+            }
         }
 
         val step = diagnosticJson.encodeToString(listOf(mapOf(
             "type" to "tool_call", "toolCallId" to "observe", "toolName" to "theater_query",
-            "toolArgs" to """{"room_id":"room"}""",
+            "toolArgs" to """{"room_id":"room","action":"get_room"}""",
         )))
-        insertAssistant("linked-room", "observe", "{}", 15, name = "theater_query", steps = step)
+        insertAssistant("linked-room", "observe", """{"room_id":"room","action":"get_room"}""", 15,
+            name = "theater_query", steps = step)
+        insertReceipt("linked-receipt", "linked-room", "observe", 16, "目标房间回执")
         val linked = records("--message", "chat", "linked-room").joinToString()
-        assertThat(linked).contains("[omitted:spoiler_locked]")
-        assertThat(linked).doesNotContain("持久化思考")
+        assertThat(linked).contains("持久化思考")
+        assertThat(linked).contains("目标房间回执")
+
+        db.sessionDao().insert(SessionEntity("child", "agent", title = "关联会话标题", parentSessionId = room.id,
+            createdAt = 1, updatedAt = 2))
+        val childMessage = MessageEntity("child-message", "child", "user", "关联会话正文", createdAt = 10)
+        db.messageDao().insert(childMessage)
+        val child = records("--message", "child", childMessage.id).joinToString()
+        assertThat(child).contains("关联会话标题")
+        assertThat(child).contains(childMessage.content)
 
         insertAssistant("open", "actor", """{"current":"100","note":"只可保留参数摘要"}""", 10)
         insertReceipt("open-receipt", "open", "actor", 11, "正文回执")
@@ -219,7 +256,111 @@ class RichSessionTraceExporterTest {
         }
     }
 
-    @Test fun `剧场诊断只导出活跃分支公开行且隐藏行与不存在同等处理`() = runBlocking {
+    @Test fun `锁定房间的私聊保密工具及捕获回执仍强制省略`() = runBlocking {
+        val session = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, sessionMode = THEATER_SESSION_MODE,
+            createdAt = 1, updatedAt = 2)
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", spoilerLocked = true, createdAt = 1, updatedAt = 2)
+        db.storyRoomDao().createRoom(session, room)
+        val secretCall = ToolCall("secret", "show_secret", """{"value":"保密样本工具入参"}""")
+        val captureCall = ToolCall("capture", "state_update", """{"capture_secret":{"value":"保密样本捕获入参"}}""")
+        val assistant = MessageEntity("owner", session.id, "assistant", "保密样本助手正文", storyAuthorKind = "GM",
+            reasoning = "保密样本助手思考", isError = 1,
+            visibleToJson = """["PLAYER"]""", toolCalls = diagnosticJson.encodeToString(listOf(secretCall)), createdAt = 10)
+        val receipt = MessageEntity("secret_result_theater", session.id, "tool", "保密样本工具回执",
+            reasoning = "保密样本回执思考", toolCallId = "secret", visibleToJson = """["PLAYER"]""",
+            parentMessageId = assistant.id, isError = 1, createdAt = 11)
+        val captureOwner = assistant.copy(id = "capture-owner", parentMessageId = receipt.id, createdAt = 12,
+            toolCalls = diagnosticJson.encodeToString(listOf(captureCall)))
+        val captured = receipt.copy(id = "captured", toolCallId = "capture", parentMessageId = captureOwner.id,
+            content = "保密样本捕获回执", reasoning = null, createdAt = 13)
+        val echoOwner = assistant.copy(id = "echo-owner", parentMessageId = captured.id, createdAt = 14,
+            toolCalls = diagnosticJson.encodeToString(listOf(ToolCall("echo", "state_get", """{"value":"保密样本回执参数"}"""))))
+        val echoReceipt = receipt.copy(id = "secret_result_echo", toolCallId = "echo", parentMessageId = echoOwner.id,
+            createdAt = 15)
+        for (row in listOf(assistant, receipt, captureOwner, captured, echoOwner, echoReceipt)) db.messageDao().insert(row)
+        db.toolExecutionLedgerDao().insert(ToolExecutionLedgerEntity(
+            session.id, captureOwner.id, "capture", "state_update", "state_update", "", "",
+            false, ToolLedgerStatus.FAILED, error = "保密样本账本错误", createdAt = 12, updatedAt = 13,
+        ))
+        db.toolExecutionLedgerDao().insert(ToolExecutionLedgerEntity(
+            session.id, echoOwner.id, "echo", "state_get", "state_get", "", "",
+            false, ToolLedgerStatus.FAILED, error = "保密样本回执账本", createdAt = 14, updatedAt = 15,
+        ))
+        db.storyRoomDao().updateRoom(room.copy(activeHeadMessageId = echoReceipt.id))
+        val targets = listOf(
+            arrayOf("--trace", session.id, "--format", "rich-jsonl"),
+            arrayOf("--trace", session.id, "--format", "jsonl"),
+            arrayOf("--call", session.id, "secret"),
+            arrayOf("--call", session.id, "capture"),
+            arrayOf("--message", session.id, assistant.id),
+            arrayOf("--message", session.id, captureOwner.id),
+            arrayOf("--message", session.id, echoOwner.id),
+            arrayOf("--message", session.id, receipt.id),
+            arrayOf("--message", session.id, captured.id),
+        )
+        for (target in targets) {
+            val output = records(*target).joinToString()
+            assertThat(output).contains("[omitted:secret_tool]")
+            assertThat(output).doesNotContain("保密样本")
+        }
+    }
+
+    @Test fun `旧回执若被空正文保密调用认领则省略其内容`() = runBlocking {
+        val session = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, sessionMode = THEATER_SESSION_MODE,
+            createdAt = 1, updatedAt = 2)
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        db.storyRoomDao().createRoom(session, room)
+        insertAssistant("board", "shared-call", "{}", 10, "state_get", session = session.id, resultMessageId = "receipt")
+        db.messageDao().insert(MessageEntity("silent", session.id, "assistant", "",
+            parentMessageId = "board", createdAt = 11))
+        db.toolExecutionLedgerDao().insert(ToolExecutionLedgerEntity(
+            session.id, "silent", "shared-call", "show_secret", "show_secret", "", "", false,
+            ToolLedgerStatus.FAILED, resultMessageId = "receipt", createdAt = 11, updatedAt = 12,
+        ))
+        insertReceipt("receipt", "board", "shared-call", 12, "无凭据格式的保密回执样本", session = session.id)
+        db.storyRoomDao().updateRoom(room.copy(activeHeadMessageId = "receipt"))
+
+        val call = records("--call", session.id, "shared-call").single { it.field("event") == "trace.tool_call" }
+        assertThat(call.field("resultAssociation")).isEqualTo("ambiguous")
+        val query = records("--message", session.id, "receipt")
+        val legacy = records("--trace", session.id, "--format", "jsonl")
+        assertThat((query + legacy).toString()).doesNotContain("无凭据格式的保密回执样本")
+    }
+
+    @Test fun `旧版剧场 JSONL 超出单次输出预算时保留续页游标`() = runBlocking {
+        val session = SessionEntity("room", THEATER_SENTINEL_AGENT_ID, sessionMode = THEATER_SESSION_MODE,
+            createdAt = 1, updatedAt = 2)
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        db.storyRoomDao().createRoom(session, room)
+        val arguments = (1..12).joinToString(",", "{", "}") { """"field$it":"${"测试".repeat(240)}"""" }
+        var parent: String? = null
+        repeat(100) { index ->
+            val id = "board-$index"
+            val calls = listOf(ToolCall("call-$index", "state_get", arguments))
+            db.messageDao().insert(MessageEntity(id, session.id, "assistant", "状态查询",
+                parentMessageId = parent, toolCalls = diagnosticJson.encodeToString(calls), createdAt = index.toLong()))
+            parent = id
+        }
+        db.storyRoomDao().updateRoom(room.copy(activeHeadMessageId = parent))
+        val lines = dump().lines(arrayOf("--trace", session.id, "--format", "jsonl"))
+        assertThat(lines.sumOf { it.toByteArray().size + 1 }).isAtMost(512 * 1024)
+        val rows = lines.map { diagnosticJson.parseToJsonElement(it).jsonObject }
+        val initialTurns = rows.filter { it.field("event") == "trace.turn" }
+        assertThat(initialTurns.last().field("messageId")).isEqualTo("board-99")
+        assertThat(rows.last().field("truncatedReason")).isEqualTo("page_output_limit")
+        val cursor = checkNotNull(rows.last().field("nextBeforeMessageId"))
+        assertThat(cursor).isEqualTo(initialTurns.first().field("messageId"))
+        val index = cursor.substringAfter("board-").toInt()
+        val page = records("--trace", session.id, "--format", "jsonl", "--limit", "2", "--before", cursor)
+        assertThat(page.filter { it.field("event") == "trace.turn" }.map { it.field("messageId") })
+            .containsExactly("board-${index - 2}", "board-${index - 1}").inOrder()
+        assertThat(page.last().field("nextBeforeMessageId")).isEqualTo("board-${index - 2}")
+    }
+
+    @Test fun `剧场诊断导出活跃分支上的私聊和脱敏思考`() = runBlocking {
         val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, title = "剧场房间", createdAt = 1,
             updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
         val rooms = db.storyRoomDao()
@@ -229,7 +370,8 @@ class RichSessionTraceExporterTest {
         for (row in listOf(
             MessageEntity("root", session.id, "user", "故事开场", createdAt = 1),
             MessageEntity("hidden-id", session.id, "user", "私聊内容", parentMessageId = "root",
-                visibleToJson = """["GM"]""", createdAt = 2),
+                visibleToJson = """["仅用于受众的键"]""", storyAuthorKind = "PLAYER",
+                reasoning = "角色思考\nAPI Key: fixture-private-key", createdAt = 2),
             MessageEntity("public-id", session.id, "assistant", "公开外在现象", parentMessageId = "hidden-id",
                 reasoning = "历史主持人设定", storyAuthorKind = "NARRATOR", createdAt = 3),
             MessageEntity("silent-host", session.id, "assistant", "", parentMessageId = "public-id",
@@ -238,21 +380,40 @@ class RichSessionTraceExporterTest {
         )) db.messageDao().insert(row)
         rooms.updateRoom(room.copy(activeHeadMessageId = "silent-host"))
 
-        val timeline = records("--trace", session.id, "--format", "rich-jsonl")
+        val timeline = records("--trace", session.id, "--format", "rich-jsonl", "--include", "content,reasoning")
         assertThat(timeline.filter { it.field("event") == "trace.turn" }.map { it.field("content") })
-            .containsExactly("故事开场", "公开外在现象").inOrder()
-        for (private in listOf("私聊内容", "hidden-id", "未选分支正文", "other-branch", "历史主持人设定")) {
-            assertThat(timeline.toString()).doesNotContain(private)
+            .containsExactly("故事开场", "私聊内容", "公开外在现象").inOrder()
+        val privateRow = timeline.single { it.field("messageId") == "hidden-id" }
+        assertThat(privateRow.field("storyAuthorKind")).isEqualTo("PLAYER")
+        assertThat(privateRow["isPrivate"]).isEqualTo(JsonPrimitive(true))
+        assertThat(privateRow.field("reasoning")).contains("角色思考")
+        val publicRow = timeline.single { it.field("messageId") == "public-id" }
+        assertThat(publicRow.field("storyAuthorKind")).isEqualTo("NARRATOR")
+        assertThat(publicRow.field("reasoning")).isEqualTo("历史主持人设定")
+        assertThat(publicRow).doesNotContainKey("isPrivate")
+        for (excluded in listOf("未选分支正文", "other-branch", "静默主持草稿", "fixture-private-key", "仅用于受众的键")) {
+            assertThat(timeline.toString()).doesNotContain(excluded)
         }
-        assertThat(timeline.single { it.field("content") == "公开外在现象" }.field("storyAuthorKind")).isEqualTo("NARRATOR")
         val legacy = records("--trace", session.id, "--format", "jsonl")
         assertThat(legacy.filter { it.field("event") == "trace.turn" }.map { it.field("messageId") }).containsExactly(
-            DiagnosticRedactor.correlationId("root"), DiagnosticRedactor.correlationId("public-id"),
+            DiagnosticRedactor.correlationId("root"), DiagnosticRedactor.correlationId("hidden-id"),
+            DiagnosticRedactor.correlationId("public-id"),
         )
+        assertThat(legacy.single { it.field("messageId") == "hidden-id" }["isPrivate"]).isEqualTo(JsonPrimitive(true))
+        assertThat(records("--message", session.id, "hidden-id").single { it.field("event") == "trace.turn" })
+            .isEqualTo(privateRow)
+        val text = dump().lines(arrayOf("--message", session.id, "hidden-id", "--format", "text")).joinToString()
+        assertThat(text).contains("PLAYER · 私聊")
         val missing = records("--message", session.id, "missing")
-        for (hidden in listOf("hidden-id", DiagnosticRedactor.correlationId("hidden-id"), "other-branch", "silent-host")) {
-            assertThat(records("--message", session.id, hidden)).isEqualTo(missing)
+        for (excluded in listOf("other-branch", "silent-host")) {
+            assertThat(records("--message", session.id, excluded)).isEqualTo(missing)
         }
+        val play = records("--trace", session.id, "--format", "rich-jsonl", "--include", "content,reasoning",
+            allowText = false)
+        assertThat(play.single { it.field("messageId") == "public-id" }.field("content"))
+            .isEqualTo("[omitted:distribution_policy]")
+        assertThat(play.toString()).doesNotContain("hidden-id")
+        assertThat(play.toString()).doesNotContain("历史主持人设定")
     }
 
     @Test fun `剧场消息事件只保留会话哈希、固定枚举和头修订`() {
@@ -287,7 +448,7 @@ class RichSessionTraceExporterTest {
         }
     }
 
-    @Test fun `同步分轨正文在 ADB 时间线及单条查询保持省略`() = runBlocking {
+    @Test fun `同步分轨正文在 ADB 时间线及单条查询可读`() = runBlocking {
         val session = SessionEntity("story", THEATER_SENTINEL_AGENT_ID, createdAt = 1,
             updatedAt = 2, sessionMode = THEATER_SESSION_MODE)
         val rooms = db.storyRoomDao()
@@ -307,20 +468,13 @@ class RichSessionTraceExporterTest {
         rooms.updateRoom(room.copy(activeHeadMessageId = reply.id))
 
         val timeline = records("--trace", session.id, "--format", "rich-jsonl")
-        val detail = records("--message", session.id, public.id)
-        val legacy = records("--trace", session.id, "--format", "jsonl")
-        assertThat(timeline.single { it.field("messageId") == ordinary.id }.field("content"))
-            .isEqualTo(ordinary.content)
-        for (rows in listOf(timeline, detail)) {
-            assertThat(rows.single { it.field("messageId") == public.id }.field("content"))
-                .isEqualTo("[omitted:sync_turn]")
+        for (row in listOf(ordinary, public, private, reply)) {
+            val turn = timeline.single { it.field("messageId") == row.id }
+            assertThat(turn.field("content")).isEqualTo(row.content)
+            assertThat(records("--message", session.id, row.id).single { it.field("event") == "trace.turn" })
+                .isEqualTo(turn)
         }
-        assertThat(timeline.single { it.field("messageId") == reply.id }.field("content"))
-            .isEqualTo("[omitted:sync_turn]")
-        assertThat(legacy.single { it.field("messageId") == public.id }.keys).doesNotContain("contentLength")
-        assertThat((timeline + detail + legacy).toString()).doesNotContain(private.id)
-        assertThat((timeline + detail + legacy).toString()).doesNotContain(private.content)
-        assertThat((timeline + detail + legacy).toString()).doesNotContain(public.content)
+        assertThat(timeline.single { it.field("messageId") == private.id }["isPrivate"]).isEqualTo(JsonPrimitive(true))
     }
 
     @Test fun `ADB 剧场轨迹首页导出各阶段事件且二次过滤落盘字段`() = runBlocking {
@@ -452,8 +606,11 @@ class RichSessionTraceExporterTest {
         allowText: Boolean = true, diagnostics: suspend (String) -> List<UnifiedDiagnosticRecord> = { emptyList() },
     ) = DiagnosticDump(
         debug = true, developerModeEnabled = { true }, exporter = {
+            val policy = AdbTracePolicy(db, allowText)
             SessionTraceExporter(db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
-                mode = DiagnosticTraceMode.ADB_LOCAL, rich = RichSessionTrace(db, allowText), diagnostics = diagnostics,
+                mode = DiagnosticTraceMode.ADB_LOCAL,
+                adbPolicy = policy,
+                rich = RichSessionTrace(db, policy), diagnostics = diagnostics,
                 adbDeadline = AdbTraceDeadline(System.nanoTime() + 30_000_000_000L))
         },
     )

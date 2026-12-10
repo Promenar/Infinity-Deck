@@ -8,23 +8,32 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal fun narratorInstruction(config: StoryRoomConfig): String =
-    "当前为公开旁白阶段。只描写环境、氛围、时间、事件和外在可感知的因果。" +
+internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<String>? = null): String =
+    (if (audienceNames == null) "当前为公开旁白阶段。" else "当前为定向旁白阶段。") +
+        privateAudienceInstruction(audienceNames) +
+        "只描写环境、氛围、时间、事件和外在可感知的因果。直接从叙述正文开始。" +
         "禁止代写玩家或角色台词、内心与自主行动，禁止输出原始【状态卡】、数值面板或工具内容。" +
-        wordTarget(config.narratorWordTarget)
+        speechPrefixContract + wordTarget(config.narratorWordTarget)
 
 internal fun actorInstruction(
-    actor: SessionParticipantEntity, privateReply: Boolean, reroll: Boolean, config: StoryRoomConfig,
+    actor: SessionParticipantEntity, audienceNames: List<String>?, reroll: Boolean, config: StoryRoomConfig,
 ): String = if (actor.kind == "GM") {
-    "当前为主持人定向私聊。以戏外导演身份对选定受众简短回应，可解释规则、使用 get_actor_presence 查询已知席位在场状态，维护本私聊授权的状态。" +
-        "只回应玩家当前一句，禁止公开结算、外在场景变化、旁白、原始【状态卡】或数值面板。"
+    "当前为主持人定向私聊。" + privateAudienceInstruction(audienceNames) +
+        "以戏外导演身份直接开始回应正文，可解释规则、使用 get_actor_presence 查询已知席位在场状态，维护本私聊授权的状态。" +
+        "只回应玩家当前一句，禁止公开结算、外在场景变化、旁白、原始【状态卡】或数值面板。" + speechPrefixContract
 } else {
     val action = if (reroll) "重说" else "生成"
-    val stage = if (privateReply) "只回应玩家当前一句私聊，禁止引发外在场景变化。" else "保持当前公开场景。"
-    "以 ${actor.storyDisplayName} 的身份${action}一条发言。仅描写自身台词、神态和能力范围内的动作。" +
+    val stage = if (audienceNames == null) "保持当前公开场景。" else
+        privateAudienceInstruction(audienceNames) + "只回应玩家当前一句私聊，禁止引发外在场景变化。"
+    "以 ${actor.storyDisplayName} 的身份${action}一条发言。直接从自身台词、神态或能力范围内的动作开始。" +
         "禁止推进公共剧情、代写他人、输出原始【状态卡】或数值面板。房间有主持人时，状态由主持人结算。" +
-        stage + wordTarget(config.characterWordTarget)
+        stage + speechPrefixContract + wordTarget(config.characterWordTarget)
 }
+
+private const val speechPrefixContract = "禁止在正文开头添加频道标签、私聊受众标记或署名，包括方括号和方头括号格式。"
+
+private fun privateAudienceInstruction(names: List<String>?): String =
+    names?.joinToString("、")?.let { "当前私聊受众为${it.ifBlank { "本次授权的席位" }}，发言仅对该受众可见。" }.orEmpty()
 
 internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): String = buildString {
     when (stage) {
@@ -64,6 +73,62 @@ private val storyPanelMarker = Regex("""【\s*状态卡\s*】|\[\s*状态卡\s*]
 
 internal data class StorySpeechText(val cleanedText: String, val stripped: Boolean)
 
+internal fun cleanStorySpeech(text: String, speakerName: String, streaming: Boolean = false): StorySpeechText =
+    stripStoryPanelBlocks(stripStorySpeechPrefixes(text, speakerName, streaming), streaming)
+
+internal fun stripStorySpeechPrefixes(text: String, speakerName: String?, streaming: Boolean = false): String {
+    var bodyStart = 0
+    while (true) {
+        var bracket = bodyStart
+        while (text.getOrNull(bracket)?.isWhitespace() == true) bracket++
+        val close = when (text.getOrNull(bracket)) {
+            '[' -> ']'
+            '【' -> '】'
+            else -> break
+        }
+        val start = bracket + 1
+        val end = privateSpeechLabelEnd(text, start, close, streaming)
+            ?: speakerName?.takeIf(String::isNotBlank)?.let { speakerLabelEnd(text, start, "$it$close", streaming) }
+            ?: break
+        bodyStart = end
+    }
+    return if (bodyStart == 0) text else text.substring(bodyStart).trimStart()
+}
+
+private val privateSpeechHeaders = listOf("私聊：", "私聊:")
+private const val maxPrivateAudienceLength = 96
+
+private fun privateSpeechLabelEnd(text: String, start: Int, close: Char, streaming: Boolean): Int? {
+    val available = text.length - start
+    val header = privateSpeechHeaders.firstOrNull { text.startsWith(it, start) } ?: return text.length.takeIf {
+        streaming && privateSpeechHeaders.any { available < it.length && text.regionMatches(start, it, 0, available) }
+    }
+    val from = start + header.length
+    var hasName = false
+    // 旧标签只需明确的私聊语法。限制受众长度和句读，避免吞掉正文里的括号长句。
+    for (index in from until minOf(text.length, from + maxPrivateAudienceLength + 1)) {
+        val char = text[index]
+        if (char == close) {
+            val isLink = close == ']' && text.getOrNull(index + 1) == '('
+            return (index + 1).takeIf { hasName && !isLink }
+        }
+        if (char in "[]【】\r\n\u2028\u2029:：。！？!?；;…“”‘’「」『』\"") return null
+        if (!char.isWhitespace() && char !in "、，,") hasName = true
+    }
+    return text.length.takeIf { streaming && text.length - from <= maxPrivateAudienceLength }
+}
+
+private fun speakerLabelEnd(text: String, start: Int, label: String, streaming: Boolean): Int? {
+    val available = text.length - start
+    if (!text.regionMatches(start, label, 0, minOf(available, label.length))) return null
+    val colon = start + label.length
+    return when (text.getOrNull(colon)) {
+        ':', '：' -> colon + 1
+        null -> text.length.takeIf { streaming }
+        else -> null
+    }
+}
+
 internal fun stripStoryPanelBlocks(text: String, streaming: Boolean = false): StorySpeechText {
     val lines = text.lineSequence().iterator()
     val body = StringBuilder()
@@ -87,7 +152,7 @@ internal fun stripStoryPanelBlocks(text: String, streaming: Boolean = false): St
             continue
         }
         val bracket = panelBracket.findAll(line).firstOrNull {
-            panelBoundary(line, it.range.first, narrativeQuotes) &&
+            storyTextBoundary(line, it.range.first, narrativeQuotes) &&
                 (line[it.range.first] != '[' || line.getOrNull(it.range.last + 1) != '(')
         }
         val heading = if (narrativeQuotes.isEmpty()) panelHeading.matchEntire(trimmed) else null
@@ -133,7 +198,7 @@ internal fun stripStoryPanelBlocks(text: String, streaming: Boolean = false): St
                 partialPanelHeading.matchEntire(trimmed)?.groupValues?.get(1)
             } else null
             if (headingPrefix != null && panelTitles.any { it.startsWith(headingPrefix) }) break
-            val partial = partialPanelBracket.find(line)?.takeIf { panelBoundary(line, it.range.first, narrativeQuotes) }
+            val partial = partialPanelBracket.find(line)?.takeIf { storyTextBoundary(line, it.range.first, narrativeQuotes) }
             body.appendLine(if (partial == null) line else line.substring(0, partial.range.first).trimEnd())
         } else {
             body.appendLine(line)
@@ -146,7 +211,10 @@ internal fun stripStoryPanelBlocks(text: String, streaming: Boolean = false): St
     return StorySpeechText(paragraphs.dropLastWhile(String::isBlank).joinToString("\n"), stripped)
 }
 
-private fun panelBoundary(line: String, offset: Int, narrativeQuotes: ArrayDeque<Char>): Boolean {
+internal fun canStartNewStorySpeech(text: CharSequence): Boolean =
+    storyTextBoundary(text, text.length, ArrayDeque())
+
+private fun storyTextBoundary(line: CharSequence, offset: Int, narrativeQuotes: ArrayDeque<Char>): Boolean {
     val before = line.take(offset).trimEnd()
     if (before.isEmpty()) return narrativeQuotes.isEmpty()
     if (before.last() !in "。！？.!?”’」』\"" || before.endsWith("...")) return false
@@ -155,7 +223,7 @@ private fun panelBoundary(line: String, offset: Int, narrativeQuotes: ArrayDeque
     return quotes.isEmpty()
 }
 
-private fun updateQuotes(text: String, quotes: ArrayDeque<Char>) {
+private fun updateQuotes(text: CharSequence, quotes: ArrayDeque<Char>) {
     for (match in narrativeQuote.findAll(text)) {
         val char = match.value[0]
         if (char == quotes.lastOrNull()) quotes.removeLast()

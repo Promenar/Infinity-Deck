@@ -78,9 +78,7 @@ class DiagnosticDumpProvider : ContentProvider() {
                         else {
                             val db = app.database
                             val allowText = BuildConfig.DEBUG || BuildConfig.DISTRIBUTION != "play"
-                            val policy = AdbTracePolicy(
-                                allowText, { db.storyRoomDao().getRoom(it)?.spoilerLocked }, db.sessionDao()::getById,
-                            )
+                            val policy = AdbTracePolicy(db, allowText)
                             SessionTraceExporter(
                                 db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
                                 snapshotTransaction = { read -> db.withTransaction { read() } },

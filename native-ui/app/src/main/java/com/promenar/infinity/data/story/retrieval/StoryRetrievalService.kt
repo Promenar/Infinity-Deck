@@ -8,6 +8,8 @@ import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.access.key
+import com.promenar.infinity.data.story.access.speechAuthorName
+import com.promenar.infinity.data.story.orchestration.stripStorySpeechPrefixes
 import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.Locale
@@ -59,8 +61,13 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
         val useVectors = scope.room.playerSnapshot().roomConfig.ragEnabled
         return (artifacts.read<String>(scope, StoryArtifactKind.MEMORY) +
             artifacts.read<String>(scope, StoryArtifactKind.SUBJECTIVE_MEMORY)).mapNotNull { artifact ->
+            // 来源已通过分支及 ACL 校验。只有来源署名一致时才剥离记忆中的署名。
+            val author = artifact.sources.map { scope.speechAuthorName(scope.messagesById.getValue(it.id)) }
+                .distinct().singleOrNull()
+            val body = stripStorySpeechPrefixes(artifact.payload, author)
+            if (body.isBlank()) return@mapNotNull null
             val lexical = if (terms.isEmpty()) 0.0 else {
-                val text = normalize(artifact.payload)
+                val text = normalize(body)
                 0.50 * terms.count { it in text }.toDouble() / terms.size
             }
             val semantic = if (useVectors && embeddingModelKey != null && artifact.row.embeddingModelKey == embeddingModelKey) {
@@ -68,7 +75,7 @@ class StoryRetrievalService(private val db: InfinityDatabase, clock: () -> Long 
             } else 0.0
             val score = maxOf(lexical, semantic)
             if (score <= 0.0) null else RankedMemory(
-                StoryMemoryHit(artifact.payload, score, semantic > 0 && semantic >= lexical,
+                StoryMemoryHit(body, score, semantic > 0 && semantic >= lexical,
                     scope.access.isVisibleToReader(artifact.row.visibleToJson, StoryReader.Player)), scope.chainOrder.getValue(artifact.row.anchorMessageId),
                 artifact.row.itemKey,
             )

@@ -1,5 +1,6 @@
 package com.promenar.infinity.startup.diagnostics
 
+import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.entity.MessageEntity
@@ -12,7 +13,6 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val TRACE_SECRET_TOOL = "secret_tool"
 internal const val TRACE_SPOILER_LOCKED = "spoiler_locked"
 internal const val TRACE_DISTRIBUTION = "distribution_policy"
-internal const val TRACE_SYNC_TURN = "sync_turn"
 internal const val TRACE_THEATER_STATE = "theater_state"
 
 internal fun SessionEntity.isTheaterTrace(): Boolean =
@@ -20,6 +20,9 @@ internal fun SessionEntity.isTheaterTrace(): Boolean =
 
 internal fun MessageEntity.isSyncTurnTraceMessage(): Boolean =
     StorySyncTurnCodec.isSyncMessage(turnContext)
+
+internal fun MessageEntity.traceStoryAuthorKind(): String? =
+    storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }
 
 internal fun traceOmitted(reason: String) = "[omitted:$reason]"
 
@@ -33,36 +36,42 @@ internal fun isSecretTraceTool(name: String?): Boolean {
 internal fun isSecretTraceCapture(arguments: JsonObject?): Boolean =
     arguments?.keys?.any { it.equals(SecretIoLimits.CAPTURE_PARAMETER, ignoreCase = true) } == true
 
-internal fun isTheaterStateTracePayload(names: Collection<String>, arguments: JsonObject?): Boolean {
-    val tools = names.map { it.substringAfterLast("::").lowercase() }
-    if (tools.any { it in setOf("state_get", "state_define", "state_update", "state_remove", "submit_host_settlement") }) return true
-    if ("theater_room" !in tools) return false
-    if (arguments == null || "initial_state" in arguments) return true
-    return arguments["action"] in setOf(JsonPrimitive("inspect_state_board"), JsonPrimitive("migrate_state_fields"))
-}
-
 internal class AdbTracePolicy(
     val allowText: Boolean = true,
     private val roomLocked: suspend (String) -> Boolean? = { null },
     private val sessionById: suspend (String) -> SessionEntity? = { null },
 ) {
+    constructor(db: InfinityDatabase, allowText: Boolean) : this(
+        allowText, { db.storyRoomDao().getRoom(it)?.spoilerLocked }, db.sessionDao()::getById,
+    )
+
+    fun omitsTheaterState(names: Collection<String>, arguments: JsonObject?): Boolean {
+        if (allowText) return false
+        val tools = names.map { it.substringAfterLast("::").lowercase() }
+        if (tools.any { it in setOf("state_get", "state_define", "state_update", "state_remove", "submit_host_settlement") }) return true
+        if ("theater_room" !in tools) return false
+        if (arguments == null || "initial_state" in arguments) return true
+        return arguments["action"] in setOf(JsonPrimitive("inspect_state_board"), JsonPrimitive("migrate_state_fields"))
+    }
+
     suspend fun spoilerLocked(session: SessionEntity, check: () -> Unit = {}): Boolean {
+        if (allowText) return false
         var current = session
         val seen = mutableSetOf<String>()
         while (seen.add(current.id) && seen.size <= 16) {
             check()
             val lock = roomLocked(current.id)
-            if (lock == true || (lock == null && current.isTheaterTrace())
-            ) return true
+            if (lock == true || (lock == null && current.isTheaterTrace())) return true
             val parent = current.parentSessionId ?: return current.parentSessionDeleted
             current = sessionById(parent) ?: return true
         }
         return true
     }
 
-    suspend fun targetsLockedRoom(
+    fun targetsLockedRoom(
         names: Collection<String>, arguments: JsonObject?, lookup: (String) -> Boolean?,
     ): Boolean {
+        if (allowText) return false
         if (names.none { it.substringAfterLast("::").startsWith("theater_") }) return false
         if (arguments == null) return true
         if (arguments["action"] == JsonPrimitive("get_room") &&

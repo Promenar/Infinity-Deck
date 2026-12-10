@@ -1,6 +1,8 @@
 package com.promenar.infinity.startup.diagnostics
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
+import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.dao.MessageDao
 import com.promenar.infinity.data.local.db.dao.SessionDao
 import com.promenar.infinity.data.local.db.dao.ToolExecutionLedgerDao
@@ -34,6 +36,57 @@ class SessionTraceExporterTest {
     private val sessions = mockk<SessionDao>()
     private val messages = mockk<MessageDao>()
     private val ledger = mockk<ToolExecutionLedgerDao>()
+
+    @Test
+    fun `ADB 会话列表合并剧场并按更新时间去重截断和脱敏`() = runTest {
+        val chat = SessionEntity("chat-list", "agent", title = "普通会话", createdAt = 1, updatedAt = 30)
+        val room = chat.copy(id = "room-list", agentId = THEATER_SENTINEL_AGENT_ID, sessionMode = THEATER_SESSION_MODE,
+            title = "剧场房间 token=fixture-room-title", updatedAt = 40)
+        val system = chat.copy(id = "system-list", agentId = "__system__", updatedAt = 50)
+        val old = chat.copy(id = "older-chat", updatedAt = 20)
+        coEvery { sessions.getAll() } returns listOf(system, chat, old)
+        coEvery { sessions.getTheaterSessions() } returns listOf(room, room, system)
+        val adb = exporter(DiagnosticTraceMode.ADB_LOCAL)
+        val rows = adb.listRecentSessions(2).map { it.toRow() }
+        assertThat(rows.map { it["sessionId"] }).containsExactly(JsonPrimitive(room.id), JsonPrimitive(chat.id)).inOrder()
+        assertThat(rows.map { it["sessionMode"] }).containsExactly(JsonPrimitive("theater"), JsonPrimitive("chat")).inOrder()
+        assertThat(rows[0]["title"]).isEqualTo(JsonPrimitive("剧场房间 token=[omitted]"))
+        assertThat(adb.listRecentSessions(0)).isEmpty()
+
+        val play = SessionTraceExporter(sessions, messages, ledger, mode = DiagnosticTraceMode.ADB_LOCAL,
+            adbPolicy = AdbTracePolicy(allowText = false))
+        assertThat(play.listRecentSessions(1).single().toRow()["title"])
+            .isEqualTo(JsonPrimitive("[omitted:distribution_policy]"))
+        val strict = exporter(DiagnosticTraceMode.STRICT_SHAREABLE)
+        assertThat(strict.listRecentSessions(1).single().toRow()["sessionId"]).isEqualTo(JsonPrimitive(chat.id))
+        assertThat(strict.listRecentSessions(1).single().toRow()).doesNotContainKey("sessionMode")
+    }
+
+    @Test
+    fun `旧版 ADB 单回合工具超限仍输出回合和有效游标`() = runTest {
+        val session = SessionEntity("chat-budget", "agent", createdAt = 1, updatedAt = 2)
+        val latest = MessageEntity("latest-turn", session.id, "assistant", "工具回合", createdAt = 2)
+        val older = MessageEntity("older-turn", session.id, "user", "上一条消息", createdAt = 1)
+        val error = "详".repeat(600)
+        coEvery { sessions.getById(session.id) } returns session
+        coEvery { messages.historyBefore(session.id, null, 2, emptyList()) } returns listOf(latest, older)
+        coEvery { messages.getById(latest.id) } returns latest
+        coEvery { messages.historyBefore(session.id, latest.id, 2, emptyList()) } returns listOf(older)
+        coEvery { ledger.getForAssistant(session.id, latest.id) } returns (1..300).map {
+            ToolExecutionLedgerEntity(session.id, latest.id, "call-$it", "state_get", "state_get", "", "",
+                false, ToolLedgerStatus.FAILED, error = error, createdAt = 2, updatedAt = 2)
+        }
+
+        val adb = exporter(DiagnosticTraceMode.ADB_LOCAL)
+        val lines = checkNotNull(adb.export(session.id, TracePage(1)))
+        val rows = lines.map { it.toRow() }
+        assertThat(lines.sumOf { it.toByteArray().size + 1 }).isAtMost(ADB_TRACE_PAGE_BYTES)
+        assertThat(rows[1]["messageId"]).isEqualTo(JsonPrimitive(latest.id))
+        assertThat(rows[1]["truncatedReason"]).isEqualTo(JsonPrimitive("turn_tool_output_limit"))
+        val cursor = rows.last().getValue("nextBeforeMessageId").jsonPrimitive.content
+        val next = checkNotNull(adb.export(session.id, TracePage(1, cursor))).map { it.toRow() }
+        assertThat(next[1]["messageId"]).isEqualTo(JsonPrimitive(older.id))
+    }
 
     @Test
     fun `latest 排除系统会话并联结消息账本与诊断且全文零凭据命中`() = runTest {
@@ -429,6 +482,7 @@ class SessionTraceExporterTest {
             turnError, isError = 1,
             toolCalls = diagnosticJson.encodeToString(calls.toList()), createdAt = 2)
         coEvery { sessions.getAll() } returns listOf(session)
+        coEvery { sessions.getTheaterSessions() } returns emptyList()
         coEvery { sessions.getById(session.id) } returns session
         coEvery { messages.getBySession(session.id) } returns listOf(
             MessageEntity("user-adb", session.id, "user", "正常轮次的正文", createdAt = 1),

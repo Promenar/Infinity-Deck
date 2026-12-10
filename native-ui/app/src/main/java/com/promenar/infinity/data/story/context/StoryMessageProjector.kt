@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.orchestration.stripStorySpeechPrefixes
 
 data class StoryPromptMessage(val role: String, val content: String)
 
@@ -15,13 +16,20 @@ class StoryMessageProjector(private val db: InfinityDatabase) {
         attributed(scope).map { it.second }
     }
 
-    internal fun attributed(scope: StoryScope): List<Pair<String, StoryPromptMessage>> = scope.stageMessages().map { message ->
-        val own = isOwnMessage(scope, message)
-        val audience = scope.access.decode(message.visibleToJson)
-        val privacy = audience?.mapNotNull(scope::audienceDisplayName)?.distinct()?.joinToString("、")
-            ?.let { "[私聊：$it] " }.orEmpty()
-        val author = if (own) "" else "[${scope.authorDisplayName(message)}]: "
-        message.id to StoryPromptMessage(if (own) "assistant" else "user", privacy + author + message.content)
+    internal fun attributed(scope: StoryScope): List<Pair<String, StoryPromptMessage>> = scope.stageMessages().mapNotNull { message ->
+        val body = scope.cleanStoryHistoryText(message)
+        if (body.isBlank()) return@mapNotNull null
+        val prompt = if (isOwnMessage(scope, message)) StoryPromptMessage("assistant", body) else {
+            val names = scope.access.decode(message.visibleToJson)
+                ?.mapNotNull(scope::audienceDisplayName)?.distinct()?.joinToString("、")
+            val channel = when {
+                names == null -> "在公开场景中发言"
+                names.isBlank() -> "在私聊中发言"
+                else -> "在仅 $names 可见的私聊中发言"
+            }
+            StoryPromptMessage("user", "${scope.authorDisplayName(message)}$channel：\n$body")
+        }
+        message.id to prompt
     }
 
     private fun isOwnMessage(scope: StoryScope, message: MessageEntity): Boolean = when (val speaker = scope.speaker) {
@@ -30,3 +38,6 @@ class StoryMessageProjector(private val db: InfinityDatabase) {
         StoryReader.Player, StoryReader.Director -> false
     }
 }
+
+internal fun StoryScope.cleanStoryHistoryText(message: MessageEntity): String =
+    stripStorySpeechPrefixes(message.content, speechAuthorName(message))

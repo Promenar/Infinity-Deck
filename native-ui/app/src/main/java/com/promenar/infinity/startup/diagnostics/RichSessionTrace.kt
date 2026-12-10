@@ -22,6 +22,9 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.coroutines.coroutineContext
 
+internal const val ADB_TRACE_PAGE_BYTES = 512 * 1024
+internal const val ADB_TRACE_TURN_TOOLS_BYTES = 192 * 1024
+
 internal enum class TraceInclude(val option: String) {
     CONTENT("content"), REASONING("reasoning"), ARGUMENTS("arguments"), RESULTS("results"), STEPS("steps");
 
@@ -47,17 +50,14 @@ internal class RichSessionTrace(
     private val db: InfinityDatabase,
     private val policy: AdbTracePolicy,
 ) {
-    constructor(db: InfinityDatabase, allowText: Boolean) : this(
-        db, AdbTracePolicy(allowText, { db.storyRoomDao().getRoom(it)?.spoilerLocked }, db.sessionDao()::getById),
-    )
     suspend fun legacyPrivacy(
         session: SessionEntity, row: MessageEntity, entries: List<ToolExecutionLedgerEntity>, deadline: AdbTraceDeadline,
     ): LegacyTracePrivacy = Snapshot(session, deadline, emptyMap()).legacyPrivacy(row, entries)
 
-    internal fun publicTheaterRows(
+    internal fun activeTheaterRows(
         sessionId: String, page: TracePage?, deadline: AdbTraceDeadline,
     ): List<MessageEntity>? {
-        val store = RichTraceStore(db, deadline, sessionId)
+        val store = RichTraceStore(db, deadline, sessionId, policy.allowText)
         val cursor = page?.beforeMessageId
         val before = cursor?.let { refOrId ->
             if (DiagnosticRedactor.isReference(refOrId)) store.messageIds(sessionId).find { ref(it) == refOrId }
@@ -121,14 +121,19 @@ internal class RichSessionTrace(
         private val deadline: AdbTraceDeadline,
         private val events: Map<Pair<String?, String?>, List<UnifiedDiagnosticRecord>>,
     ) {
-        private val store = RichTraceStore(db, deadline, session.id.takeIf { session.isTheaterTrace() })
+        private val store = RichTraceStore(db, deadline, session.id.takeIf { session.isTheaterTrace() }, policy.allowText)
         private val sessionId = session.id
         private var sessionLocked = false
 
         suspend fun legacyPrivacy(row: MessageEntity, entries: List<ToolExecutionLedgerEntity>): LegacyTracePrivacy {
-            val calls = owner(row, entries).calls.values
+            val owner = owner(row, entries)
+            val calls = owner.calls.values
+            val secretIds = calls.filter { it.secret || (policy.allowText && hasSecretReceipt(row, it)) }
+                .mapTo(mutableSetOf()) { it.id }
             val receiptOmission = when {
                 isSecretReceipt(row) -> TRACE_SECRET_TOOL
+                policy.allowText && row.isError != 0 && (secretIds.isNotEmpty() || hasUnassignedSecretStep(owner)) ->
+                    TRACE_SECRET_TOOL
                 calls.any { it.theaterState } -> TRACE_THEATER_STATE
                 row.role == "function" -> "unverified_receipt"
                 row.role == "tool" && row.isError != 0 && policy.allowText -> {
@@ -139,7 +144,7 @@ internal class RichSessionTrace(
             }
             return LegacyTracePrivacy(
                 spoilerLocked = calls.any { it.spoiler },
-                secretIds = calls.filter { it.secret }.mapTo(mutableSetOf()) { it.id },
+                secretIds = secretIds,
                 theaterStateIds = calls.filter { it.theaterState }.mapTo(mutableSetOf()) { it.id },
                 unverifiedIds = calls.filter { it.sourceUncertain }.mapTo(mutableSetOf()) { it.id },
                 receiptOmission = receiptOmission,
@@ -308,7 +313,7 @@ internal class RichSessionTrace(
                     it.length > ADB_TRACE_SOURCE_BYTES || it.toByteArray().size > ADB_TRACE_SOURCE_BYTES
                 }
                 val targets = parsed.ifEmpty { listOf(null) }
-                call.theaterState = targets.any { isTheaterStateTracePayload(call.names, it as? JsonObject) }
+                call.theaterState = targets.any { policy.omitsTheaterState(call.names, it as? JsonObject) }
                 call.spoiler = sessionLocked || targets.any { policy.targetsLockedRoom(call.names, it as? JsonObject, store::storyRoomLock) }
             }
             return TraceOwner(calls, steps, indexIncomplete)
@@ -328,18 +333,18 @@ internal class RichSessionTrace(
             val omission = when {
                 sessionLocked || owner.calls.values.any { it.spoiler } -> TRACE_SPOILER_LOCKED
                 !policy.allowText -> TRACE_DISTRIBUTION
-                isSecretReceipt(row) -> TRACE_SECRET_TOOL
+                isSecretReceipt(row) || hasSecretSource(row, owner) -> TRACE_SECRET_TOOL
                 owner.calls.values.any { it.theaterState } -> TRACE_THEATER_STATE
-                session.isTheaterTrace() && row.isSyncTurnTraceMessage() -> TRACE_SYNC_TURN
                 receiptRole -> if (receiptCall == null) "unverified_receipt" else payloadPolicy(receiptCall.second)
                 else -> null
             }
             val turn = traceRecord("trace.turn") {
                 put("messageId", ref(row.id))
                 put("role", row.role.takeIf { it in ROLES })
-                if (session.isTheaterTrace()) row.storyAuthorKind?.takeIf {
-                    it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM")
-                }?.let { put("storyAuthorKind", it) }
+                if (session.isTheaterTrace()) {
+                    row.traceStoryAuthorKind()?.let { put("storyAuthorKind", it) }
+                    if (row.visibleToJson != null) put("isPrivate", true)
+                }
                 put("createdAt", row.createdAt)
                 put("modelId", row.modelId?.let(DiagnosticRedactor::safeLabel))
                 put("isError", row.isError != 0)
@@ -374,7 +379,7 @@ internal class RichSessionTrace(
                     check()
                     val record = renderCall(row, call, include, budget)
                     size += record.toString().toByteArray().size
-                    if (size > MAX_TURN_TOOLS_BYTES) {
+                    if (size > ADB_TRACE_TURN_TOOLS_BYTES) {
                         val marker = listOfNotNull(turn.text("truncatedReason"), "turn_tool_output_limit").joinToString(",")
                         this[0] = JsonObject(first() + ("truncatedReason" to JsonPrimitive(marker)))
                         break
@@ -399,7 +404,10 @@ internal class RichSessionTrace(
             return if (association.message?.id == row.id) assistant to call else null
         }
 
-        private fun associate(row: MessageEntity, call: TraceCall): TraceAssociation {
+        private fun associate(row: MessageEntity, call: TraceCall): TraceAssociation =
+            call.association ?: resolveAssociation(row, call).also { call.association = it }
+
+        private fun resolveAssociation(row: MessageEntity, call: TraceCall): TraceAssociation {
             if (call.definitions.size > 1) return TraceAssociation("ambiguous")
             val explicit = call.entry?.resultMessageId
             if (explicit != null) {
@@ -496,8 +504,6 @@ internal class RichSessionTrace(
             val type = step.text("type")
             val omission = when {
                 isSecretStep(step) -> TRACE_SECRET_TOOL
-                isTheaterStateTracePayload(listOfNotNull(name), traceJson(step.text("toolArgs"), deadline) as? JsonObject) ->
-                    TRACE_THEATER_STATE
                 step.text("toolCallId") == null && (name != null || type?.startsWith("tool") == true) ->
                     "unverified_step"
                 else -> null
@@ -517,6 +523,17 @@ internal class RichSessionTrace(
             return isSecretTraceCapture(arguments) || isSecretTraceTool(receiptData?.text("type")) ||
                 isSecretTraceTool(receiptData?.text("kind"))
         }
+
+        private fun hasSecretSource(row: MessageEntity, owner: TraceOwner): Boolean =
+            owner.calls.values.any { it.secret } ||
+                hasUnassignedSecretStep(owner) ||
+                owner.calls.values.any { hasSecretReceipt(row, it) }
+
+        private fun hasUnassignedSecretStep(owner: TraceOwner): Boolean =
+            owner.steps.any { it.text("toolCallId") == null && isSecretStep(it) }
+
+        private fun hasSecretReceipt(row: MessageEntity, call: TraceCall): Boolean =
+            associate(row, call).message?.let(::isSecretReceipt) == true
 
         private fun payloadPolicy(call: TraceCall): String? = when {
             call.spoiler -> TRACE_SPOILER_LOCKED
@@ -542,7 +559,6 @@ internal class RichSessionTrace(
 
     private companion object {
         const val MAX_CANDIDATES = 100
-        const val MAX_TURN_TOOLS_BYTES = 192 * 1024
         val ROLES = setOf("user", "assistant", "tool", "system", "function", "developer")
     }
 }
@@ -553,6 +569,7 @@ private class TraceCall(val id: String) {
     var entry: ToolExecutionLedgerEntity? = null
     var arguments: String? = null
     var parsedArguments: JsonElement? = null
+    var association: TraceAssociation? = null
     var spoiler: Boolean = false
     var sourceUncertain: Boolean = false
     val names = linkedSetOf<String>()
@@ -604,7 +621,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
     fun append(group: List<JsonObject>): Boolean {
         val lines = group.map(::render)
         val size = lines.sumOf { it.toByteArray().size + 1 }
-        if (bytes + size > 512 * 1024) {
+        if (bytes + size > ADB_TRACE_PAGE_BYTES) {
             truncated = "page_output_limit"
             return false
         }
@@ -639,7 +656,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
             when (row.text("event")) {
                 "trace.header" -> append("会话 ${row.text("sessionId")} · ${row.text("title").orEmpty()}")
                 "trace.turn" -> {
-                    append("[$timestamp] ${row.text("storyAuthorKind") ?: row.text("role")} · ${row.text("messageId")}")
+                    append("[$timestamp] ${row.text("storyAuthorKind") ?: row.text("role")}")
+                    if (row["isPrivate"] == JsonPrimitive(true)) append(" · 私聊")
+                    append(" · ${row.text("messageId")}")
                 }
                 "trace.tool_call", "trace.call_candidate" -> {
                     val toolName = row.text("toolName")

@@ -42,4 +42,15 @@ class AdbTraceRedactorRichTest {
         assertThat(output).contains("\"value\":\"100\"")
         assertThat(output).contains("\"count\":100")
     }
+    @Test fun `剧场业务结构保留状态值并过滤嵌套凭据和私钥`() {
+        val source = """{"state":{"value":42,"label":"行动点","token":"fixture-story-token",
+            "api_key":"fixture-story-api","private_key":"fixture-story-pem",
+            "headers":{"Cookie":"fixture-story-cookie","Authorization":"fixture-story-auth"},
+            "detail":"-----BEGIN PRIVATE KEY-----\nfixture-inline-pem\n-----END PRIVATE KEY-----"}}"""
+        val output = redactor().payload(source).toString()
+        assertThat(output).contains("行动点")
+        assertThat(output).contains("\"value\":42")
+        assertThat(output).doesNotContain("fixture-story-")
+        assertThat(output).doesNotContain("fixture-inline-pem")
+    }
 }

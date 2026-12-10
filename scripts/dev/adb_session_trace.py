@@ -226,7 +226,9 @@ def text_lines(rows):
         if event == "trace.header":
             yield f"会话 {row.get('sessionId', '')} · {row.get('title') or ''}"
         elif event == "trace.turn":
-            yield f"[{time_label(row.get('createdAt'))}] {row.get('role')} · {row.get('messageId')}"
+            author = row.get("storyAuthorKind") or row.get("role")
+            private = " · 私聊" if row.get("isPrivate") is True else ""
+            yield f"[{time_label(row.get('createdAt'))}] {author}{private} · {row.get('messageId')}"
         elif event in {"trace.tool_call", "trace.call_candidate"}:
             elapsed = f" · {row['durationMs']} ms" if row.get("durationMs") is not None else ""
             attempt = f" · 尝试 {row['attempt']}" if row.get("attempt") is not None else ""

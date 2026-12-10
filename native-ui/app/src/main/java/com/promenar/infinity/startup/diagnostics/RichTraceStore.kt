@@ -16,7 +16,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal class RichTraceStore(
     private val db: InfinityDatabase,
     private val deadline: AdbTraceDeadline,
-    private val theaterSessionId: String? = null,
+    private val theaterSessionId: String?,
+    private val allowText: Boolean,
 ) {
     private val messageTable = if (theaterSessionId == null) "messages" else "trace_messages"
     private val resultMessageId = if (theaterSessionId == null) "l.result_message_id" else
@@ -116,9 +117,11 @@ internal class RichTraceStore(
         }
     }
 
+    // 即使本地轨迹不展示某个认领者，账本中的认领也必须参与歧义判定。
     fun receiptOwners(session: String, receipt: MessageEntity): List<String> = query(
         """SELECT assistant_message_id FROM tool_execution_ledger l
-            WHERE session_id = ? AND tool_call_id = ? AND result_message_id = ?$visibleLedgerOwner LIMIT 2""",
+            WHERE session_id = ? AND tool_call_id = ? AND result_message_id = ?
+            ${if (allowText) "" else visibleLedgerOwner} LIMIT 2""",
         session, receipt.toolCallId, receipt.id,
     ) { getString(0) }
 
@@ -150,21 +153,25 @@ internal class RichTraceStore(
         )
     }
 
-    private val parentMessageId = if (theaterSessionId == null) "m.parent_message_id" else
+    // 本地回执关联保留实际父节点。若该节点未进入轨迹，关联查询会将回执判为未核实。
+    private val parentMessageId = if (theaterSessionId == null || allowText) "m.parent_message_id" else
         "CASE WHEN m.parent_message_id IN (SELECT id FROM trace_messages) THEN m.parent_message_id END"
-    private val theaterTurnContext = if (theaterSessionId == null) "NULL" else bounded("turn_context")
+    private val reasoning = if (theaterSessionId == null || allowText) bounded("reasoning") else "NULL"
+    private val theaterTurnContext = if (theaterSessionId == null || allowText) "NULL" else bounded("turn_context")
+    private val theaterAudience = if (theaterSessionId != null && allowText) bounded("visible_to_json") else "NULL"
 
     private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(
-        """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, ${if (theaterSessionId == null) bounded("reasoning") else "NULL"},
+        """SELECT m.id, m.session_id, m.role, ${bounded("content")}, m.model_id, $reasoning,
             ${bounded("execution_steps")}, ${bounded("tool_calls")}, m.tool_call_id, $parentMessageId,
-            m.name, m.is_error, m.created_at, m.story_author_kind, $theaterTurnContext FROM $messageTable m WHERE $where""",
+            m.name, m.is_error, m.created_at, m.story_author_kind, $theaterTurnContext, $theaterAudience
+            FROM $messageTable m WHERE $where""",
         *args,
     ) {
         MessageEntity(
             id = getString(0), sessionId = getString(1), role = getString(2), content = getString(3),
             modelId = getString(4), reasoning = getString(5), executionSteps = getString(6), toolCalls = getString(7),
             toolCallId = getString(8), parentMessageId = getString(9), name = getString(10), isError = getInt(11),
-            createdAt = getLong(12), storyAuthorKind = getString(13), turnContext = getString(14),
+            createdAt = getLong(12), storyAuthorKind = getString(13), turnContext = getString(14), visibleToJson = getString(15),
         )
     }
 
@@ -182,7 +189,9 @@ internal class RichTraceStore(
         deadline.check()
         return try {
             val query = if (theaterSessionId == null) SimpleSQLiteQuery(sql, args)
-                else SimpleSQLiteQuery(THEATER_MESSAGES + sql, arrayOf(theaterSessionId, theaterSessionId, theaterSessionId, *args))
+                else SimpleSQLiteQuery(
+                    THEATER_MESSAGES + sql, arrayOf(theaterSessionId, theaterSessionId, theaterSessionId, allowText, *args),
+                )
             db.query(query, deadline.cancellation).use(read)
         } catch (_: OperationCanceledException) {
             throw AdbTraceTimeout()
@@ -193,7 +202,7 @@ internal class RichTraceStore(
         "CASE WHEN length(CAST($table.$column AS BLOB)) > $ADB_TRACE_SOURCE_BYTES THEN '$ADB_TRACE_SOURCE_OMITTED' ELSE $table.$column END"
 }
 
-// 仅导出当前分支的公开消息。沿私聊节点继续查找祖先，但过滤其内容、时间及 ID。
+// 仅查询活跃分支的非空消息。受发行限制时只返回公开消息，递归仍沿私聊节点查找祖先。
 // 状态快照和角色摘要不进入消息查询，相关运维记录由结构化事件提供。
 private const val THEATER_MESSAGES = """
     WITH RECURSIVE active_story(id) AS (
@@ -203,6 +212,6 @@ private const val THEATER_MESSAGES = """
         WHERE m.session_id = ? AND m.parent_message_id IS NOT NULL
     ), trace_messages AS (
         SELECT m.rowid AS rowid, m.* FROM messages m JOIN active_story a ON a.id = m.id
-        WHERE m.session_id = ? AND m.visible_to_json IS NULL AND trim(m.content) != ''
+        WHERE m.session_id = ? AND (? OR m.visible_to_json IS NULL) AND trim(m.content) != ''
     )
 """

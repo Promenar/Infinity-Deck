@@ -213,3 +213,11 @@ internal fun StoryScope.audienceDisplayName(subject: String): String? = when (su
     "GM" -> STORY_HOST_DISPLAY_NAME
     else -> participants[subject]?.storyDisplayName
 }
+
+internal fun StoryScope.outputAudienceNames(): List<String>? =
+    outputAudience?.mapNotNull(this::audienceDisplayName)?.distinct()
+
+internal fun StoryScope.speechAuthorName(message: MessageEntity): String? = when (message.storyAuthorKind) {
+    "PLAYER", "NARRATOR", "GM" -> authorDisplayName(message)
+    else -> participants[message.storyParticipantId]?.storyDisplayName
+}

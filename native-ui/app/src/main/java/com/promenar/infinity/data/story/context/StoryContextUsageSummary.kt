@@ -7,6 +7,7 @@ import com.promenar.infinity.data.remote.protocol.ProtocolTool
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
+import com.promenar.infinity.data.story.access.outputAudienceNames
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryLlmGateway
@@ -59,8 +60,9 @@ internal class StoryContextUsageEstimator(
         val tools = actor?.let {
             bridge.tools(StoryToolContext(it, cast, scope.outputAudience, scope.room.allowSelfStateWrite))
         }.orEmpty()
-        val instruction = actor?.let { actorInstruction(it, scope.outputAudience != null, false, config) }
-            ?: narratorInstruction(config)
+        val audienceNames = stage.outputAudienceNames()
+        val instruction = actor?.let { actorInstruction(it, audienceNames, false, config) }
+            ?: narratorInstruction(config, audienceNames)
         val preferredModel = if (actor == null && scope.outputAudience == null) config.narratorModelId else actor?.modelId
         val contextLength = gateway?.let { it.modelContextLength(it.resolveModelId(preferredModel ?: roomModelId)) }
         val budget = StoryContextBudgetResolver.resolve(contextLength, ragEnabled = config.ragEnabled && config.ragTopK > 0)

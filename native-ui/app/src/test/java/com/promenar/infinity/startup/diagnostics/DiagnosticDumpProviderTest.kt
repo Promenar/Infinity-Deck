@@ -145,14 +145,16 @@ class DiagnosticDumpProviderTest {
     }
 
     @Test
-    fun `开发者模式开启时列表和轨迹能调用数据库导出器`() = runTest {
+    fun `正式版双开关开启后返回剧场会话列表和轨迹`() = runTest {
         val exporter = mockk<SessionTraceExporter>()
-        coEvery { exporter.listRecentSessions(50) } returns listOf("summary")
+        val theater = """{"event":"trace.session","sessionId":"room","title":"剧场房间","sessionMode":"theater"}"""
+        coEvery { exporter.listRecentSessions(50) } returns listOf(theater)
         coEvery { exporter.export("latest") } returns listOf("trace")
         coEvery { exporter.export("unknown") } returns null
         coEvery { exporter.export("chat-1", TracePage(20, "msg-1")) } returns listOf("page")
-        val dump = DiagnosticDump(debug = false, developerModeEnabled = { true }, exporter = { exporter })
-        assertThat(dump.lines(arrayOf("--sessions"))).containsExactly("summary")
+        val dump = DiagnosticDump(debug = false, developerModeEnabled = { true }, adbBridgeEnabled = { true },
+            exporter = { exporter })
+        assertThat(dump.lines(arrayOf("--sessions"))).containsExactly(theater)
         assertThat(dump.lines(arrayOf("--trace", "latest"))).containsExactly("trace")
         assertThat(dump.lines(arrayOf("--trace", "unknown")).single()).contains("session_or_cursor_not_found")
         assertThat(dump.lines(arrayOf("--trace", "chat-1", "--limit", "20", "--before", "msg-1")))

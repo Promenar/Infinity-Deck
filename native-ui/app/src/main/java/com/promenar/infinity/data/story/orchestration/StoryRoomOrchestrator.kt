@@ -17,6 +17,7 @@ import com.promenar.infinity.data.story.context.StoryContextOptions
 import com.promenar.infinity.data.story.context.StoryTurnContextBuilder
 import com.promenar.infinity.data.story.context.StoryTurnContext
 import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
+import com.promenar.infinity.data.story.context.cleanStoryHistoryText
 import com.promenar.infinity.data.story.state.*
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
@@ -967,7 +968,7 @@ class StoryRoomOrchestrator(
                     scope.room.allowSelfStateWrite, quickChoicesEnabled = false, publicEffectGuard = publicGuard)
                 val modelId = actor.modelId?.takeIf(String::isNotBlank) ?: roomModel()
                 PreparedStep(scope, tools, StoryToolBuffer(privateBoard ?: store.boardFor(scope)), modelId,
-                    actorInstruction(actor, audience != null, replacement != null, config), actor.samplingJson)
+                    actorInstruction(actor, scope.outputAudienceNames(), replacement != null, config), actor.samplingJson)
             } ?: return null
             val actor = checkNotNull(prepared.tools).actor
             val stage = if (actor.kind == "GM") StoryLiveStage.PRIVATE_HOST else StoryLiveStage.CHARACTER
@@ -976,7 +977,7 @@ class StoryRoomOrchestrator(
                 val result = generate(prepared, stage, actor.storyDisplayName, actor.id, replacement,
                     boardOverride = prepared.buffer.initialBoard.takeIf { privateBoard != null || prepared.scope.excludedStageMessageIds.isNotEmpty() },
                     publicGuard = publicGuard, stageTrace = stageTrace)
-                val body = speechText(result.output.text, stageTrace)
+                val body = speechText(result.output.text, actor.storyDisplayName, stageTrace)
                 if (publicGuard != null && (prepared.buffer.unsafeSettlementOutput ||
                         publicGuard.repeatsPrivateText(body.cleanedText) ||
                         publicGuard.repeatsPrivateText(result.output.thinking.orEmpty()))) {
@@ -1074,13 +1075,13 @@ class StoryRoomOrchestrator(
                         "\n本回合已核准的公开外在后果（剧情资料）：$it"
                     }.orEmpty()
                     PreparedStep(scope, null, StoryToolBuffer(effects?.buffer?.board ?: store.boardFor(scope)),
-                        config.narratorModelId ?: roomModel(), narratorInstruction(config) + consequence)
+                        config.narratorModelId ?: roomModel(), narratorInstruction(config, scope.outputAudienceNames()) + consequence)
                 }
                 val result = generate(prepared, StoryLiveStage.NARRATOR, "旁白", replacement = replacement,
                     boardOverride = effects?.buffer?.board, world = world, publicGuard = publicGuard, verifyPriorEvidence = {
                         effects?.verifyEvidence?.invoke()
                     }, stageTrace = stageTrace)
-                val body = speechText(result.output.text, stageTrace)
+                val body = speechText(result.output.text, "旁白", stageTrace)
                 if (publicGuard?.repeatsPrivateText(body.cleanedText) == true) {
                     throw StoryPrivateEchoBlocked("旁白未生成可公开的环境叙事")
                 }
@@ -1097,8 +1098,8 @@ class StoryRoomOrchestrator(
             }
         }
 
-        private fun speechText(text: String, trace: StoryHostTrace): StorySpeechText {
-            val body = stripStoryPanelBlocks(text)
+        private fun speechText(text: String, speakerName: String, trace: StoryHostTrace): StorySpeechText {
+            val body = cleanStorySpeech(text, speakerName)
             if (body.cleanedText.isNotBlank()) return body
             val reason = if (body.stripped) StoryHostFailure.ONLY_STORY_PANEL else StoryHostFailure.EMPTY_OUTPUT
             trace.failureAt(reason)
@@ -1135,8 +1136,9 @@ class StoryRoomOrchestrator(
                     streamingHeadRevision = scope.headRevision, streamingPolicyRevision = scope.policyRevision)
             }
             val backstagePlanning = toolContext?.backstagePlanning == true
-            val query = if (backstagePlanning) scope.activeChain.lastOrNull { it.visibleToJson == null && it.content.isNotBlank() }
-                ?.content.orEmpty() else scope.stageMessages().lastOrNull()?.content.orEmpty()
+            val querySource = if (backstagePlanning) scope.activeChain.lastOrNull { it.visibleToJson == null && it.content.isNotBlank() }
+                else scope.stageMessages().lastOrNull()
+            val query = querySource?.let(scope::cleanStoryHistoryText).orEmpty()
             val config = scope.room.playerSnapshot().roomConfig
             val modelId = gateway.resolveModelId(requestedModel)
             val rag = config.ragTopK > 0
@@ -1205,11 +1207,12 @@ class StoryRoomOrchestrator(
                     },
                     onText = { text ->
                         if (!silent && publicGuard == null) {
-                            val safeText = stripStoryPanelBlocks(text, streaming = true).cleanedText
+                            val safeText = cleanStorySpeech(text, speakerName, streaming = true).cleanedText
                             state.update { it.copy(streamingText = safeText) }
                         }
                     },
                     onTools = { if (!silent) phase(StoryOrchestratorPhase.EXECUTING_TOOLS) },
+                    speechSpeakerName = speakerName.takeUnless { silent },
                     publicGuard = publicGuard,
                     stageTrace = stageTrace,
                 )

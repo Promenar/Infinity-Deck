@@ -1,11 +1,65 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.story.catalog.StoryRoomConfig
+import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoryStageInstructionsTest {
+    @Test fun `私聊受众与正文契约写入角色主持人和旁白指令`() {
+        val actor = SessionParticipantEntity(
+            id = "演员标识", sessionId = "房间标识", kind = "CHARACTER", displayName = "苏晚",
+            characterSnapshotJson = "{}", sortIndex = 0, createdAt = 0, updatedAt = 0,
+        )
+        val config = StoryRoomConfig()
+        val audience = listOf("陈默", "苏晚")
+        val privateStages = listOf(
+            actorInstruction(actor, audience, false, config),
+            actorInstruction(actor.copy(kind = "GM"), audience, false, config),
+            narratorInstruction(config, audience),
+        )
+        for (instruction in privateStages) {
+            assertTrue(instruction.contains("私聊受众为陈默、苏晚"))
+            assertTrue(instruction.contains("直接") && instruction.contains("禁止在正文开头"))
+            assertTrue(instruction.contains("频道标签") && instruction.contains("署名"))
+            assertFalse(instruction.contains(actor.id))
+        }
+        for (instruction in listOf(actorInstruction(actor, null, false, config), narratorInstruction(config))) {
+            assertTrue(instruction.contains("公开") && instruction.contains("禁止在正文开头"))
+            assertFalse(instruction.contains("私聊受众为"))
+        }
+    }
+
+    @Test fun `流式缓冲每个半截标签并剥离多重前缀`() {
+        val prefix = " \n [私聊：陈默、苏晚] 【私聊:苏晚】 [苏晚]: 【苏晚】： "
+        for (end in 1..prefix.length) {
+            val partial = prefix.take(end)
+            assertEquals(partial, "", cleanStorySpeech(partial, "苏晚", streaming = true).cleanedText)
+        }
+        val output = prefix + "她轻轻敲了敲门。"
+        val expected = StorySpeechText("她轻轻敲了敲门。", stripped = false)
+        assertEquals(expected, cleanStorySpeech(output, "苏晚", streaming = true))
+        assertEquals(expected, cleanStorySpeech(output, "苏晚"))
+        assertEquals("门开了。", cleanStorySpeech("【私聊：陈默】[旁白]: 门开了。", "旁白").cleanedText)
+        assertEquals("[苏晚", cleanStorySpeech("[苏晚", "苏晚").cleanedText)
+    }
+
+    @Test fun `方括号叙事引号正文链接与其他角色台词保持原样`() {
+        val bodies = listOf(
+            "【随身空间】已激活", "【系统提示】", "“【私聊：陈默】是什么意思？”",
+            "“[私聊：陈默、苏晚] 是什么意思？”", "她低声问：[私聊：陈默、苏晚] 是什么意思？",
+            "苏晚：“知道了。”\n[苏晚]: 她指着纸上的署名。", "[陈默]: “知道了。”",
+            "[苏晚]低声说：“慢一点。”", "[私聊：规则](https://example.com)",
+            "【私聊：这是一整句叙述。】她抬头。", "【私聊：${"长".repeat(97)}】她抬头。",
+        )
+        for (body in bodies) {
+            assertEquals(body, cleanStorySpeech(body, "苏晚").cleanedText)
+            assertEquals(body, cleanStorySpeech(body, "苏晚", streaming = true).cleanedText)
+        }
+    }
+
     @Test fun `状态卡下的子标题和嵌套围栏都属于状态卡`() {
         val cases = listOf(
             "门开了。\n\n## 状态卡\n### 基础属性\n- 生命值：10\n",

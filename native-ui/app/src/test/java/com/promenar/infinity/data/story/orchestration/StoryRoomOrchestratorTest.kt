@@ -694,6 +694,109 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals("STALE_RUN", outcome.fieldText("reasonCode"))
     }
 
+    @Test fun `私聊分片与拒单续轮只显示和重放正文`() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("苏晚"))).sessionId
+        val npc = rooms.getParticipants(id).single()
+        val access = StoryAccessPolicy(db)
+        val embedded = CopyOnWriteArrayList<String>()
+        val processor = StoryPostTurnProcessor(db, this, access, StoryRetrievalService(db), StoryGraphService(db),
+            embed = {
+                embedded += it
+                null
+            })
+        val engine = StoryRoomOrchestrator(db, gateway, postTurnProcessor = processor)
+        gateway.reply = { index, request ->
+            when (index) {
+                0 -> {
+                    val instruction = request.messages.first()
+                    assertEquals("system", instruction.role)
+                    assertTrue(listOf("私聊受众", "玩家", "苏晚").all { it in instruction.content })
+                    assertFalse(request.messages.any { it.role == "assistant" })
+                    for (fragment in listOf("[", "私", "聊：陈默", "、苏晚] ", "[苏晚", "]", ": ")) {
+                        emit(StoryLlmEvent.TextDelta(fragment))
+                        assertEquals("", engine.liveState.value.streamingText)
+                    }
+                    emit(StoryLlmEvent.TextDelta("我听见了。"))
+                    assertEquals("我听见了。", engine.liveState.value.streamingText)
+                    tools(ProtocolToolCall("denied", "state_get", """{"target":"PLAYER","key":"秘密"}"""))
+                }
+                1 -> {
+                    assertTrue("STATE_UNAVAILABLE" in request.messages.last().content)
+                    assertEquals("我听见了。", request.messages.last { it.role == "assistant" }.content)
+                    assertTrue(request.messages.first().content.contains("私聊受众"))
+                    emit(StoryLlmEvent.TextDelta("【私聊："))
+                    assertEquals("我听见了。", engine.liveState.value.streamingText)
+                    emit(StoryLlmEvent.TextDelta("苏晚】【苏晚】：门口有人。"))
+                    assertEquals("我听见了。门口有人。", engine.liveState.value.streamingText)
+                    emit(StoryLlmEvent.Completed)
+                }
+                else -> {
+                    assertEquals(listOf("我听见了。门口有人。"), request.messages.filter { it.role == "assistant" }.map { it.content })
+                    finish("[苏晚]：我记得。")
+                }
+            }
+        }
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "听得见吗？", listOf(npc.id), npc.id).status)
+        coroutineContext.job.children.toList().joinAll()
+        assertTrue("我听见了。门口有人。" in embedded)
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "还记得吗？", listOf(npc.id), npc.id).status)
+        assertEquals(setOf("我听见了。门口有人。", "我记得。"),
+            rooms.getMessages(id).filter { it.storyAuthorKind == "CHARACTER" }.map { it.content }.toSet())
+    }
+
+    @Test fun `工具续轮保留同一句引号中的私聊标签引用`() = runBlocking<Unit> {
+        val id = room(cast = listOf(actor("苏晚"))).sessionId
+        val npc = rooms.getParticipants(id).single()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val expected = "她问：“【私聊：苏晚】是什么意思？”"
+        gateway.reply = { index, _ ->
+            if (index == 0) {
+                emit(StoryLlmEvent.TextDelta("她问：“"))
+                tools(ProtocolToolCall("denied", "state_get", """{"target":"PLAYER","key":"秘密"}"""))
+            } else {
+                emit(StoryLlmEvent.TextDelta("【私聊：苏晚】是什么意思？”"))
+                assertEquals(expected, engine.liveState.value.streamingText)
+                emit(StoryLlmEvent.Completed)
+            }
+        }
+        assertEquals("COMPLETED", engine.triggerActorTurn(id, npc.id).status)
+        assertEquals(expected, rooms.getMessages(id).single { it.storyAuthorKind == "CHARACTER" }.content)
+    }
+
+    @Test fun `公开重说与来回切换分支都采用纯净历史正文`() = runBlocking<Unit> {
+        val room = room(cast = listOf(actor("苏晚")))
+        val id = room.sessionId
+        val npc = rooms.getParticipants(id).single()
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val oldText = "【私聊：陈默、苏晚】 [苏晚]: 旧分支台词。"
+        val old = message(id, oldText, room.activeHeadMessageId, "CHARACTER", npc.id)
+        gateway.reply = { index, request ->
+            assertFalse(request.messages.first().content.contains("私聊受众为"))
+            val assistant = request.messages.filter { it.role == "assistant" }.map { it.content }
+            when (index) {
+                0 -> {
+                    assertTrue(request.messages.first().content.contains("重说"))
+                    assertEquals(emptyList<String>(), assistant)
+                    finish("[苏晚]: 新分支台词。")
+                }
+                else -> {
+                    assertEquals(listOf(if (index == 1) "旧分支台词。" else "新分支台词。"), assistant)
+                    finish("【私聊:苏晚】【苏晚】：后续台词。")
+                }
+            }
+        }
+        assertEquals("COMPLETED", engine.rerollMessage(id, old.id, StoryReader.Player).status)
+        val replacement = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+        assertEquals("新分支台词。", rooms.getMessage(id, replacement)?.content)
+        for (head in listOf(old.id, replacement)) {
+            assertEquals(head, engine.switchToBranch(id, head).activeHeadMessageId)
+            assertEquals("COMPLETED", engine.triggerActorTurn(id, npc.id).status)
+            val tip = requireNotNull(rooms.getRoom(id)?.activeHeadMessageId)
+            assertEquals("后续台词。", rooms.getMessage(id, tip)?.content)
+        }
+        assertEquals(oldText, rooms.getMessage(id, old.id)?.content)
+    }
+
     @Test fun `角色和旁白保留状态卡前后的正文且流式预览不清空`() = runBlocking<Unit> {
         AppDiagnostics.initialize(assets.newFolder())
         val room = room()
@@ -702,7 +805,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val engine = StoryRoomOrchestrator(db, gateway)
         gateway.reply = { index, _ ->
             val speech = if (index == 0) "“我看看状态卡，再出发。”" else "薄雾漫过码头。"
-            emit(StoryLlmEvent.TextDelta(speech))
+            val prefix = if (index == 0) "[甲]: " else "【旁白】："
+            emit(StoryLlmEvent.TextDelta(prefix + speech))
             emit(StoryLlmEvent.TextDelta("\n\n【状态"))
             assertEquals(speech, engine.liveState.value.streamingText)
             emit(StoryLlmEvent.TextDelta("卡】\n- 生命：100"))
@@ -728,7 +832,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val originalMessages = rooms.getMessages(id)
         val npc = rooms.getParticipants(id).single()
         val engine = StoryRoomOrchestrator(db, gateway)
-        for (output in listOf("  ", "【状态卡】\n体力：100")) {
+        for (output in listOf("  ", "【状态卡】\n体力：100", "[私聊：甲]")) {
             gateway.reply = { _, _ ->
                 emit(StoryLlmEvent.ThinkingDelta("内部思考样本"))
                 finish(output)
@@ -738,7 +842,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         }
         assertEquals(originalMessages, rooms.getMessages(id))
         val events = AppDiagnostics.readEvents(sessionId = id)
-        assertEquals(listOf("EMPTY_OUTPUT", "EMPTY_OUTPUT", "ONLY_STORY_PANEL", "ONLY_STORY_PANEL"),
+        assertEquals(listOf("EMPTY_OUTPUT", "EMPTY_OUTPUT", "ONLY_STORY_PANEL", "ONLY_STORY_PANEL", "EMPTY_OUTPUT", "EMPTY_OUTPUT"),
             events.filter { it.event == "theater.host_outcome" }.map { it.fieldText("reasonCode") })
         assertFalse(events.any { "内部思考样本" in it.toJsonLine() || "体力" in it.toJsonLine() })
     }
@@ -1044,9 +1148,10 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
             when {
                 "主持人定向私聊" in prompt -> {
                     assertTrue(secret in prompt)
+                    assertTrue("私聊受众" in request.messages.first().content && "主持人" in request.messages.first().content)
                     assertTrue(request.tools.any { it.function.name == "get_actor_presence" })
                     assertFalse(request.tools.any { it.function.name in setOf("set_actor_presence", "propose_next_speakers") })
-                    finish(response)
+                    finish("【私聊：主持人】【主持人】：$response")
                 }
                 else -> {
                     assertFalse(secret in prompt || response in prompt)

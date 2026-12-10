@@ -143,6 +143,26 @@ class AdbSessionTraceTest(TestCase):
         self.assertIn("工具 theater_room · call_ref_42 · FAILED", output)
         self.assertIn("INVALID_STATE_VALUE", output)
 
+    def test_剧场轮次文本标记作者和私聊且保留原始记录(self):
+        turns = [
+            {"event": "trace.turn", "role": "assistant", "messageId": "private",
+             "storyAuthorKind": "CHARACTER", "isPrivate": True, "content": "私聊正文"},
+            {"event": "trace.turn", "role": "assistant", "messageId": "public",
+             "storyAuthorKind": "NARRATOR", "content": "公开正文"},
+            {"event": "trace.turn", "role": "user", "messageId": "chat"},
+        ]
+        rendered = "\n".join(trace.text_lines(turns))
+        self.assertIn("CHARACTER · 私聊 · private", rendered)
+        self.assertIn("NARRATOR · public", rendered)
+        self.assertIn("user · chat", rendered)
+        self.assertIn("私聊正文", rendered)
+        args = ["message", "story", "private", "--format", "rich-jsonl"]
+        code, output, _, _ = self.invoke(args, wrapped(
+            {"event": "trace.header"}, turns[0], {"event": "trace.end"},
+        ))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.splitlines()[1]), turns[0])
+
     def test_state_operations_preserve_only_status_in_text(self):
         operations = [
             {"event": "theater.message_operation", "operation": name, "status": status}

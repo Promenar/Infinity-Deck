@@ -51,6 +51,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         onStreaming: () -> Unit,
         onText: (String) -> Unit,
         onTools: () -> Unit,
+        speechSpeakerName: String?,
         publicGuard: StoryWorldSettlement? = null,
         stageTrace: StoryHostTrace,
     ): StoryGeneratedStep {
@@ -65,6 +66,8 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             Json.parseToJsonElement(sampling).jsonObject["maxTokens"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
         }
         val outputText = StringBuilder()
+        // 保留原始输出供防泄露检查。续轮只在完整正文边界识别新一段发言的前缀。
+        val speech = speechSpeakerName?.let { StringBuilder() }
         var repairs = 0
         var repairPending = false
         var noProgress = 0
@@ -76,13 +79,18 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 output.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
                 total.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
             )) else null
-            return if (end == null) StoryGeneratedStep(outputText.toString(), reasoning, modelId, tokens)
+            return if (end == null) StoryGeneratedStep((speech ?: outputText).toString(), reasoning, modelId, tokens)
             else StoryGeneratedStep("", null, modelId, tokens, end)
         }
         for (round in 1..requestLimit) {
             currentCoroutineContext().ensureActive()
             onStreaming()
             val text = StringBuilder()
+            val startsSpeech = speech != null && canStartNewStorySpeech(speech)
+            fun roundSpeech(streaming: Boolean): String {
+                val draft = text.toString()
+                return if (startsSpeech) stripStorySpeechPrefixes(draft, speechSpeakerName, streaming) else draft
+            }
             val thinking = StringBuilder()
             val calls = linkedMapOf<String, ProtocolToolCall>()
             var replay: ReasoningReplay? = null
@@ -127,7 +135,8 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                             text.append(event.text)
                             if (!policy.boundedHost) {
                                 outputText.append(event.text)
-                                onText(outputText.toString())
+                                onText(if (speech == null) outputText.toString() else
+                                    speech.toString() + roundSpeech(streaming = true))
                             }
                         }
                         is StoryLlmEvent.ThinkingDelta -> thinking.append(event.text.take((MAX_STEP_CHARS - thinking.length).coerceAtLeast(0)))
@@ -174,6 +183,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 if (blocked) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的内容")
             }
             if (calls.isEmpty()) {
+                speech?.append(roundSpeech(streaming = false))
                 return finish(reasoning, StoryHostEnd.NO_TOOLS.takeIf { policy.boundedHost })
             }
             val confirmedCalls = calls.values.toList()
@@ -227,7 +237,9 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                     pending.expressionMood != previousExpression || learned
                 noProgress = if (progressed) 0 else noProgress + 1
             }
-            messages += ProtocolMessage("assistant", text.toString(), reasoning = reasoning,
+            val replayText = roundSpeech(streaming = true)
+            speech?.append(roundSpeech(streaming = false))
+            messages += ProtocolMessage("assistant", replayText, reasoning = reasoning,
                 toolCalls = confirmedCalls, reasoningReplay = replay)
             confirmedCalls.zip(receipts).forEach { (call, result) ->
                 messages += ProtocolMessage("tool", result.body, name = call.name, toolCallId = call.id)
