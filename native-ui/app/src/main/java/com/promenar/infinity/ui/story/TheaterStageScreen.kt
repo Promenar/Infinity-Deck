@@ -1436,9 +1436,21 @@ private fun TheaterStageScreen(
                                                     onCopy = { onCopyMessage(item.content) },
                                                     onSelectText = { selectTextTarget = item },
                                                     onReadAloud = { onReadAloud(item) },
-                                                    onReroll = { onReroll(item.messageId) },
-                                                    onRegeneratePlayer = { onRegenerateFromPlayer(item.messageId) },
+                                                    onReroll = {
+                                                        pendingBranchSwitch = null
+                                                        activeBranchTransition = null
+                                                        autoFollowState = ChatAutoFollowState.FOLLOWING
+                                                        onReroll(item.messageId)
+                                                    },
+                                                    onRegeneratePlayer = {
+                                                        pendingBranchSwitch = null
+                                                        activeBranchTransition = null
+                                                        autoFollowState = ChatAutoFollowState.FOLLOWING
+                                                        onRegenerateFromPlayer(item.messageId)
+                                                    },
                                                     onEditPlayerSubmit = { newContent ->
+                                                        pendingBranchSwitch = null
+                                                        activeBranchTransition = null
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onEditAndRegeneratePlayer(item.messageId, newContent)
                                                     },
@@ -1450,6 +1462,8 @@ private fun TheaterStageScreen(
                                                     },
                                                     onRequestDelete = { deleteMessageTarget = item },
                                                     onSettleWorldEffects = {
+                                                        pendingBranchSwitch = null
+                                                        activeBranchTransition = null
                                                         autoFollowState = ChatAutoFollowState.FOLLOWING
                                                         onSettleWorldEffects(item.messageId)
                                                     },
@@ -1992,6 +2006,8 @@ private fun TheaterStageScreen(
             onClearQueue = null,
             onSubmit = { submitted ->
                 editingSyncTurnTarget = null
+                pendingBranchSwitch = null
+                activeBranchTransition = null
                 autoFollowState = ChatAutoFollowState.FOLLOWING
                 onEditAndRegenerateSyncTurn(target.messageId, submitted)
             },

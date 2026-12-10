@@ -71,6 +71,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         var repairs = 0
         var repairPending = false
         var noProgress = 0
+        var retryingEmptySpeech = false
         val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else STORY_SPEECH_REQUEST_LIMIT
         val readQueries = mutableSetOf<Pair<String, JsonElement>>()
         fun finish(reasoning: String?, end: StoryHostEnd? = null): StoryGeneratedStep {
@@ -82,7 +83,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             return if (end == null) StoryGeneratedStep((speech ?: outputText).toString(), reasoning, modelId, tokens)
             else StoryGeneratedStep("", null, modelId, tokens, end)
         }
-        for (round in 1..requestLimit) {
+        for (round in 1..requestLimit + 1) {
             currentCoroutineContext().ensureActive()
             onStreaming()
             val text = StringBuilder()
@@ -96,11 +97,15 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             var replay: ReasoningReplay? = null
             var completed = false
             var usage: ProtocolUsage? = null
-            val closingSpeech = policy == StoryGenerationPolicy.SPEECH && request.tools.isNotEmpty() &&
-                (round == requestLimit || noProgress >= MAX_NO_PROGRESS)
+            val closingSpeech = retryingEmptySpeech ||
+                (policy == StoryGenerationPolicy.SPEECH && request.tools.isNotEmpty() &&
+                    (round == requestLimit || noProgress >= MAX_NO_PROGRESS))
             val outboundMessages = if (closingSpeech) messages.mapIndexed { index, message ->
                 if (index == 0 && message.role == "system") {
-                    message.copy(content = message.content + "\n工具阶段已结束，请直接输出当前发言正文。")
+                    val instruction = if (retryingEmptySpeech) {
+                        "上一轮未输出有效发言正文。请直接输出本次发言正文，不要留空，也不要只输出频道标签、署名或状态卡。"
+                    } else "工具阶段已结束，请直接输出当前发言正文。"
+                    message.copy(content = message.content + "\n" + instruction)
                 } else message
             } else messages.toList()
             val outbound = request.copy(modelId = modelId, messages = outboundMessages,
@@ -184,6 +189,18 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             }
             if (calls.isEmpty()) {
                 speech?.append(roundSpeech(streaming = false))
+                if (policy == StoryGenerationPolicy.SPEECH && speechSpeakerName != null && speech != null &&
+                    !retryingEmptySpeech && pending.dice.isEmpty() && pending.board == pending.initialBoard &&
+                    pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty() && pending.expressionMood == null &&
+                    cleanStorySpeech(speech.toString(), speechSpeakerName).cleanedText.isBlank()
+                ) {
+                    requireFresh()
+                    retryingEmptySpeech = true
+                    speech.clear()
+                    outputText.clear()
+                    onText("")
+                    continue
+                }
                 return finish(reasoning, StoryHostEnd.NO_TOOLS.takeIf { policy.boundedHost })
             }
             val confirmedCalls = calls.values.toList()

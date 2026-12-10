@@ -38,7 +38,10 @@ enum class StoryOrchestratorPhase { IDLE, ACQUIRING, PLANNING, BUILDING_CONTEXT,
 
 enum class StoryLiveStage { HOST_PLANNING, HOST_SETTLEMENT, NARRATOR, CHARACTER, PRIVATE_HOST, COMPACTION }
 
-data class StoryOrchestratorLiveState(
+internal data class StoryLiveBranchPreview(val sessionId: String, val baseMessageId: String?, val baseHeadRevision: Long)
+
+@ConsistentCopyVisibility
+data class StoryOrchestratorLiveState internal constructor(
     val activeSessionId: String? = null,
     val activeRunId: String? = null,
     val phase: StoryOrchestratorPhase = StoryOrchestratorPhase.IDLE,
@@ -55,6 +58,7 @@ data class StoryOrchestratorLiveState(
     val errorSeq: Long = 0L,
     val retrievalStatusText: String? = null,
     val stage: StoryLiveStage? = null,
+    internal val branchPreview: StoryLiveBranchPreview? = null,
 )
 
 class StoryRoomOrchestrator(
@@ -173,7 +177,9 @@ class StoryRoomOrchestrator(
                     branch = prepared
                 },
             ) {
-                replyToSyncTurn(commitSyncInputs(checkNotNull(normalized), checkNotNull(branch)))
+                val prepared = checkNotNull(branch)
+                if (targetId != null) previewBranch(prepared.room, prepared.activeHeadMessageId)
+                replyToSyncTurn(commitSyncInputs(checkNotNull(normalized), prepared))
             }
         }
         return store.projectRun(result, viewer)
@@ -207,7 +213,9 @@ class StoryRoomOrchestrator(
                     })
                 },
             ) {
-                branchAnchor = prepared.last()
+                val base = prepared.last()
+                db.withTransaction { previewBranch(store.room(sessionId), base.id) }
+                branchAnchor = base
                 replyToSyncTurn(prepared)
             }
         }
@@ -285,7 +293,11 @@ class StoryRoomOrchestrator(
             return message
         }
         val result = run(sessionId, requestKey, kind, messageId, validateReplay = { target() }, validate = { target() }) {
-            val original = target()
+            val original = db.withTransaction {
+                target().also {
+                    previewBranch(store.room(sessionId), if (editedContent == null) it.id else it.parentMessageId)
+                }
+            }
             val input = if (editedContent != null) commitEditedPlayer(original, editedContent) else original.also {
                 branchAnchor = it
             }
@@ -376,29 +388,35 @@ class StoryRoomOrchestrator(
                 if (StorySyncTurnCodec.isSyncMessage(rooms.getMessage(sessionId, targetMessageId)?.turnContext)) requireSingleTurn()
             },
         ) {
-            val current = access.openScope(sessionId, viewer, StoryReader.Player)
-            val target = requireNotNull(current.messagesById[targetMessageId]) { "重说消息须属于当前活跃分支" }
-            require(current.knows(target, viewer) && current.access.isVisibleToReader(target.visibleToJson, viewer)) {
-                "当前视角无权重说此消息"
+            val (target, audience) = db.withTransaction {
+                val current = access.openScope(sessionId, viewer, StoryReader.Player)
+                val selected = requireNotNull(current.messagesById[targetMessageId]) { "重说消息须属于当前活跃分支" }
+                require(current.knows(selected, viewer) && current.access.isVisibleToReader(selected.visibleToJson, viewer)) {
+                    "当前视角无权重说此消息"
+                }
+                require(!StorySyncTurnCodec.isSyncMessage(selected.turnContext)) { "请使用同步回合重生成" }
+                val narrator = selected.storyAuthorKind == "NARRATOR" && selected.role == "assistant"
+                require(narrator || selected.storyAuthorKind == "CHARACTER" || selected.storyAuthorKind == "GM") {
+                    "仅可重说角色、主持人历史发言或 AI 旁白"
+                }
+                if (narrator || (selected.storyAuthorKind == "GM" && selected.visibleToJson == null)) {
+                    store.requireNonInitial(selected)
+                }
+                val audience = current.access.decode(selected.visibleToJson)?.sorted()
+                previewBranch(current.room, selected.parentMessageId)
+                selected to audience
             }
-            require(!StorySyncTurnCodec.isSyncMessage(target.turnContext)) { "请使用同步回合重生成" }
             if (target.storyAuthorKind == "NARRATOR" && target.role == "assistant") {
-                store.requireNonInitial(target)
                 narratorStep(replacement = target)
                 return@run
             }
             if (target.storyAuthorKind == "GM" && target.visibleToJson == null) {
-                store.requireNonInitial(target)
                 val actor = checkNotNull(target.storyParticipantId)
                 val effects = hostStep(actor, StoryHostStage.SETTLEMENT, replacement = target)
                 narratorStep(replacement = target, effects = effects)
                 return@run
             }
-            require(target.storyAuthorKind == "CHARACTER" || target.storyAuthorKind == "GM") {
-                "仅可重说角色、主持人历史发言或 AI 旁白"
-            }
             val actor = requireNotNull(target.storyParticipantId) { "原发言席位不存在" }
-            val audience = current.access.decode(target.visibleToJson)?.sorted()
             checkNotNull(actorStep(actor, audience, replacement = target))
         }
         return store.projectRun(result, viewer)
@@ -681,6 +699,15 @@ class StoryRoomOrchestrator(
         var branchAnchor: MessageEntity? = null
         private var syncRootId: String? = null
 
+        fun previewBranch(room: StoryRoomEntity, baseMessageId: String?) {
+            state.update { it.copy(branchPreview = StoryLiveBranchPreview(sessionId, baseMessageId, room.headRevision)) }
+        }
+
+        private fun finishBranchPreview() {
+            branchAnchor = null
+            state.update { it.copy(branchPreview = null) }
+        }
+
         suspend fun scope(): StoryScope {
             val base = access.openScope(sessionId, StoryReader.Player, StoryReader.Player)
             return branchAnchor?.let { store.scopeAtMessage(base, it) } ?: base
@@ -693,6 +720,7 @@ class StoryRoomOrchestrator(
                 lease = store.commit(lease, message, scope = branch, editedFrom = target.id)
                 message
             }
+            finishBranchPreview()
             enqueueEditedMessage(edited, lease.expectedHeadRevision)
             return edited
         }
@@ -720,6 +748,7 @@ class StoryRoomOrchestrator(
             }
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commitSyncInputs(lease, inputs, branch)
+            finishBranchPreview()
             if (actions.any { it.channel != StorySyncActionChannel.NARRATOR }) {
                 for ((message, action) in inputs.zip(actions)) {
                     postTurnProcessor?.enqueue(message, StoryReader.Player, action.audience, lease.expectedHeadRevision)
@@ -833,8 +862,11 @@ class StoryRoomOrchestrator(
 
         suspend fun settle(source: MessageEntity, fromCurrentReply: Boolean = false) {
             val settlement = db.withTransaction {
-                if (fromCurrentReply) store.worldSettlement(sessionId, source, scope().activeChain.last(), lease.id)
+                val prepared = if (fromCurrentReply) store.worldSettlement(sessionId, source, scope().activeChain.last(), lease.id)
                 else store.worldSettlement(sessionId, source)
+                val current = store.room(sessionId)
+                if (prepared.anchor.id != current.activeHeadMessageId) previewBranch(current, prepared.anchor.id)
+                prepared
             }
             branchAnchor = settlement.anchor
             val host = checkNotNull(presentGm(scope().participants.values))
@@ -992,7 +1024,7 @@ class StoryRoomOrchestrator(
                 phase(StoryOrchestratorPhase.COMMITTING)
                 lease = store.commit(lease, message, actor, prepared.buffer, scope, replacement, result.trace,
                     verifyExternalEvidence = result.verifyEvidence)
-                branchAnchor = null
+                finishBranchPreview()
                 stageTrace.complete(body.stripped)
                 postTurnProcessor?.enqueue(message, actor.reader(), scope.outputAudience, lease.expectedHeadRevision)
                 ActorReply(message, prepared.buffer.board)
@@ -1053,7 +1085,7 @@ class StoryRoomOrchestrator(
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commit(lease, anchor, effects.actor, pending, effects.scope,
                 retrievalTrace = effects.trace, verifyExternalEvidence = effects.verifyEvidence)
-            branchAnchor = null
+            finishBranchPreview()
         }
 
         suspend fun narratorStep(
@@ -1092,7 +1124,7 @@ class StoryRoomOrchestrator(
                 phase(StoryOrchestratorPhase.COMMITTING)
                 lease = store.commit(lease, message, effects?.actor, effects?.buffer, commitScope, replacement,
                     result.trace, settlement = world, verifyExternalEvidence = result.verifyEvidence)
-                branchAnchor = null
+                finishBranchPreview()
                 stageTrace.complete(body.stripped)
                 postTurnProcessor?.enqueue(message, StoryReader.Player, null, lease.expectedHeadRevision)
             }

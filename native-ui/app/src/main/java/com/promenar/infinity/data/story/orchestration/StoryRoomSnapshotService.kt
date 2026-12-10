@@ -217,12 +217,15 @@ class StoryRoomSnapshotService(
             "vectors", "kg_evidence", "kg_edge_mentions", "kg_nodes", "kg_edges",
         )
         combine(
-            signals,
+            signals.combine(liveState.map { it.branchPreview?.takeIf { p -> p.sessionId == sessionId } }
+                .distinctUntilChanged()) { _, preview -> preview },
             defaultModels.distinctUntilChanged(),
             modelChanges.onEach { loreIndex?.ensureIndexed(sessionId) },
             indexStatus.map { it[sessionId].orEmpty() }.distinctUntilChanged(),
             timelineLimit.map { it.coerceAtLeast(0) }.distinctUntilChanged(),
-        ) { _, defaults, modelRevision, indexes, limit -> SnapshotInputs(defaults, indexes, limit, modelRevision) }
+        ) { preview, defaults, modelRevision, indexes, limit ->
+            SnapshotInputs(defaults, indexes, limit, modelRevision, preview)
+        }
             .collect { inputs ->
                 previous = db.withTransaction {
                     val room = rooms.getRoom(sessionId) ?: return@withTransaction null
@@ -230,11 +233,14 @@ class StoryRoomSnapshotService(
                     val cast = rooms.getParticipants(sessionId)
                     if (!canView(room, cast, viewer)) return@withTransaction null
 
+                    // 提交后的头修订在同一事务内使预览失效，运行态清除稍晚到达时也直接投影新分支。
+                    val preview = inputs.branchPreview?.takeIf { it.baseHeadRevision == room.headRevision }
+                    val currentInputs = inputs.copy(branchPreview = preview)
                     val contextLength = gateway?.let { it.modelContextLength(it.resolveModelId(session.modelId)) }
                     val rawExternal = room.playerSnapshot().roomConfig.externalKnowledge
                     val mounts = rawExternal.takeIf { it.enabled && (viewer == StoryReader.Director || !room.spoilerLocked) }
                     val key = SnapshotKey(
-                        room, session, cast, viewer, inputs, contextLength,
+                        room, session, cast, viewer, currentInputs, contextLength,
                         fingerprint.roomRows(sessionId, rawExternal.takeIf { it.enabled }),
                     )
                     val cached = previous
@@ -242,11 +248,15 @@ class StoryRoomSnapshotService(
                         cached.windowFingerprint == fingerprint.windowRows(sessionId, cached.anchors)
                     ) return@withTransaction cached
 
-                    val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+                    val baseScope = access.openScope(sessionId, viewer, StoryReader.Player)
+                    val effectiveScope = if (preview != null &&
+                        (preview.baseMessageId == null || preview.baseMessageId in baseScope.activeAncestorIds)
+                    ) store.scopeFromParent(baseScope, preview.baseMessageId) else baseScope
                     val cachedUsage = cached?.snapshot?.contextUsage?.takeIf {
                         cached.key.copy(inputs = cached.key.inputs.copy(limit = inputs.limit)) == key
                     }
-                    val (snapshot, anchors) = projectSnapshot(scope, session, inputs, contextLength, mounts, cachedUsage)
+                    val (snapshot, anchors) = projectSnapshot(effectiveScope, baseScope, session, currentInputs,
+                        contextLength, mounts, cachedUsage)
                     CachedSnapshot(key, fingerprint.windowRows(sessionId, anchors), anchors, snapshot)
                 }
                 emit(StoryRoomSnapshotWindow(inputs.limit, previous?.snapshot))
@@ -258,6 +268,7 @@ class StoryRoomSnapshotService(
 
     private suspend fun projectSnapshot(
         scope: StoryScope,
+        baseScope: StoryScope,
         session: SessionEntity,
         inputs: SnapshotInputs,
         contextLength: Int?,
@@ -269,7 +280,9 @@ class StoryRoomSnapshotService(
         val all = rooms.getMessages(sessionId)
         val initialAnchors = artifacts.getStateVersions(sessionId)
             .filter { it.source == "INITIAL" }.mapTo(hashSetOf()) { it.anchorMessageId }
-        val readable = all.filter { scope.knows(it, viewer) && scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+        fun canRead(branch: StoryScope, row: MessageEntity) =
+            branch.knows(row, viewer) && branch.access.isVisibleToReader(row.visibleToJson, viewer)
+        val readable = all.filter { canRead(scope, it) }
         val readableIds = readable.mapTo(hashSetOf()) { it.id }
         val visibleIds = readable.filter { it.content.isNotBlank() }
             .mapTo(hashSetOf()) { it.id }
@@ -438,13 +451,19 @@ class StoryRoomSnapshotService(
                 else -> null
             }
         }
-        val hiddenSyncRevisions = scope.activeChain.count { row ->
+        // 修订号对应持久化分支，隐藏分轨的修订在预览期间也须扣除。
+        val hiddenSyncRevisions = baseScope.activeChain.count { row ->
             val group = groups[row]
-            if (group == null) StorySyncTurnCodec.isReply(row.turnContext) && row.id !in visibleIds
-            else row.id == group.root.id && visibleRows(group).isEmpty()
+            if (group == null) StorySyncTurnCodec.isReply(row.turnContext) &&
+                (row.content.isBlank() || !canRead(baseScope, row))
+            else row.id == group.root.id && group.messages.none {
+                it.id in baseScope.activeAncestorIds && it.content.isNotBlank() && canRead(baseScope, it)
+            }
         }
         val presentedRoom = if (director) {
-            if (rawHead != null && groups[rawHead] != null) scope.room.copy(activeHeadMessageId = projectedHead) else scope.room
+            if (scope !== baseScope || rawHead != null && groups[rawHead] != null) {
+                scope.room.copy(activeHeadMessageId = projectedHead)
+            } else scope.room
         }
         else scope.room.copy(
             activeHeadMessageId = projectedHead,
@@ -498,6 +517,7 @@ class StoryRoomSnapshotService(
         val indexes: Map<String, StoryLoreIndexStatus>,
         val limit: Int,
         val modelRevision: Long,
+        val branchPreview: StoryLiveBranchPreview?,
     )
 
     private data class SnapshotKey(
@@ -530,6 +550,7 @@ class StoryRoomSnapshotService(
                     lastError = live.lastError.takeIf { ownsError },
                     errorSessionId = live.errorSessionId.takeIf { ownsError },
                     errorSeq = if (ownsError) live.errorSeq else 0L,
+                    branchPreview = null,
                 )
                 val current = projected.streamingHeadRevision == null ||
                     (projected.streamingHeadRevision == scope.headRevision && projected.streamingPolicyRevision == scope.policyRevision)

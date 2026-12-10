@@ -150,6 +150,58 @@ class StoryRoomSnapshotWindowTest {
         assertEquals(listOf(private, public), paths())
     }
 
+    @Test fun `预览按房间和头修订隔离且流式吐字不重新投影`() = runBlocking<Unit> {
+        val room = createRoom()
+        val id = room.sessionId
+        val (base, privateTail, oldHead) = seedHistory(room, 3)
+        db.messageDao().update(privateTail.copy(visibleToJson = """["GM"]"""))
+        val revision = db.storyRoomDao().getRoom(id)!!.headRevision
+        val live = MutableStateFlow(StoryOrchestratorLiveState(activeSessionId = id))
+        val service = StoryRoomSnapshotService(db, liveState = live)
+        val snapshots = Channel<StoryRoomSnapshot>(Channel.UNLIMITED)
+        val observer = launch {
+            service.observeRoomSnapshot(id, StoryReader.Player).collect { it?.let { snapshot -> snapshots.send(snapshot) } }
+        }
+        try {
+            suspend fun 下一快照() = withTimeout(10_000) { snapshots.receive() }
+            val original = 下一快照()
+            assertEquals(oldHead.id, original.room.activeHeadMessageId)
+            val preview = StoryLiveBranchPreview(id, privateTail.id, revision)
+            live.value = live.value.copy(branchPreview = preview)
+            val shortened = 下一快照()
+            assertEquals(listOf(base.id), shortened.timeline.filterIsInstance<StoryTimelineItem.Visible>().map { it.messageId })
+            assertNull(shortened.room.activeHeadMessageId)
+            assertNull(service.observeLiveState(id, StoryReader.Player).first().branchPreview)
+
+            val before = projections.get()
+            live.value = live.value.copy(streamingText = "新正文")
+            assertNull(withTimeoutOrNull(100) { snapshots.receive() })
+            assertEquals(before, projections.get())
+
+            val newHead = oldHead.copy(id = "new-branch-head", parentMessageId = privateTail.id, content = "已经提交")
+            db.withTransaction {
+                db.messageDao().insert(newHead)
+                val current = db.storyRoomDao().getRoom(id)!!
+                db.storyRoomDao().updateRoom(current.copy(activeHeadMessageId = newHead.id, headRevision = revision + 1))
+            }
+            val committed = 下一快照()
+            assertEquals(newHead.id, committed.room.activeHeadMessageId)
+            assertEquals(preview, live.value.branchPreview)
+            live.value = live.value.copy(branchPreview = null)
+            assertNull(withTimeoutOrNull(100) { snapshots.receive() })
+
+            val foreign = preview.copy(sessionId = "另一剧场", baseHeadRevision = revision + 1)
+            val offBranch = preview.copy(baseMessageId = oldHead.id, baseHeadRevision = revision + 1)
+            for (ignored in listOf(foreign, offBranch)) {
+                live.value = live.value.copy(branchPreview = ignored)
+                assertEquals(committed, service.observeRoomSnapshot(id, StoryReader.Player).first())
+                assertNull(withTimeoutOrNull(100) { snapshots.receive() })
+            }
+        } finally {
+            observer.cancel()
+        }
+    }
+
     @Test fun `其他会话和未挂载资料失效只检查房间指纹`() = runBlocking<Unit> {
         val files = StoryExternalTestLibrary(db)
         files.seed()
