@@ -2,12 +2,14 @@ package com.promenar.infinity.data.story.context
 
 import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.orchestration.StoryStateBoardHistory
 import com.promenar.infinity.data.story.orchestration.decodeBoard
 import com.promenar.infinity.data.story.orchestration.filterBoardForStatePrompt
+import com.promenar.infinity.data.story.orchestration.projectStoryStateBoard
 import com.promenar.infinity.data.story.state.*
 
 class StoryStateProjection(private val db: InfinityDatabase) {
@@ -17,7 +19,7 @@ class StoryStateProjection(private val db: InfinityDatabase) {
     suspend fun format(
         scope: StoryScope, toolsAvailable: Boolean = false, boardOverride: StoryStateBoardEnvelope? = null,
         offeredStateTools: Set<String>? = null, publicOnly: Boolean = false, hostSettlement: Boolean = false,
-        ownActorSecrets: Boolean = false,
+        ownActorSecrets: Boolean = false, playerIntentExpansion: Boolean = false,
     ): String = db.withTransaction {
         access.requireCurrent(scope)
         val versions = artifacts.getStateVersions(scope.sessionId)
@@ -47,6 +49,17 @@ class StoryStateProjection(private val db: InfinityDatabase) {
             val seat = scope.participants[it.ownerId]
             seat?.snapshot()?.retired != true && (legacy != null || seat == null || seat.presence == "PRESENT")
         })
+        if (playerIntentExpansion) {
+            check(scope.viewer == StoryReader.Player && scope.speaker == StoryReader.Player)
+            val playerBoard = availableCards.copy(cards = availableCards.cards.filter {
+                it.isPlayerCard() || scope.participants[it.ownerId]?.kind == "CHARACTER"
+            })
+            val projected = projectStoryStateBoard(scope, playerBoard)
+            val shared = projected.shared.copy(fields = projected.shared.fields.filter { it.acl == PublicStoryField })
+            return@withTransaction StoryStateBoardProjector.formatForPrompt(
+                projected.copy(shared = shared), toolsAvailable = false, phase = StoryStatePhase.PRIVATE,
+            )
+        }
         val gmIds = scope.participants.values.filter { it.kind == "GM" }.mapTo(hashSetOf()) { it.id }
         val filtered = filterBoardForStatePrompt(
             availableCards, scope.speaker, scope.outputAudience, publicOnly, hostSettlement, ownActorSecrets, gmIds,

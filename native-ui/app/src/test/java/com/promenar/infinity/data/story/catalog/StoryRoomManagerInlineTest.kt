@@ -13,6 +13,42 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StoryRoomManagerInlineTest : StoryTestRoom() {
+    @Test fun `新建房间和新增主持席位同步模型`() = runBlocking<Unit> {
+        val created = room(cast = listOf(StoryParticipantDraft.host(modelId = " initial-host "), actor("甲")))
+        assertThat(created.playerSnapshot().roomConfig.hostModelId).isEqualTo("initial-host")
+        assertThat(manager.getCast(created.sessionId).first().modelId).isEqualTo("initial-host")
+        val room = room()
+        val added = manager.addParticipant(room.sessionId, StoryParticipantDraft.host(modelId = " new-host "))
+        assertThat(added.modelId).isEqualTo("new-host")
+        assertThat(db.storyRoomDao().getRoom(room.sessionId)?.playerSnapshot()?.roomConfig?.hostModelId)
+            .isEqualTo("new-host")
+    }
+
+    @Test fun `主持模型双向同步并持久化玩家指令配置`() = runBlocking<Unit> {
+        val id = room(cast = listOf(StoryParticipantDraft.host(modelId = "legacy-host"), actor("甲"))).sessionId
+        val gm = manager.getCast(id).first()
+        val config = manager.updateRoomConfig(id, hostModelId = "  host-new  ", intentExpanderModelId = " expander ",
+            playerIntentWordTarget = 1100, playerIntentPov = StoryIntentPov.FIRST_PERSON,
+            defaultInputMode = StoryPlayerInputMode.PROSE).playerSnapshot().roomConfig
+        assertThat(config.hostModelId).isEqualTo("host-new")
+        assertThat(config.intentExpanderModelId).isEqualTo("expander")
+        assertThat(config.playerIntentWordTarget).isEqualTo(1000)
+        assertThat(config.playerIntentPov).isEqualTo(StoryIntentPov.FIRST_PERSON)
+        assertThat(config.defaultInputMode).isEqualTo(StoryPlayerInputMode.PROSE)
+        assertThat(manager.getCast(id).first().modelId).isEqualTo("host-new")
+        manager.updateParticipantInRoom(id, gm.id, StoryParticipantPatch(modelId = "  seat-new ", updateModelId = true))
+        assertThat(db.storyRoomDao().getRoom(id)?.playerSnapshot()?.roomConfig?.hostModelId).isEqualTo("seat-new")
+        manager.updateParticipantInRoom(id, gm.id, StoryParticipantPatch(updateModelId = true))
+        assertThat(db.storyRoomDao().getRoom(id)?.playerSnapshot()?.roomConfig?.hostModelId).isNull()
+        manager.updateRoomConfig(id, hostModelId = "host")
+        val cleared = manager.updateRoomConfig(id, clearHostModel = true, clearIntentExpanderModel = true,
+            playerIntentWordTarget = -10).playerSnapshot().roomConfig
+        assertThat(cleared.hostModelId).isNull()
+        assertThat(cleared.intentExpanderModelId).isNull()
+        assertThat(cleared.playerIntentWordTarget).isEqualTo(0)
+        assertThat(manager.getCast(id).first().modelId).isNull()
+    }
+
     @Test fun `旧配置兼容 裁剪新参数并事务重命名`() = runBlocking<Unit> {
         val legacy = storySnapshotJson.decodeFromString<StoryPlayerSnapshot>(
             """{"roomConfig":{"contextBudgetPreset":"DEEP","ragEnabled":false}}""",

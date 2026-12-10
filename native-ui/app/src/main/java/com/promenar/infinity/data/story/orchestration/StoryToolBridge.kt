@@ -90,7 +90,7 @@ internal class StoryToolBuffer(
     var unsafeSettlementOutput = false
     var narrationCue = ""
     var expressionMood: String? = null
-    var quickChoices: List<String> = emptyList()
+    var quickChoices: List<StoryQuickChoice> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
 
     fun settlementSnapshot() = StoryToolBuffer(board).also { it.applySettlement(this) }
@@ -328,14 +328,23 @@ class StoryToolBridge(
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
         args.allowOnly("choices")
         val choices = (args.required("choices") as? JsonArray ?: invalid()).map { value ->
-            val text = value.stringValue().trim()
-            require(text.isNotEmpty() && text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' })
-            val end = text.offsetByCodePoints(0, minOf(40, text.codePointCount(0, text.length)))
-            text.substring(0, end).trimEnd()
-        }.distinct()
+            val (label, intent) = if (value is JsonObject) {
+                value.allowOnly("label", "intent")
+                value.requiredString("label") to value.requiredString("intent")
+            } else value.stringValue().let { it to it }
+            StoryQuickChoice(choiceText(label, 24), choiceText(intent, 120))
+        }.distinctBy(StoryQuickChoice::label)
         require(choices.size in 2..4)
         buffer.quickChoices = choices
         return success(buildJsonObject { put("count", choices.size) })
+    }
+
+    private fun choiceText(value: String, maxCodePoints: Int): String {
+        require(value.none { it.isISOControl() || it == '\u2028' || it == '\u2029' })
+        val text = value.trim()
+        require(text.isNotEmpty())
+        val end = text.offsetByCodePoints(0, minOf(maxCodePoints, text.codePointCount(0, text.length)))
+        return text.substring(0, end).trimEnd()
     }
 
     private fun expression(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -656,8 +665,11 @@ class StoryToolBridge(
             }""", "target", "operations"),
         tool("state_remove", "删除指定状态字段。", """{"target":{"type":"string"},"key":{"type":"string"}}""", "target", "key"),
     )
-    private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。每项使用单行简短文字。",
-        """{"choices":{"type":"array","items":{"type":"string","maxLength":40},"minItems":2,"maxItems":4}}""", "choices")
+    private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。使用短标题和贴合剧情的一句主角行动意图。",
+        """{"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","properties":{
+            "label":{"type":"string","maxLength":24,"description":"单行短标题"},
+            "intent":{"type":"string","maxLength":120,"description":"单行具体主角行动意图"}
+        },"required":["label","intent"],"additionalProperties":false}}}""", "choices")
 
     private fun planTool(remaining: Int) = tool(PLAN_TOOL,
         "一次提交有序且非空的接力计划，提交成功即结束规划。旁白使用 NARRATOR 且只能公开。私聊须列出发言席位及所有授权主体。",

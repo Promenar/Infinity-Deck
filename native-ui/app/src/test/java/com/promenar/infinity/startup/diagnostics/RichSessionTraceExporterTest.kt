@@ -12,6 +12,7 @@ import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
 import com.promenar.infinity.data.model.ToolCall
+import com.promenar.infinity.data.story.orchestration.StoryPlayerIntentCodec
 import com.promenar.infinity.data.story.orchestration.StorySyncSegmentContext
 import com.promenar.infinity.data.story.orchestration.StorySyncTurnCodec
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
@@ -414,6 +415,57 @@ class RichSessionTraceExporterTest {
             .isEqualTo("[omitted:distribution_policy]")
         assertThat(play.toString()).doesNotContain("hidden-id")
         assertThat(play.toString()).doesNotContain("历史主持人设定")
+    }
+
+    @Test fun `原始指令只在本地授权轨迹呈现并清洗凭据和保密来源`() = runBlocking<Unit> {
+        val session = SessionEntity("intent-room", THEATER_SENTINEL_AGENT_ID, title = "轨迹",
+            sessionMode = THEATER_SESSION_MODE, createdAt = 1, updatedAt = 2)
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", createdAt = 1, updatedAt = 2)
+        val rooms = db.storyRoomDao()
+        rooms.createRoom(session, room)
+        rooms.insertMessage(MessageEntity("single", session.id, "user", "主角查看门口", createdAt = 2,
+            storyAuthorKind = "PLAYER", turnContext = StoryPlayerIntentCodec.encode("查看门口 token=fixture-intent-token", "探查")))
+        rooms.insertMessage(MessageEntity("segment", session.id, "user", "主角与甲低语", createdAt = 3,
+            parentMessageId = "single", storyAuthorKind = "PLAYER", visibleToJson = """["GM","PLAYER"]""",
+            turnContext = StorySyncTurnCodec.encode(StorySyncSegmentContext("group", 0, 1, sourceIntent = "低声询问"))))
+        rooms.insertMessage(MessageEntity("secret-intent", session.id, "user", "保密关联", createdAt = 4,
+            parentMessageId = "segment", storyAuthorKind = "PLAYER",
+            executionSteps = """[{"type":"secret_input","content":"合成保密步骤"}]""",
+            turnContext = StoryPlayerIntentCodec.encode("不得投影的保密来源")))
+        rooms.updateRoom(room.copy(activeHeadMessageId = "secret-intent"))
+        for (format in listOf("rich-jsonl", "jsonl")) {
+            val local = records("--trace", session.id, "--format", format)
+            val turns = local.filter { it.field("event") == "trace.turn" }
+            assertThat(turns[0].field("sourceIntent")).isEqualTo("查看门口 token=[omitted]")
+            assertThat(turns[1].field("sourceIntent")).isEqualTo("低声询问")
+            assertThat(turns[2]).doesNotContainKey("sourceIntent")
+            assertThat(local.toString()).doesNotContain("fixture-intent-token")
+            assertThat(local.toString()).doesNotContain("不得投影的保密来源")
+            val restricted = records("--trace", session.id, "--format", format, allowText = false)
+            assertThat(restricted.none { "sourceIntent" in it }).isTrue()
+            assertThat(restricted.toString()).doesNotContain("低声询问")
+        }
+        val strict = SessionTraceExporter(db.sessionDao(), db.messageDao(), db.toolExecutionLedgerDao(),
+            mode = DiagnosticTraceMode.STRICT_SHAREABLE)
+        assertThat(strict.export(session.id).toString()).doesNotContain("sourceIntent")
+        val text = dump().lines(arrayOf("--message", session.id, "segment", "--format", "text")).joinToString()
+        assertThat(text).contains("原始指令  低声询问")
+    }
+
+    @Test fun `扩写阶段请求计数和顺延类型按诊断白名单投影`() {
+        val expansion = DiagnosticRedactor.projectStructuredFields("theater.host_outcome", mapOf(
+            "stage" to JsonPrimitive("PLAYER_INTENT_EXPANSION"), "requests" to JsonPrimitive(2),
+            "outcome" to JsonPrimitive("FAILED"), "reasonCode" to JsonPrimitive("EMPTY_OUTPUT"),
+            "sourceIntent" to JsonPrimitive("不进入结构化事件"),
+        ))
+        assertThat(expansion.field("stage")).isEqualTo("PLAYER_INTENT_EXPANSION")
+        assertThat(expansion.field("requests")).isEqualTo("2")
+        assertThat(expansion).doesNotContainKey("sourceIntent")
+        val continuation = DiagnosticRedactor.projectStructuredFields("theater.message_operation", mapOf(
+            "operation" to JsonPrimitive("CONTINUE_STORY"), "status" to JsonPrimitive("COMPLETED"),
+        ))
+        assertThat(continuation.field("operation")).isEqualTo("CONTINUE_STORY")
     }
 
     @Test fun `剧场消息事件只保留会话哈希、固定枚举和头修订`() {

@@ -5,6 +5,7 @@ import com.promenar.infinity.data.local.db.THEATER_SENTINEL_AGENT_ID
 import com.promenar.infinity.data.local.db.THEATER_SESSION_MODE
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.story.orchestration.StoryPlayerIntentCodec
 import com.promenar.infinity.data.story.orchestration.StorySyncTurnCodec
 import com.promenar.infinity.domain.secret.SecretIoLimits
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +21,16 @@ internal fun SessionEntity.isTheaterTrace(): Boolean =
 
 internal fun MessageEntity.isSyncTurnTraceMessage(): Boolean =
     StorySyncTurnCodec.isSyncMessage(turnContext)
+
+internal fun MessageEntity.traceSourceIntent(): String? {
+    if (role != "user" || storyAuthorKind != "PLAYER" || isSecretReceipt(this)) return null
+    // 剧场输入由编排器独立写入。带工具载荷的消息不能作为指令溯源。
+    if (toolCallId != null || !toolCalls.isNullOrBlank() || !executionSteps.isNullOrBlank()) return null
+    val metadata = turnContext?.takeIf {
+        it.startsWith("{") && it.length <= ADB_TRACE_SOURCE_BYTES && AdbTraceRedactor.hasBoundedNesting(it)
+    } ?: return null
+    return StoryPlayerIntentCodec.decode(metadata)?.intent ?: StorySyncTurnCodec.decode(metadata)?.sourceIntent
+}
 
 internal fun MessageEntity.traceStoryAuthorKind(): String? =
     storyAuthorKind?.takeIf { it in setOf("PLAYER", "NARRATOR", "CHARACTER", "GM") }

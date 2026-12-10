@@ -46,7 +46,7 @@ class StoryToolBridgeTest {
         assertTrue(pending.presenceChanges.single().present)
     }
 
-    @Test fun `快捷选项只允许公开主持并按四十个字符裁剪与去重`() {
+    @Test fun `快捷选项兼容旧字符串并按码点裁剪与去重`() {
         val pending = StoryToolBuffer(initial)
         fun call(ctx: StoryToolContext, vararg values: String) = bridge.execute(ctx, pending,
             ProtocolToolCall("choices", "propose_player_choices", buildJsonObject {
@@ -60,7 +60,21 @@ class StoryToolBridgeTest {
         assertFalse(call(context(gm), "一", "二", "三", "四", "五").ok)
         val long = "🌟".repeat(41)
         assertTrue(call(context(gm), long, "  离开  ", long + "重复").ok)
-        assertEquals(listOf("🌟".repeat(40), "离开"), pending.quickChoices)
+        assertEquals(listOf(StoryQuickChoice("🌟".repeat(24), long), StoryQuickChoice("离开")), pending.quickChoices)
+    }
+
+    @Test fun `结构化选项独立校验标题与指令`() {
+        val pending = StoryToolBuffer(initial)
+        fun call(choices: String) = bridge.execute(context(gm), pending,
+            ProtocolToolCall("choices", "propose_player_choices", """{"choices":$choices}"""))
+        val intent = "🌟".repeat(121)
+        assertTrue(call("""[{"label":"探查","intent":"$intent"},{"label":"撤退","intent":"退回巷口"}]""").ok)
+        assertEquals(listOf(StoryQuickChoice("探查", "🌟".repeat(120)), StoryQuickChoice("撤退", "退回巷口")),
+            pending.quickChoices)
+        assertFalse(call("""[{"label":"探查","intent":"\u2028探门"},"撤退"]""").ok)
+        assertFalse(call("""[{"label":"探查","intent":"  "},"撤退"]""").ok)
+        assertFalse(call("""[{"label":"探查"},"撤退"]""").ok)
+        assertFalse(call("""[{"label":"探查","intent":"探门","extra":0},"撤退"]""").ok)
     }
 
     @Test fun nextSpeakerPlanUsesPresenceChangesFromTheSameTurn() {
@@ -178,7 +192,7 @@ class StoryToolBridgeTest {
         assertTrue(submit("$definition,$absence,$update,$choices").ok)
         assertEquals(JsonPrimitive(5), pending.board.shared.board.fields.single().value)
         assertFalse(pending.presenceChanges.single().present)
-        assertEquals(listOf("进入", "离开"), pending.quickChoices)
+        assertEquals(listOf(StoryQuickChoice("进入"), StoryQuickChoice("离开")), pending.quickChoices)
         assertTrue(submit("").ok)
     }
 

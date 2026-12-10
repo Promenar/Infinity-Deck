@@ -4,14 +4,13 @@ import com.promenar.infinity.data.story.orchestration.StoryHostEnd
 import com.promenar.infinity.data.story.orchestration.StoryHostFailure
 import com.promenar.infinity.data.story.orchestration.StoryHostOutcome
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
+import com.promenar.infinity.data.story.orchestration.traceRequestLimit
 import com.promenar.infinity.data.story.orchestration.StoryStageSuccess
 import com.promenar.infinity.data.story.orchestration.StorySyncOperation
 import com.promenar.infinity.data.story.orchestration.StoryToolCode
 import com.promenar.infinity.data.story.orchestration.StoryToolOutcome
 import com.promenar.infinity.data.story.orchestration.STORY_HOST_REPAIR_LIMIT
-import com.promenar.infinity.data.story.orchestration.STORY_HOST_REQUEST_LIMIT
 import com.promenar.infinity.data.story.orchestration.STORY_MAX_TOOLS_PER_ROUND
-import com.promenar.infinity.data.story.orchestration.STORY_SPEECH_REQUEST_LIMIT
 import com.promenar.infinity.utils.SensitiveDataRedactor
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
@@ -284,7 +283,7 @@ object DiagnosticRedactor {
 
     private val theaterMessageOperations = setOf(
         "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
-        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER", "SWITCH_BRANCH",
+        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER", "SWITCH_BRANCH", "CONTINUE_STORY",
         "MOVE_STATE_TO_PLAYER", "UPDATE_STATE_VISIBILITY", "COMPACT_CHARACTER_CONTEXT",
         "ADD_STATE_FIELD", "UPDATE_STATE_FIELD", "DELETE_STATE_FIELD", "REORDER_STATE_FIELD",
     )
@@ -292,7 +291,7 @@ object DiagnosticRedactor {
     private val theaterSyncTurnOperations = StorySyncOperation.entries.mapTo(hashSetOf()) { it.name }
     private val theaterSyncTurnOutcomes = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "STALE_RUN", "REPLAYED")
     private val theaterHostEvents = setOf("theater.host_round", "theater.host_tool_result", "theater.host_outcome")
-    private val theaterStages = StoryLiveStage.entries.mapTo(hashSetOf()) { it.name }
+    private val theaterStages = StoryLiveStage.entries.associateBy { it.name }
     private val theaterTools = setOf(
         "roll_dice", "propose_next_speakers", "set_actor_presence", "state_define",
         "state_update", "state_remove", "propose_player_choices", "submit_host_settlement",
@@ -331,18 +330,13 @@ object DiagnosticRedactor {
         fun label(allowed: Set<String>) = value.takeIf { it.isString && it.content in allowed }
         fun number(bounds: LongRange) = value.longOrNull?.takeIf { !value.isString && it in bounds }?.let(::JsonPrimitive)
         val toolResult = event == "theater.host_tool_result"
-        val requestLimit = when (stage?.takeIf { it.isString }?.content) {
-            "COMPACTION" -> Int.MAX_VALUE
-            "HOST_PLANNING" -> STORY_HOST_REQUEST_LIMIT
-            // 世界结算沿用七次请求预算。
-            "HOST_SETTLEMENT", "CHARACTER", "NARRATOR", "PRIVATE_HOST" -> STORY_SPEECH_REQUEST_LIMIT
-            else -> 0
-        }.toLong()
+        val stageName = stage?.takeIf { it.isString }?.content
+        val requestLimit = (theaterStages[stageName]?.traceRequestLimit ?: 0).toLong()
         return when (key) {
             "sessionId" -> value.takeIf { it.isString && it.content.isNotBlank() }?.let {
                 JsonPrimitive(if (projected) resolveReference(it.content) else correlationId(it.content))
             }
-            "stage" -> label(theaterStages)
+            "stage" -> label(theaterStages.keys)
             "round" -> number(1L..requestLimit)
             "requests" -> number(0L..requestLimit)
             "repairs" -> number(0L..STORY_HOST_REPAIR_LIMIT.toLong())

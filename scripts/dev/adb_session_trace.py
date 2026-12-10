@@ -15,6 +15,7 @@ PROVIDER = "com.promenar.infinity.startup.diagnostics.DiagnosticDumpProvider"
 FAILED = {"FAILED", "REJECTED", "DENIED", "ERROR", "CANCELLED", "TIMED_OUT"}
 MESSAGE_OPERATION_FAILURES = FAILED | {"BUSY"}
 SYNC_TURN_FAILURES = FAILED | {"BUSY", "STALE_RUN"}
+INTENT_EXPANSION_FAILURES = {"FAILED", "CANCELLED", "STALE_RUN"}
 
 
 class TraceError(Exception):
@@ -104,6 +105,7 @@ def trace_page(rows):
 
 
 MESSAGE_OPERATIONS = {
+    "CONTINUE_STORY": "顺延剧场剧情",
     "SWITCH_BRANCH": "切换剧场分支",
     "MOVE_STATE_TO_PLAYER": "公共字段移入主角状态卡",
     "UPDATE_STATE_VISIBILITY": "调整状态字段可见域",
@@ -113,6 +115,10 @@ MESSAGE_OPERATIONS = {
     "REORDER_STATE_FIELD": "重排或移动状态字段",
     "COMPACT_CHARACTER_CONTEXT": "压缩角色视角历史",
 }
+
+
+def is_intent_expansion_outcome(row):
+    return row["event"] == "theater.host_outcome" and row.get("stage") == "PLAYER_INTENT_EXPANSION"
 
 
 def failed_context(rows):
@@ -132,6 +138,7 @@ def failed_context(rows):
         row for row in rows
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
         or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
+        or (is_intent_expansion_outcome(row) and row.get("outcome") in INTENT_EXPANSION_FAILURES)
         or (row["event"] == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS
             and row.get("status") in MESSAGE_OPERATION_FAILURES)
     ]
@@ -216,7 +223,7 @@ def time_label(value):
 
 def text_lines(rows):
     fields = {
-        "content": "正文", "reasoning": "思考", "arguments": "入参",
+        "content": "正文", "sourceIntent": "原始指令", "reasoning": "思考", "arguments": "入参",
         "result": "回执", "steps": "步骤", "errorSummary": "错误",
         "errorCode": "错误码", "resultAssociation": "回执关联",
         "truncatedReason": "截断原因",
@@ -239,6 +246,10 @@ def text_lines(rows):
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
         elif event == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS:
             yield f"{MESSAGE_OPERATIONS[row['operation']]} · {row.get('status', '未知')}"
+            continue
+        elif is_intent_expansion_outcome(row):
+            yield (f"玩家指令扩写 · {row.get('outcome', '未知')} · {row.get('reasonCode', '未知')}"
+                   f" · {row.get('requests', '未知')} 次请求")
             continue
         elif event == "theater.sync_turn":
             settlement = {True: "是", False: "否"}.get(row.get("hasWorldSettlement"), "未知")

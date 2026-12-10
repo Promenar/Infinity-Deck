@@ -17,6 +17,15 @@ internal enum class StoryHostFailure {
     UNSAFE_SETTLEMENT_OUTPUT, TOOL_ROUND_LIMIT, COMMIT_FAILED, CANCELLED,
 }
 
+internal val StoryLiveStage.traceRequestLimit: Int
+    get() = when (this) {
+        StoryLiveStage.COMPACTION -> Int.MAX_VALUE
+        StoryLiveStage.HOST_PLANNING -> STORY_HOST_REQUEST_LIMIT
+        // 主持结算含世界结算，沿用发言请求上限。
+        StoryLiveStage.HOST_SETTLEMENT, StoryLiveStage.CHARACTER, StoryLiveStage.NARRATOR,
+        StoryLiveStage.PRIVATE_HOST, StoryLiveStage.PLAYER_INTENT_EXPANSION -> STORY_SPEECH_REQUEST_LIMIT
+    }
+
 internal class StoryExternalEvidenceStale : IllegalStateException("外部资料已变化，请重试当前回合")
 
 /** 只接收阶段内的计数与固定枚举，原始模型和工具数据不进入诊断事件。 */

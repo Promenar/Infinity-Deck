@@ -41,6 +41,7 @@ data class StoryContextOptions(
     val stateBoardPublicOnly: Boolean = false,
     val hostSettlementBoard: Boolean = false,
     val ownActorStateSecrets: Boolean = false,
+    val playerIntent: String? = null,
 )
 
 class StoryExternalContext internal constructor(
@@ -123,7 +124,9 @@ class StoryTurnContextBuilder(
                 loreBudget = options.loreBudget ?: StoryContextBudgetResolver.resolve(null, config.contextBudgetPreset,
                     config.ragEnabled && topK > 0).toLorebookBudget(),
             )
-            val stateMemory = retrieval.latestState(historyScope)
+            val playerIntent = options.playerIntent
+            // 摘要须匹配当前轨道的来源与可见历史前缀。扩写省略独立检索的状态记忆。
+            val stateMemory = if (playerIntent == null) retrieval.latestState(historyScope) else emptyList()
             val summary = retrieval.findSummary(historyScope)
             val covered = summary?.coveredMessageIds.orEmpty().toHashSet()
             val dialogue = history.filterNot { it.first in covered }.map { it.second }
@@ -136,7 +139,7 @@ class StoryTurnContextBuilder(
             val stateText = state.format(
                 historyScope, stateToolsAvailable, options.boardOverride, offeredStateTools,
                 publicOnly = options.stateBoardPublicOnly, hostSettlement = options.hostSettlementBoard,
-                ownActorSecrets = options.ownActorStateSecrets,
+                ownActorSecrets = options.ownActorStateSecrets, playerIntentExpansion = playerIntent != null,
             )
             val seat = when (val speaker = scope.speaker) {
                 StoryReader.Gm -> scope.gmSeat
@@ -193,7 +196,9 @@ class StoryTurnContextBuilder(
             val budget = requireNotNull(effective.loreBudget)
             val remaining = (budget.availableTokens - fixedTokens).coerceAtLeast(0).toInt()
 
-            val mandatory = matchLore(scope, historyText, effective.copy(loreBudget = budget.copy(availableTokens = remaining)), ::expand)
+            val mandatory = if (playerIntent == null) {
+                matchLore(scope, historyText, effective.copy(loreBudget = budget.copy(availableTokens = remaining)), ::expand)
+            } else LorebookMatch(emptyMap(), emptyList(), 0)
             val memories = retrieval.searchMemory(historyScope, query, topK, effective.queryEmbedding, effective.embeddingModelKey)
             val selected = selectStoryRecall(topK, remaining - mandatory.usedTokens, mandatory.semanticCandidates,
                 memories, externalCandidates, effective.estimateTokens)
@@ -210,7 +215,7 @@ class StoryTurnContextBuilder(
             val publicHistory = if (publicScope === scope) historyText else
                 publicScope.stageMessages().map(publicScope::cleanStoryHistoryText).filter(String::isNotBlank)
             val publicQuery = publicHistory.lastOrNull().orEmpty()
-            val publicLore = if (publicScope === scope) lore else matchLore(publicScope,
+            val publicLore = if (playerIntent != null || publicScope === scope) lore else matchLore(publicScope,
                 publicHistory, effective.copy(queryEmbedding = null), ::expand)
             val publicMemory = if (publicScope === scope) memory.filter { it.playerVisible }
                 else retrieval.searchMemory(publicScope, publicQuery, topK)
@@ -240,6 +245,7 @@ class StoryTurnContextBuilder(
                 if (system.isNotBlank()) add(StoryPromptMessage("system", system))
                 addAll(dialogue)
                 if (afterHistory.isNotBlank()) add(StoryPromptMessage("system", afterHistory))
+                playerIntent?.let { add(StoryPromptMessage("user", it)) }
             }
             val parts = fixedParts +
                 lore.hits.map { ContextPromptSection(if (it.reason == LoreHitReason.SEMANTIC) "rag_lore" else "lorebook", expand(it.entry.content)) } +

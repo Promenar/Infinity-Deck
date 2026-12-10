@@ -43,13 +43,15 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "完整剧场搭建与状态板分层规范见 infinity-deck 技能的 references/theater.md。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
             "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
-            "常规幕后结算用 submit_host_settlement 提交动作。状态动作包括 state_define、state_update、state_remove，也可用 set_actor_presence 和 propose_player_choices。可附带 narration_cue（最多 240 字的公开外在描写提示），供紧随其后的旁白使用。禁止在提示中写入原始数值、私聊原文、随身空间和未公开秘密。" +
+            "常规幕后结算用 submit_host_settlement 提交动作。状态动作包括 state_define、state_update、state_remove，也可用 set_actor_presence 和 propose_player_choices。可选意图为 choices 数组，含 2～4 项 {label, intent}，label 是最长 24 个字符的标题，intent 是最长 120 个字符的一句具体主角行动。可附带 narration_cue（最多 240 字的公开外在描写提示），供紧随其后的旁白使用。禁止在提示中写入原始数值、私聊原文、随身空间和未公开秘密。" +
             "主持人只在定向私聊简短回应，可用 state_get 查询、写入本私聊授权的状态并用 get_actor_presence 查看在场。" +
             "角色只扮演自身台词、神态和动作。NARRATOR 是公开旁白步骤，专写环境与外在因果，不占席位及受众。" +
             "rag_top_k=0 关闭动态召回，常驻与关键词世界书仍生效。预算跟随实际模型窗口，budget_preset 仅用于旧数据兼容。" +
             "rag_top_k 范围 0～20（默认 8），auto_compaction_threshold 范围 0.50～0.95（默认 0.80），" +
             "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 表示不设目标。" +
-            "narrator_model_id 传 null 或留空字符串可清除覆盖并跟随房间模型。",
+            "host_model_id 覆盖主持规划、结算和戏外私聊，并与主持席位模型同步。intent_expander_model_id 指定扩写模型，缺省跟随房间模型。" +
+            "模型覆盖字段传 null 或空白可清除。player_intent_word_target 范围 0～1000（默认 120），0 表示不设目标。" +
+            "player_intent_pov 可选 AUTO、FIRST_PERSON、SECOND_PERSON、THIRD_PERSON。default_input_mode 可选 INTENT、PROSE，默认 INTENT。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields"),
         roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
             "present" to boolean,
@@ -82,7 +84,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
                 "left", "top", "right", "bottom"),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
-        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id 传 null 或空白可清除旁白模型覆盖。",
+        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
         ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),
@@ -162,6 +164,10 @@ private val characterFields = fields("name", "description", "personality", "scen
     "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id") +
     ("sampling" to type("object"))
 
+private val nullableModelId = buildJsonObject {
+    put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null"))))
+}
+
 private val roomContextFields get() = mapOf(
     "budget_preset" to enumSchema("COMPACT", "AUTO", "DEEP"),
     "rag_enabled" to boolean,
@@ -170,7 +176,16 @@ private val roomContextFields get() = mapOf(
     "keep_recent_messages" to integer,
     "character_word_target" to integer,
     "narrator_word_target" to integer,
-    "narrator_model_id" to buildJsonObject { put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null")))) },
+    "narrator_model_id" to nullableModelId,
+    "host_model_id" to nullableModelId,
+    "intent_expander_model_id" to nullableModelId,
+    "player_intent_word_target" to buildJsonObject {
+        put("type", "integer")
+        put("minimum", 0)
+        put("maximum", 1000)
+    },
+    "player_intent_pov" to enumSchema("AUTO", "FIRST_PERSON", "SECOND_PERSON", "THIRD_PERSON"),
+    "default_input_mode" to enumSchema("INTENT", "PROSE"),
     "graph_enabled" to boolean,
     "quick_choices_enabled" to boolean,
     "presence_isolation_enabled" to boolean,

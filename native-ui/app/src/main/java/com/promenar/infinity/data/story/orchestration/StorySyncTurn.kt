@@ -15,6 +15,7 @@ data class StorySyncActionInput(
     val content: String,
     val audience: List<String>? = null,
     val settleWorldEffects: Boolean = false,
+    val expandIntent: Boolean = false,
 )
 
 data class StorySyncSegmentSnapshot(
@@ -24,6 +25,7 @@ data class StorySyncSegmentSnapshot(
     val audienceIds: List<String>?,
     val audienceNames: List<String>?,
     val settleWorldEffects: Boolean = false,
+    val sourceIntent: String? = null,
 )
 
 internal const val MAX_SYNC_SEGMENTS = 8
@@ -34,13 +36,17 @@ internal data class StorySyncSegmentContext(
     val order: Int,
     val total: Int,
     val settleWorldEffects: Boolean = false,
+    val sourceIntent: String? = null,
 )
 
 internal object StorySyncTurnCodec {
     private const val TYPE = "theater.sync_segment.v1"
     private val marker = JsonPrimitive(TYPE)
     private val replyMarker = JsonPrimitive("theater.sync_reply.v1")
-    private val json = Json { encodeDefaults = true }
+    private val json = Json {
+        encodeDefaults = true
+        explicitNulls = false
+    }
 
     fun encode(segment: StorySyncSegmentContext): String {
         require(segment.isValid())
@@ -140,6 +146,9 @@ internal class StorySyncGroups(rows: List<MessageEntity>) {
         require(it != null || !StorySyncTurnCodec.isTagged(message.turnContext)) { "同步回合数据无效" }
     }
 }
+
+internal fun StorySyncActionInput.shouldExpand(normalizedAudience: List<String>? = audience): Boolean =
+    expandIntent && channel != StorySyncActionChannel.NARRATOR && normalizedAudience.allowsPlayerIntentExpansion()
 
 internal fun List<StorySyncActionInput>.validateSyncShape() {
     require(size in 1..MAX_SYNC_SEGMENTS) { "同步回合需要一至八条分轨" }

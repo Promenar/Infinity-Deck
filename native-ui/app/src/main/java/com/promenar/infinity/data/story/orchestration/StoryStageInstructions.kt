@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyDisplayName
@@ -7,6 +8,30 @@ import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+internal const val storyContinuationInstruction =
+    "当前回合顺延剧情。按场景氛围自然安排角色互动，或用旁白推动事件、时间与环境变化，衔接当前剧情。"
+
+internal fun playerIntentExpansionInstruction(
+    playerName: String, config: StoryRoomConfig, audienceNames: List<String>?,
+): String = buildString {
+    append("将玩家最后一条指令扩写为主角「$playerName」的剧情正文。贴合当前场景、人物设定与语气，")
+    append("描写主角自身的动作、神态、语气、台词或内心，呈现行动如何发起。")
+    append(when (config.playerIntentPov) {
+        StoryIntentPov.AUTO -> "严格沿用当前房间已有剧情或开场白中主角的叙述人称。"
+        StoryIntentPov.FIRST_PERSON -> "使用第一人称「我」叙述主角。"
+        StoryIntentPov.SECOND_PERSON -> "使用第二人称「你」叙述主角。"
+        StoryIntentPov.THIRD_PERSON -> "使用第三人称，以「$playerName」指代主角。"
+    })
+    append(wordTarget(config.playerIntentWordTarget))
+    append(privateAudienceInstruction(audienceNames))
+    append("只输出主角正文。禁止代写 NPC 对话、动作与反应，禁止判定行动成败或推进外部事件。")
+    append("禁止输出【状态卡】或数值面板。")
+    append(speechPrefixContract)
+    if (audienceNames == null) {
+        append("公开场景中，只有玩家明确要求时才可揭示主角的私密底牌，例如随身空间或私密备注。")
+    }
+}
 
 internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<String>? = null): String =
     (if (audienceNames == null) "当前为公开旁白阶段。" else "当前为定向旁白阶段。") +
@@ -17,6 +42,7 @@ internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<St
 
 internal fun actorInstruction(
     actor: SessionParticipantEntity, audienceNames: List<String>?, reroll: Boolean, config: StoryRoomConfig,
+    continuation: Boolean = false,
 ): String = if (actor.kind == "GM") {
     "当前为主持人定向私聊。" + privateAudienceInstruction(audienceNames) +
         "以戏外导演身份直接开始回应正文，可解释规则、使用 get_actor_presence 查询已知席位在场状态，维护本私聊授权的状态。" +
@@ -25,8 +51,9 @@ internal fun actorInstruction(
     val action = if (reroll) "重说" else "生成"
     val stage = if (audienceNames == null) "保持当前公开场景。" else
         privateAudienceInstruction(audienceNames) + "只回应玩家当前一句私聊，禁止引发外在场景变化。"
+    val plot = if (continuation) "当前回合顺延剧情。按场景氛围通过角色自身言行自然接续互动。" else "禁止推进公共剧情。"
     "以 ${actor.storyDisplayName} 的身份${action}一条发言。直接从自身台词、神态或能力范围内的动作开始。" +
-        "禁止推进公共剧情、代写他人、输出原始【状态卡】或数值面板。房间有主持人时，状态由主持人结算。" +
+        plot + "禁止代写他人、输出原始【状态卡】或数值面板。房间有主持人时，状态由主持人结算。" +
         stage + speechPrefixContract + wordTarget(config.characterWordTarget)
 }
 

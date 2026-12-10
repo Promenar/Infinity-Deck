@@ -355,6 +355,9 @@ internal class RichSessionTrace(
                 val bodyField = if (receiptRole) TraceInclude.RESULTS else TraceInclude.CONTENT
                 if (bodyField in include) {
                     put("content", projectText(row.content, omission, redaction))
+                    if (omission == null && session.isTheaterTrace()) {
+                        row.traceSourceIntent()?.let { put("sourceIntent", redaction.payload(it)) }
+                    }
                 }
                 if (TraceInclude.REASONING in include && row.reasoning != null) {
                     put("reasoning", projectText(row.reasoning, omission, redaction))
@@ -683,7 +686,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
 
     private companion object {
         val TEXT_FIELDS = mapOf(
-            "content" to "正文", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
+            "content" to "正文", "sourceIntent" to "原始指令", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
             "steps" to "步骤", "errorSummary" to "错误", "errorCode" to "错误码",
             "resultAssociation" to "回执关联", "truncatedReason" to "截断原因",
         )

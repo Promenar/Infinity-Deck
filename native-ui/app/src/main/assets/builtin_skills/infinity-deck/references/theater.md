@@ -37,6 +37,14 @@
 
 常规幕后结算用 `submit_host_settlement` 提交 `actions`。本轮无状态动作时可提交空数组。可选 `narration_cue` 接受最多 240 字的单行提示，用 1～2 句描述可公开的神态、语气、体态或氛围，供紧随其后的公开旁白参考。提示中禁止包含原始数值、私聊原文、随身空间、状态卡面板和任何未公开秘密。
 
+## 模型与玩家指令
+
+- 房间参数 `host_model_id` 用于主持规划、幕后结算与戏外主持私聊，与主持席位的 `model_id` 同步。未设置时先使用主持席位模型，再使用房间模型。
+- `intent_expander_model_id` 指定玩家指令扩写模型，缺省时跟随房间模型。`narrator_model_id` 指定旁白模型。将房间模型覆盖字段设为 `null` 或空白可清除覆盖。
+- `player_intent_word_target` 默认 120，范围 0～1000，设为 0 时取消篇幅引导。`player_intent_pov` 可选 `AUTO`、`FIRST_PERSON`、`SECOND_PERSON`、`THIRD_PERSON`。自动人称沿用已有剧情或开场白。
+- `default_input_mode` 保存房间的默认输入模式，`INTENT` 扩写主角自身言行，`PROSE` 直接提交正文。指令模式的「继续」直接顺延剧情。纯戏外主持私聊和旁白保留原文。
+- 幕后结算里的 `propose_player_choices` 使用 `{"choices":[{"label":"探查门锁","intent":"俯身观察锁孔附近是否有新划痕"},{"label":"绕到后门","intent":"沿墙绕到房屋后侧寻找入口"}]}`。每次提交 2～4 项单行意图。短标题 `label` 最长 24 个字符，具体行动 `intent` 最长 120 个字符。
+
 ## 工具分工
 
 | 工具 | 用途 |

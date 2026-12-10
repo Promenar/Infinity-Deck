@@ -157,7 +157,7 @@ internal class RichTraceStore(
     private val parentMessageId = if (theaterSessionId == null || allowText) "m.parent_message_id" else
         "CASE WHEN m.parent_message_id IN (SELECT id FROM trace_messages) THEN m.parent_message_id END"
     private val reasoning = if (theaterSessionId == null || allowText) bounded("reasoning") else "NULL"
-    private val theaterTurnContext = if (theaterSessionId == null || allowText) "NULL" else bounded("turn_context")
+    private val theaterTurnContext = if (theaterSessionId == null) "NULL" else bounded("turn_context")
     private val theaterAudience = if (theaterSessionId != null && allowText) bounded("visible_to_json") else "NULL"
 
     private fun read(where: String, vararg args: Any?): List<MessageEntity> = query(

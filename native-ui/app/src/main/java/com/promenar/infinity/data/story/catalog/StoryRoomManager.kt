@@ -53,15 +53,16 @@ class StoryRoomManager(
             ))
             else -> null
         }
-        val playerSnapshot = (inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
-            ?: player.toSnapshot()).copy(
-            roomConfig = roomConfig,
-            scenario = draft.scenario ?: StoryRoomScenario(),
-        )
         val participants = draft.participants.mapIndexed { index, actor ->
-            participant(id, storyId(), index, actor, now, "/participants/$index")
+            participant(id, storyId(), index, actor, now, "/participants/$index").withHostModel(roomConfig.hostModelId)
         }
         validateCast(participants, draft.scheduling, draft.maxAutoReplies)
+        val hostModel = roomConfig.hostModelId ?: participants.singleOrNull { it.kind == "GM" }?.modelId
+        val playerSnapshot = (inline?.let { StoryPlayerSnapshot(it.name, it.description, it.secretNotes) }
+            ?: player.toSnapshot()).copy(
+            roomConfig = roomConfig.copy(hostModelId = hostModel),
+            scenario = draft.scenario ?: StoryRoomScenario(),
+        )
         val room = StoryRoomEntity(
             id, player?.id, inline?.avatarPath ?: player?.avatarPath,
             storySnapshotJson.encodeToString(playerSnapshot),
@@ -103,24 +104,30 @@ class StoryRoomManager(
 
     suspend fun addParticipant(sessionId: String, actor: StoryParticipantDraft): SessionParticipantEntity = db.withTransaction {
         val room = requireRoom(sessionId)
+        val snapshot = room.playerSnapshot()
+        val config = snapshot.roomConfig
         val all = rooms.getParticipants(sessionId)
         val order = (all.maxOfOrNull { it.sortIndex } ?: -1) + 1
         val newActor = participant(sessionId, storyId(), order, actor, clock(), "/participant")
+            .withHostModel(config.hostModelId)
         validateCast(all.filterNot { it.snapshot().retired } + newActor, room.scheduling(), room.maxAutoReplies)
         rooms.saveParticipant(newActor)
         refreshDraftOpeningPresence(room)
-        rooms.updateRoom(room.withPolicyChange(clock()))
+        val updated = if (newActor.kind == "GM" && newActor.modelId != config.hostModelId) {
+            room.withConfig(snapshot, config.copy(hostModelId = newActor.modelId))
+        } else room
+        savePolicyChange(updated, clock())
         newActor
     }
 
     suspend fun editParticipant(sessionId: String, id: String, actor: StoryParticipantDraft): SessionParticipantEntity =
-        changeParticipant(sessionId, id) { _, previous ->
+        changeParticipant(sessionId, id, syncHostModel = true) { _, previous ->
             require(actor.kind.name == previous.kind) { "席位类型不可修改" }
             if (actor.kind == StoryActorKind.GM) {
                 actor.validateHost("/participant")
                 // 清理呈现通过投影完成，保留历史存储行及其资源引用。
                 return@changeParticipant previous.copy(
-                    modelId = actor.modelId, samplingJson = actor.samplingJson,
+                    modelId = actor.modelId?.trim()?.takeIf(String::isNotEmpty), samplingJson = actor.samplingJson,
                     speechModelId = actor.speechModelId, voiceId = actor.voiceId, presence = "PRESENT",
                 )
             }
@@ -159,12 +166,12 @@ class StoryRoomManager(
     ): SessionParticipantEntity = catalog.changePortraitReferences { removed ->
         val displayName = patch.displayName?.trim()
         var writeBackPortrait: StoryPortraitAsset? = null
-        val updated = changeParticipant(sessionId, participantId) { room, previous ->
+        val updated = changeParticipant(sessionId, participantId, syncHostModel = patch.updateModelId) { room, previous ->
             if (previous.kind == "GM") {
                 patch.validateHost(writeBackToLibrary)
                 // 技术更新兼容旧房间，保留历史列，读取时统一投影主持人。
                 return@changeParticipant previous.copy(
-                    modelId = if (patch.updateModelId) patch.modelId?.takeIf(String::isNotBlank) else previous.modelId,
+                    modelId = if (patch.updateModelId) patch.modelId?.trim()?.takeIf(String::isNotEmpty) else previous.modelId,
                     samplingJson = if (patch.updateSamplingJson) patch.samplingJson else previous.samplingJson,
                     speechModelId = if (patch.updateSpeechModelId) patch.speechModelId?.takeIf(String::isNotBlank) else previous.speechModelId,
                     voiceId = if (patch.updateVoiceId) patch.voiceId?.takeIf(String::isNotBlank) else previous.voiceId,
@@ -320,6 +327,7 @@ class StoryRoomManager(
     private suspend fun changeParticipant(
         sessionId: String,
         id: String,
+        syncHostModel: Boolean = false,
         change: suspend (StoryRoomEntity, SessionParticipantEntity) -> SessionParticipantEntity,
     ): SessionParticipantEntity = catalog.changePortraitReferences {
         val room = requireRoom(sessionId)
@@ -329,14 +337,18 @@ class StoryRoomManager(
         val next = change(room, old)
         val remaining = cast.map { if (it.id == id) next else it }.filterNot { it.snapshot().retired }
         validateCast(remaining, room.scheduling(), room.maxAutoReplies)
-        if (next == old) return@changePortraitReferences old
+        val updatedRoom = if (old.kind == "GM" && syncHostModel) {
+            val snapshot = room.playerSnapshot()
+            if (snapshot.roomConfig.hostModelId == next.modelId) room
+            else room.withConfig(snapshot, snapshot.roomConfig.copy(hostModelId = next.modelId))
+        } else room
+        if (next == old && updatedRoom == room) return@changePortraitReferences old
         val now = clock()
-        val updated = next.copy(updatedAt = now)
-        rooms.saveParticipant(updated)
+        val updated = if (next == old) old else next.copy(updatedAt = now).also { rooms.saveParticipant(it) }
         if (old.presence != updated.presence || old.snapshot().retired != updated.snapshot().retired) {
             refreshDraftOpeningPresence(room)
         }
-        savePolicyChange(room, now)
+        savePolicyChange(updatedRoom, now)
         updated
     }
 
@@ -538,6 +550,12 @@ class StoryRoomManager(
     private suspend fun savePolicyChange(room: StoryRoomEntity, now: Long): StoryRoomEntity =
         room.withPolicyChange(now).also { check(rooms.updateRoom(it) == 1) }
 
+    private fun StoryRoomEntity.withConfig(snapshot: StoryPlayerSnapshot, config: StoryRoomConfig): StoryRoomEntity =
+        copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config)))
+
+    private fun SessionParticipantEntity.withHostModel(modelId: String?): SessionParticipantEntity =
+        if (kind == "GM" && modelId != null) copy(modelId = modelId) else this
+
     suspend fun updateExternalKnowledge(
         sessionId: String, config: StoryExternalKnowledgeConfig, isDirectorView: Boolean,
     ): StoryRoomEntity = updateRoomConfig(sessionId, externalKnowledge = config, isDirectorView = isDirectorView)
@@ -558,6 +576,13 @@ class StoryRoomManager(
         narratorWordTarget: Int? = null,
         narratorModelId: String? = null,
         clearNarratorModel: Boolean = false,
+        hostModelId: String? = null,
+        clearHostModel: Boolean = false,
+        intentExpanderModelId: String? = null,
+        clearIntentExpanderModel: Boolean = false,
+        playerIntentWordTarget: Int? = null,
+        playerIntentPov: StoryIntentPov? = null,
+        defaultInputMode: StoryPlayerInputMode? = null,
     ): StoryRoomEntity {
         val nested = db.inTransaction()
         val (room, ragChanged, changed) = try {
@@ -584,11 +609,19 @@ class StoryRoomManager(
                     characterWordTarget = characterWordTarget ?: old.characterWordTarget,
                     narratorWordTarget = narratorWordTarget ?: old.narratorWordTarget,
                     narratorModelId = if (clearNarratorModel) null else narratorModelId ?: old.narratorModelId,
+                    hostModelId = if (clearHostModel) null else hostModelId ?: old.hostModelId,
+                    intentExpanderModelId = if (clearIntentExpanderModel) null else intentExpanderModelId ?: old.intentExpanderModelId,
+                    playerIntentWordTarget = playerIntentWordTarget ?: old.playerIntentWordTarget,
+                    playerIntentPov = playerIntentPov ?: old.playerIntentPov,
+                    defaultInputMode = defaultInputMode ?: old.defaultInputMode,
                 ).normalized()
-                if (config == old) Triple(room, false, false) else {
-                    val updated = savePolicyChange(
-                        room.copy(playerSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(roomConfig = config))), clock(),
-                    )
+                val now = clock()
+                val changedHosts = if (clearHostModel || hostModelId != null) {
+                    rooms.getParticipants(sessionId).filter { it.kind == "GM" && it.modelId != config.hostModelId }
+                } else emptyList()
+                changedHosts.forEach { rooms.saveParticipant(it.copy(modelId = config.hostModelId, updatedAt = now)) }
+                if (config == old && changedHosts.isEmpty()) Triple(room, false, false) else {
+                    val updated = savePolicyChange(room.withConfig(snapshot, config), now)
                     Triple(updated, (config.ragEnabled && config.ragTopK > 0) != (old.ragEnabled && old.ragTopK > 0), true)
                 }
             }
@@ -698,7 +731,8 @@ class StoryRoomManager(
             return SessionParticipantEntity(
                 id, sessionId, actor.kind.name, null, null, STORY_HOST_DISPLAY_NAME, null,
                 storySnapshotJson.encodeToString(StoryActorSnapshot()), presence = "PRESENT",
-                modelId = actor.modelId, samplingJson = actor.samplingJson, speechModelId = actor.speechModelId,
+                modelId = actor.modelId?.trim()?.takeIf(String::isNotEmpty), samplingJson = actor.samplingJson,
+                speechModelId = actor.speechModelId,
                 voiceId = actor.voiceId, sortIndex = order, createdAt = now, updatedAt = now,
             )
         }

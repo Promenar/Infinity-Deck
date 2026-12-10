@@ -138,9 +138,12 @@ internal class StoryRunStore(
             group.messages.zip(actions).all { (row, action) ->
                 val content = if (action.channel == StorySyncActionChannel.NARRATOR) action.content else action.content.trim()
                 val audience = action.audience?.map { if (it == hostId) "GM" else it }?.plus("PLAYER")
-                row.syncChannel == action.channel && row.content == content &&
+                val meta = StorySyncTurnCodec.decode(row.turnContext)
+                val expanded = action.shouldExpand(audience)
+                row.syncChannel == action.channel && (meta?.sourceIntent != null) == expanded &&
+                    (meta?.sourceIntent ?: row.content) == content &&
                     row.visibleToJson == base.access.encode(audience) &&
-                    StorySyncTurnCodec.decode(row.turnContext)?.settleWorldEffects == action.settleWorldEffects
+                    meta?.settleWorldEffects == action.settleWorldEffects
             }) { "请求标识已用于其他同步内容" }
         return true
     }
@@ -327,7 +330,7 @@ internal class StoryRunStore(
         if (actor?.kind == "GM" && message.visibleToJson == null &&
             room.playerSnapshot().roomConfig.quickChoicesEnabled && !buffer?.quickChoices.isNullOrEmpty()
         ) {
-            saveTurnArtifact(message, StoryArtifactKind.QUICK_CHOICES, Json.encodeToString(buffer!!.quickChoices))
+            saveTurnArtifact(message, StoryArtifactKind.QUICK_CHOICES, StoryQuickChoiceCodec.encode(buffer!!.quickChoices))
         }
         // v40 的模型身份固定在消息行，语音模型、音色与步骤身份固定在关联提交行。
         artifacts.insertTurnCommit(StoryTurnCommitEntity(

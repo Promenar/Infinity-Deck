@@ -240,7 +240,7 @@ internal class RichTraceRedaction(
         val omitted = JsonPrimitive(OMITTED_SECRET)
         val JSON_ARRAY_START = setOf('{', '[', '"', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ']')
         val JSON_LITERALS = listOf("true", "false", "null")
-        val PAYLOAD_FIELDS = listOf("steps", "errorSummary", "reasoning", "result", "content", "arguments")
+        val PAYLOAD_FIELDS = listOf("steps", "errorSummary", "reasoning", "result", "content", "sourceIntent", "arguments")
         fun sourceFits(source: String): Boolean =
             source != ADB_TRACE_SOURCE_OMITTED && source.length <= ADB_TRACE_SOURCE_BYTES &&
                 source.toByteArray().size <= ADB_TRACE_SOURCE_BYTES

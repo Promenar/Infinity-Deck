@@ -158,7 +158,8 @@ class TheaterSkillsTest : StoryTestRoom() {
         for (entry in listOf(
             "kind=\"GM\"", "原生", "set_actor_presence", "propose_next_speakers",
             "state_define", "state_update", "state_get", "state_remove", "roll_dice",
-            "propose_player_choices", "戏外主持人", "kind=\"CHARACTER\"",
+            "propose_player_choices", "{label, intent}", "戏外主持人", "kind=\"CHARACTER\"",
+            "host_model_id", "intent_expander_model_id", "player_intent_word_target", "player_intent_pov", "default_input_mode",
         )) {
             assertThat(description).contains(entry)
         }

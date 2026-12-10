@@ -39,6 +39,7 @@ internal object AdbTraceRedactor {
 
     fun title(text: String): String = preview(text, 80)
     fun error(text: String): String = preview(text, 600)
+    fun intentPreview(text: String): String = preview(text, 600)
     fun errorPreview(text: String): String = preview(text, 300)
 
     fun arguments(source: String?): JsonElement {

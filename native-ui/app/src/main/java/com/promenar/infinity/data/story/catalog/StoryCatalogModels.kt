@@ -85,6 +85,12 @@ data class StoryInitialStateDraft(
 enum class StoryContextBudgetPreset { COMPACT, AUTO, DEEP }
 
 @Serializable
+enum class StoryIntentPov { AUTO, FIRST_PERSON, SECOND_PERSON, THIRD_PERSON }
+
+@Serializable
+enum class StoryPlayerInputMode { INTENT, PROSE }
+
+@Serializable
 data class StoryRoomConfig(
     val contextBudgetPreset: StoryContextBudgetPreset = StoryContextBudgetPreset.AUTO,
     val ragEnabled: Boolean = true,
@@ -98,6 +104,11 @@ data class StoryRoomConfig(
     val characterWordTarget: Int = 0,
     val narratorWordTarget: Int = 0,
     val narratorModelId: String? = null,
+    val hostModelId: String? = null,
+    val intentExpanderModelId: String? = null,
+    val playerIntentWordTarget: Int = 120,
+    val playerIntentPov: StoryIntentPov = StoryIntentPov.AUTO,
+    val defaultInputMode: StoryPlayerInputMode = StoryPlayerInputMode.INTENT,
 ) {
     internal fun normalized() = copy(
         ragTopK = ragTopK.coerceIn(0, 20),
@@ -107,6 +118,9 @@ data class StoryRoomConfig(
         characterWordTarget = characterWordTarget.coerceIn(0, 2000),
         narratorWordTarget = narratorWordTarget.coerceIn(0, 3000),
         narratorModelId = narratorModelId?.trim()?.takeIf(String::isNotEmpty),
+        hostModelId = hostModelId?.trim()?.takeIf(String::isNotEmpty),
+        intentExpanderModelId = intentExpanderModelId?.trim()?.takeIf(String::isNotEmpty),
+        playerIntentWordTarget = playerIntentWordTarget.coerceIn(0, 1000),
     )
 
     companion object {

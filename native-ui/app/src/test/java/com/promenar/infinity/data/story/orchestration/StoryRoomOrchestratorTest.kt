@@ -1016,7 +1016,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals(StoryStateCommitType.HOST_SETTLEMENT, board.commitMeta?.type)
         assertEquals(JsonPrimitive("立起"), board.shared.board.fields.single { it.key == "flag" }.value)
         val choices = artifacts.getWindowArtifacts(id, "QUICK_CHOICES", listOf(message.id)).single()
-        assertEquals(listOf("穿过城门", "留在门外"), Json.decodeFromString<List<String>>(choices.payloadJson))
+        assertEquals(listOf(StoryQuickChoice("穿过城门"), StoryQuickChoice("留在门外")),
+            StoryQuickChoiceCodec.decode(choices.payloadJson))
     }
 
     @Test fun `已经掷骰或被取消的空发言不会请求纠偏`() = runBlocking<Unit> {

@@ -290,6 +290,9 @@ internal class SessionTraceExporter(
         put("role", message.role.takeIf { it in setOf("user", "assistant", "tool", "system", "function", "developer") })
         message.traceStoryAuthorKind()?.let { put("storyAuthorKind", it) }
         if (adbText && theater && message.visibleToJson != null) put("isPrivate", true)
+        if (adbText && theater && !locked && receiptOmission == null) {
+            message.traceSourceIntent()?.let { put("sourceIntent", AdbTraceRedactor.intentPreview(it)) }
+        }
         put("modelId", message.modelId?.let(DiagnosticRedactor::safeLabel))
         put("createdAt", message.createdAt)
         if (adbText || !message.isSyncTurnTraceMessage()) put("contentLength", message.content.length)

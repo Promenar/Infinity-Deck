@@ -163,12 +163,14 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(db.storyRoomDao().getRoom(id)?.perspectiveMode).isEqualTo("PLAYER")
     }
 
-    @Test fun `工具创建和查询新配置并以 null 清除旁白模型`() = runBlocking<Unit> {
+    @Test fun `工具创建和查询新配置并以 null 或空白清除模型覆盖`() = runBlocking<Unit> {
         val theatre = service()
         suspend fun call(tool: String, body: String) = theatre.execute(tool, json(body), "普通会话")
         val id = call("theater_room", """{"action":"create","title":"测试","participants":[{"name":"向导"}],
             "rag_top_k":99,"auto_compaction_threshold":0.68,"keep_recent_messages":10,
-            "character_word_target":100,"narrator_word_target":300,"narrator_model_id":" narration "}""")
+            "character_word_target":100,"narrator_word_target":300,"narrator_model_id":" narration ",
+            "host_model_id":" host ","intent_expander_model_id":" writer ","player_intent_word_target":98,
+            "player_intent_pov":"THIRD_PERSON","default_input_mode":"PROSE"}""")
             .getValue("id").jsonPrimitive.content
         suspend fun query() = call("theater_query", """{"action":"get_room","room_id":"$id"}""")
         val before = query()
@@ -178,11 +180,22 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         assertThat(before["character_word_target"]).isEqualTo(JsonPrimitive(100))
         assertThat(before["narrator_word_target"]).isEqualTo(JsonPrimitive(300))
         assertThat(before["narrator_model_id"]).isEqualTo(JsonPrimitive("narration"))
-        call("theater_room", """{"action":"update_draft","room_id":"$id","title":"  新标题  ","narrator_model_id":null}""")
+        assertThat(before["host_model_id"]).isEqualTo(JsonPrimitive("host"))
+        assertThat(before["intent_expander_model_id"]).isEqualTo(JsonPrimitive("writer"))
+        assertThat(before["player_intent_word_target"]).isEqualTo(JsonPrimitive(98))
+        assertThat(before["player_intent_pov"]).isEqualTo(JsonPrimitive("THIRD_PERSON"))
+        assertThat(before["default_input_mode"]).isEqualTo(JsonPrimitive("PROSE"))
+        call("theater_room", """{"action":"update_draft","room_id":"$id","title":"  新标题  ","narrator_model_id":null,
+            "host_model_id":null,"intent_expander_model_id":"  ","player_intent_word_target":0,"default_input_mode":"INTENT"}""")
         val after = query()
         assertThat(after["title"]).isEqualTo(JsonPrimitive("新标题"))
         assertThat(after["narrator_model_id"]).isEqualTo(JsonNull)
         assertThat(after["rag_top_k"]).isEqualTo(JsonPrimitive(20))
+        assertThat(after["host_model_id"]).isEqualTo(JsonNull)
+        assertThat(after["intent_expander_model_id"]).isEqualTo(JsonNull)
+        assertThat(after["player_intent_word_target"]).isEqualTo(JsonPrimitive(0))
+        assertThat(after["player_intent_pov"]).isEqualTo(JsonPrimitive("THIRD_PERSON"))
+        assertThat(after["default_input_mode"]).isEqualTo(JsonPrimitive("INTENT"))
     }
 
     @Test fun `主持人工具拒绝角色资料与立绘并接受四项技术配置`() = runBlocking<Unit> {

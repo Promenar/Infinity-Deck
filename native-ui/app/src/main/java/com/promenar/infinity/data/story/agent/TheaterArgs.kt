@@ -13,6 +13,8 @@ import com.promenar.infinity.data.story.catalog.STORY_HOST_DISPLAY_NAME
 import com.promenar.infinity.data.story.catalog.STORY_HOST_PROFILE_ERROR
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
+import com.promenar.infinity.data.story.catalog.StoryIntentPov
+import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryScheduling
@@ -202,6 +204,9 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
         }
 
     fun budgetPreset(): StoryContextBudgetPreset? = enum("budget_preset", StoryContextBudgetPreset.entries)
+
+    fun playerIntentPov(): StoryIntentPov? = enum("player_intent_pov", StoryIntentPov.entries)
+    fun defaultInputMode(): StoryPlayerInputMode? = enum("default_input_mode", StoryPlayerInputMode.entries)
 
     fun roomScenario(previous: StoryRoomScenario = StoryRoomScenario()): StoryRoomScenario? = obj("scenario")?.let {
         previous.copy(

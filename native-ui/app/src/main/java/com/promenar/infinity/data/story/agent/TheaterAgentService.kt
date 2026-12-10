@@ -290,6 +290,11 @@ internal class TheaterAgentService(
                         characterWordTarget = args.integer("character_word_target") ?: defaults.characterWordTarget,
                         narratorWordTarget = args.integer("narrator_word_target") ?: defaults.narratorWordTarget,
                         narratorModelId = args.text("narrator_model_id"),
+                        hostModelId = args.text("host_model_id"),
+                        intentExpanderModelId = args.text("intent_expander_model_id"),
+                        playerIntentWordTarget = args.integer("player_intent_word_target") ?: defaults.playerIntentWordTarget,
+                        playerIntentPov = args.playerIntentPov() ?: defaults.playerIntentPov,
+                        defaultInputMode = args.defaultInputMode() ?: defaults.defaultInputMode,
                     )
                 },
                 scenario = args.roomScenario(),
@@ -386,6 +391,13 @@ internal class TheaterAgentService(
             narratorWordTarget = args.integer("narrator_word_target"),
             narratorModelId = args.text("narrator_model_id"),
             clearNarratorModel = args.json["narrator_model_id"] == JsonNull,
+            hostModelId = args.text("host_model_id"),
+            clearHostModel = args.json["host_model_id"] == JsonNull,
+            intentExpanderModelId = args.text("intent_expander_model_id"),
+            clearIntentExpanderModel = args.json["intent_expander_model_id"] == JsonNull,
+            playerIntentWordTarget = args.integer("player_intent_word_target"),
+            playerIntentPov = args.playerIntentPov(),
+            defaultInputMode = args.defaultInputMode(),
         )
         if (args.flag("spoiler_locked") == true && !room.spoilerLocked) manager.setSpoilerLock(id, true)
         val previousScenario = room.playerSnapshot().scenario

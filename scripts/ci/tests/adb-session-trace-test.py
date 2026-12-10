@@ -76,6 +76,27 @@ class AdbSessionTraceTest(TestCase):
         self.assertEqual([json.loads(line).get("messageId") for line in output.splitlines()[1:-1]], ["near", "bad", "bad", "after"])
         self.assertNotIn("正常工具", output)
 
+    def test_theater_intent_source_and_episode_continuation(self):
+        rows = [
+            {"event": "trace.header", "sessionId": "room"},
+            {"event": "trace.turn", "messageId": "player", "storyAuthorKind": "PLAYER",
+             "sourceIntent": "观察门口 token=[omitted]"},
+            {"event": "theater.host_outcome", "stage": "PLAYER_INTENT_EXPANSION",
+             "outcome": "FAILED", "reasonCode": "EMPTY_OUTPUT", "requests": 2},
+            {"event": "theater.message_operation", "operation": "CONTINUE_STORY", "status": "FAILED"},
+            {"event": "trace.end"},
+        ]
+        code, output, _, _ = self.invoke(["timeline", "room", "--format", "text"], wrapped(*rows))
+        self.assertEqual(code, 0)
+        self.assertIn("原始指令  观察门口 token=[omitted]", output)
+        self.assertIn("玩家指令扩写 · FAILED · EMPTY_OUTPUT · 2 次请求", output)
+        self.assertIn("顺延剧场剧情 · FAILED", output)
+        code, output, _, _ = self.invoke(
+            ["timeline", "room", "--format", "rich-jsonl", "--failed-only"], wrapped(*rows))
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line)["event"] for line in output.splitlines()],
+                         ["trace.header", "theater.host_outcome", "theater.message_operation", "trace.end"])
+
     def test_call_selects_attempt_and_shell_quotes_identifiers(self):
         code, output, _, commands = self.invoke(
             ["call", "latest", "call;literal", "--attempt", "2", "--format", "rich-jsonl"],

@@ -96,6 +96,8 @@ sealed interface StoryTimelineItem {
         val canSettleWorldEffects: Boolean = false,
         val syncGroupId: String? = null,
         val syncSegments: List<StorySyncSegmentSnapshot> = emptyList(),
+        val sourceIntent: String? = null,
+        val sourceChoiceLabel: String? = null,
     ) : StoryTimelineItem
 
     data class HiddenPrivateEvent(
@@ -120,7 +122,8 @@ data class StoryRoomSnapshot(
     val roomConfig: StoryRoomConfig = StoryRoomConfig(),
     val scenario: StoryRoomScenario = StoryRoomScenario(),
     val contextBudget: StoryContextBudgetSummary = StoryContextBudgetResolver.resolve(null),
-    val quickChoices: List<String> = emptyList(),
+    val quickChoiceItems: List<StoryQuickChoice> = emptyList(),
+    val quickChoices: List<String> = quickChoiceItems.map { it.label },
     val activeSummary: StorySummary? = null,
     val externalMountDiagnostics: List<StoryExternalMountDiagnostic> = emptyList(),
     val totalTimelineCount: Int = timeline.size,
@@ -422,7 +425,7 @@ class StoryRoomSnapshotService(
                     val meta = checkNotNull(StorySyncTurnCodec.decode(row.turnContext))
                     val audience = scope.access.decode(row.visibleToJson)?.filterNot { it == "PLAYER" }?.sorted()
                     StorySyncSegmentSnapshot(row.id, checkNotNull(row.syncChannel), row.content, audience,
-                        audience?.mapNotNull(scope::audienceDisplayName), meta.settleWorldEffects)
+                        audience?.mapNotNull(scope::audienceDisplayName), meta.settleWorldEffects, meta.sourceIntent)
                 }
                 item.copy(
                     authorKind = checkNotNull(author.storyAuthorKind),
@@ -479,7 +482,7 @@ class StoryRoomSnapshotService(
             artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
                 it.anchorMessageId == head.id && it.visibleToJson == null &&
                     head.storyAuthorKind in setOf("GM", "NARRATOR") && scope.knows(head, viewer)
-            }?.let { row -> runCatching { Json.decodeFromString<List<String>>(row.payloadJson) }.getOrNull() }.orEmpty()
+            }?.let { row -> StoryQuickChoiceCodec.decode(row.payloadJson) }.orEmpty()
         } else emptyList()
         val activeSummary = runCatching { retrieval.findSummary(scope) }.getOrNull()
         val bindings = rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) }
@@ -498,7 +501,7 @@ class StoryRoomSnapshotService(
             scenario = scenario,
             contextBudget = StoryContextBudgetResolver.resolve(contextLength,
                 config.contextBudgetPreset, config.ragEnabled && config.ragTopK > 0, rawExternal.enabled && config.ragTopK > 0),
-            quickChoices = choices,
+            quickChoiceItems = choices,
             activeSummary = activeSummary,
             externalMountDiagnostics = mounts?.let {
                 externalKnowledgeService.inspectRoomMounts(it, director, scope.room.spoilerLocked)
@@ -629,6 +632,7 @@ class StoryRoomSnapshotService(
             canModify && message.role == "assistant" && message.visibleToJson == null
         } else actor != null && presenceHistory.isAvailableAt(actor, message.parentMessageId) &&
             (actor.kind != "GM" || message.visibleToJson != null || canModify)
+        val intent = message.turnContext.takeIf { message.storyAuthorKind == "PLAYER" }?.let(StoryPlayerIntentCodec::decode)
         return StoryTimelineItem.Visible(
             message.id, visibleParentId, requireNotNull(message.storyAuthorKind),
             actor?.id, author, actor?.avatarPath ?: scope.room.playerAvatarPath.takeIf { message.storyAuthorKind == "PLAYER" },
@@ -649,6 +653,8 @@ class StoryRoomSnapshotService(
             canSettleWorldEffects = message.visibleToJson != null && !syncMessage &&
                 message.storyAuthorKind in setOf("PLAYER", "CHARACTER", "GM") && scope.gmSeat != null &&
                 scope.access.isVisibleToReader(message.visibleToJson, StoryReader.Player),
+            sourceIntent = intent?.intent,
+            sourceChoiceLabel = intent?.choiceLabel,
         )
     }
 
