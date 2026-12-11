@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.AgentRuleRevisionEntity
@@ -521,6 +522,78 @@ class RoomBackupDataSourceTest {
             assertThat(it.moveToNext()).isFalse()
         }
         snapshot.wipe()
+    }
+
+    @Test
+    fun `未选知识层的流式包只包含普通会话与工作区数据`() = runBlocking<Unit> {
+        val bases = seedSessionWorkspaceRoots()
+        val owner = "__infinity_rag_workspace__"
+        val knowledgeRoot = Path.of(checkNotNull(db.sessionDao().getById(owner)?.workspacePath))
+        val bytes = "知识库测试文件".encodeToByteArray()
+        Files.write(knowledgeRoot.resolve("note.txt"), bytes)
+        db.fileEntryDao().insert(FileEntry(
+            uuid = "knowledge-file", workspaceRootUuid = "knowledge-root", parentUuid = "knowledge-root",
+            name = "note.txt", hash = sha256(bytes), sizeBytes = bytes.size.toLong(),
+            physicalRootPath = knowledgeRoot.toString(), materializedPath = "/note.txt",
+            createdAt = 100, updatedAt = 100,
+        ))
+        insertMemory("knowledge-memory", sourceSessionId = owner)
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("UPDATE long_term_memories SET owner_session_id=? WHERE id=?", arrayOf(owner, memoryId("knowledge-memory")))
+        sqlite.execSQL("INSERT INTO kg_folder_settings(folder_id,mode) VALUES('knowledge-root','SHARED')")
+        sqlite.execSQL("INSERT INTO kg_collections(id,kind,title,root_ref,created_at) VALUES('work:knowledge-file','work','资料','knowledge-file',100)")
+        // 会话图谱也允许直接以会话 ID 作为集合 ID。
+        sqlite.execSQL("INSERT INTO kg_collections(id,kind,title,created_at) VALUES(?,'session','会话资料',100)", arrayOf(owner))
+        sqlite.execSQL("INSERT INTO kg_nodes(id,name,type,normalized_name,created_at,collection_id) VALUES('knowledge-node','资料','concept','资料',100,'work:knowledge-file'),('knowledge-node-2','索引','concept','索引',100,'work:knowledge-file')")
+        sqlite.execSQL("INSERT INTO kg_edges(id,source_id,target_id,relation,weight,normalized_relation,created_at,collection_id) VALUES('knowledge-edge','knowledge-node','knowledge-node-2','关联',1.0,'关联',100,'work:knowledge-file')")
+        sqlite.execSQL("INSERT INTO kg_evidence(id,node_id,source_type,doc_id,content_hash,task_id,created_at,workspace_document) VALUES('knowledge-proof','knowledge-node','document','knowledge-file','','doc-task',100,1)")
+        sqlite.execSQL("INSERT INTO vectors(id,doc_id,file_uuid,content,embedding,created_at,stale,version) VALUES('knowledge-vector','knowledge-file','knowledge-file','资料',X'00000001',100,0,1)")
+        sqlite.execSQL("INSERT INTO vectors(id,session_id,content,embedding,created_at,stale,version) VALUES('knowledge-memory-vector',?,'记忆',X'00000001',100,0,1)", arrayOf(owner))
+        db.knowledgeCitationDao().insertAll(listOf(com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
+            "knowledge-citation", "knowledge-file", 1, "knowledge-vector", "ASK", null, null, "问题", "1", 100,
+        )))
+
+        val cache = Files.createTempDirectory(sourceBase, "knowledge-layer-isolation")
+        val source = newDataSource(trustedBases = bases)
+        val codec = DefaultBackupPackageCodec()
+        try {
+            for (includeSessions in listOf(false, true)) {
+                val layers = setOf(BackupLayer.CORE, BackupLayer.WORKSPACE_FILES) +
+                    if (includeSessions) setOf(BackupLayer.SESSIONS) else emptySet()
+                val file = cache.resolve("workspace-$includeSessions.iwb")
+                val snapshot = source.snapshotTo(layers, cache)
+                try {
+                    Files.newOutputStream(file).use { codec.encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT), it) }
+                } finally { snapshot.wipe() }
+                Files.newInputStream(file).use { input ->
+                    codec.decodeFrom(input, null, cache).use { backup ->
+                        source.validateStaged(backup)
+                        assertThat(backup.manifest.layers!!.keys).containsExactlyElementsIn(layers)
+                        assertThat(backup.fileBlobs().keys).containsExactly("file-1")
+                        fun rows(table: String) = BackupDatabaseRows.read(
+                            backup.blobs.filterKeys { it.startsWith("database/$table/") }.values.toList(),
+                        )
+                        assertThat(rows("workspace_files").map { it.getValue("uuid").jsonPrimitive.content }).containsExactly("root-1", "file-1")
+                        assertThat(rows("sessions").map { it.getValue("id").jsonPrimitive.content })
+                            .containsExactlyElementsIn(if (includeSessions) listOf("session-1") else emptyList())
+                        val knowledgeTables = listOf(
+                            "kg_folder_settings", "kg_collections", "kg_nodes", "kg_edges", "kg_evidence",
+                            "vectors", "knowledge_citations", "long_term_memories",
+                        )
+                        for (table in knowledgeTables) {
+                            assertWithMessage("$table 含未选择的知识库记录").that(rows(table)).isEmpty()
+                        }
+                    }
+                }
+            }
+            val knowledgeSnapshot = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.KNOWLEDGE), cache)
+            try {
+                val collections = knowledgeSnapshot.streamEntries.filter { it.path.startsWith("database/kg_collections/") }
+                assertThat(collections.map { it.layer }.distinct()).containsExactly(BackupLayer.KNOWLEDGE)
+                assertThat(BackupDatabaseRows.read(collections.map { it.blob }).map { it.getValue("id").jsonPrimitive.content })
+                    .containsExactly(owner, "work:knowledge-file")
+            } finally { knowledgeSnapshot.wipe() }
+        } finally { BackupStreams.deleteTree(cache) }
     }
 
     @Test

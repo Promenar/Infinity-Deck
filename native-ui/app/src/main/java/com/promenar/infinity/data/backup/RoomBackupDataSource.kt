@@ -240,11 +240,20 @@ class RoomBackupDataSource(
             return " WHERE folder_id IN (SELECT uuid FROM workspace_files WHERE ($filter) AND ((is_directory=1 AND kg_folder_settings.mode IN ('AUTO','WORK','SHARED','MERGE_PARENT')) OR (is_directory=0 AND (kg_folder_settings.mode IN ('DOC_STANDALONE','DOC_SHARED') OR kg_folder_settings.mode LIKE 'DOC_COLLECTION:work:%'))))"
         }
         if (layers == null) return ""
+        // 同一游标先观察知识库归属，再按所选层写入会话分片。
+        if (table == "sessions") {
+            return if (BackupLayer.SESSIONS in layers) "" else " WHERE agent_id = '${BackupLayerPolicy.KNOWLEDGE_AGENT}'"
+        }
         if (table in GRAPH_VECTOR_TABLES) {
             val roots = "SELECT workspace_root_uuid FROM sessions WHERE agent_id='__system__' AND workspace_root_uuid IS NOT NULL"
             fun fileLayer(id: String) = "CASE WHEN EXISTS (SELECT 1 FROM workspace_files f WHERE f.uuid=$id AND f.workspace_root_uuid IN ($roots)) THEN 'KNOWLEDGE' ELSE 'WORKSPACE_FILES' END"
             fun sessionLayer(id: String) = "CASE WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.id=$id AND s.agent_id='__system__') THEN 'KNOWLEDGE' ELSE 'SESSIONS' END"
-            fun collectionLayer(alias: String) = "CASE WHEN $alias.kind='shared' THEN 'KNOWLEDGE' WHEN $alias.kind='session' THEN (${sessionLayer("substr($alias.id,9)")}) ELSE (${fileLayer("$alias.root_ref")}) END"
+            fun collectionLayer(alias: String): String {
+                val id = "$alias.id"
+                val owner = "CASE WHEN substr($id,1,8)='session:' THEN substr($id,9) ELSE $id END"
+                return "CASE WHEN $alias.kind='shared' THEN 'KNOWLEDGE' " +
+                    "WHEN $alias.kind='session' THEN (${sessionLayer(owner)}) ELSE (${fileLayer("$alias.root_ref")}) END"
+            }
             val expression = when (table) {
                 "kg_collections" -> collectionLayer("kg_collections")
                 "kg_nodes", "kg_edges", "kg_collection_members", "kg_edge_validity", "kg_entity_links" -> "COALESCE((SELECT ${collectionLayer("c")} FROM kg_collections c WHERE c.id=$table.collection_id),'WORKSPACE_FILES')"
@@ -291,7 +300,6 @@ class RoomBackupDataSource(
         val relation = if (knowledge) "IN" else "NOT IN"
         return when (table) {
             FILE_TABLE -> " WHERE workspace_root_uuid $relation (SELECT workspace_root_uuid FROM sessions WHERE agent_id = '__system__' AND workspace_root_uuid IS NOT NULL)"
-            "sessions" -> " WHERE id $relation ($owner)"
             "attachments" -> " WHERE message_id IN (SELECT id FROM messages WHERE session_id $relation ($owner))"
             "story_lore_embeddings" -> " WHERE binding_id IN (SELECT id FROM session_lorebooks WHERE session_id $relation ($owner))"
             else -> " WHERE session_id $relation ($owner)"
@@ -302,11 +310,12 @@ class RoomBackupDataSource(
         directory: Path,
         layers: Set<BackupLayer>? = null,
         snapshotEntries: MutableMap<String, List<BackupSourceEntry>>? = null,
+        knowledge: BackupLayerPolicy.KnowledgeScope = BackupLayerPolicy.KnowledgeScope(),
     ): DatabaseBackupPayload {
         val exporting = snapshotEntries != null
         // 本机挂载由恢复事务按当前物理表处理，无须为分层合并暂存。
         val tables = if (exporting) backupTables() else roomBackupTables()
-        val sessionIndex = BackupLayerPolicy.Index()
+        val sessionIndex = BackupLayerPolicy.Index(knowledge = knowledge)
         val job = kotlin.coroutines.coroutineContext
         return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables.associateWith { table ->
             val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" +
@@ -347,13 +356,13 @@ class RoomBackupDataSource(
         try {
             requireWorkspaceMutationJournalRecovered()
             val rawEntries = mutableMapOf<String, List<BackupSourceEntry>>()
+            val knowledge = BackupLayerPolicy.KnowledgeScope()
             val (rawPayload, portrait) = database.withTransaction {
-                val raw = readDiskPayload(root, layers, rawEntries)
+                val raw = readDiskPayload(root, layers, rawEntries, knowledge)
                 raw to PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
             }
             var payload = portrait.payload
             SftpMountBackupPolicy.validate(payload)
-            val knowledgeRoots = BackupLayerPolicy.knowledgeRoots(payload.tables)
             var prefs = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES, includeVoiceprints = encrypted))
             val voiceprints = prefs.entries.firstOrNull { it.namespace == BackupPreferencePolicy.VOICE_NAMESPACE }
             prefs = prefs.withoutVoiceprints()
@@ -367,7 +376,7 @@ class RoomBackupDataSource(
             val job = kotlin.coroutines.coroutineContext
             payload.rows(FILE_TABLE).forEach { row ->
                 job.ensureActive()
-                val layer = if (row.requiredString("workspace_root_uuid") in knowledgeRoots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
+                val layer = knowledge.workspaceFileLayer(row.requiredString("workspace_root_uuid"))
                 if (layer !in layers) return@forEach
                 val id = row.requiredString("uuid")
                 if (row.requiredBoolean("is_directory")) { fileRows += row; return@forEach }
@@ -407,8 +416,8 @@ class RoomBackupDataSource(
             val messageOwners = if (payload.rows("knowledge_citations").isEmpty()) emptyMap() else payload.rows("messages")
                 .associate { it.requiredString("id") to it.requiredString("session_id") }
             payload = withoutSkippedGraphSources(payload, skippedIds)
-            // 接收端按同一组实际入包的会话和文件核对层归属。
-            val policy = BackupLayerPolicy.Index(payload.tables - "messages")
+            // 使用原始会话归属及实际入包的文件和图谱关系判层。
+            val policy = BackupLayerPolicy.Index(payload.tables - "messages" - "sessions", knowledge)
             payload.tables.forEach { (table, rows) ->
                 val tableLayers = layers.filter { BackupLayerPolicy.tableLayer(table, it) == it }
                 val fixedLayer = BackupLayerPolicy.tableLayer(table)

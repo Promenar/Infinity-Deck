@@ -11,6 +11,7 @@ import com.promenar.infinity.data.sync.engine.RepositorySyncPackageStore
 import com.promenar.infinity.data.sync.engine.SyncPackageStore
 import com.promenar.infinity.data.sync.engine.SyncSessionController
 import com.promenar.infinity.data.sync.engine.SyncSessionState
+import com.promenar.infinity.data.sync.engine.syncBackupRule
 import com.promenar.infinity.data.sync.engine.syncFailureFields
 import com.promenar.infinity.data.sync.transport.SyncHotspotFactory
 import com.promenar.infinity.data.sync.transport.SyncLanProvider
@@ -52,9 +53,42 @@ class SyncFailureLogTest {
     }
 
     @Test
+    fun `同步日志映射备份校验规则并拒绝未知归属`() {
+        val rules = listOf(
+            "偏好 payload 无效", "Provider ID 无效", "偏好键重复", "偏好 payload 包含非白名单字段",
+            "Agent 默认工作区 外键无效", "Session 工作区 外键无效", "制作项目会话 外键无效",
+            "制作项目 外键无效", "Agent 外键无效", "引用文档 外键无效", "Session 外键无效",
+            "状态面板会话 外键无效", "Message 外键无效", "Tag 外键无效", "FileEntry 外键无效",
+            "long_term_memories 主键为空或重复", "document_tags 复合主键重复",
+            "session_participants 的来源引用不存在", "story_runs 所属剧场房间不存在", "剧场记录缺少 session_id",
+            "内置代理备份节点配置嵌套过深", "内置代理设置提交失败",
+            "SFTP 挂载作用域内挂载别名重复", "SFTP 挂载字段 source_id 必须为字符串",
+            "Secret 事务元数据损坏", "技能分区远端地址未经脱敏", "恢复 root 缺少父目录",
+            "恢复 journal 不是受信的有界普通文件", "备份密钥元数据不一致", "备份密码不能为空",
+        )
+        rules.forEach { rule -> assertThat(syncBackupRule(rule)).isEqualTo(rule) }
+        assertThat(syncBackupRule("story_lore_embeddings 缺少主键 binding_revision")).isEqualTo("备份表缺少主键")
+        assertThat(syncBackupRule("偏好值类型无效: settings.fixture-key")).isEqualTo("偏好值类型无效")
+        assertThat(syncBackupRule("旧 managed root 包含未登记、缺失或异常内容；missing=[fixture-key]；unexpected=[]"))
+            .isEqualTo("旧 managed root 包含未登记、缺失或异常内容")
+        listOf(
+            "fixture-key 外键无效", "fixture-key 主键为空或重复", "剧场记录缺少 fixture-key",
+            "SFTP 挂载字段 fixture-key 必须为字符串", "fixture-key 的来源引用不存在",
+            "story_lore_embeddings 缺少主键 fixture-key",
+            "偏好键重复: fixture-key", "偏好值类型无效: fixture-key\n下一行",
+            "偏好值类型无效: fixture-key\u202E",
+            "偏好值类型无效: fixture-key\uDB40\uDC01",
+            "数据库列不允许 NULL:", "数据库列不允许 NULL:  ",
+            "旧 managed root 包含未登记、缺失或异常内容；missing=；unexpected=",
+            "旧 managed root 包含未登记、缺失或异常内容；missing=[]；unexpected=[]",
+            "偏好值类型无效: " + "x".repeat(4096),
+        ).forEach { message -> assertThat(syncBackupRule(message)).isEqualTo("-") }
+    }
+
+    @Test
     fun `估算与发送只记录静态规则和异常类名`() = runBlocking {
         fun failure() = BackupValidationException(
-            "状态面板字段值无效：私有字段 /private/sample 00000000-0000-0000-0000-000000000001 token=fixture-key password=fixture-password\n下一行",
+            "状态面板字段值无效：私有字段 /private/sample 00000000-0000-0000-0000-000000000001 token=fixture-key password=fixture-password",
             cause = IllegalStateException("私有原因 /private/cause"),
             reason = BackupFailureReason.CAPACITY_EXCEEDED,
             detail = BackupFailureDetail.INSUFFICIENT_STORAGE,
@@ -87,7 +121,7 @@ class SyncFailureLogTest {
         logs.forEach {
             assertThat(it.type).isEqualTo(Log.WARN)
             assertThat(it.throwable).isNull()
-            listOf("私有字段", "/private/", "00000000-", "fixture-key", "fixture-password", "下一行", "私有原因").forEach { value ->
+            listOf("私有字段", "/private/", "00000000-", "fixture-key", "fixture-password", "私有原因").forEach { value ->
                 assertThat(it.msg).doesNotContain(value)
             }
         }

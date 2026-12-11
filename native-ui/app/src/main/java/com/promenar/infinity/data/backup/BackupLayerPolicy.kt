@@ -22,11 +22,27 @@ internal object BackupLayerPolicy {
         else -> null
     }
     fun string(row: JsonObject, column: String): String? = (row[column] as? JsonPrimitive)?.contentOrNull
-    fun knowledgeRoots(tables: Map<String, List<JsonObject>>): Set<String> = tables["sessions"].orEmpty()
-        .filter { string(it, "agent_id") == KNOWLEDGE_AGENT }.mapNotNull { string(it, "workspace_root_uuid") }.toSet()
-    class Index(tables: Map<String, List<JsonObject>> = emptyMap()) {
+
+    class KnowledgeScope {
         private val owners = hashSetOf<String>()
         private val roots = hashSetOf<String>()
+        val hasOwners: Boolean get() = owners.isNotEmpty()
+
+        fun observeSession(row: JsonObject) {
+            if (string(row, "agent_id") != KNOWLEDGE_AGENT) return
+            string(row, "id")?.let(owners::add)
+            string(row, "workspace_root_uuid")?.let(roots::add)
+        }
+
+        fun ownsSession(id: String?): Boolean = id in owners
+        fun workspaceFileLayer(root: String?): BackupLayer =
+            if (root in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
+    }
+
+    class Index(
+        tables: Map<String, List<JsonObject>> = emptyMap(),
+        private val knowledge: KnowledgeScope = KnowledgeScope(),
+    ) {
         private val messages = hashSetOf<String>()
         private val fileRoots = hashMapOf<String?, String?>()
         private val collectionLayers = hashMapOf<String?, BackupLayer>()
@@ -36,17 +52,14 @@ internal object BackupLayerPolicy {
         init {
             // 装入用于判层的索引时，先读取拥有者，再读取依赖表。
             listOf("sessions", "messages", "workspace_files", "kg_collections", "session_lorebooks", "kg_edges").forEach { table ->
-                if (table != "messages" || owners.isNotEmpty()) tables[table].orEmpty().forEach { observe(table, it) }
+                if (table != "messages" || knowledge.hasOwners) tables[table].orEmpty().forEach { observe(table, it) }
             }
         }
 
         fun observe(table: String, row: JsonObject) {
             when (table) {
-                "sessions" -> if (string(row, "agent_id") == KNOWLEDGE_AGENT) {
-                    string(row, "id")?.let(owners::add)
-                    string(row, "workspace_root_uuid")?.let(roots::add)
-                }
-                "messages" -> if (string(row, "session_id") in owners) string(row, "id")?.let(messages::add)
+                "sessions" -> knowledge.observeSession(row)
+                "messages" -> if (knowledge.ownsSession(string(row, "session_id"))) string(row, "id")?.let(messages::add)
                 "workspace_files" -> fileRoots[string(row, "uuid")] = string(row, "workspace_root_uuid")
                 "kg_collections" -> {
                     val id = string(row, "id")
@@ -61,13 +74,13 @@ internal object BackupLayerPolicy {
             }
         }
 
-        private fun fileLayer(id: String?): BackupLayer = if (fileRoots[id] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
-        private fun sessionLayer(id: String?): BackupLayer = if (id in owners) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
+        private fun fileLayer(id: String?): BackupLayer = knowledge.workspaceFileLayer(fileRoots[id])
+        private fun sessionLayer(id: String?): BackupLayer = if (knowledge.ownsSession(id)) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
 
         fun layer(table: String, row: JsonObject): BackupLayer {
             if (table == "long_term_memories") return string(row, "owner_session_id")?.let(::sessionLayer) ?: BackupLayer.CORE
-            if (table == "kg_folder_settings") return if (fileRoots[string(row, "folder_id")] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
-            if (table == "workspace_files") return if (string(row, "workspace_root_uuid") in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
+            if (table == "kg_folder_settings") return fileLayer(string(row, "folder_id"))
+            if (table == "workspace_files") return knowledge.workspaceFileLayer(string(row, "workspace_root_uuid"))
             if (table == "kg_collections") return collectionLayers[string(row, "id")] ?: BackupLayer.WORKSPACE_FILES
             if (table in setOf("kg_collection_members", "kg_nodes", "kg_edges", "kg_edge_validity", "kg_entity_links")) return collectionLayers[string(row, "collection_id")] ?: BackupLayer.WORKSPACE_FILES
             if (table == "kg_edge_mentions") return collectionLayers[edgeCollections[string(row, "edge_id")]] ?: BackupLayer.WORKSPACE_FILES
@@ -87,19 +100,19 @@ internal object BackupLayerPolicy {
             }
             if (table == "knowledge_citations") {
                 if (string(row, "source_kind") == "CHAT") {
-                    return if (string(row, "session_id") in owners) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
+                    return sessionLayer(string(row, "session_id"))
                 }
-                return if (fileRoots[string(row, "document_id")] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
+                return fileLayer(string(row, "document_id"))
             }
             if (table in CORE_TABLES) return BackupLayer.CORE
             if (table == "tags" || table == "document_tags") return BackupLayer.KNOWLEDGE
-            val knowledge = when (table) {
-                "sessions" -> string(row, "id") in owners
+            val isKnowledge = when (table) {
+                "sessions" -> knowledge.ownsSession(string(row, "id"))
                 "attachments" -> string(row, "message_id") in messages
-                "story_lore_embeddings" -> storyLorebookRooms[string(row, "binding_id")] in owners
-                else -> string(row, "session_id") in owners
+                "story_lore_embeddings" -> knowledge.ownsSession(storyLorebookRooms[string(row, "binding_id")])
+                else -> knowledge.ownsSession(string(row, "session_id"))
             }
-            return if (knowledge) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
+            return if (isKnowledge) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
         }
     }
     fun clear(row: JsonObject, vararg columns: String): JsonObject = JsonObject(row + columns.associateWith { JsonNull })
