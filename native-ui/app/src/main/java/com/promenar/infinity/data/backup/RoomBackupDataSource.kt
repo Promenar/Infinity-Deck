@@ -22,6 +22,7 @@ import com.promenar.infinity.data.security.SecretMutationRevision
 import com.promenar.infinity.domain.workspace.WorkspaceInternalPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -118,61 +119,75 @@ class RoomBackupDataSource(
     private fun snapshotProjection(table: String): String =
         if (table == SftpMountBackupPolicy.TABLE) SftpMountBackupPolicy.projection else "*"
 
-    override suspend fun estimate(): Map<BackupLayer, BackupLayerStats> = estimateFor(BackupLayer.entries.toSet())
-
-    private suspend fun estimateFor(layers: Set<BackupLayer>): Map<BackupLayer, BackupLayerStats> = withContext(Dispatchers.IO) {
-        run {
-            val payload = database.withTransaction { readLivePayload(layers) }
-            val index = BackupLayerPolicy.Index(payload.tables)
-            val counts = BackupLayer.entries.associateWith { 0 }.toMutableMap()
-            val bytes = BackupLayer.entries.associateWith { 0L }.toMutableMap()
-            payload.tables.forEach { (table, rows) -> rows.forEach rowLoop@{ row ->
-                val layer = index.layer(table, row)
-                if (layer !in layers) return@rowLoop
-                val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
-                    estimateWorkspaceFileBytes(row) ?: return@rowLoop
-                } else 0L
-                counts[layer] = counts.getValue(layer) + 1
-                bytes[layer] = bytes.getValue(layer) + row.toString().toByteArray().size + 1L + fileBytes
-            } }
-            val pref = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES))
-            bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + json.encodeToString(pref).toByteArray().size
-            AvatarBackupFiles.references(payload, pref).distinct().filterNot { AvatarBackupFiles.isDangling(avatarRoot, it) }.forEach { raw ->
-                try {
-                    val path = Paths.get(raw).toAbsolutePath().normalize()
-                    val trusted = avatarRoot?.toAbsolutePath()?.normalize() ?: throw BackupValidationException("头像目录未配置")
-                    FileRestoreJournal.rejectSymlinkAncestors(path)
-                    if (!path.startsWith(trusted) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw BackupValidationException("头像源文件不可读取")
-                    bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
-                    counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
-                } catch (error: Exception) { throw BackupValidationException("核心层头像无法估算", error, BackupFailureReason.WORKSPACE_FILE_MISMATCH, BackupFailureDetail.CORE_CONTENT_UNREADABLE) }
+    override suspend fun estimate(): Map<BackupLayer, BackupLayerStats> = withContext(Dispatchers.IO) {
+        val counts = BackupLayer.entries.associateWith { 0 }.toMutableMap()
+        val bytes = BackupLayer.entries.associateWith { 0L }.toMutableMap()
+        val avatars = mutableSetOf<String>()
+        val portraits = mutableSetOf<Path>()
+        val managedPortraits = portraitRoot?.let { com.promenar.infinity.data.story.catalog.StoryPortraitPaths(it.toFile()) }
+        val job = kotlin.coroutines.coroutineContext
+        database.withTransaction {
+            val sqlite = database.openHelper.writableDatabase
+            // backupTables 的顺序保证拥有者记录先于引用它们的记录。
+            val index = BackupLayerPolicy.Index()
+            backupTables().forEach { table ->
+                val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" + mediaSnapshotRowsSql(table, null)
+                sqlite.query(sql).use { cursor ->
+                    val columns = cursor.columnNames
+                    while (cursor.moveToNext()) {
+                        job.ensureActive()
+                        val row = MediaQueueBackupPolicy.snapshotRow(table, cursorRow(cursor, table, columns))
+                        index.observe(table, row)
+                        val layer = index.layer(table, row)
+                        val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
+                            estimateWorkspaceFileBytes(row) ?: continue
+                        } else 0L
+                        AvatarBackupFiles.reference(table, row)?.let(avatars::add)
+                        if (managedPortraits != null) PortraitBackupFiles.collectReferencedFiles(table, row, managedPortraits, portraits)
+                        counts[layer] = counts.getValue(layer) + 1
+                        bytes[layer] = bytes.getValue(layer) + row.toString().encodeToByteArray().size + 1L + fileBytes
+                    }
+                }
             }
-            PortraitBackupFiles.referencedFiles(payload, portraitRoot).forEach { path ->
+        }
+        val pref = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES))
+        bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + json.encodeToString(pref).encodeToByteArray().size
+        avatars += AvatarBackupFiles.preferenceReferences(pref)
+        avatars.filterNot { AvatarBackupFiles.isDangling(avatarRoot, it) }.forEach { raw ->
+            try {
+                val path = Paths.get(raw).toAbsolutePath().normalize()
+                val trusted = avatarRoot?.toAbsolutePath()?.normalize() ?: throw BackupValidationException("头像目录未配置")
+                FileRestoreJournal.rejectSymlinkAncestors(path)
+                if (!path.startsWith(trusted) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw BackupValidationException("头像源文件不可读取")
                 bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
                 counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
-            }
-            val secretValues = if (BackupLayer.SECRETS in layers) snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES) else emptyMap()
-            try {
-                counts[BackupLayer.SECRETS] = secretValues.size
-                bytes[BackupLayer.SECRETS] = secretValues.entries.sumOf { (id, value) -> (value.size.toLong() + 2) / 3 * 4 + id.value.toByteArray().size + 64 }
-            } finally { secretValues.values.forEach { it.fill(0) } }
-            listOfNotNull(userSkillsDirectory).forEach { root ->
-                if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) Files.walkFileTree(root, object : java.nio.file.SimpleFileVisitor<Path>() {
-                    override fun preVisitDirectory(dir: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult =
-                        if (dir != root && (dir.fileName.toString() == ".git" || SkillBackupPaths.isTemporaryDirectory(dir.fileName.toString()) ||
-                            com.promenar.infinity.domain.workspace.WorkspaceInternalPaths.hasInternalPrefix(dir.fileName.toString()))) java.nio.file.FileVisitResult.SKIP_SUBTREE
-                        else java.nio.file.FileVisitResult.CONTINUE
-                    override fun visitFile(file: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                        if (attrs.isRegularFile && !SkillBackupPaths.isCredential(file.fileName.toString())) {
-                            counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
-                            bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + attrs.size()
-                        }
-                        return java.nio.file.FileVisitResult.CONTINUE
-                    }
-                })
-            }
-            BackupLayer.entries.associateWith { BackupLayerStats(counts.getValue(it), bytes.getValue(it)) }
+            } catch (error: Exception) { throw BackupValidationException("核心层头像无法估算", error, BackupFailureReason.WORKSPACE_FILE_MISMATCH, BackupFailureDetail.CORE_CONTENT_UNREADABLE) }
         }
+        portraits.forEach { path ->
+            bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + Files.size(path)
+            counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
+        }
+        val secretValues = snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES)
+        try {
+            counts[BackupLayer.SECRETS] = secretValues.size
+            bytes[BackupLayer.SECRETS] = secretValues.entries.sumOf { (id, value) -> (value.size.toLong() + 2) / 3 * 4 + id.value.toByteArray().size + 64 }
+        } finally { secretValues.values.forEach { it.fill(0) } }
+        listOfNotNull(userSkillsDirectory).forEach { root ->
+            if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) Files.walkFileTree(root, object : java.nio.file.SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult =
+                    if (dir != root && (dir.fileName.toString() == ".git" || SkillBackupPaths.isTemporaryDirectory(dir.fileName.toString()) ||
+                        com.promenar.infinity.domain.workspace.WorkspaceInternalPaths.hasInternalPrefix(dir.fileName.toString()))) java.nio.file.FileVisitResult.SKIP_SUBTREE
+                    else java.nio.file.FileVisitResult.CONTINUE
+                override fun visitFile(file: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    if (attrs.isRegularFile && !SkillBackupPaths.isCredential(file.fileName.toString())) {
+                        counts[BackupLayer.CORE] = counts.getValue(BackupLayer.CORE) + 1
+                        bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + attrs.size()
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+            })
+        }
+        BackupLayer.entries.associateWith { BackupLayerStats(counts.getValue(it), bytes.getValue(it)) }
     }
 
     override suspend fun snapshotTo(layers: Set<BackupLayer>, directory: Path): BackupSnapshot =
@@ -180,10 +195,8 @@ class RoomBackupDataSource(
 
     override suspend fun snapshotTo(layers: Set<BackupLayer>, directory: Path, encrypted: Boolean): BackupSnapshot = withContext(Dispatchers.IO) {
         if (BackupLayer.CORE !in layers) throw BackupValidationException("核心层必须包含")
-        val estimate = estimateFor(layers).filterKeys { it in layers }.values.sumOf { it.sizeBytes }
-        if (estimate > BackupPackageLimits.MAX_TOTAL_BYTES) throw BackupValidationException("所选内容超过整包上限", reason = BackupFailureReason.CAPACITY_EXCEEDED)
-        // 内容暂存、ZIP 与可选密文同时存在时预留三份磁盘空间。
-        BackupStreams.requireSpace(directory, estimate * 3 + 16L * 1024 * 1024)
+        // 先保留写入余量。分片和文件写入前逐步检查空间，编码前按实际分区大小预留整包空间。
+        BackupStreams.requireSpace(directory, SNAPSHOT_SPACE_RESERVE)
         repeat(MAX_CONFIGURATION_SNAPSHOT_ATTEMPTS) {
             val before = configurationRevision()
             val secretBefore = SecretMutationRevision.current()
@@ -195,7 +208,7 @@ class RoomBackupDataSource(
         throw BackupValidationException("配置或密钥在备份期间变化，请重试")
     }
 
-    private fun cursorRow(cursor: Cursor, table: String): JsonObject = JsonObject(cursor.columnNames.mapIndexed { index, name ->
+    private fun cursorRow(cursor: Cursor, table: String, columns: Array<String>): JsonObject = JsonObject(columns.mapIndexed { index, name ->
         name to when (cursor.getType(index)) {
             Cursor.FIELD_TYPE_NULL -> JsonNull
             Cursor.FIELD_TYPE_INTEGER -> JsonPrimitive(cursor.getLong(index))
@@ -207,22 +220,6 @@ class RoomBackupDataSource(
             else -> throw BackupValidationException("备份表包含不支持的字段")
         }
     }.toMap())
-
-    private fun readLivePayload(layers: Set<BackupLayer>? = null): DatabaseBackupPayload {
-        val sqlite = database.openHelper.writableDatabase
-        return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, backupTables().associateWith { table ->
-            val source = snapshotTable(table)
-            val projection = snapshotProjection(table)
-            val ids = sqlite.query("SELECT rowid FROM `$source`" + mediaSnapshotRowsSql(table, layers)).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
-            object : AbstractList<JsonObject>() {
-                override val size get() = ids.size
-                override fun get(index: Int): JsonObject = sqlite.query("SELECT $projection FROM `$source` WHERE rowid = ?", arrayOf<Any>(ids[index])).use { cursor ->
-                    if (!cursor.moveToFirst()) throw BackupValidationException("恢复验证期间本机记录发生变化")
-                    MediaQueueBackupPolicy.snapshotRow(table, cursorRow(cursor, table))
-                }
-            }
-        })
-    }
 
     private fun mediaSnapshotRowsSql(table: String, layers: Set<BackupLayer>?): String =
         if (table == "media_generation_tasks" && (layers == null || BackupLayer.CORE in layers)) MediaQueueBackupPolicy.selection(table)
@@ -301,32 +298,62 @@ class RoomBackupDataSource(
         }
     }
 
-    private fun readDiskPayload(directory: Path, layers: Set<BackupLayer>? = null, mediaHistoryOnly: Boolean = false): DatabaseBackupPayload {
+    private suspend fun readDiskPayload(
+        directory: Path,
+        layers: Set<BackupLayer>? = null,
+        snapshotEntries: MutableMap<String, List<BackupSourceEntry>>? = null,
+    ): DatabaseBackupPayload {
+        val exporting = snapshotEntries != null
         // 本机挂载由恢复事务按当前物理表处理，无须为分层合并暂存。
-        val tables = (if (mediaHistoryOnly) backupTables() else roomBackupTables()).associateWith { table ->
+        val tables = if (exporting) backupTables() else roomBackupTables()
+        val sessionIndex = BackupLayerPolicy.Index()
+        val job = kotlin.coroutines.coroutineContext
+        return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables.associateWith { table ->
             val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" +
-                (if (mediaHistoryOnly) mediaSnapshotRowsSql(table, layers) else selectedRowsSql(table, layers))
+                (if (exporting) mediaSnapshotRowsSql(table, layers) else selectedRowsSql(table, layers))
             val entries = database.openHelper.writableDatabase.query(sql).use { cursor ->
-                BackupDatabaseRows.write(sequence { while (cursor.moveToNext()) {
-                    val row = cursorRow(cursor, table)
-                    yield(if (mediaHistoryOnly) MediaQueueBackupPolicy.snapshotRow(table, row) else row)
-                } }, directory, table, BackupLayer.CORE)
+                val columns = cursor.columnNames
+                val rows = sequence {
+                    while (cursor.moveToNext()) {
+                        job.ensureActive()
+                        val row = cursorRow(cursor, table, columns)
+                        yield(if (exporting) MediaQueueBackupPolicy.snapshotRow(table, row) else row)
+                    }
+                }
+                if (layers != null && table in DIRECT_SESSION_TABLES) {
+                    val partitions = layers.filter { BackupLayerPolicy.tableLayer(table, it) == it }
+                    BackupDatabaseRows.writePartitioned(rows, directory, table, partitions) { row ->
+                        sessionIndex.observe(table, row)
+                        sessionIndex.layer(table, row)
+                    }
+                } else BackupDatabaseRows.write(
+                    rows, directory, table, BackupLayerPolicy.tableLayer(table) ?: BackupLayer.CORE,
+                )
             }
+            snapshotEntries?.put(table, entries)
             BackupDatabaseRows.read(entries.map { it.blob })
-        }
-        return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables)
+        })
+    }
+
+    private fun addSnapshotBytes(total: Long, bytes: Long): Long {
+        if (bytes < 0 || bytes > BackupPackageLimits.MAX_TOTAL_BYTES - total) throw BackupValidationException(
+            "内容超过整包容量", reason = BackupFailureReason.CAPACITY_EXCEEDED,
+        )
+        return total + bytes
     }
 
     private suspend fun streamSnapshotOnce(layers: Set<BackupLayer>, directory: Path, encrypted: Boolean): BackupSnapshot {
         val root = Files.createTempDirectory(directory, "snapshot-")
         try {
             requireWorkspaceMutationJournalRecovered()
-            val portrait = database.withTransaction {
-                PortraitBackupFiles.snapshotTo(readDiskPayload(root, layers, mediaHistoryOnly = true), portraitRoot, root)
+            val rawEntries = mutableMapOf<String, List<BackupSourceEntry>>()
+            val (rawPayload, portrait) = database.withTransaction {
+                val raw = readDiskPayload(root, layers, rawEntries)
+                raw to PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
             }
             var payload = portrait.payload
             SftpMountBackupPolicy.validate(payload)
-            val policy = BackupLayerPolicy.Index(payload.tables)
+            val knowledgeRoots = BackupLayerPolicy.knowledgeRoots(payload.tables)
             var prefs = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES, includeVoiceprints = encrypted))
             val voiceprints = prefs.entries.firstOrNull { it.namespace == BackupPreferencePolicy.VOICE_NAMESPACE }
             prefs = prefs.withoutVoiceprints()
@@ -336,14 +363,18 @@ class RoomBackupDataSource(
             }
             val fileRows = mutableListOf<JsonObject>()
             val skippedIds = mutableSetOf<String>()
+            var totalBytes = entries.sumOf { it.blob.size }
+            val job = kotlin.coroutines.coroutineContext
             payload.rows(FILE_TABLE).forEach { row ->
-                val layer = policy.layer(FILE_TABLE, row)
+                job.ensureActive()
+                val layer = if (row.requiredString("workspace_root_uuid") in knowledgeRoots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
                 if (layer !in layers) return@forEach
                 val id = row.requiredString("uuid")
                 if (row.requiredBoolean("is_directory")) { fileRows += row; return@forEach }
                 try {
                     val size = row.requiredLong("size_bytes")
                     val path = resolveStreamedWorkspaceFile(row, size)
+                    val newTotal = addSnapshotBytes(totalBytes, size)
                     val target = Files.createTempFile(root, "file-", ".bin")
                     val blob = BackupStreams.stableCopy(path, target, size, snapshotReadHook)
                     val hash = BackupStreams.digest(blob)
@@ -352,6 +383,7 @@ class RoomBackupDataSource(
                         throw BackupValidationException("文件摘要与登记不一致", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
                     }
                     entries += BackupSourceEntry("files/$id", layer, blob)
+                    totalBytes = newTotal
                     fileRows += JsonObject(row + ("hash" to JsonPrimitive(hash)))
                 } catch (error: java.util.concurrent.CancellationException) { throw error }
                 catch (error: Exception) {
@@ -361,36 +393,66 @@ class RoomBackupDataSource(
                 }
             }
             payload = payload.copy(tables = payload.tables + (FILE_TABLE to fileRows))
-            val avatar = AvatarBackupFiles.snapshotTo(payload, prefs, avatarRoot, root)
-            payload = avatar.payload; prefs = avatar.preferences
+            val avatar = AvatarBackupFiles.snapshotTo(
+                payload, prefs, avatarRoot, root, BackupPackageLimits.MAX_TOTAL_BYTES - totalBytes,
+            )
+            payload = avatar.payload
+            prefs = avatar.preferences
             skipped += avatar.skipped
-            avatar.blobs.forEach { (id, blob) -> entries += BackupSourceEntry("avatars/$id", BackupLayer.CORE, blob) }
-            val fileIds = fileRows.map { it.requiredString("uuid") }.toSet()
+            avatar.blobs.forEach { (id, blob) ->
+                entries += BackupSourceEntry("avatars/$id", BackupLayer.CORE, blob)
+                totalBytes = addSnapshotBytes(totalBytes, blob.size)
+            }
             val fileIndex = fileRows.associateBy { it.requiredString("uuid") }
-            val messageIds = payload.rows("messages").map { it.requiredString("id") }.toSet()
+            val messageOwners = if (payload.rows("knowledge_citations").isEmpty()) emptyMap() else payload.rows("messages")
+                .associate { it.requiredString("id") to it.requiredString("session_id") }
+            payload = withoutSkippedGraphSources(payload, skippedIds)
+            // 接收端按同一组实际入包的会话和文件核对层归属。
+            val policy = BackupLayerPolicy.Index(payload.tables - "messages")
             payload.tables.forEach { (table, rows) ->
-                layers.forEach layerLoop@ { layer ->
-                    if (BackupLayerPolicy.tableLayer(table, layer) != layer) return@layerLoop
-                    val selected = rows.asSequence().filter { policy.layer(table, it) == layer }.filter { row ->
-                        when (table) {
-                            "kg_folder_settings" -> validKgSetting(row, fileIndex)
-                            "document_tags" -> row.requiredString("doc_id") in fileIds && row.requiredString("doc_id") !in skippedIds
-                            "knowledge_citations" -> if (row.requiredString("source_kind") == "CHAT") {
-                                row.optionalString("message_id") in messageIds
-                            } else row.requiredString("document_id") in fileIds
-                            else -> true
-                        }
-                    }.map { row ->
-                        when {
-                            table == FILE_TABLE && BackupLayer.SESSIONS !in layers -> BackupLayerPolicy.clear(row, "last_write_session_id", "locked_by_session_id", "lock_expires_at")
-                            else -> row
-                        }
+                val tableLayers = layers.filter { BackupLayerPolicy.tableLayer(table, it) == it }
+                val fixedLayer = BackupLayerPolicy.tableLayer(table)
+                val alreadyPartitioned = table in DIRECT_SESSION_TABLES || fixedLayer in tableLayers && table != "document_tags"
+                if (alreadyPartitioned && rows === rawPayload.rows(table)) {
+                    rawEntries.getValue(table).forEach { entry ->
+                        totalBytes = addSnapshotBytes(totalBytes, entry.blob.size)
+                        entries += entry
                     }
-                    entries += BackupDatabaseRows.write(selected, root, table, layer)
+                    return@forEach
                 }
+                val selected = rows.asSequence().filter { row ->
+                    when (table) {
+                        "kg_folder_settings" -> validKgSetting(row, fileIndex)
+                        "document_tags" -> row.requiredString("doc_id") in fileIndex
+                        "knowledge_citations" -> when (row.requiredString("source_kind")) {
+                            "CHAT" -> row.optionalString("session_id")?.let { session ->
+                                messageOwners[row.optionalString("message_id")] == session
+                            } == true
+                            "ASK" -> row.requiredString("document_id") in fileIndex &&
+                                row.optionalString("session_id") == null && row.optionalString("message_id") == null
+                            else -> false
+                        }
+                        else -> true
+                    }
+                }.map { row ->
+                    job.ensureActive()
+                    if (table == FILE_TABLE && BackupLayer.SESSIONS !in layers) {
+                        BackupLayerPolicy.clear(row, "last_write_session_id", "locked_by_session_id", "lock_expires_at")
+                    } else row
+                }
+                entries += BackupDatabaseRows.writePartitioned(selected, root, table, tableLayers, {
+                    totalBytes = addSnapshotBytes(totalBytes, it)
+                }) { policy.layer(table, it) }
+            }
+            val embedding = embeddingMetadata(payload, prefs)
+            val keptSpools = entries.mapTo(hashSetOf()) { it.blob }
+            rawEntries.values.flatten().forEach { entry ->
+                if (entry.blob !in keptSpools) Files.delete((entry.blob as BackupBlob.File).path)
             }
             val preferenceBytes = json.encodeToString(prefs).toByteArray()
             try {
+                totalBytes = addSnapshotBytes(totalBytes, preferenceBytes.size.toLong())
+                BackupStreams.requireSpace(root, preferenceBytes.size.toLong())
                 val path = root.resolve("preferences.json"); Files.write(path, preferenceBytes)
                 entries += BackupSourceEntry("preferences.json", BackupLayer.CORE, BackupBlob.File(path))
             } finally { preferenceBytes.fill(0) }
@@ -398,6 +460,8 @@ class RoomBackupDataSource(
                 val bytes = voiceprints.value.encodeToByteArray()
                 try {
                     require(bytes.size <= com.promenar.infinity.recording.RecordingVoiceStore.MAX_BYTES)
+                    totalBytes = addSnapshotBytes(totalBytes, bytes.size.toLong())
+                    BackupStreams.requireSpace(root, bytes.size.toLong())
                     val path = root.resolve(BackupPreferencePolicy.VOICE_ENTRY)
                     Files.write(path, bytes)
                     entries += BackupSourceEntry(BackupPreferencePolicy.VOICE_ENTRY, BackupLayer.CORE, BackupBlob.File(path))
@@ -410,23 +474,52 @@ class RoomBackupDataSource(
                     includesBuiltInProxy = SecretCatalog.builtInProxyBackupSnapshot in values
                     val bytes = json.encodeToString(values.map { (id, value) -> SecretBackupEntry(id.value, java.util.Base64.getEncoder().encodeToString(value)) }).toByteArray()
                     try {
+                        totalBytes = addSnapshotBytes(totalBytes, bytes.size.toLong())
+                        BackupStreams.requireSpace(root, bytes.size.toLong())
                         val path = root.resolve("secrets.json"); Files.write(path, bytes)
                         entries += BackupSourceEntry("secrets.json", BackupLayer.SECRETS, BackupBlob.File(path))
                     } finally { bytes.fill(0) }
                 } finally { values.values.forEach { it.fill(0) } }
             }
-            val skills = try { skillSnapshotter?.snapshot(BackupPackageLimits.MAX_TOTAL_BYTES - entries.sumOf { it.blob.size }, BackupPackageLimits.MAX_ENTRIES - entries.size, root) }
+            val skills = try { skillSnapshotter?.snapshot(BackupPackageLimits.MAX_TOTAL_BYTES - totalBytes, BackupPackageLimits.MAX_ENTRIES - entries.size, root) }
             catch (error: java.util.concurrent.CancellationException) { throw error }
             catch (error: Exception) { throw BackupValidationException("核心层用户技能无法读取", error, error.backupFailureReason() ?: BackupFailureReason.SKILL_CONTENT_UNSUPPORTED,
                 if (error.backupFailureReason() == BackupFailureReason.CAPACITY_EXCEEDED) (error as? BackupValidationException)?.detail else BackupFailureDetail.CORE_CONTENT_UNREADABLE) }
             skills?.allBlobs()?.forEach { (path, blob) -> entries += BackupSourceEntry("skills/$path", BackupLayer.CORE, blob) }
-            if (entries.sumOf { it.blob.size } > BackupPackageLimits.MAX_TOTAL_BYTES) throw BackupValidationException("内容超过整包容量", reason = BackupFailureReason.CAPACITY_EXCEEDED)
+            addSnapshotBytes(0, entries.sumOf { it.blob.size })
             return BackupSnapshot(databaseSchemaVersion = DATABASE_SCHEMA_VERSION, appVersion = appVersion, layers = layers,
-                streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embeddingMetadata(payload, prefs),
+                streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embedding,
                 includesBuiltInProxy = includesBuiltInProxy,
                 portraitReferences = true.takeIf { portrait.files.isNotEmpty() || portrait.skipped.isNotEmpty() },
             )
         } catch (error: Throwable) { BackupStreams.deleteTree(root); throw error }
+    }
+
+    private fun withoutSkippedGraphSources(payload: DatabaseBackupPayload, skippedFiles: Set<String>): DatabaseBackupPayload {
+        if (skippedFiles.isEmpty()) return payload
+        fun JsonObject.refersTo(column: String, ids: Set<String>) = BackupLayerPolicy.string(this, column) in ids
+        val collections = payload.rows("kg_collections").asSequence().filter { it.refersTo("root_ref", skippedFiles) }
+            .map { it.requiredString("id") }.toSet()
+        val nodes = payload.rows("kg_nodes").asSequence().filter { it.refersTo("collection_id", collections) }
+            .map { it.requiredString("id") }.toSet()
+        val edges = payload.rows("kg_edges").asSequence().filter {
+            it.refersTo("collection_id", collections) || it.refersTo("source_id", nodes) || it.refersTo("target_id", nodes)
+        }.map { it.requiredString("id") }.toSet()
+        val tables = payload.tables.mapValues { (table, rows) ->
+            if (table !in GRAPH_VECTOR_TABLES) rows else BackupDatabaseRows.select(rows) { row ->
+                !row.refersTo("doc_id", skippedFiles) &&
+                    !row.refersTo("file_uuid", skippedFiles) &&
+                    !row.refersTo("root_ref", skippedFiles) &&
+                    !row.refersTo("collection_id", collections) &&
+                    !row.refersTo("edge_id", edges) &&
+                    !row.refersTo("node_id", nodes) &&
+                    !row.refersTo("source_id", nodes) &&
+                    !row.refersTo("target_id", nodes) &&
+                    !row.refersTo("from_doc_id", skippedFiles) &&
+                    !row.refersTo("to_doc_id", skippedFiles)
+            }
+        }
+        return payload.copy(tables = tables)
     }
 
     override suspend fun snapshot(content: Set<BackupContent>): BackupSnapshot = withContext(Dispatchers.IO) {
@@ -1037,7 +1130,11 @@ class RoomBackupDataSource(
         val payload = parseValidatedDatabase(validated)
         validateAvatarPartition(validated)
         validatePortraitPartition(validated)
-        validatePayload(payload, validated.fileBlobs(), allowMissingWorkspaceRoots = validated.manifest.layers != null)
+        val layered = validated.manifest.layers != null
+        // 分层合并会保留历史会话并报告不可用的助手或目录登记，其中也包括全选备份。
+        validatePayload(
+            payload, validated.fileBlobs(), allowUnavailableSessions = layered, allowMissingWorkspaceRoots = layered,
+        )
         val prefs = parseValidatedPreferences(validated)
         validateSecrets(validated.secrets, prefs.providerIds)
         AvatarBackupFiles.planRestoreBlobs(payload, prefs, validated.avatarBlobs(), avatarRoot, validated.manifest.formatVersion >= 3)
@@ -1089,7 +1186,8 @@ class RoomBackupDataSource(
         }
         if (validated.manifest.databaseSchemaVersion !in 13..DATABASE_SCHEMA_VERSION) throw BackupValidationException("数据库备份版本不兼容")
         val allTableEntries = validated.manifest.entries.filter { it.path.startsWith("database/") }.groupBy { it.path.split('/')[1] }
-        if (allTableEntries.keys.any { it !in backupTables() }) throw BackupValidationException("备份包含当前应用不支持的数据表")
+        val supportedTables = backupTables()
+        if (allTableEntries.keys.any { it !in supportedTables }) throw BackupValidationException("备份包含当前应用不支持的数据表")
         if (allTableEntries[SftpMountBackupPolicy.TABLE].orEmpty().any { it.layer != BackupLayer.CORE }) {
             throw BackupValidationException("SFTP 挂载备份必须属于核心层")
         }
@@ -1097,11 +1195,11 @@ class RoomBackupDataSource(
         if (validated.manifest.databaseSchemaVersion == 13 && "knowledge_citations" in tableEntries) {
             throw BackupValidationException("v13 备份不应包含引用表")
         }
-        if (tableEntries.keys.any { it !in backupTables() }) throw BackupValidationException("备份包含当前应用不支持的数据表")
         val layers = validated.manifest.layers.keys
-        backupTables().forEach { table -> layers.forEach { layer ->
+        supportedTables.forEach { table -> layers.forEach { layer ->
             if (BackupLayerPolicy.tableLayer(table, layer) == layer && tableEntries[table].orEmpty().none { it.layer == layer } &&
                 table != SftpMountBackupPolicy.TABLE &&
+                !(table == "agent_rule_revisions" && validated.manifest.databaseSchemaVersion == 13) &&
                 !(table == "knowledge_citations" && validated.manifest.databaseSchemaVersion == 13) &&
                 !(table == LONG_TERM_MEMORY_TABLE && layer != BackupLayer.CORE && validated.manifest.databaseSchemaVersion < 17) &&
                 !(table in GRAPH_VECTOR_TABLES && validated.manifest.databaseSchemaVersion < 16) &&
@@ -1114,13 +1212,19 @@ class RoomBackupDataSource(
                 throw BackupValidationException("备份层缺少数据表: $table")
             }
         } }
-        val payload = DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, backupTables().associateWith { table ->
-            BackupDatabaseRows.read(tableEntries[table].orEmpty().sortedBy { it.path }.map { validated.blobs.getValue(it.path) })
+        val shards = tableEntries.mapValues { (_, entries) ->
+            entries.sortedBy { it.path }.map { entry -> entry to BackupDatabaseRows.read(listOf(validated.blobs.getValue(entry.path))) }
+        }
+        val payload = DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, supportedTables.associateWith { table ->
+            BackupDatabaseRows.join(shards[table].orEmpty().map { it.second })
         })
         val index = BackupLayerPolicy.Index(payload.tables)
         val fileIndex = payload.rows(FILE_TABLE).associateBy { it.requiredString("uuid") }
-        tableEntries.forEach { (table, entries) -> entries.forEach { entry ->
-            BackupDatabaseRows.read(listOf(validated.blobs.getValue(entry.path))).forEach rowLoop@ { row ->
+        shards.forEach { (table, entries) -> entries.forEach { (entry, rows) ->
+            val fixedLayer = BackupLayerPolicy.tableLayer(table)
+            if (fixedLayer != null) {
+                if (fixedLayer != entry.layer) throw BackupValidationException("数据库记录与层归属不一致")
+            } else rows.forEach rowLoop@ { row ->
                 if (table == "kg_folder_settings" && !validKgSetting(row, fileIndex)) return@rowLoop
                 if (index.layer(table, row) != entry.layer) throw BackupValidationException("数据库记录与层归属不一致")
             }
@@ -1607,7 +1711,13 @@ class RoomBackupDataSource(
         return BackupPreferenceSnapshot(safe, snapshot.providerIds.toSortedSet())
     }
 
-    private fun validatePayload(payload: DatabaseBackupPayload, files: Map<String, BackupBlob>, allowUnavailableAgents: Boolean = false, validateFileIds: Set<String>? = null, allowMissingWorkspaceRoots: Boolean = false) {
+    private fun validatePayload(
+        payload: DatabaseBackupPayload,
+        files: Map<String, BackupBlob>,
+        allowUnavailableSessions: Boolean = false,
+        validateFileIds: Set<String>? = null,
+        allowMissingWorkspaceRoots: Boolean = false,
+    ) {
         if (payload.schemaVersion != DATABASE_SCHEMA_VERSION) {
             throw BackupValidationException("数据库 schema 版本不兼容")
         }
@@ -1649,7 +1759,7 @@ class RoomBackupDataSource(
         }
         val workspaces = payload.ids(WORKSPACE_TABLE, "id")
         payload.rows("agents").forEach { requireOptionalReference(it, "default_workspace_id", workspaces, "Agent 默认工作区") }
-        if (!allowUnavailableAgents) payload.rows("sessions").forEach { requireOptionalReference(it, "workspace_id", workspaces, "Session 工作区") }
+        if (!allowUnavailableSessions) payload.rows("sessions").forEach { requireOptionalReference(it, "workspace_id", workspaces, "Session 工作区") }
 
         val agents = payload.ids("agents", "id")
         val sessions = payload.ids("sessions", "id")
@@ -1671,7 +1781,7 @@ class RoomBackupDataSource(
         val fileIds = payload.ids(FILE_TABLE, "uuid")
         val taskIds = payload.ids("task_nodes", "id")
         // 知识库系统会话归属虚拟智能体 __system__，agents 表中没有对应行。
-        if (!allowUnavailableAgents) payload.rows("sessions")
+        if (!allowUnavailableSessions) payload.rows("sessions")
             .filterNot(::hasVirtualAgent)
             .forEach { requireReference(it, "agent_id", agents, "Agent") }
         val messageRows = payload.rows("messages")
@@ -1732,7 +1842,7 @@ class RoomBackupDataSource(
         }
         payload.rows("document_tags").forEach {
             requireReference(it, "tag_id", tags, "Tag")
-            if (!allowUnavailableAgents || it.requiredString("doc_id") in fileIds) requireReference(it, "doc_id", fileIds, "FileEntry")
+            if (validateFileIds == null || it.requiredString("doc_id") in fileIds) requireReference(it, "doc_id", fileIds, "FileEntry")
         }
         payload.rows("task_nodes").forEach {
             requireReference(it, "session_id", sessions, "Session")
@@ -1843,19 +1953,14 @@ class RoomBackupDataSource(
             }
             if (columns.isEmpty()) throw BackupValidationException("当前 Room schema 缺少表: $table")
             val byName = columns.associateBy(RoomColumn::name)
-            val rows = if (table == "messages") {
-                sortMessagesParentFirst(payload.rows(table))
-            } else {
-                payload.rows(table)
-            }
-            rows.forEach { row ->
-                if (row.keys != byName.keys) throw BackupValidationException("$table 行列集合与当前 Room schema 不一致")
-                row.forEach { (name, value) -> validateSqlitePrimitive(table, byName.getValue(name), value) }
-            }
             val pkColumns = columns.filter { it.primaryKeyOrder > 0 }.sortedBy { it.primaryKeyOrder }
-            if (pkColumns.isNotEmpty()) {
-                val keys = payload.rows(table).map { row -> pkColumns.map { row.getValue(it.name).toString() } }
-                if (keys.size != keys.toSet().size) throw BackupValidationException("$table Room 主键重复")
+            val keys = hashSetOf<List<String>>()
+            payload.rows(table).forEach { row ->
+                if (row.keys != byName.keys) throw BackupValidationException("数据库行列集合与当前 Room schema 不一致: $table")
+                row.forEach { (name, value) -> validateSqlitePrimitive(table, byName.getValue(name), value) }
+                if (pkColumns.isNotEmpty() && !keys.add(pkColumns.map { row.getValue(it.name).toString() })) {
+                    throw BackupValidationException("数据库 Room 主键重复: $table")
+                }
             }
         }
     }
@@ -1922,12 +2027,12 @@ class RoomBackupDataSource(
     private fun validateSqlitePrimitive(table: String, column: RoomColumn, value: kotlinx.serialization.json.JsonElement) {
         if (value is JsonNull) {
             if (column.notNull || column.primaryKeyOrder > 0) {
-                throw BackupValidationException("$table.${column.name} 不允许 NULL")
+                throw BackupValidationException("数据库列不允许 NULL: $table.${column.name}")
             }
             return
         }
         val primitive = value as? JsonPrimitive
-            ?: throw BackupValidationException("$table.${column.name} 不是 SQLite primitive")
+            ?: throw BackupValidationException("数据库列不是 SQLite 标量: $table.${column.name}")
         val valid = when {
             column.affinity.contains("INT") -> !primitive.isString && primitive.longOrNull != null
             column.affinity.contains("CHAR") || column.affinity.contains("CLOB") || column.affinity.contains("TEXT") ->
@@ -1939,7 +2044,7 @@ class RoomBackupDataSource(
             column.affinity.contains("BLOB") || column.affinity.isBlank() -> false
             else -> !primitive.isString && primitive.doubleOrNull != null
         }
-        if (!valid) throw BackupValidationException("$table.${column.name} SQLite 类型不匹配")
+        if (!valid) throw BackupValidationException("数据库列 SQLite 类型不匹配: $table.${column.name}")
     }
 
     private fun validateSecrets(secrets: Map<SecretId, ByteArray>, providerIds: Set<String>) {
@@ -2728,6 +2833,7 @@ class RoomBackupDataSource(
 
     private companion object {
         const val MAX_CONFIGURATION_SNAPSHOT_ATTEMPTS = 3
+        const val SNAPSHOT_SPACE_RESERVE = 16L * 1024 * 1024
         const val DATABASE_SCHEMA_VERSION = DATABASE_BACKUP_SCHEMA_VERSION
         const val LONG_TERM_MEMORY_TABLE = "long_term_memories"
         const val MAX_LONG_TERM_MEMORIES = LongTermMemoryValidation.MAX_MEMORIES
@@ -2805,6 +2911,8 @@ class RoomBackupDataSource(
             "mcp_tool_snapshots", "workspace_mutations", "tool_execution_ledger", "file_versions", "vectorization_tasks",
             "kg_jit_cache_sources", "kg_jit_cache", "vectors_fts", "audit_logs",
         )
+        // 头像和立绘引用在冻结数据库后改写，其余会话表可在原始游标中直接分片。
+        val DIRECT_SESSION_TABLES = BackupLayerPolicy.SESSION_TABLES - setOf("session_participants", "story_rooms")
         val TIMELINE_TABLES = setOf("kg_edge_mentions", "kg_edge_validity", "kg_entity_links")
         val KEYCHAIN_TABLES = setOf("ssh_hosts", "keychain_entries", "keychain_usage")
         val GRAPH_TABLES = setOf("kg_collections", "kg_nodes", "kg_edges", "kg_evidence", "kg_collection_members") + TIMELINE_TABLES

@@ -12,6 +12,7 @@ import java.nio.file.Path
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -35,6 +36,7 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
             var total = 0L
             val zip = ZipOutputStream(object : java.io.FilterOutputStream(target) { override fun close() { flush() } })
             zip.use {
+                zip.setLevel(Deflater.BEST_SPEED)
                 snapshot.streamEntries.forEach { source ->
                     validatePath(source.path)
                     if (source.path == BackupPreferencePolicy.VOICE_ENTRY && !encrypted) {

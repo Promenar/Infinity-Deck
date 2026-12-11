@@ -214,7 +214,7 @@ class SyncSessionController internal constructor(
             catch (error: Exception) {
                 val code = error.syncError(SyncError.BACKUP)
                 logSyncFailure("send_export", code, error)
-                throw SyncException(code)
+                throw SyncException(code, error)
             }
             val total = syncFileOperation { Files.size(file) }
             val required = SyncDefaults.requiredSpace(total)
@@ -223,7 +223,7 @@ class SyncSessionController internal constructor(
                 requiredCapabilities = if (BackupLayer.SECRETS in operation.layers) SyncOffer.CAPABILITIES else setOf("chunk_resume_v1"),
                 scope = SyncScope(summary.layers.keys.toSet(), summary.layers.toMap(), summary.includesBuiltInProxy == true),
                 manifestDigest = summary.manifestDigest ?: throw SyncException(SyncError.BACKUP),
-                packageDigest = syncFileOperation { SyncTransferFiles.digest(file, total, coroutineContext) },
+                packageDigest = summary.packageSha256 ?: throw SyncException(SyncError.BACKUP),
                 totalBytes = total, senderName = cleanSyncDeviceName(deviceName),
             ).also(SyncOffer::validate)
             if (offer.scope.layers != operation.layers) throw SyncException(SyncError.BACKUP)
@@ -312,7 +312,7 @@ class SyncSessionController internal constructor(
                 catch (error: Exception) {
                     val code = error.syncError(SyncError.RESTORE)
                     logSyncFailure("receive_restore", code, error)
-                    throw SyncException(code)
+                    throw SyncException(code, error)
                 }
             },
         )
@@ -372,13 +372,27 @@ private fun Exception.syncError(fallback: SyncError): SyncError = when {
     else -> fallback
 }
 
+internal fun syncFailureFields(stage: String, code: SyncError, failure: Exception): Map<String, String> {
+    val backup = generateSequence<Throwable>(failure) { it.cause }.take(16)
+        .filterIsInstance<BackupValidationException>().firstOrNull()
+    return linkedMapOf(
+        "stage" to stage,
+        "code" to code.name,
+        "backupReason" to (backup?.reason?.name ?: "-"),
+        "backupDetail" to (backup?.detail?.name ?: "-"),
+        "exception" to syncExceptionName(failure),
+        "rule" to syncBackupRule(backup?.message),
+        "cause" to syncExceptionName(failure.cause),
+    )
+}
+
+private val simpleExceptionName = Regex("[A-Za-z][A-Za-z0-9_]{2,63}")
+
+private fun syncExceptionName(error: Throwable?): String =
+    error?.javaClass?.simpleName?.takeIf(simpleExceptionName::matches) ?: "-"
+
 private fun logSyncFailure(stage: String, code: SyncError, failure: Exception) {
-    val backup = failure as? BackupValidationException
-    runCatching {
-        android.util.Log.w(
-            "CrossDeviceSync",
-            "stage=$stage code=${code.name} backupReason=${backup?.reason?.name ?: "-"} " +
-                "backupDetail=${backup?.detail?.name ?: "-"} exception=${failure.javaClass.simpleName}",
-        )
-    }
+    val fields = syncFailureFields(stage, code, failure)
+    runCatching { android.util.Log.w("CrossDeviceSync", fields.entries.joinToString(" ") { "${it.key}=${it.value}" }) }
+    runCatching { com.promenar.infinity.utils.InfinityLogger.diagnostic("cross_device_sync_failed", fields) }
 }

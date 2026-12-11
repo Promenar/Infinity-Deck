@@ -22,27 +22,48 @@ internal object BackupLayerPolicy {
         else -> null
     }
     fun string(row: JsonObject, column: String): String? = (row[column] as? JsonPrimitive)?.contentOrNull
-    fun knowledgeSessions(tables: Map<String, List<JsonObject>>): Set<String> = tables["sessions"].orEmpty()
-        .filter { string(it, "agent_id") == KNOWLEDGE_AGENT }.mapNotNull { string(it, "id") }.toSet()
     fun knowledgeRoots(tables: Map<String, List<JsonObject>>): Set<String> = tables["sessions"].orEmpty()
         .filter { string(it, "agent_id") == KNOWLEDGE_AGENT }.mapNotNull { string(it, "workspace_root_uuid") }.toSet()
-    class Index(tables: Map<String, List<JsonObject>>) {
-        private val owners = knowledgeSessions(tables)
-        private val roots = knowledgeRoots(tables)
-        private val messages = tables["messages"].orEmpty().asSequence().filter { string(it, "session_id") in owners }.mapNotNull { string(it, "id") }.toSet()
-        private val fileRoots = tables["workspace_files"].orEmpty().associate { string(it, "uuid") to string(it, "workspace_root_uuid") }
-        private fun fileLayer(id: String?): BackupLayer = if (fileRoots[id] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
-        private fun sessionLayer(id: String?): BackupLayer = if (id in owners) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
-        private val collectionLayers = tables["kg_collections"].orEmpty().associate { row ->
-            val id = string(row, "id")
-            id to when (string(row, "kind")) {
-                "shared" -> BackupLayer.KNOWLEDGE
-                "session" -> sessionLayer(id?.removePrefix("session:"))
-                else -> fileLayer(string(row, "root_ref"))
+    class Index(tables: Map<String, List<JsonObject>> = emptyMap()) {
+        private val owners = hashSetOf<String>()
+        private val roots = hashSetOf<String>()
+        private val messages = hashSetOf<String>()
+        private val fileRoots = hashMapOf<String?, String?>()
+        private val collectionLayers = hashMapOf<String?, BackupLayer>()
+        private val storyLorebookRooms = hashMapOf<String?, String?>()
+        private val edgeCollections = hashMapOf<String?, String?>()
+
+        init {
+            // 装入用于判层的索引时，先读取拥有者，再读取依赖表。
+            listOf("sessions", "messages", "workspace_files", "kg_collections", "session_lorebooks", "kg_edges").forEach { table ->
+                if (table != "messages" || owners.isNotEmpty()) tables[table].orEmpty().forEach { observe(table, it) }
             }
         }
-        private val storyLorebookRooms = tables["session_lorebooks"].orEmpty().associate { string(it, "id") to string(it, "session_id") }
-        private val edgeCollections = tables["kg_edges"].orEmpty().associate { string(it, "id") to string(it, "collection_id") }
+
+        fun observe(table: String, row: JsonObject) {
+            when (table) {
+                "sessions" -> if (string(row, "agent_id") == KNOWLEDGE_AGENT) {
+                    string(row, "id")?.let(owners::add)
+                    string(row, "workspace_root_uuid")?.let(roots::add)
+                }
+                "messages" -> if (string(row, "session_id") in owners) string(row, "id")?.let(messages::add)
+                "workspace_files" -> fileRoots[string(row, "uuid")] = string(row, "workspace_root_uuid")
+                "kg_collections" -> {
+                    val id = string(row, "id")
+                    collectionLayers[id] = when (string(row, "kind")) {
+                        "shared" -> BackupLayer.KNOWLEDGE
+                        "session" -> sessionLayer(id?.removePrefix("session:"))
+                        else -> fileLayer(string(row, "root_ref"))
+                    }
+                }
+                "session_lorebooks" -> storyLorebookRooms[string(row, "id")] = string(row, "session_id")
+                "kg_edges" -> edgeCollections[string(row, "id")] = string(row, "collection_id")
+            }
+        }
+
+        private fun fileLayer(id: String?): BackupLayer = if (fileRoots[id] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES
+        private fun sessionLayer(id: String?): BackupLayer = if (id in owners) BackupLayer.KNOWLEDGE else BackupLayer.SESSIONS
+
         fun layer(table: String, row: JsonObject): BackupLayer {
             if (table == "long_term_memories") return string(row, "owner_session_id")?.let(::sessionLayer) ?: BackupLayer.CORE
             if (table == "kg_folder_settings") return if (fileRoots[string(row, "folder_id")] in roots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES

@@ -153,10 +153,17 @@ internal object PortraitBackupFiles {
 
     private fun referencedFiles(payload: DatabaseBackupPayload, managed: StoryPortraitPaths): Set<Path> = buildSet {
         visitRows(payload) { row, table ->
-            rewriteRow(row, table) { raw ->
-                managed.candidate(raw)?.takeIf { Files.isRegularFile(it, NOFOLLOW_LINKS) }?.let(::add)
-                raw
-            }
+            collectReferencedFiles(table, row, managed, this)
+        }
+    }
+
+    fun collectReferencedFiles(
+        table: String, row: JsonObject, managed: StoryPortraitPaths, files: MutableSet<Path>,
+    ) {
+        if (table !in columns) return
+        rewriteRow(row, table) { raw ->
+            managed.candidate(raw)?.takeIf { Files.isRegularFile(it, NOFOLLOW_LINKS) }?.let(files::add)
+            raw
         }
     }
 

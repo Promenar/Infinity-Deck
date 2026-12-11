@@ -64,11 +64,14 @@ internal object AvatarBackupFiles {
         return path == trusted || !path.startsWith(trusted) || !Files.exists(path, NOFOLLOW_LINKS)
     }
 
-    fun snapshotTo(payload: DatabaseBackupPayload, preferences: BackupPreferenceSnapshot, root: Path?, directory: Path): StreamSnapshot {
+    fun snapshotTo(
+        payload: DatabaseBackupPayload, preferences: BackupPreferenceSnapshot, root: Path?, directory: Path,
+        byteBudget: Long = MAX_TOTAL_BYTES,
+    ): StreamSnapshot {
         val blobs = linkedMapOf<String, BackupBlob>()
         val references = mutableMapOf<Path, String>()
         val skipped = linkedMapOf<String, BackupSkippedItem>()
-        var remainingBytes = MAX_TOTAL_BYTES
+        var remainingBytes = byteBudget
         fun capture(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
             if (isDangling(root, raw)) {
@@ -216,10 +219,16 @@ internal object AvatarBackupFiles {
         return RestorePlan(rewritten, rewrittenPreferences, emptyMap(), files.mapKeys { names.getValue(it.key) })
     }
 
-    fun references(payload: DatabaseBackupPayload, snapshot: BackupPreferenceSnapshot): Sequence<String> =
-        databaseReferences(payload).map { it.second } + snapshot.entries.asSequence().filter {
+    fun reference(table: String, row: JsonObject): String? =
+        columns[table]?.let { BackupLayerPolicy.string(row, it) }?.takeIf(String::isNotBlank)
+
+    fun preferenceReferences(snapshot: BackupPreferenceSnapshot): Sequence<String> =
+        snapshot.entries.asSequence().filter {
             BackupPreferencePolicy.normalizeNamespace(it.namespace) == "settings" && it.key == "user_avatar" && it.value.isNotBlank()
         }.map { it.value }
+
+    fun references(payload: DatabaseBackupPayload, snapshot: BackupPreferenceSnapshot): Sequence<String> =
+        databaseReferences(payload).map { it.second } + preferenceReferences(snapshot)
 
     /** 覆盖头像目录前复制保留层仍在使用的文件，数据库路径维持原值。 */
     fun withRetainedFiles(

@@ -79,6 +79,52 @@ class PendingRestoreStoreTest {
     }
 
     @Test
+    fun `清除中断迁移的流式事务时一并清除同编号的旧空票据`() {
+        val root = Files.createTempDirectory("pending-stream-migration")
+        try {
+            val file = AtomicFile(root.resolve("pending.bin").toFile())
+            val cryptor = TestCryptor(ByteArray(32) { 6 })
+            val store = AndroidPendingRestoreStore(file, cryptor)
+            store.begin(TX_ID)
+            // 进程在新票据落盘后、删除旧空票据前中断。
+            StreamingPendingRestoreStore(file, cryptor).begin(TX_ID)
+            val intermittent = object : PendingRestoreCryptor by cryptor {
+                private var reads = 0
+                override fun decrypt(encrypted: ByteArray): ByteArray {
+                    if (++reads == 2) throw java.io.IOException("模拟旧票据瞬时读取失败")
+                    return cryptor.decrypt(encrypted)
+                }
+            }
+            val restarted = AndroidPendingRestoreStore(file, intermittent)
+            assertThrows(BackupValidationException::class.java) { restarted.clear(TX_ID) }
+            assertThat(Files.exists(root.resolve("pending.bin.stream"))).isTrue()
+            restarted.clear(TX_ID)
+            assertThat(restarted.read()).isNull()
+            val retry = "123e4567-e89b-12d3-a456-426614174099"
+            restarted.begin(retry)
+            restarted.read()!!.use { assertThat(it.metadata.txId).isEqualTo(retry) }
+        } finally { BackupStreams.deleteTree(root) }
+    }
+
+    @Test
+    fun `孤立载荷删除失败显式报错且可在下次读取时回收`() {
+        val root = Files.createTempDirectory("pending-stream-cleanup")
+        try {
+            val file = AtomicFile(root.resolve("pending.bin").toFile())
+            val cryptor = TestCryptor(ByteArray(32) { 6 })
+            val streaming = StreamingPendingRestoreStore(file, cryptor)
+            streaming.begin(TX_ID)
+            val payload = Files.createDirectory(root.resolve(".pending-package-$TX_ID.bin"))
+            Files.write(payload.resolve("fixture"), byteArrayOf(1))
+            val store = AndroidPendingRestoreStore(file, cryptor)
+            assertThrows(BackupValidationException::class.java) { store.clear(TX_ID) }
+            assertThat(Files.exists(payload)).isTrue()
+            assertThat(store.read()).isNull()
+            assertThat(Files.exists(payload)).isFalse()
+        } finally { BackupStreams.deleteTree(root) }
+    }
+
+    @Test
     fun `staging ticket cannot overwrite another transaction and cancelled ticket cannot commit late stage`() {
         val file = Files.createTempFile("pending-restore", ".bin").toFile().also { it.delete() }
         val store = AndroidPendingRestoreStore(AtomicFile(file), TestCryptor(ByteArray(32) { 4 }))

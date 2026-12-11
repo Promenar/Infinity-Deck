@@ -70,11 +70,16 @@ internal class StreamingPendingRestoreStore(base: AtomicFile, private val crypto
             } catch (error: Throwable) { BackupStreams.deleteTree(root); throw error }
         } finally { record.close() }
     }
-    fun clear(tx: String) {
+    fun clear(tx: String, beforeDelete: () -> Unit) {
         if (!exists()) return
         readRecord().use { if (it.metadata.txId != tx) throw BackupValidationException("待恢复事务身份不一致") }
+        beforeDelete()
         metadataFile.delete()
-        AtomicFile(payload(tx).toFile()).delete()
+        if (exists()) throw BackupValidationException("无法清除流式待恢复票据")
+        // 先移除票据。载荷删除失败时，后续启动仍可按孤立载荷清理。
+        val staged = AtomicFile(payload(tx).toFile())
+        staged.delete()
+        if (staged.baseFile.exists()) throw BackupValidationException("无法清除流式待恢复载荷")
     }
     private fun verify(record: Record, output: OutputStream) {
         val digest = MessageDigest.getInstance("SHA-256")

@@ -587,11 +587,13 @@ class RoomBackupDataSourceTest {
     }
 
     @Test
-    fun `仅恢复会话层时恢复对话引用且文档缺失时报告降级`() = runBlocking {
+    fun `仅恢复会话层时保留有效对话引用并过滤跨会话引用`() = runBlocking {
         seedCompleteGraph()
-        db.knowledgeCitationDao().insertAll(listOf(com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
+        db.sessionDao().insert(SessionEntity(id = "other-session", agentId = "agent-1", createdAt = 1, updatedAt = 1))
+        val valid = com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
             "citation-session", "file-1", 1, "vector-1", "CHAT", "session-1", "message-1", null, "K1", 100,
-        )))
+        )
+        db.knowledgeCitationDao().insertAll(listOf(valid, valid.copy(id = "cross-session", sessionId = "other-session")))
         val cache = Files.createTempDirectory(sourceBase, "session-citation")
         try {
             val source = newDataSource()
@@ -625,7 +627,9 @@ class RoomBackupDataSourceTest {
             val source = newDataSource()
             val snapshot = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SESSIONS), cache)
             val legacy = snapshot.copy(databaseSchemaVersion = 13,
-                streamEntries = snapshot.streamEntries.filterNot { it.path.startsWith("database/knowledge_citations/") })
+                streamEntries = snapshot.streamEntries.filterNot {
+                    it.path.startsWith("database/knowledge_citations/") || it.path.startsWith("database/agent_rule_revisions/")
+                })
             val file = cache.resolve("legacy-sessions.iwb")
             val codec = DefaultBackupPackageCodec()
             try { Files.newOutputStream(file).use { codec.encodeTo(legacy, BackupOptions(CANONICAL_CONTENT), it) } }
@@ -1093,6 +1097,62 @@ class RoomBackupDataSourceTest {
                 newDataSource(trustedBases = bases).recoverInterruptedRestore()
                 assertThat(journal.read()).isNull()
             }
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `知识文件被跳过后导出包仍可通过分层暂存校验`() = runBlocking {
+        val graph = seedCompleteGraph()
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("UPDATE sessions SET agent_id = '__system__' WHERE id = 'session-1'")
+        sqlite.execSQL("INSERT INTO kg_collections(id,kind,title,root_ref,created_at) VALUES('work:file-1','work','资料','file-1',100)")
+        sqlite.execSQL("INSERT INTO kg_nodes(id,name,type,normalized_name,created_at,collection_id) VALUES('doc-node','文档','concept','文档',100,'work:file-1')")
+        sqlite.execSQL("INSERT INTO kg_evidence(id,node_id,source_type,doc_id,content_hash,task_id,created_at,workspace_document) VALUES('doc-proof','doc-node','document','file-1','','doc-task',100,1)")
+        sqlite.execSQL("INSERT INTO vectors(id,doc_id,file_uuid,content,embedding,created_at,stale,version) VALUES('doc-vector','file-1','file-1','fixture',X'00000001',100,0,1)")
+        db.knowledgeCitationDao().insertAll(listOf(com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
+            "invalid-ask", "root-1", null, null, "ASK", "session-1", null, "测试资料引用", "K1", 100,
+        )))
+        Files.delete(graph.filePath)
+        val cache = Files.createTempDirectory(sourceBase, "skipped-knowledge")
+        val codec = DefaultBackupPackageCodec()
+        val source = newDataSource()
+        try {
+            val snapshot = source.snapshotTo(BackupLayer.entries.toSet() - BackupLayer.SECRETS, cache)
+            val file = cache.resolve("knowledge.iwb")
+            try {
+                assertThat(snapshot.skipped.single().layer).isEqualTo(BackupLayer.KNOWLEDGE)
+                Files.newOutputStream(file).use { codec.encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT), it) }
+            } finally { snapshot.wipe() }
+            codec.decodeFile(file, null, cache).use {
+                source.validateStaged(it)
+                db.clearAllTables()
+                source.restoreWithResult(it, "skipped-knowledge")
+            }
+            assertThat(rowCount("knowledge_citations")).isEqualTo(0)
+            assertThat(db.vectorDao().getByDocId("file-1").map { it.id }).doesNotContain("doc-vector")
+            assertThat(db.fileEntryDao().getByUuid("root-1", "file-1")).isNull()
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `分层包暂存保留已删除智能体的历史会话`() = runBlocking {
+        db.agentDao().insert(AgentEntity("deleted-agent", "历史助手", createdAt = 1))
+        db.sessionDao().insert(SessionEntity(id = "history", agentId = "deleted-agent", createdAt = 1, updatedAt = 1))
+        db.agentDao().deleteWithRuleRevisions("deleted-agent")
+        val cache = Files.createTempDirectory(sourceBase, "historical-session")
+        val source = newDataSource()
+        val codec = DefaultBackupPackageCodec()
+        try {
+            val snapshot = source.snapshotTo(BackupLayer.DEFAULT + BackupLayer.WORKSPACE_FILES, cache)
+            val file = cache.resolve("history.iwb")
+            try { Files.newOutputStream(file).use { codec.encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT), it) } }
+            finally { snapshot.wipe() }
+            codec.decodeFile(file, null, cache).use {
+                source.validateStaged(it)
+                db.clearAllTables()
+                source.restoreWithResult(it, "historical-session")
+            }
+            assertThat(db.sessionDao().getById("history")?.agentId).isEqualTo("deleted-agent")
         } finally { BackupStreams.deleteTree(cache) }
     }
 

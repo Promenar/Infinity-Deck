@@ -2,6 +2,7 @@ package com.promenar.infinity.data.backup
 
 import com.promenar.infinity.data.security.SecretId
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /** 可移植数据库备份结构版本，独立于 Room 数据库版本。 */
@@ -44,6 +45,7 @@ data class BackupResultSummary(
     val skills: SkillBackupSummary? = null,
     val manifestDigest: String? = null,
     val includesBuiltInProxy: Boolean? = null,
+    @Transient val packageSha256: String? = null,
 )
 
 data class BackupOptions(

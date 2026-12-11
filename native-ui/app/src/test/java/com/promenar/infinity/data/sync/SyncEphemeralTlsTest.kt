@@ -81,23 +81,31 @@ class SyncEphemeralTlsTest {
 
     @Test
     fun `无法加载应用内 BC Provider 时仍能初始化 TLS 且不改变全局 Provider`() {
-        val providers = Security.getProviders().toList()
-        assertTrue(providers.none { it.javaClass.name == APP_BC_PROVIDER })
-        val tlsClass = SyncEphemeralTls::class.java
-        val syncPackagePrefix = "${javaClass.packageName}."
-        // 在测试中隔离同步代码，让任何应用内 BC Provider 加载尝试立即失败。
-        val loader = object : URLClassLoader(arrayOf(tlsClass.protectionDomain.codeSource.location), tlsClass.classLoader) {
-            override fun loadClass(name: String, resolve: Boolean): Class<*> {
-                check(name != APP_BC_PROVIDER) { "同步代码尝试加载应用内 BC Provider" }
-                if (!name.startsWith(syncPackagePrefix)) return super.loadClass(name, resolve)
-                return (findLoadedClass(name) ?: findClass(name)).also { if (resolve) resolveClass(it) }
+        val installed = Security.getProviders().toList()
+        // Robolectric 可能已在同一个 Gradle Worker 装入 BC，隔离本用例并恢复原位置。
+        val bc = installed.singleOrNull { it.javaClass.name == APP_BC_PROVIDER }
+        bc?.let { Security.removeProvider(it.name) }
+        try {
+            val providers = Security.getProviders().toList()
+            val tlsClass = SyncEphemeralTls::class.java
+            val syncPackagePrefix = "${javaClass.packageName}."
+            // 在测试中隔离同步代码，让任何应用内 BC Provider 加载尝试立即失败。
+            val loader = object : URLClassLoader(arrayOf(tlsClass.protectionDomain.codeSource.location), tlsClass.classLoader) {
+                override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                    check(name != APP_BC_PROVIDER) { "同步代码尝试加载应用内 BC Provider" }
+                    if (!name.startsWith(syncPackagePrefix)) return super.loadClass(name, resolve)
+                    return (findLoadedClass(name) ?: findClass(name)).also { if (resolve) resolveClass(it) }
+                }
             }
+            loader.use {
+                val companion = it.loadClass(tlsClass.name).getField("Companion").get(null)
+                (companion.javaClass.getMethod("create").invoke(companion) as AutoCloseable).close()
+            }
+            assertEquals(providers, Security.getProviders().toList())
+        } finally {
+            bc?.let { Security.insertProviderAt(it, installed.indexOf(it) + 1) }
         }
-        loader.use {
-            val companion = it.loadClass(tlsClass.name).getField("Companion").get(null)
-            (companion.javaClass.getMethod("create").invoke(companion) as AutoCloseable).close()
-        }
-        assertEquals(providers, Security.getProviders().toList())
+        assertEquals(installed, Security.getProviders().toList())
     }
 
     private fun withServer(

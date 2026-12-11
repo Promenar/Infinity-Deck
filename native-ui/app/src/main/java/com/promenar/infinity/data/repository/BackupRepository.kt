@@ -41,6 +41,8 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import com.promenar.infinity.data.backup.FileRestoreJournal
@@ -100,7 +102,7 @@ class BackupRepository internal constructor(
         withSpool { root ->
             val path = target.toAbsolutePath().normalize()
             FileRestoreJournal.requireTrustedDirectory(path.parent)
-            writePackage(root, path, options.copy(encryptPackage = true), MAX_SYNC_PACKAGE_BYTES)
+            writePackage(root, path, options.copy(encryptPackage = true), MAX_SYNC_PACKAGE_BYTES, hashPackage = true)
         }
 
     private suspend fun createPackage(root: Path, options: BackupExportOptions): Pair<Path, BackupResultSummary> {
@@ -108,7 +110,9 @@ class BackupRepository internal constructor(
         return target to writePackage(root, target, options, BackupStreams.MAX_WIRE_BYTES)
     }
 
-    private suspend fun writePackage(root: Path, target: Path, options: BackupExportOptions, limit: Long): BackupResultSummary {
+    private suspend fun writePackage(
+        root: Path, target: Path, options: BackupExportOptions, limit: Long, hashPackage: Boolean = false,
+    ): BackupResultSummary {
         val password = validatedPassword(options)
         val layers = options.layers + BackupLayer.CORE + if (options.includeSecrets) setOf(BackupLayer.SECRETS) else emptySet()
         var snapshot: com.promenar.infinity.data.backup.BackupSnapshot? = null
@@ -117,8 +121,16 @@ class BackupRepository internal constructor(
         try {
             if (BackupLayer.SECRETS in layers && !options.includeSecrets) throw BackupValidationException("密钥层需要加密密码确认")
             snapshot = dataSource.snapshotTo(layers, root, encrypted = options.encryptPackage || options.includeSecrets)
-            return Files.newOutputStream(target, CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
+            if (snapshot.streamEntries.isNotEmpty()) {
+                val contentBytes = snapshot.streamEntries.sumOf { it.blob.size }
+                val wireOverhead = BackupStreams.MAX_WIRE_BYTES - BackupPackageLimits.MAX_TOTAL_BYTES
+                // v3 的 ZIP 直接进入加密流，目标卷只需要容纳最终信封。
+                BackupStreams.requireSpace(target.parent, minOf(limit, contentBytes + wireOverhead) + 16L * 1024 * 1024)
+            }
+            val digest = if (hashPackage) MessageDigest.getInstance("SHA-256") else null
+            val summary = Files.newOutputStream(target, CREATE_NEW, WRITE, NOFOLLOW_LINKS).buffered(BackupStreams.BUFFER_BYTES).use { fileOutput ->
                 created = true
+                val output = if (digest == null) fileOutput else DigestOutputStream(fileOutput, digest)
                 val sink = object : OutputStream() {
                     private var written = 0L
                     override fun write(value: Int) {
@@ -142,6 +154,7 @@ class BackupRepository internal constructor(
                     options.includeSecrets, password, options.encryptPackage || options.includeSecrets,
                 ), sink)
             }
+            return if (digest == null) summary else summary.copy(packageSha256 = BackupStreams.hex(digest.digest()))
         } catch (error: Throwable) {
             if (created) Files.deleteIfExists(target)
             throw error

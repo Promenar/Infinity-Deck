@@ -44,4 +44,4 @@ enum class SyncError(val messageZh: String) {
     CANCELLED("同步已取消"),
 }
 
-internal class SyncException(val error: SyncError) : IOException(error.messageZh)
+internal class SyncException(val error: SyncError, cause: Throwable? = null) : IOException(error.messageZh, cause)

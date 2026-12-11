@@ -195,6 +195,10 @@ internal class AndroidPendingRestoreStore internal constructor(
     override fun read(): PendingRestorePayload? {
         if (streaming.exists()) return streaming.read()
         streaming.cleanupOrphans()
+        return readLegacyRecord()
+    }
+
+    private fun readLegacyRecord(): PendingRestorePayload? {
         if (!atomicFile.baseFile.exists()) return null
         val encrypted = try {
             atomicFile.openRead().use { input ->
@@ -244,9 +248,25 @@ internal class AndroidPendingRestoreStore internal constructor(
         }
     }
 
+    private fun clearStreaming(expectedTxId: String): Boolean {
+        if (!streaming.exists()) return false
+        streaming.clear(expectedTxId) {
+            // 迁移可能在新票据写入后中断。先清除同一事务的旧空票据，再清除新票据。
+            val duplicateTicket = readLegacyRecord()?.use { payload ->
+                payload.metadata.txId == expectedTxId &&
+                    payload.metadata.phase == PendingRestorePhase.STAGING && payload.packageBytes.isEmpty()
+            } == true
+            if (duplicateTicket) {
+                atomicFile.delete()
+                if (atomicFile.baseFile.exists()) throw BackupValidationException("无法清除旧待恢复票据")
+            }
+        }
+        return true
+    }
+
     @Synchronized
     override fun clear(expectedTxId: String) {
-        if (streaming.exists()) { streaming.clear(expectedTxId); return }
+        if (clearStreaming(expectedTxId)) return
         requireTxId(expectedTxId)
         val existing = read() ?: return
         existing.use {
@@ -257,7 +277,7 @@ internal class AndroidPendingRestoreStore internal constructor(
 
     @Synchronized
     override fun cancel(expectedTxId: String) {
-        if (streaming.exists()) { streaming.clear(expectedTxId); return }
+        if (clearStreaming(expectedTxId)) return
         requireTxId(expectedTxId)
         val existing = read() ?: return
         existing.use { payload ->
