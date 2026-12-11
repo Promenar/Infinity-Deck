@@ -7,6 +7,289 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class BackupPreferenceInventoryTest {
+    private val injectedNamespaces = mapOf(
+        "data/generation/P0RuntimeControls.kt#prefs" to "infinity_settings",
+        "onboarding/OnboardingStateStore.kt#legacyPreferences" to "infinity_prefs",
+        "data/mediagen/comfy/ComfyConfiguration.kt#preferences" to "infinity_settings",
+        "data/generation/BuiltinToolPreferences.kt#settings" to "infinity_settings",
+        "data/local/ProviderStatusStore.kt#preferences" to "infinity_provider_status",
+        "data/local/SessionHeaderPreferences.kt#preferences" to "infinity_settings",
+        "data/memory/LongTermMemoryAccess.kt#settings" to "infinity_settings",
+        "data/remote/mcp/McpConnectionSettings.kt#preferences" to "infinity_settings",
+        "data/termux/TermuxRuntime.kt#settings" to "infinity_settings",
+        "domain/usecase/AgentConfigResolver.kt#globalPrefs" to "infinity_settings",
+        "domain/usecase/RagConfigPersistence.kt#prefs" to "rag_settings",
+        "data/rag/KgAdvancedSettings.kt#preferences" to "rag_settings",
+        "data/rag/KgUsageStore.kt#preferences" to "kg_usage",
+        "data/rag/SessionGraphExtraction.kt#preferences" to "session_graph_stats",
+        "data/rag/EmbeddingSetupHint.kt#prefs" to "infinity_settings",
+        "data/repository/RolledBackSummaryUsageStore.kt#preferences" to "infinity_settings",
+        "data/story/catalog/StoryDefaultModelStore.kt#preferences" to "infinity_settings",
+        "data/pet/PetPreferenceStore.kt#preferences" to "infinity_settings",
+        "ui/settings/BackupViewModel.kt#prefs" to "infinity_backup_settings",
+        "ui/settings/SettingsViewModel.kt#prefs" to "infinity_settings",
+        "ui/theme/ThemePreferenceStore.kt#preferences" to "infinity_settings",
+        "ui/developer/DeveloperMode.kt#prefs" to "infinity_settings",
+        "data/script/ScriptSettings.kt#preferences" to "infinity_settings",
+        "data/network/AgentNetworkSettings.kt#preferences" to "infinity_settings",
+        "ui/settings/LocalModelsViewModel.kt#prefs" to "infinity_settings",
+        "ui/settings/SshSettingsScreen.kt#settingsPrefs" to "infinity_settings",
+        "data/ssh/SshUserPrompts.kt#settings" to "infinity_settings",
+        "ui/settings/SearchConfigViewModel.kt#prefs" to "infinity_search",
+        "ui/rag/RagViewModel.kt#prefs" to "rag_settings",
+        "ui/rag/RagViewModel.kt#settingsPrefs" to "infinity_settings",
+        "ui/chat/ChatScreen.kt#notificationPermissionPrefs" to
+            "generation_notification_permission",
+        "ui/chat/ChatRoute.kt#permissionPrefs" to
+            "generation_notification_permission",
+        "ui/chat/ChatViewModel.kt#prefs" to "infinity_settings",
+        "data/generation/DefaultChatGenerationRuntime.kt#settings" to "infinity_settings",
+        "data/generation/PreparedPromptBudgetGate.kt#settings" to "infinity_settings",
+        "data/generation/ChatGenerationContentStrategy.kt#settings" to "infinity_settings",
+        "data/skills/AgentSkillStore.kt#settings" to "infinity_settings",
+        "data/skills/store/SkillStoreRepository.kt#preferences" to "infinity_settings",
+        "onboarding/OnboardingStateStore.kt#preferences" to "infinity_onboarding",
+        "MainActivity.kt#prefs" to "infinity_prefs",
+        "util/LocaleHelper.kt#prefs" to "infinity_settings",
+        "ui/chat/manager/WebSearchContextProvider.kt#prefs" to "infinity_search",
+        "ui/chat/manager/skills/WebSearchSkill.kt#prefs" to "infinity_search",
+        "InfinityApplication.kt#prefs" to "infinity_provider",
+        "data/manager/ProviderManager.kt#providerPrefs" to "infinity_provider",
+        "data/manager/ProviderManager.kt#settingsPrefs" to "infinity_settings",
+        "data/manager/ProviderManager.kt#searchPrefs" to "infinity_search",
+        "data/manager/ProviderManager.kt#backupPrefs" to "infinity_backup_settings",
+        "data/remote/ModelTimeoutPreferenceStore.kt#prefs" to "infinity_settings",
+        "data/mediagen/registry/MediaChannelOrderStore.kt#prefs" to "infinity_settings",
+        "data/model/catalog/ModelCatalogUpdater.kt#prefs" to "catalog_update_schedule",
+        // 内置 Tailscale 设置：独立偏好文件，不在备份命名空间内（键为常量，见 TailnetSettingsStoreTest）。
+        "data/tailnet/TailnetSettings.kt#preferences" to "infinity_tailnet",
+        // 已建索引的分块基线：随本机向量索引走，独立偏好文件，不在备份命名空间内（键为常量）。
+        "ui/rag/KnowledgeBaseSettingsLogic.kt#prefs" to "rag_index_baseline",
+        // 检视器边缘条位置：本机界面状态，独立偏好文件，不参与备份。
+        "ui/chat/ChatInspector.kt#prefs" to "infinity_ui_state",
+        "ui/chat/ChatInspectorPreferenceStore.kt#preferences" to "infinity_ui_state",
+        // 资料页知识源与固定文件夹由 LibraryKnowledgeModule / DefaultFileManagerServices 注入 infinity_settings。
+        "data/library/DefaultLibraryKnowledgeSource.kt#preferences" to "infinity_settings",
+        "data/files/DefaultPinnedFolderStore.kt#preferences" to "infinity_settings",
+        // 外部文档查看器“存入存储空间”上次用过的文件夹：本机界面状态，独立偏好文件，不参与备份。
+        "ui/document/external/AppExternalDocumentTargets.kt#preferences" to "external_document_viewer",
+        // 录音默认模式与回退：本机设备配置，独立偏好文件，不参与备份。
+        "recording/RecordingStore.kt#prefs" to "recording_defaults",
+        // 本地模型固定版本与三槽位上次加载记录：随本机模型文件走，独立或设备专属偏好，不参与备份。
+        "data/local/inference/LocalModelRevision.kt#preferences" to "local_model_revision",
+        "data/local/inference/LocalModelSlotStore.kt#settingsPrefs" to "infinity_settings",
+        "data/local/inference/LocalModelSlotStore.kt#legacyProviderPrefs" to "infinity_provider",
+    )
+
+    @Test
+    fun `生产偏好读写类型与备份契约一致`() {
+        val sourceRoot = Path.of("app/src/main/java/com/promenar/infinity")
+        val sources = Files.walk(sourceRoot).use { stream ->
+            stream.filter { Files.isRegularFile(it) && it.toString().endsWith(".kt") }
+                .toList().associate { sourceRoot.relativize(it).toString() to Files.readString(it) }
+        }
+        val constants = mutableMapOf<String, MutableSet<String>>()
+        sources.values.forEach { source ->
+            stringConstants.findAll(source).forEach { match ->
+                constants.getOrPut(match.groupValues[1], ::mutableSetOf).add(match.groupValues[2])
+            }
+        }
+        val seen = mutableSetOf<Pair<String, String>>()
+        val mismatches = mutableListOf<String>()
+        sources.forEach { (path, source) ->
+            if ("SharedPreferences" !in source && path !in preferenceSourcePaths) return@forEach
+            val hints = injectedNamespaces.filterKeys { it.startsWith("$path#") }.mapKeys { it.key.substringAfter('#') }
+            readPreferenceTypes(path, source, hints, constants).forEach { access ->
+                val namespace = BackupPreferencePolicy.normalizeNamespace(access.namespace)
+                if (BackupPreferencePolicy.isAllowed(namespace, access.key)) {
+                    seen += namespace to access.key
+                    val expected = AndroidTransactionalBackupPreferenceStore.expectedType(namespace, access.key)
+                    if (expected != access.type) {
+                        mismatches += "$path $namespace.${access.key} 生产=${access.type} 备份=$expected"
+                    }
+                }
+            }
+        }
+        assertWithMessage("生产读取或写入的偏好类型不匹配").that(mismatches.sorted().distinct()).isEmpty()
+        assertThat(seen).containsAtLeast(
+            "settings" to "profile_show_brand",
+            "settings" to "wallpaper_dim_fraction",
+            "settings" to "model_timeout_llm_seconds",
+            "settings" to "model_info_sample_provider_context",
+            "settings" to "extra_provider_0_enabled",
+            "settings" to "session_header_provider_sample_enabled",
+            "provider" to "use_built_in_proxy",
+            "search" to "result_count",
+            "rag" to "kg_max_calls",
+            "ui" to "has_shown_welcome",
+            "backup" to "last_backup_time",
+        )
+    }
+
+    @Test
+    fun `类型扫描覆盖直接读写编辑器变量和嵌套编辑块`() {
+        val fixture = """
+            const val SHARED = "infinity_settings"
+            const val PROFILE: String = "profile_show_brand"
+            val p = context.getSharedPreferences(SHARED, 0)
+            p.getBoolean(PROFILE, false)
+            val writer = p.edit()
+            writer.putInt("wallpaper_blur_dp", compute(1)).putFloat("wallpaper_dim_fraction", 0.5f)
+            writer.apply { if (flag) { putBoolean(PROFILE, true) }; putString("language", "zh") }
+            p.edit { putBoolean("pet_enabled", true) }
+            context.getSharedPreferences("infinity_provider", 0).edit().putBoolean("use_built_in_proxy", true)
+            other.putBoolean("pet_enabled", false)
+            // p.getInt(PROFILE, 0)
+        """.trimIndent()
+        assertThat(readPreferenceTypes("fixture", fixture, emptyMap(), emptyMap()).toSet()).containsExactly(
+            PreferenceAccess("infinity_settings", "profile_show_brand", PreferenceValueType.BOOLEAN),
+            PreferenceAccess("infinity_settings", "wallpaper_blur_dp", PreferenceValueType.INT),
+            PreferenceAccess("infinity_settings", "wallpaper_dim_fraction", PreferenceValueType.FLOAT),
+            PreferenceAccess("infinity_settings", "language", PreferenceValueType.STRING),
+            PreferenceAccess("infinity_settings", "pet_enabled", PreferenceValueType.BOOLEAN),
+            PreferenceAccess("infinity_provider", "use_built_in_proxy", PreferenceValueType.BOOLEAN),
+        )
+    }
+
+    private data class PreferenceAccess(val namespace: String, val key: String, val type: PreferenceValueType)
+
+    private val preferenceSourcePaths = injectedNamespaces.keys.mapTo(mutableSetOf()) { it.substringBefore('#') }
+    private val stringAliases = Regex("""\b(?:const\s+)?val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"\r\n]*)""" + '"')
+    private val stringConstants = Regex("""\bconst\s+""" + stringAliases.pattern.removePrefix("""\b(?:const\s+)?"""))
+    private val tokenPattern = Regex(
+        """/\*[\s\S]*?\*/|//[^\r\n]*|"{3}[\s\S]*?"{3}|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|\w+|\?\.|\S""",
+    )
+    private val preferenceDeclaration = Regex(
+        """\bval\s+(\w+)(?:\s*:\s*SharedPreferences)?\s*(?:get\(\)\s*)?(?:=|by)\s*""" +
+            """(?:[\w.]+\s*(?:\(\w+\))?\s*\{\s*)?(?:[\w.]+\s*\.\s*)?getSharedPreferences\s*\(\s*("[^"]+"|[\w.]+)""",
+    )
+    private val editorDeclaration = Regex("""\bval\s+(\w+)\s*=\s*(\w+)\s*\.\s*edit\s*\(""")
+    private val valueTypes = mapOf(
+        "String" to PreferenceValueType.STRING,
+        "StringSet" to PreferenceValueType.STRING_SET,
+        "Boolean" to PreferenceValueType.BOOLEAN,
+        "Int" to PreferenceValueType.INT,
+        "Long" to PreferenceValueType.LONG,
+        "Float" to PreferenceValueType.FLOAT,
+    )
+
+    private fun readPreferenceTypes(
+        path: String,
+        source: String,
+        namespaceHints: Map<String, String>,
+        otherConstants: Map<String, Set<String>>,
+    ): List<PreferenceAccess> {
+        val tokens = tokenPattern.findAll(source).filterNot { it.value.startsWith("//") || it.value.startsWith("/*") }.toList()
+        val values = tokens.map { it.value }
+        val localAliases = stringAliases.findAll(source).groupBy({ it.groupValues[1] }, { it.groupValues[2] })
+        fun literal(expression: String): String? = if (expression.startsWith('"')) expression.removeSurrounding("\"")
+            else expression.substringAfterLast('.').let { localAliases[it]?.distinct()?.singleOrNull() ?: otherConstants[it]?.singleOrNull() }
+
+        val receivers = namespaceHints + preferenceDeclaration.findAll(source).mapNotNull { match ->
+            literal(match.groupValues[2])?.let { match.groupValues[1] to it }
+        }.toMap()
+        val editors = editorDeclaration.findAll(source).mapNotNull { match ->
+            receivers[match.groupValues[2]]?.let { match.groupValues[1] to it }
+        }.toMap()
+
+        // 括号和块边界用于跳过参数表达式，避免把其中其他对象的读写算到外层编辑器上。
+        val ends = mutableMapOf<Int, Int>()
+        val openings = ArrayDeque<Int>()
+        val closing = mapOf("(" to ")", "[" to "]", "{" to "}")
+        values.forEachIndexed { index, token ->
+            if (token in closing) openings.addLast(index)
+            else openings.lastOrNull()?.takeIf { closing[values[it]] == token }?.let {
+                ends[openings.removeLast()] = index
+            }
+        }
+        fun firstArgument(start: Int): String? {
+            val end = ends[start] ?: return null
+            var cursor = start + 1
+            if (values.getOrNull(cursor + 1) == "=") cursor += 2
+            val first = cursor
+            while (cursor < end && values[cursor] != ",") cursor = (ends[cursor] ?: cursor) + 1
+            return values.subList(first, cursor).joinToString("").takeIf(String::isNotEmpty)
+        }
+
+        val accesses = mutableListOf<PreferenceAccess>()
+        fun record(namespace: String, method: Int) {
+            val call = values[method]
+            val type = when {
+                call == "putNullableString" -> PreferenceValueType.STRING
+                call.startsWith("get") || call.startsWith("put") -> valueTypes[call.drop(3)]
+                else -> null
+            } ?: return
+            val argument = firstArgument(method + 1) ?: return
+            val key = literal(argument)
+            val keys = when {
+                key != null -> representativeKeys(key)
+                path.endsWith("/ModelTimeoutPreferenceStore.kt") && argument == "key(kind)" ->
+                    Regex("""->\s*"(model_timeout_[^"]+)""" + '"').findAll(source).map { it.groupValues[1] }.toList()
+                path.endsWith("/SessionHeaderPreferences.kt") && argument.startsWith("key(providerId,") ->
+                    listOf("session_header_provider_sample_" + argument.substringAfter('"').substringBefore('"'))
+                else -> emptyList()
+            }
+            keys.forEach { accesses += PreferenceAccess(namespace, it, type) }
+        }
+
+        fun recordEditorBlock(namespace: String, start: Int) {
+            val end = ends[start] ?: return
+            for (index in start + 1 until end) {
+                if (values[index].startsWith("put") &&
+                    (values[index - 1] !in setOf(".", "?.") || values.getOrNull(index - 2) == "this")
+                ) record(namespace, index)
+            }
+        }
+
+        fun recordChain(namespace: String, start: Int, editor: Boolean = false) {
+            var cursor = start
+            var editing = editor
+            while (values.getOrNull(cursor) in setOf(".", "?.")) {
+                val method = cursor + 1
+                val name = values.getOrNull(method) ?: break
+                val arguments = method + 1
+                val afterArguments = if (values.getOrNull(arguments) == "(") (ends[arguments] ?: break) + 1 else arguments
+                val block = afterArguments.takeIf { values.getOrNull(it) == "{" }
+                when {
+                    name == "edit" -> editing = true
+                    !editing && name.startsWith("get") -> { record(namespace, method); break }
+                    editing && name.startsWith("put") -> record(namespace, method)
+                    !editing || name !in setOf("apply", "also", "remove", "clear") -> break
+                }
+                if (editing && block != null && name in setOf("edit", "apply")) recordEditorBlock(namespace, block)
+                cursor = if (block == null) afterArguments else (ends[block] ?: break) + 1
+            }
+        }
+
+        values.forEachIndexed { index, token ->
+            receivers[token]?.let { recordChain(it, index + 1) }
+            editors[token]?.let { recordChain(it, index + 1, editor = true) }
+            if (token == "getSharedPreferences") {
+                firstArgument(index + 1)?.let(::literal)?.let { namespace ->
+                    recordChain(namespace, ends.getValue(index + 1) + 1)
+                }
+            }
+            if (path.endsWith("/ProviderManager.kt") && token == "Editor" &&
+                values.getOrNull(index - 2) == "SharedPreferences"
+            ) {
+                val parameters = index + 3
+                val body = (ends[parameters] ?: return@forEachIndexed) + 1
+                if (values.getOrNull(body) == "{") recordEditorBlock("infinity_settings", body)
+            }
+        }
+        return accesses
+    }
+
+    private fun representativeKeys(key: String): List<String> {
+        val variable = Regex("""\$\{[^}]+}|\$\w+""")
+        val prefixes = if ("\${prefix}" in key) listOf("extra_provider_0", "model_info_sample") else listOf("")
+        return prefixes.map { prefix ->
+            variable.replace(key.replace("\${prefix}", prefix)) {
+                if (it.value in setOf("\$index", "\$i", "\${index}", "\${i}")) "0" else "sample"
+            }
+        }
+    }
+
     @Test
     fun `剧场独立动效偏好属于可移植设置`() {
         listOf("motion_theater_composer_glow", "motion_theater_generation_indicator").forEach { key ->
@@ -159,75 +442,6 @@ class BackupPreferenceInventoryTest {
         val keyCall = Regex(
             "(\\w+)(?:\\s*\\.edit\\(\\))?\\s*\\.(?:(?:get|put)(?:String|StringSet|Boolean|Int|Long|Float)|contains|remove)" +
                 "\\(\\s*\"([^\"]+)\""
-        )
-        val injectedNamespaces = mapOf(
-            "data/local/ProviderStatusStore.kt#preferences" to "infinity_provider_status",
-            "data/local/SessionHeaderPreferences.kt#preferences" to "infinity_settings",
-            "data/memory/LongTermMemoryAccess.kt#settings" to "infinity_settings",
-            "data/remote/mcp/McpConnectionSettings.kt#preferences" to "infinity_settings",
-            "data/termux/TermuxRuntime.kt#settings" to "infinity_settings",
-            "domain/usecase/AgentConfigResolver.kt#globalPrefs" to "infinity_settings",
-            "domain/usecase/RagConfigPersistence.kt#prefs" to "rag_settings",
-            "data/rag/KgAdvancedSettings.kt#preferences" to "rag_settings",
-            "data/rag/KgUsageStore.kt#preferences" to "kg_usage",
-            "data/rag/SessionGraphExtraction.kt#preferences" to "session_graph_stats",
-            "data/rag/EmbeddingSetupHint.kt#prefs" to "infinity_settings",
-            "data/repository/RolledBackSummaryUsageStore.kt#preferences" to "infinity_settings",
-            "data/story/catalog/StoryDefaultModelStore.kt#preferences" to "infinity_settings",
-            "data/pet/PetPreferenceStore.kt#preferences" to "infinity_settings",
-            "ui/settings/BackupViewModel.kt#prefs" to "infinity_backup_settings",
-            "ui/settings/SettingsViewModel.kt#prefs" to "infinity_settings",
-            "ui/theme/ThemePreferenceStore.kt#preferences" to "infinity_settings",
-            "ui/developer/DeveloperMode.kt#prefs" to "infinity_settings",
-            "data/script/ScriptSettings.kt#preferences" to "infinity_settings",
-            "data/network/AgentNetworkSettings.kt#preferences" to "infinity_settings",
-            "ui/settings/LocalModelsViewModel.kt#prefs" to "infinity_settings",
-            "ui/settings/SshSettingsScreen.kt#settingsPrefs" to "infinity_settings",
-            "data/ssh/SshUserPrompts.kt#settings" to "infinity_settings",
-            "ui/settings/SearchConfigViewModel.kt#prefs" to "infinity_search",
-            "ui/rag/RagViewModel.kt#prefs" to "rag_settings",
-            "ui/rag/RagViewModel.kt#settingsPrefs" to "infinity_settings",
-            "ui/chat/ChatScreen.kt#notificationPermissionPrefs" to
-                "generation_notification_permission",
-            "ui/chat/ChatRoute.kt#permissionPrefs" to
-                "generation_notification_permission",
-            "ui/chat/ChatViewModel.kt#prefs" to "infinity_settings",
-            "data/generation/DefaultChatGenerationRuntime.kt#settings" to "infinity_settings",
-            "data/generation/PreparedPromptBudgetGate.kt#settings" to "infinity_settings",
-            "data/generation/ChatGenerationContentStrategy.kt#settings" to "infinity_settings",
-            "data/skills/AgentSkillStore.kt#settings" to "infinity_settings",
-            "data/skills/store/SkillStoreRepository.kt#preferences" to "infinity_settings",
-            "onboarding/OnboardingStateStore.kt#preferences" to "infinity_onboarding",
-            "MainActivity.kt#prefs" to "infinity_prefs",
-            "util/LocaleHelper.kt#prefs" to "infinity_settings",
-            "ui/chat/manager/WebSearchContextProvider.kt#prefs" to "infinity_search",
-            "ui/chat/manager/skills/WebSearchSkill.kt#prefs" to "infinity_search",
-            "InfinityApplication.kt#prefs" to "infinity_provider",
-            "data/manager/ProviderManager.kt#providerPrefs" to "infinity_provider",
-            "data/manager/ProviderManager.kt#settingsPrefs" to "infinity_settings",
-            "data/manager/ProviderManager.kt#searchPrefs" to "infinity_search",
-            "data/manager/ProviderManager.kt#backupPrefs" to "infinity_backup_settings",
-            "data/remote/ModelTimeoutPreferenceStore.kt#prefs" to "infinity_settings",
-            "data/mediagen/registry/MediaChannelOrderStore.kt#prefs" to "infinity_settings",
-            "data/model/catalog/ModelCatalogUpdater.kt#prefs" to "catalog_update_schedule",
-            // 内置 Tailscale 设置：独立偏好文件，不在备份命名空间内（键为常量，见 TailnetSettingsStoreTest）。
-            "data/tailnet/TailnetSettings.kt#preferences" to "infinity_tailnet",
-            // 已建索引的分块基线：随本机向量索引走，独立偏好文件，不在备份命名空间内（键为常量）。
-            "ui/rag/KnowledgeBaseSettingsLogic.kt#prefs" to "rag_index_baseline",
-            // 检视器边缘条位置：本机界面状态，独立偏好文件，不参与备份。
-            "ui/chat/ChatInspector.kt#prefs" to "infinity_ui_state",
-            "ui/chat/ChatInspectorPreferenceStore.kt#preferences" to "infinity_ui_state",
-            // 资料页知识源与固定文件夹由 LibraryKnowledgeModule / DefaultFileManagerServices 注入 infinity_settings。
-            "data/library/DefaultLibraryKnowledgeSource.kt#preferences" to "infinity_settings",
-            "data/files/DefaultPinnedFolderStore.kt#preferences" to "infinity_settings",
-            // 外部文档查看器“存入存储空间”上次用过的文件夹：本机界面状态，独立偏好文件，不参与备份。
-            "ui/document/external/AppExternalDocumentTargets.kt#preferences" to "external_document_viewer",
-            // 录音默认模式与回退：本机设备配置，独立偏好文件，不参与备份。
-            "recording/RecordingStore.kt#prefs" to "recording_defaults",
-            // 本地模型固定版本与三槽位上次加载记录：随本机模型文件走，独立或设备专属偏好，不参与备份。
-            "data/local/inference/LocalModelRevision.kt#preferences" to "local_model_revision",
-            "data/local/inference/LocalModelSlotStore.kt#settingsPrefs" to "infinity_settings",
-            "data/local/inference/LocalModelSlotStore.kt#legacyProviderPrefs" to "infinity_provider",
         )
         val editorChain = Regex("(\\w+)\\s*\\.edit\\(\\)([\\s\\S]{0,2000}?)\\.apply\\(\\)")
         val editorPut = Regex("\\.put(?:String|StringSet|Boolean|Int|Long|Float)\\(\\s*\"([^\"]+)\"")

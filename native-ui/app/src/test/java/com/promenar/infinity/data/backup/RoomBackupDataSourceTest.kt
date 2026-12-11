@@ -88,6 +88,67 @@ import kotlinx.serialization.json.jsonPrimitive
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class RoomBackupDataSourceTest {
+    @Test fun `代理快照只保留有效引用并拒绝缺少配置的活动节点`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("proxy-orphan-backup", 0)
+        val values = mutableMapOf<SecretId, ByteArray>()
+        val secrets = object : SecretStore {
+            override fun get(id: SecretId) = values[id]?.copyOf()
+            override fun contains(id: SecretId) = id in values
+            override fun put(id: SecretId, value: ByteArray) { values.put(id, value.copyOf())?.fill(0) }
+            override fun remove(id: SecretId) { values.remove(id)?.fill(0) }
+            override fun ids() = values.keys.toSet()
+        }
+        try {
+            val proxy = com.promenar.infinity.data.proxy.BuiltInProxyStore(prefs, secrets)
+            val config = com.promenar.infinity.data.proxy.ProxyNodeConfig(
+                com.promenar.infinity.data.proxy.ProxyNodeSummary("测试节点", "ss", "example.com", 443),
+                JsonObject(mapOf("type" to JsonPrimitive("ss"))),
+            )
+            val advanced = com.promenar.infinity.data.proxy.ProxyNodeConfig(
+                com.promenar.infinity.data.proxy.ProxyNodeSummary("高级节点", "socks5", "example.com", 1080),
+                JsonObject(mapOf("type" to JsonPrimitive("socks5"))),
+            )
+            proxy.addImportedNodes(listOf(config))
+            proxy.setAdvancedYaml("proxies: []", listOf(advanced))
+            val subscription = proxy.addSubscription("测试订阅", "https://example.com/subscription")
+            val slot = values.keys.single()
+            val current = Json.parseToJsonElement(values.getValue(slot).decodeToString()).jsonObject
+            val nodes = current.getValue("nodes").jsonObject
+            val urls = current.getValue("subscriptionUrls").jsonObject
+            val orphaned = JsonObject(current + mapOf(
+                "nodes" to JsonObject(nodes + ("orphan-node" to JsonObject(emptyMap()))),
+                "subscriptionUrls" to JsonObject(urls + ("orphan-subscription" to JsonPrimitive("https://example.com/orphan"))),
+            ))
+            secrets.put(slot, orphaned.toString().encodeToByteArray())
+            val bridge = BuiltInProxyBackupBridge { proxy }
+            for (rollback in listOf(false, true)) {
+                val bytes = checkNotNull(bridge.snapshot(forRollback = rollback))
+                try {
+                    BuiltInProxyBackupBridge.validate(bytes, forRollback = rollback)
+                    val snapshot = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+                    val captured = snapshot.getValue("secrets").jsonObject
+                    assertThat(captured.getValue("nodes").jsonObject.keys).containsExactly(config.id, advanced.id)
+                    assertThat(captured.getValue("subscriptionUrls").jsonObject.keys).containsExactly(subscription.id)
+                    val injected = JsonObject(snapshot + ("secrets" to orphaned)).toString().encodeToByteArray()
+                    try {
+                        org.junit.Assert.assertThrows(BackupValidationException::class.java) {
+                            BuiltInProxyBackupBridge.validate(injected, forRollback = rollback)
+                        }
+                    } finally { injected.fill(0) }
+                } finally { bytes.fill(0) }
+            }
+            assertThat(values.getValue(slot).decodeToString()).isEqualTo(orphaned.toString())
+            secrets.put(slot, JsonObject(orphaned + ("nodes" to JsonObject(emptyMap()))).toString().encodeToByteArray())
+            org.junit.Assert.assertThrows(BackupValidationException::class.java) { bridge.snapshot(forRollback = false) }
+            secrets.put(slot, JsonObject(orphaned + ("subscriptionUrls" to JsonObject(emptyMap()))).toString().encodeToByteArray())
+            org.junit.Assert.assertThrows(BackupValidationException::class.java) { bridge.snapshot(forRollback = true) }
+        } finally {
+            prefs.edit().clear().commit()
+            values.values.forEach { it.fill(0) }
+        }
+    }
+
     @Test fun `加密分层包恢复完整代理并兼容无代理标记的旧包`() = runBlocking {
         emptyWorkspaceBackup().wipe()
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -1038,15 +1099,25 @@ class RoomBackupDataSourceTest {
     @Test
     fun `工作区文件缺失与悬空头像引用都列为跳过项`() = runBlocking {
         val graph = seedCompleteGraph()
-        Files.delete(graph.filePath)
         val cache = Files.createTempDirectory(sourceBase, "skipped-export")
         val avatar = Files.createDirectory(sourceBase.resolve("avatars"))
         try {
             val source = newDataSource(avatarRoot = avatar)
-            val snapshot = source.snapshotTo(BackupLayer.DEFAULT + BackupLayer.WORKSPACE_FILES, cache)
-            assertThat(snapshot.skipped.single().layer).isEqualTo(BackupLayer.WORKSPACE_FILES)
-            assertThat(snapshot.streamEntries.none { it.path == "files/file-1" }).isTrue()
-            snapshot.wipe()
+            // 模拟大文件被替换或丢失后仍残留容量登记的旧数据。
+            db.openHelper.writableDatabase.execSQL(
+                "UPDATE workspace_files SET size_bytes = ? WHERE uuid = ?",
+                arrayOf<Any>(BackupPackageLimits.MAX_TOTAL_BYTES + 1, "file-1"),
+            )
+            repeat(2) { attempt ->
+                if (attempt == 1) Files.delete(graph.filePath)
+                assertThat(source.estimate().getValue(BackupLayer.WORKSPACE_FILES).sizeBytes)
+                    .isLessThan(BackupPackageLimits.MAX_TOTAL_BYTES)
+                val snapshot = source.snapshotTo(BackupLayer.DEFAULT + BackupLayer.WORKSPACE_FILES, cache)
+                try {
+                    assertThat(snapshot.skipped.single().layer).isEqualTo(BackupLayer.WORKSPACE_FILES)
+                    assertThat(snapshot.streamEntries.none { it.path == "files/file-1" }).isTrue()
+                } finally { snapshot.wipe() }
+            }
             val agent = db.agentDao().getAll().single()
             db.agentDao().update(agent.copy(avatarPath = avatar.resolve("missing.img").toString()))
             val core = source.snapshotTo(setOf(BackupLayer.CORE), cache)

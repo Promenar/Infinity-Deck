@@ -224,6 +224,9 @@ internal class AndroidTransactionalBackupPreferenceStore(
 
     private fun validateSnapshot(snapshot: BackupPreferenceSnapshot): BackupPreferenceSnapshot {
         val canonical = canonicalSnapshot(snapshot.entries, snapshot.providerIds)
+        val modelIds = canonical.entries.firstOrNull {
+            it.namespace == "settings" && it.key == "all_models" && it.type == PreferenceValueType.STRING_SET
+        }?.let { decodeStringSet(it.value).toSet() }.orEmpty()
         val seen = mutableSetOf<Pair<String, String>>()
         canonical.entries.forEach { entry ->
             if (entry.namespace !in logicalNamespaces) throw BackupValidationException("偏好 namespace 不受支持")
@@ -232,7 +235,7 @@ internal class AndroidTransactionalBackupPreferenceStore(
             }
             if (!seen.add(entry.namespace to entry.key)) throw BackupValidationException("偏好键重复")
             if (!BackupPreferencePolicy.isRetired(entry.namespace, entry.key)) {
-                validateEntryType(entry)
+                validateEntryType(entry, modelIds)
             }
         }
         val retained = canonical.entries.filterNot {
@@ -247,8 +250,8 @@ internal class AndroidTransactionalBackupPreferenceStore(
         return canonicalSnapshot(retained, canonical.providerIds)
     }
 
-    private fun validateEntryType(entry: BackupPreferenceEntry) {
-        val expected = expectedType(entry.namespace, entry.key)
+    private fun validateEntryType(entry: BackupPreferenceEntry, modelIds: Set<String>) {
+        val expected = expectedType(entry.namespace, entry.key, modelIds)
         if (entry.namespace == "recording_hotwords") {
             try { RecordingHotwordPolicy.decode(entry.value) } catch (error: Exception) {
                 throw BackupValidationException("热词库备份内容无效", error)
@@ -269,11 +272,7 @@ internal class AndroidTransactionalBackupPreferenceStore(
         }
         when (entry.type) {
             PreferenceValueType.STRING -> Unit
-            PreferenceValueType.STRING_SET -> {
-                val values = runCatching { json.decodeFromString<List<String>>(entry.value) }
-                    .getOrElse { throw BackupValidationException("StringSet 编码无效", it) }
-                if (values != values.distinct().sorted()) throw BackupValidationException("StringSet 必须规范排序且无重复")
-            }
+            PreferenceValueType.STRING_SET -> { decodeStringSet(entry.value) }
             PreferenceValueType.BOOLEAN -> runCatching { entry.value.toBooleanStrict() }
                 .getOrElse { throw BackupValidationException("Boolean 编码无效", it) }
             PreferenceValueType.INT -> runCatching { entry.value.toInt() }
@@ -286,6 +285,13 @@ internal class AndroidTransactionalBackupPreferenceStore(
                 if (!value.isFinite()) throw BackupValidationException("Float 必须为有限值")
             }
         }
+    }
+
+    private fun decodeStringSet(value: String): List<String> {
+        val values = runCatching { json.decodeFromString<List<String>>(value) }
+            .getOrElse { throw BackupValidationException("StringSet 编码无效", it) }
+        if (values != values.distinct().sorted()) throw BackupValidationException("StringSet 必须规范排序且无重复")
+        return values
     }
 
     private fun validateCustomPricing(entry: BackupPreferenceEntry) {
@@ -325,32 +331,6 @@ internal class AndroidTransactionalBackupPreferenceStore(
         }
         endObject()
         JsonObject(fields).parseModelPricing(strictFields = true)
-    }
-
-    private fun expectedType(namespace: String, key: String): PreferenceValueType {
-        BackupPreferencePolicy.sessionHeaderType(namespace, key)?.let { return it }
-        if (namespace == "settings" && key.startsWith("model_info_")) {
-            return when {
-                key.endsWith("_caps") || key.endsWith("_user_edited_fields") ||
-                    key.endsWith("_metadata_sources") || key.endsWith("_metadata_diagnostics") ||
-                    key.endsWith("_provider_capabilities") ->
-                    PreferenceValueType.STRING_SET
-                key.endsWith("_provider_context") || key.endsWith("_provider_input") ||
-                    key.endsWith("_provider_output") -> PreferenceValueType.STRING
-                key.endsWith("_context") || key.endsWith("_maxoutput") || key.endsWith("_input") ->
-                    PreferenceValueType.INT
-                else -> PreferenceValueType.STRING
-            }
-        }
-        if (namespace == "settings" && key.startsWith("extra_provider_") &&
-            (key.endsWith("_enabled") || key.endsWith("_use_built_in_proxy"))
-        ) {
-            return PreferenceValueType.BOOLEAN
-        }
-        if (namespace == "provider" && key.startsWith("provider_") && key.endsWith("_enabled")) {
-            return PreferenceValueType.BOOLEAN
-        }
-        return preferenceTypes[namespace to key] ?: PreferenceValueType.STRING
     }
 
     private fun deriveProviderIds(entries: List<BackupPreferenceEntry>): Set<String> {
@@ -477,14 +457,14 @@ internal class AndroidTransactionalBackupPreferenceStore(
 
     private data class NamespaceSpec(val logicalName: String, val physicalName: String)
 
-    private companion object {
-        const val LEDGER_VERSION = 1
-        const val MAX_EXTRA_PROVIDERS = 1_000
-        const val MAX_LEDGER_BYTES = 34L * 1024 * 1024
-        val TX_ID = Regex("[A-Za-z0-9._-]{1,200}")
-        val processMutex = Mutex()
-        val defaultJson = Json { encodeDefaults = true; explicitNulls = true; ignoreUnknownKeys = false }
-        val namespaceSpecs = listOf(
+    companion object {
+        private const val LEDGER_VERSION = 1
+        private const val MAX_EXTRA_PROVIDERS = 1_000
+        private const val MAX_LEDGER_BYTES = 34L * 1024 * 1024
+        private val TX_ID = Regex("[A-Za-z0-9._-]{1,200}")
+        private val processMutex = Mutex()
+        private val defaultJson = Json { encodeDefaults = true; explicitNulls = true; ignoreUnknownKeys = false }
+        private val namespaceSpecs = listOf(
             NamespaceSpec("provider", "infinity_provider"),
             NamespaceSpec("settings", "infinity_settings"),
             NamespaceSpec("search", "infinity_search"),
@@ -492,18 +472,62 @@ internal class AndroidTransactionalBackupPreferenceStore(
             NamespaceSpec("ui", "infinity_prefs"),
             NamespaceSpec("backup", "infinity_backup_settings"),
         )
-        val logicalNamespaces = namespaceSpecs.mapTo(mutableSetOf()) { it.logicalName } + setOf("recording_hotwords", BackupPreferencePolicy.VOICE_NAMESPACE)
-        val preferenceTypes = buildMap<Pair<String, String>, PreferenceValueType> {
+        private val logicalNamespaces = namespaceSpecs.mapTo(mutableSetOf()) { it.logicalName } + setOf("recording_hotwords", BackupPreferencePolicy.VOICE_NAMESPACE)
+        internal fun expectedType(
+            namespace: String,
+            key: String,
+            modelIds: Set<String> = emptySet(),
+        ): PreferenceValueType {
+            val normalizedNamespace = BackupPreferencePolicy.normalizeNamespace(namespace)
+            BackupPreferencePolicy.sessionHeaderType(normalizedNamespace, key)?.let { return it }
+            if (normalizedNamespace == "settings" && key.startsWith("model_info_")) {
+                return when {
+                    key.endsWith("_caps") || key.endsWith("_user_edited_fields") ||
+                        key.endsWith("_metadata_sources") || key.endsWith("_metadata_diagnostics") ||
+                        key.endsWith("_provider_capabilities") ->
+                        PreferenceValueType.STRING_SET
+                    key.endsWith("_provider_context") || key.endsWith("_provider_input") -> {
+                        // “_provider” 可以是模型 ID 的一部分。用同一份快照的模型清单区分两种字段。
+                        val field = key.substringAfterLast('_')
+                        val modelId = key.removePrefix("model_info_").removeSuffix("_$field")
+                        if (modelId in modelIds && modelId.removeSuffix("_provider") !in modelIds) {
+                            PreferenceValueType.INT
+                        } else {
+                            PreferenceValueType.STRING
+                        }
+                    }
+                    key.endsWith("_context") || key.endsWith("_maxoutput") || key.endsWith("_input") ->
+                        PreferenceValueType.INT
+                    else -> PreferenceValueType.STRING
+                }
+            }
+            if (normalizedNamespace == "settings" && key.startsWith("extra_provider_") &&
+                (key.endsWith("_enabled") || key.endsWith("_use_built_in_proxy"))
+            ) {
+                return PreferenceValueType.BOOLEAN
+            }
+            if (normalizedNamespace == "provider" && key.startsWith("provider_") && key.endsWith("_enabled")) {
+                return PreferenceValueType.BOOLEAN
+            }
+            return preferenceTypes[normalizedNamespace to key] ?: PreferenceValueType.STRING
+        }
+
+        private val preferenceTypes = buildMap<Pair<String, String>, PreferenceValueType> {
             fun typed(namespace: String, type: PreferenceValueType, vararg keys: String) {
                 keys.forEach { put(namespace to it, type) }
             }
             typed("provider", PreferenceValueType.BOOLEAN, "use_built_in_proxy")
             typed("settings", PreferenceValueType.BOOLEAN,
-                "skill_store_auto_check", "haptic_enabled", "haptic_status_enabled", "haptic_rich_enabled", "haptic_streaming_enabled", "local_models_enabled", "local_auto_load", "local_auto_load_on_startup", "preset_skills_migrated_v3")
+                "skill_store_auto_check", "haptic_enabled", "haptic_status_enabled", "haptic_rich_enabled", "haptic_streaming_enabled", "local_models_enabled", "local_auto_load", "local_auto_load_on_startup", "preset_skills_migrated_v3",
+                "profile_show_brand", "wallpaper_assistant_card", "long_term_memory_enabled",
+                "pet_enabled", "pet_lines_enabled", "pet_video_enabled", "pet_fling_gesture_enabled",
+                "pet_motion_sensor_enabled", "pet_haptics_enabled", "pet_blow_enabled")
             typed("settings", PreferenceValueType.INT, "loop_limit", "extra_providers_count", "default_max_tokens")
             typed("settings", PreferenceValueType.INT,
-                "task_token_limit", "tool_loop_repeat_limit", "stream_retry_limit")
-            typed("settings", PreferenceValueType.FLOAT, "default_temperature", "default_top_p")
+                "task_token_limit", "tool_loop_repeat_limit", "stream_retry_limit", "wallpaper_blur_dp",
+                "model_timeout_llm_seconds", "model_timeout_image_seconds",
+                "model_timeout_embedding_seconds", "model_timeout_rerank_seconds")
+            typed("settings", PreferenceValueType.FLOAT, "default_temperature", "default_top_p", "wallpaper_dim_fraction")
             typed(
                 "settings",
                 PreferenceValueType.STRING_SET,

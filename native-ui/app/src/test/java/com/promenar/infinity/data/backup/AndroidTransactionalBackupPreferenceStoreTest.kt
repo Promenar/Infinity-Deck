@@ -47,6 +47,86 @@ class AndroidTransactionalBackupPreferenceStoreTest {
     }
 
     @Test
+    fun `资料壁纸长期记忆宠物和模型超时按生产类型往返`() = runBlocking {
+        val settings = context.getSharedPreferences("infinity_settings", 0)
+        val booleans = listOf(
+            "profile_show_brand", "wallpaper_assistant_card", "long_term_memory_enabled",
+            "pet_enabled", "pet_lines_enabled", "pet_video_enabled", "pet_fling_gesture_enabled",
+            "pet_motion_sensor_enabled", "pet_haptics_enabled", "pet_blow_enabled",
+        ).mapIndexed { index, key -> key to (index % 2 == 0) }.toMap()
+        val ints = mapOf(
+            "wallpaper_blur_dp" to 12, "model_timeout_llm_seconds" to 120,
+            "model_timeout_image_seconds" to 150, "model_timeout_embedding_seconds" to 30,
+            "model_timeout_rerank_seconds" to 45,
+        )
+        val floats = mapOf("wallpaper_dim_fraction" to 0.35f)
+        val strings = mapOf(
+            "wallpaper_kind" to "PRESET", "wallpaper_preset" to "sample", "pet_perch_kind" to "sample",
+            "pet_default_id" to "sample", "pet_model_map" to "{}", "pet_lines_model" to "default::sample",
+        )
+        val editor = settings.edit()
+        booleans.forEach(editor::putBoolean)
+        ints.forEach(editor::putInt)
+        floats.forEach(editor::putFloat)
+        strings.forEach(editor::putString)
+        assertThat(editor.commit()).isTrue()
+
+        val adapter = store()
+        val limit = BackupPackageLimits.MAX_IN_MEMORY_BYTES
+        val saved = adapter.snapshot(limit)
+        assertThat(saved.entries).containsExactlyElementsIn(
+            booleans.map { (key, value) -> entry("settings", key, PreferenceValueType.BOOLEAN, value.toString()) } +
+                ints.map { (key, value) -> entry("settings", key, PreferenceValueType.INT, value.toString()) } +
+                floats.map { (key, value) -> entry("settings", key, PreferenceValueType.FLOAT, value.toString()) } +
+                strings.map { (key, value) -> entry("settings", key, PreferenceValueType.STRING, value) },
+        )
+        assertThat(settings.edit().clear().commit()).isTrue()
+        val before = adapter.snapshot(limit)
+        val wrongType = saved.copy(entries = saved.entries.map {
+            if (it.key == "profile_show_brand") it.copy(type = PreferenceValueType.STRING) else it
+        })
+        assertFails { adapter.preflightRestore("tx-wrong-pref-type", before, wrongType) }
+        adapter.prepare("tx-real-pref-types", before, saved)
+        adapter.commitPrepared("tx-real-pref-types")
+        assertThat(settings.all).containsExactlyEntriesIn(booleans + ints + floats + strings)
+        assertThat(adapter.snapshot(limit)).isEqualTo(saved)
+    }
+
+    @Test
+    fun `模型ID以后缀provider结束时整数预算仍能与字符串元数据一起往返`() = runBlocking {
+        val settings = context.getSharedPreferences("infinity_settings", 0)
+        val model = "default::custom_provider"
+        val contextKey = "model_info_${model}_context"
+        val inputKey = "model_info_${model}_input"
+        val metadataKey = "model_info_default::other_provider_context"
+        assertThat(settings.edit()
+            .putStringSet("all_models", setOf(model, "default::other"))
+            .putInt(contextKey, 4096)
+            .putInt(inputKey, 2048)
+            .putString(metadataKey, "8192")
+            .commit()).isTrue()
+        val adapter = store()
+        val limit = BackupPackageLimits.MAX_IN_MEMORY_BYTES
+        val saved = adapter.snapshot(limit)
+        assertThat(saved.entries).containsAtLeast(
+            entry("settings", contextKey, PreferenceValueType.INT, "4096"),
+            entry("settings", inputKey, PreferenceValueType.INT, "2048"),
+            entry("settings", metadataKey, PreferenceValueType.STRING, "8192"),
+        )
+        assertThat(settings.edit().clear().commit()).isTrue()
+        val before = adapter.snapshot(limit)
+        val wrongType = saved.copy(entries = saved.entries.map {
+            if (it.key == metadataKey) it.copy(type = PreferenceValueType.INT) else it
+        })
+        assertFails { adapter.preflightRestore("tx-wrong-model-metadata-type", before, wrongType) }
+        adapter.prepare("tx-model-type-suffix", before, saved)
+        adapter.commitPrepared("tx-model-type-suffix")
+        assertThat(settings.getInt(contextKey, 0)).isEqualTo(4096)
+        assertThat(settings.getInt(inputKey, 0)).isEqualTo(2048)
+        assertThat(settings.getString(metadataKey, null)).isEqualTo("8192")
+    }
+
+    @Test
     fun `配置模型与历史模型单价均能经备份事务往返`() = runBlocking {
         val settings = context.getSharedPreferences("infinity_settings", 0)
         val modelKey = "model_info_default::token-model_custom_pricing"

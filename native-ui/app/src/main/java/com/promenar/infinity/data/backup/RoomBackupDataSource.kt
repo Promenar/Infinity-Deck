@@ -126,11 +126,14 @@ class RoomBackupDataSource(
             val index = BackupLayerPolicy.Index(payload.tables)
             val counts = BackupLayer.entries.associateWith { 0 }.toMutableMap()
             val bytes = BackupLayer.entries.associateWith { 0L }.toMutableMap()
-            payload.tables.forEach { (table, rows) -> rows.forEach { row ->
+            payload.tables.forEach { (table, rows) -> rows.forEach rowLoop@{ row ->
                 val layer = index.layer(table, row)
+                if (layer !in layers) return@rowLoop
+                val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
+                    estimateWorkspaceFileBytes(row) ?: return@rowLoop
+                } else 0L
                 counts[layer] = counts.getValue(layer) + 1
-                bytes[layer] = bytes.getValue(layer) + row.toString().toByteArray().size + 1L
-                if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) bytes[layer] = bytes.getValue(layer) + row.requiredLong("size_bytes")
+                bytes[layer] = bytes.getValue(layer) + row.toString().toByteArray().size + 1L + fileBytes
             } }
             val pref = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES))
             bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + json.encodeToString(pref).toByteArray().size
@@ -339,9 +342,10 @@ class RoomBackupDataSource(
                 val id = row.requiredString("uuid")
                 if (row.requiredBoolean("is_directory")) { fileRows += row; return@forEach }
                 try {
-                    val path = resolveSnapshotPath(row)
+                    val size = row.requiredLong("size_bytes")
+                    val path = resolveStreamedWorkspaceFile(row, size)
                     val target = Files.createTempFile(root, "file-", ".bin")
-                    val blob = BackupStreams.stableCopy(path, target, row.requiredLong("size_bytes"), snapshotReadHook)
+                    val blob = BackupStreams.stableCopy(path, target, size, snapshotReadHook)
                     val hash = BackupStreams.digest(blob)
                     if (row.requiredString("hash").isNotBlank() && !row.requiredString("hash").equals(hash, true)) {
                         Files.delete(target)
@@ -1003,6 +1007,26 @@ class RoomBackupDataSource(
             throw BackupValidationException("备份文件越出根目录或不是普通文件", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
         }
         return real
+    }
+
+    private fun estimateWorkspaceFileBytes(row: JsonObject): Long? = try {
+        // 快照会跳过不可用文件，预估也只计入仍可定位且大小符合登记的文件。
+        row.requiredLong("size_bytes").also { size -> resolveStreamedWorkspaceFile(row, size) }
+    } catch (error: java.util.concurrent.CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun resolveStreamedWorkspaceFile(row: JsonObject, size: Long): Path {
+        val path = resolveSnapshotPath(row)
+        val attributes = Files.readAttributes(
+            path, java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS,
+        )
+        if (!attributes.isRegularFile || attributes.size() != size) {
+            throw BackupValidationException("源文件属性与登记不一致", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
+        }
+        return path
     }
 
     private suspend fun snapshotSecrets(providerIds: Set<String>, maxTotalBytes: Long): Map<SecretId, ByteArray> =

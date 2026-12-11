@@ -56,6 +56,8 @@ private data class ProxyMetadata(
 ) {
     val active: ProxyNodeSelection get() = advanced ?: managed
     fun settings() = BuiltInProxySettings(enabled, mode, active.activeNode, active.nodes, subscriptions, advanced != null)
+    fun referencedNodeIds(): Set<String> = (managed.nodes + advanced?.nodes.orEmpty()).mapTo(hashSetOf()) { it.id }
+    fun referencedSubscriptionIds(): Set<String> = subscriptions.mapTo(hashSetOf()) { it.id }
 }
 
 @Serializable
@@ -84,8 +86,8 @@ private fun validateProxyBackup(snapshot: ProxyBackupSnapshot, forRollback: Bool
     val secrets = snapshot.secrets
     val managed = metadata?.managed ?: ProxyNodeSelection()
     val advanced = metadata?.advanced
-    val nodes = (managed.nodes + advanced?.nodes.orEmpty()).map { it.id }.toSet()
-    val subscriptions = metadata?.subscriptions.orEmpty().map { it.id }.toSet()
+    val nodes = metadata?.referencedNodeIds().orEmpty()
+    val subscriptions = metadata?.referencedSubscriptionIds().orEmpty()
     val slot = metadata?.secretSlot
     if (managed.nodes.size > MAX_NODES || (advanced?.nodes?.size ?: 0) > MAX_NODES ||
         !forRollback && nodes.size > MAX_NODES ||
@@ -283,9 +285,17 @@ class BuiltInProxyStore(
     @Synchronized
     internal fun backupSnapshot(forRollback: Boolean): ByteArray? = checkedProxyBackup("内置代理备份读取失败") {
         if (!settingsReadable) throw BackupValidationException("内置代理设置格式无效")
-        val present = preferences.contains(KEY_METADATA)
-        val current = readSecrets()
-        val snapshot = ProxyBackupSnapshot(metadata.takeIf { present }, current)
+        val currentMetadata = metadata.takeIf { preferences.contains(KEY_METADATA) }
+        val stored = readSecrets()
+        val nodeIds = currentMetadata?.referencedNodeIds().orEmpty()
+        val subscriptionIds = currentMetadata?.referencedSubscriptionIds().orEmpty()
+        // 旧加密槽可能保留孤立条目。只复制元数据仍引用的配置，并继续拒绝缺失的有效引用。
+        val current = ProxySecrets(
+            stored.nodes.filterKeys(nodeIds::contains),
+            stored.subscriptionUrls.filterKeys(subscriptionIds::contains),
+            stored.advancedYaml.takeIf { currentMetadata?.advanced != null },
+        )
+        val snapshot = ProxyBackupSnapshot(currentMetadata, current)
         validateProxyBackup(snapshot, forRollback)
         if (!forRollback && !current.hasData() && !metadata.enabled) null
         else canonicalValue(proxyBackupJson.encodeToJsonElement(ProxyBackupSnapshot.serializer(), snapshot)).toString().encodeToByteArray()

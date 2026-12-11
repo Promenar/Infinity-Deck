@@ -75,7 +75,9 @@ class SyncSessionController internal constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mutable.update { it.copy(estimateError = error.syncError(SyncError.BACKUP), isEstimating = false) }
+                val code = error.syncError(SyncError.BACKUP)
+                logSyncFailure("estimate", code, error)
+                mutable.update { it.copy(estimateError = code, isEstimating = false) }
             }
         }
     }
@@ -175,7 +177,9 @@ class SyncSessionController internal constructor(
         } catch (_: CancellationException) {
             error = operation.failure ?: SyncError.CANCELLED
         } catch (failure: Exception) {
-            error = operation.failure ?: failure.syncError(SyncError.NETWORK)
+            val code = operation.failure ?: failure.syncError(SyncError.NETWORK)
+            logSyncFailure("operation_${role.name.lowercase()}", code, failure)
+            error = code
         } finally {
             withContext(NonCancellable) {
                 operation.resources.close()
@@ -207,7 +211,11 @@ class SyncSessionController internal constructor(
             val summary = try {
                 packages.export(file, operation.layers, password)
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { throw SyncException(error.syncError(SyncError.BACKUP)) }
+            catch (error: Exception) {
+                val code = error.syncError(SyncError.BACKUP)
+                logSyncFailure("send_export", code, error)
+                throw SyncException(code)
+            }
             val total = syncFileOperation { Files.size(file) }
             val required = SyncDefaults.requiredSpace(total)
             val offer = SyncOffer(
@@ -301,7 +309,11 @@ class SyncSessionController internal constructor(
                         operation.durable = true
                     }
                 } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { throw SyncException(error.syncError(SyncError.RESTORE)) }
+                catch (error: Exception) {
+                    val code = error.syncError(SyncError.RESTORE)
+                    logSyncFailure("receive_restore", code, error)
+                    throw SyncException(code)
+                }
             },
         )
     }
@@ -358,4 +370,15 @@ private fun Exception.syncError(fallback: SyncError): SyncError = when {
     this is BackupValidationException && reason == BackupFailureReason.CAPACITY_EXCEEDED -> SyncError.PACKAGE_SIZE
     this is java.net.SocketTimeoutException -> SyncError.TIMEOUT
     else -> fallback
+}
+
+private fun logSyncFailure(stage: String, code: SyncError, failure: Exception) {
+    val backup = failure as? BackupValidationException
+    runCatching {
+        android.util.Log.w(
+            "CrossDeviceSync",
+            "stage=$stage code=${code.name} backupReason=${backup?.reason?.name ?: "-"} " +
+                "backupDetail=${backup?.detail?.name ?: "-"} exception=${failure.javaClass.simpleName}",
+        )
+    }
 }
