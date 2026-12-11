@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.115.3-beta] - 2026-12-12
+
+- **大幅提速跨设备同步与分层备份打包校验，修正接收端暂存校验不对称并补全静态诊断规则（[RoomBackupDataSource.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/RoomBackupDataSource.kt)、[BackupDatabaseRows.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/BackupDatabaseRows.kt)、[BackupLayerPolicy.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/BackupLayerPolicy.kt)、[StreamingBackupCodec.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/StreamingBackupCodec.kt)、[BackupRepository.kt](native-ui/app/src/main/java/com/promenar/infinity/data/repository/BackupRepository.kt)、[PendingRestoreStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/PendingRestoreStore.kt)、[StreamingPendingRestoreStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/StreamingPendingRestoreStore.kt)、[SyncFailureRules.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncFailureRules.kt)、[SyncSessionController.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncSessionController.kt)、[BackupDatabaseRowsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/BackupDatabaseRowsTest.kt)、[RoomBackupDataSourceTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/RoomBackupDataSourceTest.kt)、[PendingRestoreStoreTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/PendingRestoreStoreTest.kt)、[SyncFailureLogTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncFailureLogTest.kt)）**：
+  - **分层打包与校验全链路提速**：将备份体积估算改为每表一次顺序游标扫描，彻底消除按 `rowid` 逐行查询引发的 `CursorWindow` 内存告警，并移除 `snapshotTo` 导出前重复全库估算；为 `BackupDatabaseRows` 实现分片缓冲顺序迭代、按层直接分片复用与接收端行偏移索引复用，减少数万次重复打开文件句柄与二次序列化；`StreamingBackupCodec` 启用 `Deflater.BEST_SPEED` 兼容标准 v3 格式，`BackupRepository.exportToFile` 在写出时单遍计算 `packageSha256` 避免发送端对 70+ MB 同步包二次全盘哈希。
+  - **修正接收端暂存校验不对称与知识库层隔离**：分层 `validateStaged` 对齐恢复阶段对历史不可用智能体/工作区会话的降级语义，跳过不可读工作区文件时一并清理悬空图谱/向量/引用记录并兼容早期 v13 缺省 `agent_rule_revisions` 与中断迁移遗留空票据；在 `BackupLayerPolicy.KnowledgeScope` 中保留 SQLite 原始知识库会话与根目录归属，确保未勾选知识库层时知识库文件与图谱/记忆/向量数据严格不混入工作区或会话层。
+  - **脱敏静态校验规则诊断**：新增 `SyncFailureRules` 全量静态白名单覆盖导出/暂存/恢复链路校验异常（严格拒绝未知文本、控制字符与动态细节），失败时在 `CrossDeviceSync` 日志与 `InfinityLogger.diagnostic` 记录精确 `rule` 与 `cause`。
+
 ## [0.115.2-beta] - 2026-12-11
 
 - **跨设备同步临时 TLS 证书改用零反射平台 JCA（[SyncEphemeralTls.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/protocol/SyncEphemeralTls.kt)、[SyncEphemeralTlsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncEphemeralTlsTest.kt)）**：
