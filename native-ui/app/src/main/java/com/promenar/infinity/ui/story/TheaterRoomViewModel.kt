@@ -34,6 +34,7 @@ import com.promenar.infinity.data.story.orchestration.StorySyncActionInput
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
+import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
@@ -272,9 +273,12 @@ internal class TheaterRoomViewModel(
         queuedSyncActions = queuedSyncActions.value,
     )
 
+    private var composerDraftRevision = 0L
+
     private fun syncComposerDraft(immediate: Boolean = false) {
         if (roomDeleted) return
         composerMutatedLocally = true
+        composerDraftRevision++
         val snapshot = currentDraftSnapshot()
         draftStore.put(sessionId, snapshot)
         val encoded = TheaterComposerDraftStore.encode(snapshot)
@@ -513,15 +517,8 @@ internal class TheaterRoomViewModel(
             draftText.value = ""
             cueParticipantId.value = null
             syncComposerDraft(immediate = true)
-            viewModelScope.launch {
-                runCatching {
-                    orchestrator.sendSyncTurn(sessionId = sessionId, actions = inputs)
-                }.onFailure { err ->
-                    queuedSyncActions.value = backupQueue
-                    draftText.value = backupDraft
-                    syncComposerDraft(immediate = true)
-                    onError(err.message ?: err.javaClass.simpleName)
-                }
+            submitComposerInput(backupDraft, backupQueue, onError) {
+                sendSyncTurn(sessionId = sessionId, actions = inputs)
             }
             return
         }
@@ -536,33 +533,48 @@ internal class TheaterRoomViewModel(
         draftText.value = ""
         cueParticipantId.value = null
         syncComposerDraft(immediate = true)
+        submitComposerInput(content, emptyList(), onError) {
+            when (mode) {
+                TheaterComposerMode.PUBLIC -> sendPlayerMessage(
+                    sessionId = sessionId,
+                    content = content,
+                    audience = null,
+                    explicitTargetParticipantId = explicitTarget,
+                    expandIntent = expandIntent,
+                )
+                TheaterComposerMode.PRIVATE -> sendPlayerMessage(
+                    sessionId = sessionId,
+                    content = content,
+                    audience = targets,
+                    explicitTargetParticipantId = targets.singleOrNull(),
+                    settleWorldEffects = state.settleWorldEffects,
+                    expandIntent = expandIntent,
+                )
+                TheaterComposerMode.NARRATOR -> sendNarratorMessage(
+                    sessionId = sessionId,
+                    content = content,
+                )
+            }
+        }
+    }
+
+    private fun submitComposerInput(
+        backupDraft: String,
+        backupQueue: List<TheaterQueuedSyncAction>,
+        onError: (String) -> Unit,
+        action: suspend StoryRoomOrchestrator.() -> StoryRunEntity,
+    ) {
+        val revision = composerDraftRevision
         viewModelScope.launch {
-            runCatching {
-                when (mode) {
-                    TheaterComposerMode.PUBLIC -> orchestrator.sendPlayerMessage(
-                        sessionId = sessionId,
-                        content = content,
-                        audience = null,
-                        explicitTargetParticipantId = explicitTarget,
-                        expandIntent = expandIntent,
-                    )
-                    TheaterComposerMode.PRIVATE -> orchestrator.sendPlayerMessage(
-                        sessionId = sessionId,
-                        content = content,
-                        audience = targets,
-                        explicitTargetParticipantId = targets.singleOrNull(),
-                        settleWorldEffects = state.settleWorldEffects,
-                        expandIntent = expandIntent,
-                    )
-                    TheaterComposerMode.NARRATOR -> orchestrator.sendNarratorMessage(
-                        sessionId = sessionId,
-                        content = content,
-                    )
+            val result = orchestrator.submitInputInApplication(action)
+            val error = result.errorMessage ?: return@launch
+            if (!result.inputAlreadyCommitted) {
+                if (!result.retryAvailable && !roomDeleted && composerDraftRevision == revision) {
+                    queuedSyncActions.value = backupQueue
+                    draftText.value = backupDraft
+                    syncComposerDraft(immediate = true)
                 }
-            }.onFailure { err ->
-                draftText.value = content
-                syncComposerDraft(immediate = true)
-                onError(err.message ?: err.javaClass.simpleName)
+                if (!result.reportedLive) onError(error)
             }
         }
     }
@@ -591,15 +603,8 @@ internal class TheaterRoomViewModel(
         cueParticipantId.value = null
         syncComposerDraft(immediate = true)
         val inputs = actions.map { it.toStorySyncActionInput() }
-        viewModelScope.launch {
-            runCatching {
-                orchestrator.sendSyncTurn(sessionId = sessionId, actions = inputs)
-            }.onFailure { err ->
-                queuedSyncActions.value = backupQueue
-                draftText.value = backupDraft
-                syncComposerDraft(immediate = true)
-                onError(err.message ?: err.javaClass.simpleName)
-            }
+        submitComposerInput(backupDraft, backupQueue, onError) {
+            sendSyncTurn(sessionId = sessionId, actions = inputs)
         }
     }
 
@@ -613,13 +618,16 @@ internal class TheaterRoomViewModel(
         val inputs = actions.map { it.toStorySyncActionInput() }
         viewModelScope.launch {
             runCatching {
-                orchestrator.editAndRegenerateSyncTurn(
-                    sessionId = sessionId,
-                    rootMessageId = rootMessageId,
-                    actions = inputs,
-                    viewer = viewer,
-                )
+                orchestrator.runInApplication {
+                    editAndRegenerateSyncTurn(
+                        sessionId = sessionId,
+                        rootMessageId = rootMessageId,
+                        actions = inputs,
+                        viewer = viewer,
+                    )
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -632,11 +640,14 @@ internal class TheaterRoomViewModel(
         cueParticipantId.value = null
         viewModelScope.launch {
             runCatching {
-                orchestrator.sendQuickChoice(
-                    sessionId = sessionId,
-                    choice = choice,
-                )
+                orchestrator.runInApplication {
+                    sendQuickChoice(
+                        sessionId = sessionId,
+                        choice = choice,
+                    )
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -675,7 +686,13 @@ internal class TheaterRoomViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                check(orchestrator.triggerNarratorAdvance(sessionId).status == "COMPLETED") { "旁白推进失败" }
+                val run = orchestrator.runInApplication { triggerNarratorAdvance(sessionId) }
+                if (run.status != "COMPLETED" && run.status != "CANCELLED") {
+                    val live = uiState.value.liveState
+                    if (live.lastError.isNullOrBlank() && live.recoverableFailure == null) {
+                        onError("旁白推进失败")
+                    }
+                }
             }.onFailure { if (it is CancellationException) throw it else onError(it.message ?: "旁白推进失败") }
         }
     }
@@ -684,7 +701,7 @@ internal class TheaterRoomViewModel(
         val viewer = uiState.value.viewer
         viewModelScope.launch {
             runCatching {
-                check(orchestrator.compactContextNow(sessionId, viewer)) { "上下文压缩失败" }
+                check(orchestrator.runInApplication { compactContextNow(sessionId, viewer) }) { "上下文压缩失败" }
             }.onSuccess { onResult("已压缩前情") }
                 .onFailure { if (it is CancellationException) throw it else onError(it.message ?: "上下文压缩失败") }
         }
@@ -822,8 +839,11 @@ internal class TheaterRoomViewModel(
     fun triggerActor(participantId: String, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching {
-                orchestrator.triggerActorTurn(sessionId, participantId)
+                orchestrator.runInApplication {
+                    triggerActorTurn(sessionId, participantId)
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -833,8 +853,11 @@ internal class TheaterRoomViewModel(
         val viewer = uiState.value.viewer
         viewModelScope.launch {
             runCatching {
-                orchestrator.rerollMessage(sessionId, messageId, viewer)
+                orchestrator.runInApplication {
+                    rerollMessage(sessionId, messageId, viewer)
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -885,15 +908,18 @@ internal class TheaterRoomViewModel(
         val viewer = state.viewer
         viewModelScope.launch {
             runCatching {
-                orchestrator.editAndRegeneratePlayerMessage(
-                    sessionId = sessionId,
-                    playerMessageId = playerMessageId,
-                    newContent = trimmed,
-                    viewer = viewer,
-                    settleWorldEffects = state.settleWorldEffects,
-                    expandIntent = expandIntent,
-                )
+                orchestrator.runInApplication {
+                    editAndRegeneratePlayerMessage(
+                        sessionId = sessionId,
+                        playerMessageId = playerMessageId,
+                        newContent = trimmed,
+                        viewer = viewer,
+                        settleWorldEffects = state.settleWorldEffects,
+                        expandIntent = expandIntent,
+                    )
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -904,13 +930,16 @@ internal class TheaterRoomViewModel(
         val viewer = state.viewer
         viewModelScope.launch {
             runCatching {
-                orchestrator.regenerateFromPlayerMessage(
-                    sessionId = sessionId,
-                    playerMessageId = playerMessageId,
-                    viewer = viewer,
-                    settleWorldEffects = state.settleWorldEffects,
-                )
+                orchestrator.runInApplication {
+                    regenerateFromPlayerMessage(
+                        sessionId = sessionId,
+                        playerMessageId = playerMessageId,
+                        viewer = viewer,
+                        settleWorldEffects = state.settleWorldEffects,
+                    )
+                }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -924,10 +953,13 @@ internal class TheaterRoomViewModel(
         val viewer = uiState.value.viewer
         viewModelScope.launch {
             runCatching {
-                orchestrator.settlePrivateWorldEffects(sessionId, sourceMessageId, viewer)
+                orchestrator.runInApplication {
+                    settlePrivateWorldEffects(sessionId, sourceMessageId, viewer)
+                }
             }.onSuccess {
                 onSuccess()
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 onError(err.message ?: err.javaClass.simpleName)
             }
         }
@@ -947,6 +979,21 @@ internal class TheaterRoomViewModel(
         viewModelScope.launch {
             runCatching { orchestrator.cancelActiveRun(sessionId) }
         }
+    }
+
+    fun retryFailedTurn(onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.runInApplication { retryFailedTurn(sessionId) }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dismissFailedTurn() {
+        orchestrator.dismissFailedTurn(sessionId)
     }
 
     fun consumeError() {

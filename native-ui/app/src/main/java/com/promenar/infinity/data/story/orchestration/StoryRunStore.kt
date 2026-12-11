@@ -401,6 +401,7 @@ internal class StoryRunStore(
 
     suspend fun worldSettlement(
         sessionId: String, source: MessageEntity, tip: MessageEntity? = null, replyRunId: String? = null,
+        resumedRunIds: Set<String> = emptySet(),
     ): StoryWorldSettlement {
         require(!StorySyncTurnCodec.isSyncMessage(source.turnContext)) {
             "同步回合的世界效果须整组处理"
@@ -438,18 +439,19 @@ internal class StoryRunStore(
             regenerationTarget(nextReplyRun) == source.id
         ) nextReplyRun else sourceRun
         val regenerateFrom = regenerationTarget(runId)
+        val exchangeRuns = resumedRunIds + listOfNotNull(runId)
         var start = index
         while (start > 0 && branch.activeChain[start].storyAuthorKind != "PLAYER") {
             val previous = branch.activeChain[start - 1]
-            val sameRun = runId != null && runIdOf(previous) == runId
+            val sameRun = runIdOf(previous) in exchangeRuns
             val fromEditedBranch = previous.id == regenerateFrom && previous.storyAuthorKind == "PLAYER" &&
                 sharesAudience(previous)
             if (!sameRun && !fromEditedBranch) break
             start--
         }
         var end = index + 1
-        while (end < branch.activeChain.size && runId != null && branch.activeChain[end].storyAuthorKind != "PLAYER" &&
-            runIdOf(branch.activeChain[end]) == runId) end++
+        while (end < branch.activeChain.size && branch.activeChain[end].storyAuthorKind != "PLAYER" &&
+            runIdOf(branch.activeChain[end]) in exchangeRuns) end++
         val exchange = branch.activeChain.subList(start, end)
         val origin = exchange.first().id
         require(artifacts.getArtifacts(sessionId, WORLD_SETTLEMENT_KIND).none { row ->

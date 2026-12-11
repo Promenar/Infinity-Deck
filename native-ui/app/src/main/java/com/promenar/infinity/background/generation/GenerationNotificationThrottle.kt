@@ -31,6 +31,7 @@ internal class GenerationNotificationThrottle(private val minIntervalMs: Long = 
 internal data class ForegroundNotificationKey(
     val tasks: List<TaskKey>,
     val subagentCount: Int,
+    val theater: TheaterForegroundWork? = null,
 ) {
     data class TaskKey(val taskId: String, val sessionId: String, val phase: String, val queuePosition: Int?, val failed: Boolean)
 }
@@ -40,4 +41,5 @@ internal fun ForegroundWorkState.notificationKey(): ForegroundNotificationKey = 
         ForegroundNotificationKey.TaskKey(it.taskId, it.sessionId, it.phase.name, it.queuePosition, it.error != null)
     },
     subagentCount = subagentCount,
+    theater = theater,
 )

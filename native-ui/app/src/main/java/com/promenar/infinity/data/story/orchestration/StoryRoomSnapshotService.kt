@@ -43,6 +43,10 @@ data class StoryRoomOverviewItem(
     val absentCount: Int = 0,
     val roomModelId: String? = null,
     val backdropMedia: List<StoryRoomBackdropItem> = emptyList(),
+    val isGenerating: Boolean = false,
+    val activeStage: StoryLiveStage? = null,
+    val activeRetryAttempt: Int = 0,
+    val activeRetryMaxAttempts: Int = 0,
 )
 
 data class StoryRoomLorebookInfo(
@@ -197,6 +201,28 @@ class StoryRoomSnapshotService(
                             },
                         )
                     }
+                }
+            }.combine(
+                liveState.map { live ->
+                    val publicStage = live.stage.takeIf { live.stageAudienceJson == null }
+                    val publicRetryAttempt = live.retryAttempt.takeIf { live.stageAudienceJson == null } ?: 0
+                    val publicRetryMax = live.retryMaxAttempts.takeIf { live.stageAudienceJson == null } ?: 0
+                    OverviewLiveActivity(
+                        sessionId = live.activeSessionId,
+                        stage = publicStage,
+                        retryAttempt = publicRetryAttempt,
+                        retryMaxAttempts = publicRetryMax,
+                    )
+                }.distinctUntilChanged(),
+            ) { overview, activity ->
+                overview.map { item ->
+                    val active = item.sessionId == activity.sessionId
+                    item.copy(
+                        isGenerating = active,
+                        activeStage = if (active) activity.stage else null,
+                        activeRetryAttempt = if (active) activity.retryAttempt else 0,
+                        activeRetryMaxAttempts = if (active) activity.retryMaxAttempts else 0,
+                    )
                 }
             }.onStart { catalog?.ensureRoomPortraitsBackfilled() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
@@ -545,14 +571,41 @@ class StoryRoomSnapshotService(
                 val ownsRun = live.activeSessionId == sessionId
                 val ownsError = live.errorSessionId == sessionId
                 val pending = live.pendingCommit?.takeIf { it.sessionId == sessionId }
-                if (!ownsRun && !ownsError && pending == null) return@withTransaction StoryOrchestratorLiveState()
+                val failure = live.recoverableFailures[sessionId]
+                    ?: live.recoverableFailure?.takeIf { it.sessionId == sessionId }
+                if (!ownsRun && !ownsError && pending == null && failure == null) {
+                    return@withTransaction StoryOrchestratorLiveState()
+                }
                 val scope = viewerScope(sessionId, viewer) ?: return@withTransaction StoryOrchestratorLiveState()
                 val committedDraft = live.committingDraft?.takeIf { ownsRun && it.sessionId == sessionId }
                     ?.forViewer(scope, viewer)
+                val allowedError = ownsError && scope.access.isVisibleToReader(live.errorAudienceJson, viewer)
+                val allowedRetry = ownsRun && scope.access.isVisibleToReader(live.stageAudienceJson, viewer)
+                val isOperator = viewer == StoryReader.Player || viewer == StoryReader.Director
+                val recoverable = failure?.takeIf {
+                    val readyToRetry = !ownsRun || (allowedError && it.errorSeq == live.errorSeq)
+                    readyToRetry && isOperator && it.headRevision == scope.headRevision && it.policyRevision == scope.policyRevision &&
+                        scope.access.isVisibleToReader(it.visibleToJson, viewer)
+                }?.let {
+                    val chain = scope.activeChain
+                    it.copy(
+                        speakerName = it.speakerName.takeIf { _ -> viewer == StoryReader.Director || it.visibleToJson == null },
+                        headRevision = projectedHeadRevision(scope, viewer, chain, StorySyncGroups(chain), it.headRevision),
+                        visibleToJson = null,
+                    )
+                }
                 val projected = (if (ownsRun) live else StoryOrchestratorLiveState()).copy(
-                    lastError = live.lastError.takeIf { ownsError },
-                    errorSessionId = live.errorSessionId.takeIf { ownsError },
-                    errorSeq = if (ownsError) live.errorSeq else 0L,
+                    lastError = live.lastError.takeIf { allowedError },
+                    errorSessionId = live.errorSessionId.takeIf { allowedError },
+                    errorSeq = if (allowedError) live.errorSeq else 0L,
+                    recoverableFailure = recoverable,
+                    recoverableFailures = emptyMap(),
+                    errorAudienceJson = null,
+                    stageAudienceJson = null,
+                    retryAttempt = live.retryAttempt.takeIf { allowedRetry } ?: 0,
+                    retryMaxAttempts = live.retryMaxAttempts.takeIf { allowedRetry } ?: 0,
+                    retryFailureCode = live.retryFailureCode.takeIf { allowedRetry },
+                    inputAlreadyCommitted = ownsRun && isOperator && live.inputAlreadyCommitted,
                     branchPreview = null,
                     pendingCommit = committedDraft ?: pending?.forViewer(scope, viewer),
                     committingDraft = null,
@@ -575,6 +628,7 @@ class StoryRoomSnapshotService(
                     projected.copy(
                         activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
                         stage = null, streamingHeadRevision = null, streamingPolicyRevision = null,
+                        retryAttempt = 0, retryMaxAttempts = 0, retryFailureCode = null,
                     )
                 }
             }
@@ -796,6 +850,13 @@ class StoryRoomSnapshotService(
     }
 }
 
+
+private data class OverviewLiveActivity(
+    val sessionId: String?,
+    val stage: StoryLiveStage?,
+    val retryAttempt: Int,
+    val retryMaxAttempts: Int,
+)
 
 internal fun projectStoryStateBoard(scope: StoryScope, board: StoryStateBoardEnvelope): StoryProjectedStateBoard {
     val viewer = when (val reader = scope.viewer) {

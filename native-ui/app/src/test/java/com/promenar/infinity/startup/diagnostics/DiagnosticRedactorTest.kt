@@ -6,6 +6,25 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `剧场重试诊断仅导出类型化重试状态`() {
+        val fields = mapOf(
+            "sessionId" to JsonPrimitive("房间"),
+            "stage" to JsonPrimitive("PRIVATE_HOST"),
+            "failureCode" to JsonPrimitive("TIMEOUT"),
+            "attempt" to JsonPrimitive(2),
+            "delayMs" to JsonPrimitive(2_000),
+            "speakerName" to JsonPrimitive("私聊对象"),
+            "content" to JsonPrimitive("私聊原文"),
+        )
+        val safe = DiagnosticRedactor.projectStructuredFields("theater.host_retry", fields)
+        assertThat(safe.keys).containsExactly("sessionId", "stage", "failureCode", "attempt", "delayMs")
+        assertThat(safe["failureCode"]).isEqualTo(JsonPrimitive("TIMEOUT"))
+        val forged = DiagnosticRedactor.projectStructuredFields("theater.host_retry", fields +
+            ("failureCode" to JsonPrimitive("私聊原文")) + ("attempt" to JsonPrimitive(3)))
+        assertThat(forged.containsKey("failureCode")).isFalse()
+        assertThat(forged.containsKey("attempt")).isFalse()
+    }
+
     @Test fun `同步回合诊断只保留关联标识、计数、布尔值和固定枚举`() {
         val event = "theater.sync_turn"
         val fields = mapOf(

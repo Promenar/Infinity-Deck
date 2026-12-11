@@ -585,7 +585,14 @@ class RichSessionTraceExporterTest {
         val projected = DiagnosticRedactor.projectStructuredFields(branchSwitch.event, branchSwitch.fields)
         assertThat(projected.keys).containsExactly("sessionId", "operation", "status")
         assertThat(projected.field("operation")).isEqualTo("SWITCH_BRANCH")
-        val dump = dump(diagnostics = { stageEvents + listOf(round, tool, otherSession, genericTool, sync, manual, branchSwitch) })
+        val retry = event.copy(event = "theater.host_retry", fields = JsonObject(event.fields + mapOf(
+            "stage" to JsonPrimitive("PRIVATE_HOST"), "attempt" to JsonPrimitive(1),
+            "failureCode" to JsonPrimitive("NETWORK"), "delayMs" to JsonPrimitive(1_000),
+            "speakerName" to JsonPrimitive("重试私聊席位样本"),
+        )))
+        val dump = dump(diagnostics = {
+            stageEvents + listOf(round, tool, otherSession, genericTool, sync, manual, branchSwitch, retry)
+        })
         val legacy = dump.lines(arrayOf("--trace", session.id))
         val legacyPaged = dump.lines(arrayOf("--trace", session.id, "--limit", "1"))
         val rich = dump.lines(arrayOf("--trace", session.id, "--format", "rich-jsonl", "--limit", "1"))
@@ -603,6 +610,10 @@ class RichSessionTraceExporterTest {
             assertThat(lines.toString()).doesNotContain("工具参数私密值")
             assertThat(lines.toString()).doesNotContain("未脱敏异常内容")
             assertThat(lines.toString()).doesNotContain("provider-call-private")
+            val retryLine = lines.single { "\"event\":\"theater.host_retry\"" in it }
+            assertThat(retryLine).contains("\"failureCode\":\"NETWORK\"")
+            assertThat(retryLine).contains("\"delayMs\":1000")
+            assertThat(retryLine).doesNotContain("重试私聊席位样本")
             val syncLine = lines.single { "\"event\":\"theater.sync_turn\"" in it }
             assertThat(syncLine).contains("\"operation\":\"EDIT_REGENERATE_SYNC_TURN\"")
             assertThat(syncLine).contains("\"privateCount\":1")

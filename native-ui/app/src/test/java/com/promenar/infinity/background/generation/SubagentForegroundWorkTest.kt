@@ -35,6 +35,14 @@ class SubagentForegroundWorkTest {
         assertThat(state.subagentCount).isEqualTo(6)
     }
 
+    @Test
+    fun `剧场独占前台服务且停止后清空`() {
+        val work = reduceForegroundWork(emptyMap(), emptyList(), TheaterForegroundWork("run", "房间"))
+        assertThat(work.isEmpty).isFalse()
+        assertThat(work.theater?.roomTitle).isEqualTo("房间")
+        assertThat(reduceForegroundWork(emptyMap(), emptyList()).isEmpty).isTrue()
+    }
+
     private fun run(status: SubagentStatus) = SubagentRun(
         index = 0, description = "任务", prompt = "任务", toolProfile = SubagentToolProfile.READ_ONLY,
         modelId = "model", maxSteps = 0, status = status, startedAt = 1L,

@@ -198,6 +198,7 @@ object DiagnosticRedactor {
         "recording.summary_ready" to keys("segments duration_ms"),
         "theater.message_operation" to keys("sessionId operation status headRevision"),
         "theater.sync_turn" to keys("sessionId operation segmentCount publicCount privateCount narratorCount hasWorldSettlement outcome"),
+        "theater.host_retry" to keys("sessionId stage attempt failureCode delayMs"),
         "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed textOnly"),
         "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode"),
         "theater.host_outcome" to keys("sessionId stage requests repairs outcome reasonCode"),
@@ -251,10 +252,11 @@ object DiagnosticRedactor {
         event: String, fields: Map<String, JsonElement>, projected: Boolean = false,
     ): JsonObject = buildJsonObject {
         val allowed = if (event == "app.exception") setOf("sessionId") else diagnosticFieldNames(event)
-        val branchSwitch = event == "theater.message_operation" && fields["operation"] == JsonPrimitive("SWITCH_BRANCH")
+        val hideRevision = event == "theater.message_operation" &&
+            fields["operation"]?.let { it == JsonPrimitive("SWITCH_BRANCH") || it == JsonPrimitive("RETRY_FAILED_TURN") } == true
         for (key in allowed) {
             // 原始头修订可能反映隐藏分轨提交，切分支事件只保留操作结果。
-            if (branchSwitch && key == "headRevision") continue
+            if (hideRevision && key == "headRevision") continue
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
@@ -283,14 +285,15 @@ object DiagnosticRedactor {
 
     private val theaterMessageOperations = setOf(
         "DELETE_MESSAGE", "EDIT_MESSAGE", "REGENERATE_PLAYER", "EDIT_REGENERATE_PLAYER", "SETTLE_WORLD", "PRIVATE_WORLD",
-        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER", "SWITCH_BRANCH", "CONTINUE_STORY",
+        "NARRATOR_ADVANCE", "REROLL", "COMPACT_CONTEXT", "RETRY_FAILED_TURN", "RENAME_ROOM", "UPDATE_ROOM_CONFIG", "PLAYER", "SWITCH_BRANCH", "CONTINUE_STORY",
         "MOVE_STATE_TO_PLAYER", "UPDATE_STATE_VISIBILITY", "COMPACT_CHARACTER_CONTEXT",
         "ADD_STATE_FIELD", "UPDATE_STATE_FIELD", "DELETE_STATE_FIELD", "REORDER_STATE_FIELD",
     )
     private val theaterMessageStatuses = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "INSUFFICIENT_MESSAGES")
     private val theaterSyncTurnOperations = StorySyncOperation.entries.mapTo(hashSetOf()) { it.name }
     private val theaterSyncTurnOutcomes = setOf("COMPLETED", "FAILED", "CANCELLED", "BUSY", "REJECTED", "STALE_RUN", "REPLAYED")
-    private val theaterHostEvents = setOf("theater.host_round", "theater.host_tool_result", "theater.host_outcome")
+    private val theaterHostEvents = setOf("theater.host_round", "theater.host_tool_result", "theater.host_outcome", "theater.host_retry")
+    private val theaterRetryFailures = setOf("NETWORK", "TIMEOUT", "RATE_LIMIT", "SERVER", "UNKNOWN", "STREAM_PROTOCOL")
     private val theaterStages = StoryLiveStage.entries.associateBy { it.name }
     private val theaterTools = setOf(
         "roll_dice", "propose_next_speakers", "set_actor_presence", "state_define",
@@ -337,6 +340,9 @@ object DiagnosticRedactor {
                 JsonPrimitive(if (projected) resolveReference(it.content) else correlationId(it.content))
             }
             "stage" -> label(theaterStages.keys)
+            "attempt" -> number(1L..2L)
+            "delayMs" -> number(1_000L..15_000L)
+            "failureCode" -> label(theaterRetryFailures)
             "round" -> number(1L..requestLimit)
             "requests" -> number(0L..requestLimit)
             "repairs" -> number(0L..STORY_HOST_REPAIR_LIMIT.toLong())

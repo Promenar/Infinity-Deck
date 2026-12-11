@@ -151,6 +151,38 @@ class GenerationForegroundServiceContractTest {
         assertThat(notification).contains("notificationFactory.stopAllIntent()")
     }
 
+    @Test
+    fun `剧场先晋升再初始化服务且停止与超时取消剧场`() {
+        val start = functionBody("override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int")
+        assertThat(start).contains("ACTION_TRACK_THEATER -> if (promoteForCommand(theater = true)) handleTrackTheater()")
+        assertThat(start).contains("ACTION_STOP_THEATER -> handleStopTheater(intent)")
+        val track = functionBody("private fun handleTrackTheater()")
+        assertThat(track.indexOf("app.generationCoordinator"))
+            .isGreaterThan(track.indexOf("app.startupState.value != BackupStartupState.Ready"))
+        val notification = functionBody("private fun theaterNotification(work: TheaterForegroundWork, primary: Notification?): Notification")
+        assertThat(notification).contains("putExtra(EXTRA_THEATER_RUN_ID, work.runId)")
+        assertThat(notification).contains("PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT")
+        val stop = functionBody("private fun handleStopTheater(intent: Intent)")
+        assertThat(stop).contains("cancelActiveRunIfCurrent(runId)")
+        val timeout = functionBody("override fun onTimeout(startId: Int, fgsType: Int)")
+        assertThat(timeout.indexOf("stopUnconditionally()"))
+            .isGreaterThan(timeout.indexOf("app.storyRoomOrchestrator.cancelActiveRunIfCurrent(runId)"))
+        assertThat(timeout).contains("CoroutineStart.UNDISPATCHED")
+    }
+
+    @Test
+    fun `活跃剧场续期有限时唤醒锁且停止服务释放`() {
+        assertThat(manifest).contains("android.permission.WAKE_LOCK")
+        val wake = functionBody("private fun updateTheaterWork(theater: TheaterForegroundWork?)")
+        assertThat(wake).contains("PowerManager.PARTIAL_WAKE_LOCK")
+        assertThat(wake).contains("lock.acquire(THEATER_WAKE_TIMEOUT_MS)")
+        assertThat(wake).contains("delay(THEATER_WAKE_RENEW_MS)")
+        assertThat(wake).contains("if (lock.isHeld) lock.release()")
+        assertThat(functionBody("private fun stopUnconditionally()")).contains("updateTheaterWork(null)")
+        assertThat(functionBody("private fun stopTracking(expectedTaskId: String?)")).contains("updateTheaterWork(null)")
+        assertThat(functionBody("override fun onDestroy()")).contains("serviceScope.cancel()")
+    }
+
     private fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)
 
     private fun functionBody(signature: String): String {

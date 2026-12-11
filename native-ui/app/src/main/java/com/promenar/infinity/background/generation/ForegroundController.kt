@@ -15,6 +15,7 @@ interface GenerationForegroundController {
     val failures: Flow<ForegroundServiceFailure>
     fun track(snapshot: GenerationTaskSnapshot): ForegroundStartResult
     fun trackSubagents(): ForegroundStartResult = ForegroundStartResult.StartedWithNotifications
+    fun trackTheater(): ForegroundStartResult = ForegroundStartResult.StartedWithNotifications
 }
 
 sealed interface ForegroundStartResult {
@@ -48,6 +49,10 @@ class AndroidGenerationForegroundController(
 
     override fun trackSubagents(): ForegroundStartResult = start(
         GenerationForegroundService.trackSubagentsIntent(applicationContext),
+    )
+
+    override fun trackTheater(): ForegroundStartResult = start(
+        GenerationForegroundService.trackTheaterIntent(applicationContext),
     )
 
     private fun start(intent: android.content.Intent): ForegroundStartResult = try {

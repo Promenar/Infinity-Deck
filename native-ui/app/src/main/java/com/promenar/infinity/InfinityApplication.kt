@@ -2769,6 +2769,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             postTurnProcessor = storyPostTurnProcessor,
             queryEmbed = { storyEmbedding(it, query = true) },
             externalKnowledgeService = storyExternalKnowledgeService,
+            applicationScope = generationScope,
+            trackForeground = { generationForegroundController.trackTheater() },
         )
     }
     val storyRoomBackgroundStatus get() = storyPostTurnProcessor.status

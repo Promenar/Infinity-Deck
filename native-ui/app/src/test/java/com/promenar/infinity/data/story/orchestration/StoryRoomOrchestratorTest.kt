@@ -20,6 +20,7 @@ import com.promenar.infinity.data.story.storage.StoryArtifactSourceEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryRunEntity
 import com.promenar.infinity.data.story.storage.StoryStateBoardVersionEntity
+import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.startup.diagnostics.AppDiagnostics
 import com.promenar.infinity.startup.diagnostics.fieldText
 import kotlinx.coroutines.*
@@ -39,6 +40,178 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val rooms get() = db.storyRoomDao()
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
+
+    @Test fun `限流重试清除半截流并尊重退避上限`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val waits = mutableListOf<Long>()
+        lateinit var engine: StoryRoomOrchestrator
+        engine = StoryRoomOrchestrator(db, gateway, retryDelay = { millis ->
+            waits += millis
+            assertEquals("", engine.liveState.value.streamingText)
+            assertEquals(1, engine.liveState.value.retryAttempt)
+            assertEquals("RATE_LIMIT", engine.liveState.value.retryFailureCode)
+        })
+        gateway.reply = { index, _ ->
+            if (index == 0) {
+                emit(StoryLlmEvent.TextDelta("丢弃这段"))
+                emit(StoryLlmEvent.Error("限流", failureCode = GenerationFailureCode.RATE_LIMIT, retryAfterSeconds = 120))
+            } else finish("本次仅保留完整旁白")
+        }
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        assertEquals(listOf(15_000L), waits)
+        assertEquals("本次仅保留完整旁白", rooms.getMessages(id).last().content)
+        assertEquals(0, engine.liveState.value.retryAttempt)
+    }
+
+    @Test fun `常规传输重试最多两次且权限错误立即停止`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val waits = mutableListOf<Long>()
+        val engine = StoryRoomOrchestrator(db, gateway, retryDelay = { waits += it })
+        gateway.reply = { _, _ -> emit(StoryLlmEvent.Error("网络中断", failureCode = GenerationFailureCode.NETWORK)) }
+        assertEquals("FAILED", engine.triggerNarratorAdvance(id).status)
+        assertEquals(listOf(1_000L, 2_000L), waits)
+        assertEquals(3, gateway.requests.size)
+        gateway.reply = { _, _ ->
+            emit(StoryLlmEvent.Error("不可重试", failureCode = GenerationFailureCode.CONTENT_FILTERED, retryable = true))
+        }
+        assertEquals("FAILED", engine.retryFailedTurn(id).status)
+        assertEquals(4, gateway.requests.size)
+        assertEquals(2, waits.size)
+    }
+
+    @Test fun `幕后残缺终态仅重试一次且未确认工具不落盘`() = runBlocking<Unit> {
+        val id = manager.createRoom(StoryRoomDraft("幕后重试", listOf(actor("主持", true), actor("甲")),
+            scheduling = StoryScheduling.GM_LED)).sessionId
+        val waits = mutableListOf<Long>()
+        val engine = StoryRoomOrchestrator(db, gateway, retryDelay = { waits += it })
+        gateway.reply = { _, _ ->
+            emit(StoryLlmEvent.ToolCall(ProtocolToolCall("半截", "roll_dice", """{"sides":20}""")))
+        }
+        assertEquals("FAILED", engine.continueStory(id).status)
+        assertEquals(listOf(1_000L), waits)
+        assertEquals(2, gateway.requests.size)
+        assertTrue(rooms.getMessages(id).all { it.role != "assistant" || it.storyAuthorKind == "NARRATOR" })
+    }
+
+    @Test fun `旁白断点仅恢复未落盘的阶段`() = runBlocking<Unit> {
+        val id = manager.createRoom(StoryRoomDraft("精确断点", listOf(actor("主持", true), actor("苏晚")),
+            scheduling = StoryScheduling.GM_LED, maxAutoReplies = 2)).sessionId
+        val actorId = rooms.getParticipants(id).single { it.kind == "CHARACTER" }.id
+        gateway.reply = { index, _ ->
+            when (index) {
+                0 -> tools(ProtocolToolCall("plan", "propose_next_speakers",
+                    """{"steps":[{"participant_id":"${actorId}","audience":"PUBLIC"},{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+                1 -> finish("已经落盘的发言")
+                2 -> tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+                3 -> emit(StoryLlmEvent.Error("鉴权失败", failureCode = GenerationFailureCode.AUTH))
+                else -> finish("恢复后的旁白")
+            }
+        }
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val failed = engine.sendPlayerMessage(id, "已经落盘的玩家输入")
+        assertEquals("FAILED", failed.status)
+        assertTrue(engine.liveState.value.recoverableFailure?.inputAlreadyCommitted == true)
+        assertTrue(runCatching { engine.retryFailedTurn(id, failed.requestKey) }.isFailure)
+        val committed = rooms.getMessages(id).map { it.id }.toSet()
+        assertEquals("COMPLETED", engine.retryFailedTurn(id).status)
+        assertEquals(5, gateway.requests.size)
+        assertEquals("恢复后的旁白", rooms.getMessages(id).single { it.id !in committed }.content)
+        assertNull(engine.liveState.value.recoverableFailure)
+    }
+
+    @Test fun `取消页面等待仍可重进观察且过期停止动作无法取消新运行`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val streaming = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val engine = StoryRoomOrchestrator(db, gateway, applicationScope = scope)
+        val snapshots = StoryRoomSnapshotService(db, liveState = engine.liveState)
+        try {
+            gateway.reply = { _, _ ->
+                emit(StoryLlmEvent.TextDelta("保留的流"))
+                streaming.complete(Unit)
+                finish.await()
+                emit(StoryLlmEvent.Completed)
+            }
+            val page = launch { engine.runInApplication { triggerNarratorAdvance(id) } }
+            withTimeout(5_000L) { streaming.await() }
+            page.cancelAndJoin()
+            engine.cancelActiveRunIfCurrent("过期运行")
+            assertTrue(snapshots.observeRoomsOverview().first().single().isGenerating)
+            val live = snapshots.observeLiveState(id, StoryReader.Player).first()
+            assertEquals("保留的流", live.streamingText)
+            engine.cancelActiveRunIfCurrent(checkNotNull(live.activeRunId))
+            assertFalse(snapshots.observeRoomsOverview().first().single().isGenerating)
+            assertEquals("IDLE", engine.liveState.value.phase.name)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun `玩家输入回执区分落盘前后且修订变化使断点失效`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val actorId = rooms.getParticipants(id).single().id
+        val engine = StoryRoomOrchestrator(db, gateway)
+        gateway.reply = { _, _ -> emit(StoryLlmEvent.Error("鉴权失败", failureCode = GenerationFailureCode.AUTH)) }
+        val before = engine.submitInputInApplication { sendPlayerMessage(id, "向前走", expandIntent = true) }
+        assertFalse(before.inputAlreadyCommitted)
+        assertTrue(before.retryAvailable)
+        assertNotNull(before.errorMessage)
+        val after = engine.submitInputInApplication { sendPlayerMessage(id, "向前走", explicitTargetParticipantId = actorId) }
+        assertTrue(after.inputAlreadyCommitted)
+        assertTrue(after.retryAvailable)
+        assertNotNull(after.errorMessage)
+        message(id, "其他窗口已写入", rooms.getRoom(id)?.activeHeadMessageId)
+        assertTrue(runCatching { engine.retryFailedTurn(id) }.isFailure)
+        assertNull(engine.liveState.value.recoverableFailure)
+    }
+
+    @Test fun `提交前显式停止保留扩写输入且恢复只提交一次`() = runBlocking<Unit> {
+        val id = room().sessionId
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val entered = CompletableDeferred<Unit>()
+        gateway.reply = { index, _ ->
+            if (index == 0) {
+                entered.complete(Unit)
+                awaitCancellation()
+            } else finish("重新扩写后的动作")
+        }
+        val send = async { engine.submitInputInApplication { sendPlayerMessage(id, "观察石门", expandIntent = true) } }
+        withTimeout(5_000) { entered.await() }
+        engine.cancelActiveRunIfCurrent(checkNotNull(engine.liveState.value.activeRunId))
+        assertTrue(runCatching { send.await() }.exceptionOrNull() is CancellationException)
+        assertNull(engine.liveState.value.lastError)
+        assertFalse(checkNotNull(engine.liveState.value.recoverableFailure).inputAlreadyCommitted)
+        assertEquals("COMPLETED", engine.retryFailedTurn(id).status)
+        assertEquals("重新扩写后的动作", rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }.content)
+        assertNull(engine.liveState.value.recoverableFailure)
+    }
+
+    @Test fun `同步私聊只恢复剩余受众且其他角色看不到失败摘要`() = runBlocking<Unit> {
+        val id = manager.createRoom(StoryRoomDraft("同步恢复", listOf(actor("甲"), actor("乙"), actor("丙")),
+            maxAutoReplies = 3)).sessionId
+        val (first, second, outsider) = rooms.getParticipants(id)
+        gateway.reply = { index, _ ->
+            if (index == 1) emit(StoryLlmEvent.Error("私密失败原文", failureCode = GenerationFailureCode.AUTH))
+            else finish("第 ${index + 1} 个回复")
+        }
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val snapshots = StoryRoomSnapshotService(db, liveState = engine.liveState)
+        val result = engine.sendSyncTurn(id, listOf(
+            StorySyncActionInput(StorySyncActionChannel.PRIVATE, "私聊输入", listOf(first.id, second.id)),
+        ))
+        assertEquals("FAILED", result.status)
+        val playerFailure = snapshots.observeLiveState(id, StoryReader.Player).first().recoverableFailure
+        assertNotNull(playerFailure)
+        assertNull(playerFailure?.speakerName)
+        val other = snapshots.observeLiveState(id, StoryReader.Character(outsider.id)).first()
+        assertNull(other.recoverableFailure)
+        assertNull(other.lastError)
+        val committed = rooms.getMessages(id).map { it.id }.toSet()
+        assertEquals("COMPLETED", engine.retryFailedTurn(id).status)
+        assertEquals(second.id, rooms.getMessages(id).single { it.id !in committed }.storyParticipantId)
+        assertEquals(3, gateway.requests.size)
+    }
 
     @Test fun `入场与离场旁白记录前后在场并集且历史编辑沿用原快照`() = runBlocking<Unit> {
         val room = manager.createRoom(StoryRoomDraft("在场", listOf(
@@ -993,8 +1166,11 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals(listOf("REPAIR_LIMIT", "STREAM_PROTOCOL"), outcomes.map { it.fieldText("reasonCode") })
         assertEquals(listOf("3", "1"), outcomes.map { it.fieldText("requests") })
         assertEquals(listOf("2", "0"), outcomes.map { it.fieldText("repairs") })
-        assertEquals(listOf("true", "true", "true", "false"),
+        assertEquals(listOf("true", "true", "true", "false", "false"),
             hostEvents.filter { it.event == "theater.host_round" }.map { it.fieldText("completed") })
+        val retry = hostEvents.single { it.event == "theater.host_retry" }
+        assertEquals("STREAM_PROTOCOL", retry.fieldText("failureCode"))
+        assertEquals("1", retry.fieldText("attempt"))
         assertEquals(listOf("PLAYER" to "COMPLETED", "REGENERATE_PLAYER" to "FAILED"), events
             .filter { it.event == "theater.message_operation" }.map { it.fieldText("operation") to it.fieldText("status") })
         val exported = events.joinToString { it.toJsonLine() }
@@ -2824,6 +3000,11 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals(StoryOrchestratorPhase.IDLE, second.phase)
 
         orchestrator.clearError(id)
+        val cleared = projected.first()
+        assertNull(cleared.lastError)
+        assertEquals(0L, cleared.errorSeq)
+        assertEquals(second.recoverableFailure, cleared.recoverableFailure)
+        orchestrator.dismissFailedTurn(id)
         assertEquals(StoryOrchestratorLiveState(errorSeq = second.errorSeq), orchestrator.liveState.value)
         assertEquals(StoryOrchestratorLiveState(), projected.first())
     }
@@ -2864,7 +3045,10 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val idle = orchestrator.liveState.value
         assertEquals(runningId, idle.pendingCommit?.sessionId)
         assertEquals("本房间草稿", idle.pendingCommit?.content)
-        assertEquals(StoryOrchestratorLiveState(errorSeq = failed.errorSeq), idle.copy(pendingCommit = null))
+        assertEquals(failed.recoverableFailure, idle.recoverableFailure)
+        assertEquals(StoryOrchestratorLiveState(errorSeq = failed.errorSeq), idle.copy(
+            pendingCommit = null, recoverableFailure = null, recoverableFailures = emptyMap(),
+        ))
     }
 
     @Test fun playerRelayCommitsInOrderWithVoiceDiceAndState() = runBlocking<Unit> {

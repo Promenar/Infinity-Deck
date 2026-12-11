@@ -246,6 +246,17 @@ class AdbSessionTraceTest(TestCase):
         for hidden in ("COMPLETED", "密谈", "隐藏受众", "隐藏节点", "943"):
             self.assertNotIn(hidden, output)
 
+    def test_retry_event_and_recovery_failure_are_formatted(self):
+        rows = [
+            {"event": "theater.host_retry", "stage": "NARRATOR", "failureCode": "RATE_LIMIT",
+             "attempt": 2, "delayMs": 15_000},
+            {"event": "theater.message_operation", "operation": "RETRY_FAILED_TURN", "status": "FAILED"},
+        ]
+        self.assertEqual(trace.failed_context(rows), rows)
+        rendered = "\n".join(trace.text_lines(rows))
+        self.assertIn("NARRATOR · RATE_LIMIT · 第 2 次 · 等待 15000 ms", rendered)
+        self.assertIn("恢复失败的剧场回合 · FAILED", rendered)
+
 
 if __name__ == "__main__":
     main()

@@ -105,6 +105,7 @@ def trace_page(rows):
 
 
 MESSAGE_OPERATIONS = {
+    "RETRY_FAILED_TURN": "恢复失败的剧场回合",
     "CONTINUE_STORY": "顺延剧场剧情",
     "SWITCH_BRANCH": "切换剧场分支",
     "MOVE_STATE_TO_PLAYER": "公共字段移入主角状态卡",
@@ -137,6 +138,7 @@ def failed_context(rows):
     return [
         row for row in rows
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
+        or row["event"] == "theater.host_retry"
         or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
         or (is_intent_expansion_outcome(row) and row.get("outcome") in INTENT_EXPANSION_FAILURES)
         or (row["event"] == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS
@@ -246,6 +248,10 @@ def text_lines(rows):
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
         elif event == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS:
             yield f"{MESSAGE_OPERATIONS[row['operation']]} · {row.get('status', '未知')}"
+            continue
+        elif event == "theater.host_retry":
+            yield (f"剧场传输重试 · {row.get('stage', '未知')} · {row.get('failureCode', '未知')}"
+                   f" · 第 {row.get('attempt', '未知')} 次 · 等待 {row.get('delayMs', '未知')} ms")
             continue
         elif is_intent_expansion_outcome(row):
             yield (f"玩家指令扩写 · {row.get('outcome', '未知')} · {row.get('reasonCode', '未知')}"

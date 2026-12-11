@@ -8,7 +8,9 @@ import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.remote.protocol.ProtocolUsage
 import com.promenar.infinity.data.remote.protocol.ReasoningReplay
 import com.promenar.infinity.data.story.context.estimateStoryTools
+import com.promenar.infinity.domain.generation.GenerationFailureCode
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -44,7 +46,11 @@ internal data class StoryGeneratedStep(
     val hostEnd: StoryHostEnd? = null,
 )
 
-internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private val bridge: StoryToolBridge) {
+internal class StoryStepGeneration(
+    private val gateway: StoryLlmGateway,
+    private val bridge: StoryToolBridge,
+    private val retryDelay: suspend (Long) -> Unit = { delay(it) },
+) {
     suspend fun generate(
         request: StoryLlmRequest,
         context: StoryToolContext?,
@@ -57,6 +63,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         publicGuard: StoryWorldSettlement? = null,
         stageTrace: StoryHostTrace,
         publicPlanningInputs: List<MessageEntity> = emptyList(),
+        onRetry: (attempt: Int, maxAttempts: Int, failureCode: String) -> Unit = { _, _, _ -> },
     ): StoryGeneratedStep {
         val policy = StoryGenerationPolicy.forContext(context)
         val messages = request.messages.toMutableList()
@@ -79,6 +86,8 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         var publicInteractionRepairRound: Int? = null
         var blockedSettlement = false
         var acceptedWorldEffects = false
+        var transportRetries = 0
+        var toolEffectsPossible = false
         val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else STORY_SPEECH_REQUEST_LIMIT
         val readQueries = mutableSetOf<Pair<String, JsonElement>>()
         val settlementToolNames = if (policy == StoryGenerationPolicy.WORLD_SETTLEMENT) {
@@ -113,7 +122,6 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         }
         for (round in 1..requestLimit + 1) {
             currentCoroutineContext().ensureActive()
-            onStreaming()
             val text = StringBuilder()
             val startsSpeech = speech != null && canStartNewStorySpeech(speech)
             fun roundSpeech(streaming: Boolean): String {
@@ -148,54 +156,80 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                     throw StoryModelFailure("当前上下文已超过模型窗口，请先压缩前情")
                 }
             }
-            requireFresh()
             if (repairPending) repairs++
-            stageTrace.request(round, repairs)
-            val started = System.nanoTime()
-            var validCompletion = false
-            try {
-                gateway.stream(outbound).collect { event ->
-                    currentCoroutineContext().ensureActive()
-                    streamCheck(!completed) { "剧场模型返回了重复终态" }
-                    when (event) {
-                        is StoryLlmEvent.ModelResolved -> {
-                            streamCheck(modelId == null || modelId == event.modelId) { "步骤生成期间的模型身份已变化" }
-                            modelId = event.modelId
-                        }
-                        is StoryLlmEvent.TextDelta -> {
-                            val usedChars = if (policy.boundedHost) text.length else outputText.length
-                            streamCheck(event.text.length <= MAX_STEP_CHARS - usedChars) { "剧场发言过长" }
-                            text.append(event.text)
-                            if (!policy.boundedHost) {
-                                outputText.append(event.text)
-                                onText(if (speech == null) outputText.toString() else
-                                    speech.toString() + roundSpeech(streaming = true))
+            val outputBeforeAttempt = outputText.length
+            val modelBeforeAttempt = modelId
+            while (true) {
+                requireFresh()
+                currentCoroutineContext().ensureActive()
+                onStreaming()
+                stageTrace.request(round, repairs)
+                val started = System.nanoTime()
+                var validCompletion = false
+                var retry: StoryRetry? = null
+                try {
+                    gateway.stream(outbound).collect { event ->
+                        currentCoroutineContext().ensureActive()
+                        streamCheck(!completed) { "剧场模型返回了重复终态" }
+                        when (event) {
+                            is StoryLlmEvent.ModelResolved -> {
+                                streamCheck(modelId == null || modelId == event.modelId) { "步骤生成期间的模型身份已变化" }
+                                modelId = event.modelId
                             }
+                            is StoryLlmEvent.TextDelta -> {
+                                val usedChars = if (policy.boundedHost) text.length else outputText.length
+                                streamCheck(event.text.length <= MAX_STEP_CHARS - usedChars) { "剧场发言过长" }
+                                text.append(event.text)
+                                if (!policy.boundedHost) {
+                                    outputText.append(event.text)
+                                    onText(if (speech == null) outputText.toString() else
+                                        speech.toString() + roundSpeech(streaming = true))
+                                }
+                            }
+                            is StoryLlmEvent.ThinkingDelta -> thinking.append(event.text.take((MAX_STEP_CHARS - thinking.length).coerceAtLeast(0)))
+                            is StoryLlmEvent.Tokens -> usage = event.usage
+                            is StoryLlmEvent.ReasoningState -> replay = event.state
+                            is StoryLlmEvent.ToolCall -> {
+                                val call = event.call
+                                streamCheck(call.id.isNotBlank() && call.id.length <= 256 && call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS &&
+                                    calls.size < STORY_MAX_TOOLS_PER_ROUND && call.id !in calls) { "剧场工具调用超限或标识无效" }
+                                calls[call.id] = call
+                            }
+                            is StoryLlmEvent.Error -> {
+                                if (event.protocolViolation) stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                                throw StoryTransportFailure(event)
+                            }
+                            StoryLlmEvent.Completed -> completed = true
                         }
-                        is StoryLlmEvent.ThinkingDelta -> thinking.append(event.text.take((MAX_STEP_CHARS - thinking.length).coerceAtLeast(0)))
-                        is StoryLlmEvent.Tokens -> usage = event.usage
-                        is StoryLlmEvent.ReasoningState -> replay = event.state
-                        is StoryLlmEvent.ToolCall -> {
-                            val call = event.call
-                            streamCheck(call.id.isNotBlank() && call.id.length <= 256 && call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS &&
-                                calls.size < STORY_MAX_TOOLS_PER_ROUND && call.id !in calls) { "剧场工具调用超限或标识无效" }
-                            calls[call.id] = call
-                        }
-                        is StoryLlmEvent.Error -> {
-                            if (event.protocolViolation) stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
-                            throw StoryModelFailure(event.message)
-                        }
-                        StoryLlmEvent.Completed -> completed = true
                     }
+                    streamCheck(completed) { "剧场模型流缺少完成事件" }
+                    validCompletion = true
+                } catch (failure: StoryStreamContractFailure) {
+                    stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
+                    retry = storyRetry(policy, event = null, toolEffectsPossible, transportRetries) ?: throw failure
+                } catch (failure: StoryTransportFailure) {
+                    retry = storyRetry(policy, failure.event, toolEffectsPossible, transportRetries) ?: throw failure
+                } finally {
+                    stageTrace.round(System.nanoTime() - started, calls.size, validCompletion, outbound.tools.isEmpty())
+                    if (!validCompletion) calls.values.forEach { stageTrace.skipTool(it.name, StoryToolCode.STREAM_INCOMPLETE) }
                 }
-                streamCheck(completed) { "剧场模型流缺少完成事件" }
-                validCompletion = true
-            } catch (failure: StoryStreamContractFailure) {
-                stageTrace.failureAt(StoryHostFailure.STREAM_PROTOCOL)
-                throw failure
-            } finally {
-                stageTrace.round(System.nanoTime() - started, calls.size, validCompletion, outbound.tools.isEmpty())
-                if (!validCompletion) calls.values.forEach { stageTrace.skipTool(it.name, StoryToolCode.STREAM_INCOMPLETE) }
+                val next = retry ?: break
+                currentCoroutineContext().ensureActive()
+                requireFresh()
+                // 仅回滚本次请求，之前已确认的串流与工具回执仍属于同一步。
+                text.clear()
+                thinking.clear()
+                calls.clear()
+                outputText.setLength(outputBeforeAttempt)
+                modelId = modelBeforeAttempt
+                replay = null
+                completed = false
+                usage = null
+                onText((speech ?: outputText).toString())
+                transportRetries++
+                onRetry(transportRetries, next.maxRetries, next.code)
+                stageTrace.retry(transportRetries, next.code, next.delayMs)
+                retryDelay(next.delayMs)
             }
             usage?.let {
                 hasUsage = true
@@ -270,6 +304,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 throw StoryStreamContractFailure("当前剧场阶段未开放工具")
             }
             onTools()
+            toolEffectsPossible = toolEffectsPossible || confirmedCalls.any { it.name !in readTools }
             val previousDice = pending.dice.size
             val previousPresence = pending.presenceChanges.associateBy { it.participantId }
             val previousBoard = pending.board
@@ -352,4 +387,28 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         const val MAX_STEP_CHARS = 64_000
         val readTools = setOf("state_get", "get_actor_presence")
     }
+}
+
+
+private data class StoryRetry(val maxRetries: Int, val code: String, val delayMs: Long)
+
+private fun storyRetry(
+    policy: StoryGenerationPolicy, event: StoryLlmEvent.Error?, toolEffectsPossible: Boolean, retries: Int,
+): StoryRetry? {
+    val code = event?.failureCode
+    val regular = when (code) {
+        GenerationFailureCode.NETWORK, GenerationFailureCode.TIMEOUT, GenerationFailureCode.RATE_LIMIT -> true
+        GenerationFailureCode.SERVER, GenerationFailureCode.UNKNOWN -> event?.retryable == true
+        else -> false
+    }
+    val contract = event == null || event.protocolViolation && code == null
+    val max = when {
+        regular -> 2
+        policy.boundedHost && !toolEffectsPossible && (code == GenerationFailureCode.SERVER || contract) -> 1
+        else -> return null
+    }
+    if (retries >= max) return null
+    val retryAfter = event?.retryAfterSeconds?.takeIf { code == GenerationFailureCode.RATE_LIMIT && it > 0 }
+    return StoryRetry(max, code?.name ?: "STREAM_PROTOCOL", retryAfter?.let { minOf(it * 1_000L, 15_000L) }
+        ?: (1_000L shl retries))
 }

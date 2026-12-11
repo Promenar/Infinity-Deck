@@ -35,6 +35,13 @@ internal class StoryHostTrace(private val sessionId: String, private val stage: 
     private var failure = StoryHostFailure.STAGE_PREPARATION_FAILED
     private var freshnessFailure: StoryHostFailure? = null
 
+    fun retry(attempt: Int, failureCode: String, delayMs: Long) {
+        AppDiagnostics.record("theater.host_retry", mapOf(
+            "sessionId" to sessionId, "stage" to stage.name, "attempt" to attempt,
+            "failureCode" to failureCode, "delayMs" to delayMs,
+        ))
+    }
+
     fun request(round: Int, repairs: Int = 0) {
         requests = round
         this.repairs = repairs

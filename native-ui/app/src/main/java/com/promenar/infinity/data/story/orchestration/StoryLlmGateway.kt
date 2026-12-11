@@ -51,7 +51,13 @@ sealed interface StoryLlmEvent {
     data class Tokens(val usage: ProtocolUsage) : StoryLlmEvent
     data class ReasoningState(val state: ReasoningReplay) : StoryLlmEvent
     data object Completed : StoryLlmEvent
-    data class Error(val message: String, val protocolViolation: Boolean = false) : StoryLlmEvent
+    data class Error(
+        val message: String,
+        val protocolViolation: Boolean = false,
+        val failureCode: GenerationFailureCode? = null,
+        val retryable: Boolean = false,
+        val retryAfterSeconds: Int? = null,
+    ) : StoryLlmEvent
 }
 
 interface StoryLlmGateway {
@@ -168,7 +174,7 @@ class RoutedStoryLlmGateway internal constructor(
                     }
                     is StreamChunk.Usage -> emit(StoryLlmEvent.Tokens(chunk.usage))
                     is StreamChunk.ReasoningState -> emit(StoryLlmEvent.ReasoningState(chunk.replay))
-                    is StreamChunk.Error -> throw StoryProtocolFailure(chunk.code)
+                    is StreamChunk.Error -> throw StoryProtocolFailure(chunk.code, chunk.retryable, chunk.retryAfterSeconds)
                     is StreamChunk.Completed -> completion = chunk
                     is StreamChunk.Citations, is StreamChunk.ToolCallLifecycle -> Unit
                 }
@@ -185,11 +191,19 @@ class RoutedStoryLlmGateway internal constructor(
         emit(StoryLlmEvent.Completed)
     }.catch { failure ->
         if (failure is CancellationException || failure is StoryModelFailure || failure !is Exception) throw failure
-        val message = when (failure) {
-            is StoryProtocolFailure -> "剧场模型请求失败（${failure.code.name}）"
-            else -> "剧场模型生成未完成"
+        val protocol = failure as? StoryProtocolFailure
+        val code = protocol?.code ?: when (failure) {
+            is java.net.SocketTimeoutException -> GenerationFailureCode.TIMEOUT
+            is java.io.IOException -> GenerationFailureCode.NETWORK
+            else -> null
         }
-        emit(StoryLlmEvent.Error(message, protocolViolation = failure is StoryStreamContractFailure))
+        emit(StoryLlmEvent.Error(
+            storyStreamFailureMessage(code),
+            protocolViolation = failure is StoryStreamContractFailure,
+            failureCode = code,
+            retryable = protocol?.retryable ?: false,
+            retryAfterSeconds = protocol?.retryAfterSeconds,
+        ))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun selectNextSpeaker(request: StoryRouterRequest): String? = withTimeoutOrNull(routerTimeoutMillis) {
@@ -219,10 +233,29 @@ class RoutedStoryLlmGateway internal constructor(
 
 internal const val STORY_MAX_TOOLS_PER_ROUND = 8
 internal const val STORY_MAX_TOOL_ARGUMENTS = 32_768
-internal open class StoryModelFailure(message: String) : IllegalStateException(message)
+internal open class StoryModelFailure(
+    message: String, val failureCode: GenerationFailureCode? = null,
+) : IllegalStateException(message)
+internal class StoryTransportFailure(val event: StoryLlmEvent.Error) : StoryModelFailure(event.message, event.failureCode)
 internal class StoryToolRoundLimit : StoryModelFailure("剧场工具轮次超限")
 internal class StoryStreamContractFailure(message: String) : IllegalStateException(message)
 internal inline fun streamCheck(valid: Boolean, message: () -> String) {
     if (!valid) throw StoryStreamContractFailure(message())
 }
-private class StoryProtocolFailure(val code: GenerationFailureCode) : IllegalStateException()
+private class StoryProtocolFailure(
+    val code: GenerationFailureCode, val retryable: Boolean, val retryAfterSeconds: Int?,
+) : IllegalStateException()
+
+internal fun storyStreamFailureMessage(code: GenerationFailureCode?): String = when (code) {
+    GenerationFailureCode.NETWORK -> "剧场模型连接中断，请检查网络"
+    GenerationFailureCode.TIMEOUT -> "剧场模型响应超时"
+    GenerationFailureCode.RATE_LIMIT -> "剧场模型请求过于频繁"
+    GenerationFailureCode.AUTH -> "剧场模型鉴权失败，请检查模型配置"
+    GenerationFailureCode.QUOTA -> "剧场模型服务额度不足"
+    GenerationFailureCode.INVALID_REQUEST -> "剧场模型拒绝了当前请求，请检查模型配置"
+    GenerationFailureCode.CONTENT_FILTERED -> "剧场模型内容过滤已中止生成"
+    GenerationFailureCode.CONTEXT_LIMIT -> "剧场模型上下文超限，请先压缩前情"
+    GenerationFailureCode.OUTPUT_LIMIT -> "剧场模型输出达到长度上限"
+    GenerationFailureCode.SERVER -> "剧场模型服务暂时异常"
+    else -> "剧场模型生成未完成"
+}

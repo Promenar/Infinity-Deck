@@ -66,6 +66,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.chat.components.TaskPanelSizeSpring
 import com.promenar.infinity.ui.common.AmbientLightEmitter
@@ -122,6 +123,9 @@ internal fun ChatComposerIslandShell(
     attachmentContent: @Composable () -> Unit = {},
     placeholderSingleLine: Boolean = false,
     compactTextTopPadding: Boolean = false,
+    toolbarHorizontalInset: Dp = ComposerToolbarInset,
+    toolbarBottomInset: Dp = ComposerToolbarInset,
+    textHorizontalInset: Dp = ComposerTextInset,
     surfaceTestTag: String? = null,
     inputTestTag: String? = null,
     toolbarTestTag: String? = null,
@@ -236,13 +240,13 @@ internal fun ChatComposerIslandShell(
                             Modifier
                                 .onPlaced { glow.lightsTop = it.positionInParent().y }
                                 .padding(
-                                    start = ComposerToolbarInset,
-                                    end = ComposerToolbarInset,
+                                    start = toolbarHorizontalInset,
+                                    end = toolbarHorizontalInset,
                                     top = if (hasAttachments) 12.dp else 0.dp,
-                                    bottom = ComposerToolbarInset,
+                                    bottom = toolbarBottomInset,
                                 ),
                         ) {
-                            Box(Modifier.padding(horizontal = ComposerShellAttachmentInset - ComposerToolbarInset)) {
+                            Box(Modifier.padding(horizontal = (ComposerShellAttachmentInset - toolbarHorizontalInset).coerceAtLeast(0.dp))) {
                                 attachmentContent()
                             }
                             val inputFocusManager = LocalFocusManager.current
@@ -306,7 +310,7 @@ internal fun ChatComposerIslandShell(
                                 minLines = 1,
                                 maxLines = 6,
                                 decorationBox = { innerTextField ->
-                                    val textSide = ComposerTextInset - ComposerToolbarInset
+                                    val textSide = (textHorizontalInset - toolbarHorizontalInset).coerceAtLeast(0.dp)
                                     Box(
                                         Modifier
                                             .fillMaxWidth()

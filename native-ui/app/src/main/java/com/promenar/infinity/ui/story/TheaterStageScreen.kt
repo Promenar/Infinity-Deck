@@ -115,11 +115,14 @@ import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
+import com.promenar.infinity.data.story.orchestration.StoryRecoverableFailure
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
+import com.promenar.infinity.domain.generation.GenerationFailureCode
 import com.promenar.infinity.domain.generation.GenerationPhase
+import com.promenar.infinity.domain.generation.GenerationRetry
 import com.promenar.infinity.ui.chat.ChatAutoFollowPolicy
 import com.promenar.infinity.ui.chat.ChatAutoFollowResumeTolerance
 import com.promenar.infinity.ui.chat.ChatAutoFollowState
@@ -152,6 +155,7 @@ import com.promenar.infinity.ui.common.InfinityFloatingActionButton
 import com.promenar.infinity.ui.common.InfinityInspectorGutter
 import com.promenar.infinity.ui.common.InfinityInspectorPlacement
 import com.promenar.infinity.ui.common.InfinityInspectorWidth
+import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySurfaceMood
 import com.promenar.infinity.ui.common.InfinityTextField
@@ -261,7 +265,19 @@ internal fun TheaterRoomRoute(
     LaunchedEffect(state.liveState.errorSeq, state.liveState.lastError) {
         val err = state.liveState.lastError
         if (!err.isNullOrBlank()) {
-            notice?.show(InfinityNoticeSeverity.ERROR, err)
+            val retryAction = if (state.liveState.recoverableFailure != null) {
+                InfinityNoticeAction(
+                    label = resources.getString(R.string.theater_recovery_retry_action),
+                    onClick = { vm.retryFailedTurn(showError) },
+                )
+            } else {
+                null
+            }
+            notice?.show(
+                severity = InfinityNoticeSeverity.ERROR,
+                message = err,
+                action = retryAction,
+            )
             vm.consumeError()
         }
     }
@@ -323,6 +339,8 @@ internal fun TheaterRoomRoute(
             onRenameRoom = { newTitle -> vm.renameRoom(newTitle, showError) },
             onSend = { vm.send(showError) },
             onCancelRun = vm::cancelRun,
+            onRetryFailedTurn = { vm.retryFailedTurn(showError) },
+            onDismissFailedTurn = vm::dismissFailedTurn,
             onCopyMessage = { text ->
                 copyToClipboard(context, text)
                 showSuccess(resources.getString(R.string.chat_copy_success))
@@ -585,6 +603,8 @@ private fun TheaterStageScreen(
     onRenameRoom: (String) -> Unit,
     onSend: () -> Unit,
     onCancelRun: () -> Unit,
+    onRetryFailedTurn: () -> Unit = {},
+    onDismissFailedTurn: () -> Unit = {},
     onCopyMessage: (String) -> Unit,
     onReadAloud: (StoryTimelineItem.Visible) -> Unit,
     onReroll: (String) -> Unit,
@@ -762,12 +782,16 @@ private fun TheaterStageScreen(
 
     val timelineSize = timelineItems.size
     val isActive = state.liveState.phase != StoryOrchestratorPhase.IDLE
+    val activeRecovery = state.liveState.recoverableFailure.takeIf { !isActive }
+    val showRecoveryRow = activeRecovery != null
     val hasPendingCommitRow = activePendingCommit != null
     val showLiveStreamingRow = isActive && !(hasPendingCommitRow && state.liveState.phase == StoryOrchestratorPhase.COMMITTING)
     val showHistoryHeader = state.historyWindow.hasOlder || state.historyWindow.loadingOlder
     val leadingItemCount = if (showHistoryHeader) 1 else 0
     val pendingCommitCount = if (hasPendingCommitRow) 1 else 0
+    val liveStreamingCount = if (showLiveStreamingRow) 1 else 0
     val tailItemIndex = when {
+        showRecoveryRow -> leadingItemCount + timelineSize + pendingCommitCount + liveStreamingCount
         showLiveStreamingRow -> leadingItemCount + timelineSize + pendingCommitCount
         hasPendingCommitRow -> leadingItemCount + timelineSize
         timelineSize > 0 -> leadingItemCount + timelineSize - 1
@@ -978,6 +1002,7 @@ private fun TheaterStageScreen(
         activePendingCommit?.committedMessageIds,
         state.liveState.syncExpansionDrafts.size,
         state.liveState.streamingText.length,
+        showRecoveryRow,
     ) {
         if (!initialSettled || !autoFollowState.enabled || tailItemIndex < 0) return@LaunchedEffect
         withFrameNanos { }
@@ -1037,9 +1062,23 @@ private fun TheaterStageScreen(
     val activeRunStartedAt = remember(state.liveState.activeRunId, isActive) {
         if (isActive) System.currentTimeMillis() else null
     }
+    val isRetrying = isActive && state.liveState.retryAttempt > 0 && state.liveState.retryMaxAttempts > 0
+    val activeRetryState = remember(isRetrying, state.liveState.retryAttempt, state.liveState.retryMaxAttempts, state.liveState.retryFailureCode) {
+        if (!isRetrying) null else {
+            val code = state.liveState.retryFailureCode?.let { raw ->
+                GenerationFailureCode.entries.firstOrNull { it.name == raw }
+            } ?: GenerationFailureCode.SERVER
+            GenerationRetry(
+                attempt = state.liveState.retryAttempt,
+                maxAttempts = state.liveState.retryMaxAttempts,
+                code = code,
+                delayMs = 1_000L,
+            )
+        }
+    }
     val theaterGenerationMotion = rememberGenerationMotion(
         phase = storyGenerationMotionPhase(state.liveState.phase),
-        retry = null,
+        retry = activeRetryState,
         sessionKey = sessionId,
         tokenInput = TokenMotionInput(
             content = state.liveState.streamingText,
@@ -1056,9 +1095,12 @@ private fun TheaterStageScreen(
     )
 
     val hostLabel = stringResource(R.string.theater_host_display_name)
+    val retryDockTitle = if (isRetrying) {
+        stringResource(R.string.theater_rundock_retrying, state.liveState.retryAttempt, state.liveState.retryMaxAttempts)
+    } else null
     val retrievalDockTitle = state.liveState.retrievalStatusText
         ?.takeIf { it.isNotBlank() && state.liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT }
-    val runDockTitle = retrievalDockTitle ?: run {
+    val runDockTitle = retryDockTitle ?: retrievalDockTitle ?: run {
         val seat = state.liveState.activeSpeakerParticipantId?.let(participantsById::get)
         val speakerName = when {
             seat?.kind == "GM" -> hostLabel
@@ -1607,6 +1649,26 @@ private fun TheaterStageScreen(
                                     }
                                 }
 
+                                if (activeRecovery != null) {
+                                    item(key = "recoverable-failure-${activeRecovery.errorSeq}", contentType = "recoverable_failure") {
+                                        TheaterStageFailureRecoveryRow(
+                                            failure = activeRecovery,
+                                            onRetry = {
+                                                autoFollowState = ChatAutoFollowState.FOLLOWING
+                                                onRetryFailedTurn()
+                                            },
+                                            onDismiss = onDismissFailedTurn,
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = if (animationsEnabled) TheaterItemFadeIn else null,
+                                                    placementSpec = null,
+                                                    fadeOutSpec = null,
+                                                )
+                                                .padding(top = 14.dp),
+                                        )
+                                    }
+                                }
+
                                 item(key = "theater_bottom_spacer", contentType = "bottom_spacer") {
                                     Spacer(
                                         modifier = Modifier.height(
@@ -1692,6 +1754,7 @@ private fun TheaterStageScreen(
                                         contextUsage = snapshot?.contextUsage,
                                         runDockTitle = runDockTitle,
                                         runStartedAtMs = activeRunStartedAt,
+                                        isRetrying = isRetrying,
                                         effectivePortraitMode = effectivePortraitMode,
                                         roomPortraitModeOverride = roomPortraitModeOverride,
                                         defaultPortraitMode = state.theaterDefaultModels.portraitDisplayMode,

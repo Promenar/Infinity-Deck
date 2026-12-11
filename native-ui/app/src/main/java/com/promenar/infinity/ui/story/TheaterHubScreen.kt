@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TheaterComedy
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -86,6 +88,7 @@ import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.portraitManifest
+import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
@@ -813,6 +816,7 @@ private fun TheaterRoomRow(
     }
     val borderColor = when {
         selected -> scheme.primary.copy(alpha = if (isDark) 0.75f else 0.65f)
+        room.isGenerating -> scheme.primary.copy(alpha = if (isDark) 0.55f else 0.50f)
         hasBackdrop -> if (isDark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.65f)
         else -> scheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.55f)
     }
@@ -833,7 +837,7 @@ private fun TheaterRoomRow(
             .testTag("theater_room_card_${room.sessionId}"),
         shape = InfinityShapeTokens.Large,
         color = cardBase,
-        border = BorderStroke(if (selected) 1.25.dp else 0.75.dp, borderColor),
+        border = BorderStroke(if (selected) 1.25.dp else if (room.isGenerating) 1.dp else 0.75.dp, borderColor),
     ) {
         Box(
             modifier = Modifier
@@ -878,19 +882,45 @@ private fun TheaterRoomRow(
                                 .weight(1f)
                                 .testTag("theater_room_title_${room.sessionId}"),
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(InfinityShapeTokens.Capsule)
-                                .background(if (hasBackdrop) timePillBg else Color.Transparent)
-                                .padding(horizontal = if (hasBackdrop) 6.dp else 0.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = theaterRelativeTime(room.updatedAt),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = if (hasBackdrop) scheme.onSurface.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        if (room.isGenerating) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(scheme.primary.copy(alpha = if (isDark) 0.18f else 0.11f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.primary),
+                                )
+                                Text(
+                                    text = stringResource(R.string.theater_hub_generating_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(InfinityShapeTokens.Capsule)
+                                    .background(if (hasBackdrop) timePillBg else Color.Transparent)
+                                    .padding(horizontal = if (hasBackdrop) 6.dp else 0.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = theaterRelativeTime(room.updatedAt),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = if (hasBackdrop) scheme.onSurface.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                     val badgesScroll = rememberScrollState()
@@ -927,10 +957,28 @@ private fun TheaterRoomRow(
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    val liveStageText = if (room.isGenerating) {
+                        when {
+                            room.activeRetryAttempt > 0 && room.activeRetryMaxAttempts > 0 -> stringResource(
+                                R.string.theater_rundock_retrying,
+                                room.activeRetryAttempt,
+                                room.activeRetryMaxAttempts,
+                            )
+                            room.activeStage == StoryLiveStage.HOST_PLANNING -> stringResource(R.string.theater_rundock_host_planning)
+                            room.activeStage == StoryLiveStage.HOST_SETTLEMENT -> stringResource(R.string.theater_rundock_host_settlement)
+                            room.activeStage == StoryLiveStage.NARRATOR -> stringResource(R.string.theater_rundock_narrator)
+                            room.activeStage == StoryLiveStage.PLAYER_INTENT_EXPANSION -> stringResource(R.string.theater_rundock_expanding_intent)
+                            room.activeStage == StoryLiveStage.COMPACTION -> stringResource(R.string.theater_rundock_compacting)
+                            else -> stringResource(R.string.theater_hub_generating_generic)
+                        }
+                    } else null
                     Text(
-                        text = room.messagePreview?.takeIf(String::isNotBlank) ?: stringResource(R.string.theater_room_no_preview),
+                        text = liveStageText
+                            ?: room.messagePreview?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.theater_room_no_preview),
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = if (liveStageText != null) scheme.primary else scheme.onSurfaceVariant,
+                        fontWeight = if (liveStageText != null) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

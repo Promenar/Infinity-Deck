@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.app.NotificationCompat
@@ -16,13 +18,17 @@ import com.promenar.infinity.InfinityApplication
 import com.promenar.infinity.MainActivity
 import com.promenar.infinity.R
 import com.promenar.infinity.data.backup.BackupStartupState
+import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.subagent.SubagentRun
 import com.promenar.infinity.domain.generation.CancellationReason
 import com.promenar.infinity.domain.generation.GenerationCoordinator
 import com.promenar.infinity.domain.generation.GenerationPhase
 import com.promenar.infinity.domain.generation.GenerationTaskSnapshot
 import com.promenar.infinity.domain.generation.GenerationRuntimePolicy
+import com.promenar.infinity.utils.InfinityLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +36,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class GenerationForegroundService : Service() {
@@ -41,6 +50,8 @@ class GenerationForegroundService : Service() {
     private var observerJob: Job? = null
     private var trackedTaskId: String? = null
     private var trackedSubagents = false
+    private var trackedTheater: TheaterForegroundWork? = null
+    private var theaterWakeJob: Job? = null
     private var subagentCount = 0
     private var latestStartId: Int = 0
     private val notificationThrottle = GenerationNotificationThrottle()
@@ -59,14 +70,23 @@ class GenerationForegroundService : Service() {
         when (intent?.action) {
             ACTION_TRACK -> if (promoteForCommand()) handleTrack(intent) else Unit
             ACTION_TRACK_SUBAGENTS -> if (promoteForCommand(subagents = true)) handleTrackSubagents() else Unit
+            ACTION_TRACK_THEATER -> if (promoteForCommand(theater = true)) handleTrackTheater() else Unit
             ACTION_STOP -> handleStop(intent)
-            else -> if (trackedTaskId == null && !trackedSubagents) stopSelfResult(startId) else Unit
+            ACTION_STOP_THEATER -> handleStopTheater(intent)
+            else -> when {
+                trackedTheater != null -> Unit
+                else -> if (trackedTaskId == null && !trackedSubagents) stopSelfResult(startId) else Unit
+            }
         }
         return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         coordinator?.cancelForPolicy(GenerationRuntimePolicy.BACKGROUND_ALLOWED, CancellationReason.TIMEOUT)
+        val runId = trackedTheater?.runId
+        if (runId != null && app.startupState.value == BackupStartupState.Ready) {
+            serviceScope.launch(start = CoroutineStart.UNDISPATCHED) { app.storyRoomOrchestrator.cancelActiveRunIfCurrent(runId) }
+        }
         stopUnconditionally()
     }
 
@@ -117,19 +137,76 @@ class GenerationForegroundService : Service() {
         observeWork(activeCoordinator)
     }
 
+    private fun handleTrackTheater() {
+        if (app.startupState.value != BackupStartupState.Ready) {
+            stopUnconditionally()
+            return
+        }
+        val activeCoordinator = app.generationCoordinator
+        coordinator = activeCoordinator
+        updateTheaterWork(theaterForegroundWork(app.storyRoomOrchestrator.liveState.value))
+        observeWork(activeCoordinator)
+    }
+
+    private fun handleStopTheater(intent: Intent) {
+        if (app.startupState.value != BackupStartupState.Ready) {
+            stopUnconditionally()
+            return
+        }
+        val runId = intent.getStringExtra(EXTRA_THEATER_RUN_ID)?.takeIf(String::isNotBlank) ?: return
+        serviceScope.launch { app.storyRoomOrchestrator.cancelActiveRunIfCurrent(runId) }
+        if (observerJob == null) stopSelfResult(latestStartId)
+    }
+
     private fun observeWork(activeCoordinator: GenerationCoordinator) {
         observerJob?.cancel()
         observerJob = serviceScope.launch {
-            combine(activeCoordinator.sessions, app.subagentLauncher.activeRuns) { snapshots, runs ->
-                reduceForegroundWork(snapshots, runs)
+            val generationWork = combine(activeCoordinator.sessions, app.subagentLauncher.activeRuns) { snapshots, runs ->
+                snapshots to runs
+            }
+            val theaterWork = app.storyRoomOrchestrator.liveState
+                .map(::theaterForegroundWork)
+                .distinctUntilChanged()
+            combine(generationWork, theaterWork) { (snapshots, runs), theater ->
+                reduceForegroundWork(snapshots, runs, theater)
             }
                 .collect { work ->
                     trackedTaskId = work.generations.lastOrNull()?.taskId
                     subagentCount = work.subagentCount
                     trackedSubagents = subagentCount > 0
+                    updateTheaterWork(work.theater)
                     if (work.isEmpty) stopTracking(null)
                     else scheduleNotification(work)
                 }
+        }
+    }
+
+    private fun updateTheaterWork(theater: TheaterForegroundWork?) {
+        trackedTheater = theater
+        if (theater == null) {
+            theaterWakeJob?.cancel()
+            theaterWakeJob = null
+            return
+        }
+        if (theaterWakeJob?.isActive == true) return
+        theaterWakeJob = serviceScope.launch {
+            try {
+                val lock = getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Infinity Deck:theater-generation")
+                    .apply { setReferenceCounted(false) }
+                try {
+                    while (isActive) {
+                        lock.acquire(THEATER_WAKE_TIMEOUT_MS)
+                        delay(THEATER_WAKE_RENEW_MS)
+                    }
+                } finally {
+                    if (lock.isHeld) lock.release()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: RuntimeException) {
+                InfinityLogger.log("[GenerationForeground] 剧场唤醒锁不可用：${error.javaClass.simpleName}")
+            }
         }
     }
 
@@ -166,7 +243,14 @@ class GenerationForegroundService : Service() {
         if (intent.getBooleanExtra(EXTRA_STOP_ALL, false)) {
             val snapshots = coordinator?.sessions?.value.orEmpty().values.toList()
             coordinator?.cancelAll(CancellationReason.USER)
+            if (trackedTheater != null) return
             if (snapshots.isEmpty() && !trackedSubagents) stopTracking(null)
+            return
+        }
+        if (trackedTheater != null && trackedTaskId == null) {
+            if (taskId != null && coordinator?.sessions?.value?.values?.any { it.taskId == taskId } == true) {
+                coordinator?.cancel(taskId, CancellationReason.USER)
+            }
             return
         }
         if (taskId == null) {
@@ -181,12 +265,12 @@ class GenerationForegroundService : Service() {
         coordinator?.cancel(taskId, CancellationReason.USER)
     }
 
-    private fun promoteForCommand(subagents: Boolean = false): Boolean = try {
+    private fun promoteForCommand(subagents: Boolean = false, theater: Boolean = false): Boolean = try {
         ensureStartingChannel()
         ServiceCompat.startForeground(
             this,
             GenerationNotificationFactory.NOTIFICATION_ID,
-            startingNotification(subagents),
+            startingNotification(subagents, theater),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
         true
@@ -210,10 +294,14 @@ class GenerationForegroundService : Service() {
         )
     }
 
-    private fun startingNotification(subagents: Boolean): Notification =
+    private fun startingNotification(subagents: Boolean, theater: Boolean): Notification =
         NotificationCompat.Builder(this, GenerationNotificationFactory.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(if (subagents) R.string.bg_subagent_notification_title else R.string.generation_notification_title))
+            .setContentTitle(getString(when {
+                theater -> R.string.generation_notification_theater_title
+                subagents -> R.string.bg_subagent_notification_title
+                else -> R.string.generation_notification_title
+            }))
             .setContentText(getString(if (subagents) R.string.bg_subagent_notification_starting else R.string.generation_notification_preparing))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -239,10 +327,15 @@ class GenerationForegroundService : Service() {
 
     private fun updateNotification(snapshots: List<GenerationTaskSnapshot>) {
         val taskId = trackedTaskId
-        if (taskId == null && !trackedSubagents) return
+        val theater = trackedTheater
+        if (taskId == null && !trackedSubagents && theater == null) return
         val notification = try {
-            if (subagentCount > 0) subagentNotification(snapshots)
-            else notificationFactory.create(snapshots)
+            val primary = when {
+                subagentCount > 0 -> subagentNotification(snapshots)
+                snapshots.isNotEmpty() -> notificationFactory.create(snapshots)
+                else -> null
+            }
+            if (theater == null) checkNotNull(primary) else theaterNotification(theater, primary)
         } catch (_: RuntimeException) {
             if (taskId != null) handlePromotionFailure(taskId) else stopUnconditionally()
             return
@@ -257,6 +350,35 @@ class GenerationForegroundService : Service() {
         } catch (_: RuntimeException) {
             if (taskId != null) handlePromotionFailure(taskId) else stopUnconditionally()
         }
+    }
+
+    private fun theaterNotification(work: TheaterForegroundWork, primary: Notification?): Notification {
+        val stop = Intent(this, GenerationForegroundService::class.java).apply {
+            action = ACTION_STOP_THEATER
+            data = Uri.Builder().scheme("infinity").authority("theater-run").appendPath(work.runId).build()
+            putExtra(EXTRA_THEATER_RUN_ID, work.runId)
+        }
+        val builder = if (primary != null) NotificationCompat.Builder(this, primary) else {
+            val open = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            NotificationCompat.Builder(this, GenerationNotificationFactory.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(getString(R.string.generation_notification_theater_title))
+                .setContentText(work.roomTitle)
+                .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE))
+                .setProgress(0, 0, true)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        }
+        return builder.addAction(
+            0, getString(if (primary == null) R.string.generation_notification_stop else R.string.generation_notification_stop_theater),
+            PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT),
+        ).build()
     }
 
     private fun subagentNotification(snapshots: List<GenerationTaskSnapshot>): Notification {
@@ -315,6 +437,7 @@ class GenerationForegroundService : Service() {
         cancelPendingNotification()
         trackedTaskId = null
         trackedSubagents = false
+        updateTheaterWork(null)
         subagentCount = 0
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelfResult(latestStartId)
@@ -326,6 +449,7 @@ class GenerationForegroundService : Service() {
         cancelPendingNotification()
         trackedTaskId = null
         trackedSubagents = false
+        updateTheaterWork(null)
         subagentCount = 0
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -341,7 +465,12 @@ class GenerationForegroundService : Service() {
     companion object {
         const val ACTION_TRACK = "com.promenar.infinity.generation.TRACK"
         const val ACTION_TRACK_SUBAGENTS = "com.promenar.infinity.generation.TRACK_SUBAGENTS"
+        const val ACTION_TRACK_THEATER = "com.promenar.infinity.generation.TRACK_THEATER"
+        const val ACTION_STOP_THEATER = "com.promenar.infinity.generation.STOP_THEATER"
         const val ACTION_STOP = "com.promenar.infinity.generation.STOP"
+        private const val EXTRA_THEATER_RUN_ID = "theater_run_id"
+        private const val THEATER_WAKE_TIMEOUT_MS = 10 * 60 * 1_000L
+        private const val THEATER_WAKE_RENEW_MS = 9 * 60 * 1_000L
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_ASSISTANT_MESSAGE_ID = "assistant_message_id"
@@ -350,6 +479,9 @@ class GenerationForegroundService : Service() {
 
         fun trackSubagentsIntent(context: Context) =
             Intent(context, GenerationForegroundService::class.java).apply { action = ACTION_TRACK_SUBAGENTS }
+
+        fun trackTheaterIntent(context: Context) =
+            Intent(context, GenerationForegroundService::class.java).apply { action = ACTION_TRACK_THEATER }
 
         fun trackIntent(context: Context, snapshot: GenerationTaskSnapshot) =
             Intent(context, GenerationForegroundService::class.java).apply {
@@ -365,18 +497,25 @@ class GenerationForegroundService : Service() {
 internal data class ForegroundWorkState(
     val generations: List<GenerationTaskSnapshot>,
     val subagentCount: Int,
+    val theater: TheaterForegroundWork? = null,
 ) {
-    val isEmpty: Boolean get() = generations.isEmpty() && subagentCount == 0
+    val isEmpty: Boolean get() = generations.isEmpty() && subagentCount == 0 && theater == null
 }
+
+internal data class TheaterForegroundWork(val runId: String, val roomTitle: String?)
+
+internal fun theaterForegroundWork(live: StoryOrchestratorLiveState): TheaterForegroundWork? =
+    live.activeRunId?.let { TheaterForegroundWork(it, live.activeRoomTitle) }
 
 internal fun reduceForegroundWork(
     sessions: Map<String, GenerationTaskSnapshot>,
     activeRuns: List<SubagentRun>,
+    theater: TheaterForegroundWork? = null,
 ): ForegroundWorkState {
     val generations = when (val decision = reduceGenerationForeground(sessions)) {
         is GenerationForegroundDecision.Update -> listOf(decision.snapshot)
         is GenerationForegroundDecision.UpdateMany -> decision.snapshots
         is GenerationForegroundDecision.Stop -> emptyList()
     }
-    return ForegroundWorkState(generations, activeRuns.count { it.status.isActive })
+    return ForegroundWorkState(generations, activeRuns.count { it.status.isActive }, theater)
 }

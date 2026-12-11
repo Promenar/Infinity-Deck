@@ -131,7 +131,7 @@ class StoryLlmGatewayTest {
         assertTrue(speakerFailure is CancellationException)
     }
 
-    @Test fun protocolFailureRemainsAnErrorEventWithOnlyTheStableCode() = runBlocking<Unit> {
+    @Test fun protocolFailurePreservesRetryMetadataWithoutTechnicalText() = runBlocking<Unit> {
         val router = mockk<ProviderRequestRouter>()
         val tailnet = mockk<TailnetConnectGate>()
         val protocol = mockk<LlmProtocol>()
@@ -139,7 +139,8 @@ class StoryLlmGatewayTest {
         every { router.resolve(model.modelId) } returns ProviderResolution.Success(model)
         coEvery { tailnet.await(null, any(), any(), any()) } returns TailnetConnectResult.NotRequired
         coEvery { protocol.sendPrompt(any()) } returns flowOf(
-            StreamChunk.Error(code = GenerationFailureCode.NETWORK, technical = "内部测试诊断"),
+            StreamChunk.Error(code = GenerationFailureCode.RATE_LIMIT, retryable = true,
+                retryAfterSeconds = 9, technical = "内部测试诊断"),
             StreamChunk.Completed(CompletionReason.END_TURN),
         )
         val gateway = RoutedStoryLlmGateway(ChatProviderRouteGate(router), { null }, { LlmProvider(protocol) }, tailnet)
@@ -147,7 +148,8 @@ class StoryLlmGatewayTest {
         val events = gateway.stream(StoryLlmRequest("room", model.modelId, emptyList())).toList()
         assertEquals(listOf(
             StoryLlmEvent.ModelResolved(model.modelId),
-            StoryLlmEvent.Error("剧场模型请求失败（NETWORK）"),
+            StoryLlmEvent.Error("剧场模型请求过于频繁", failureCode = GenerationFailureCode.RATE_LIMIT,
+                retryable = true, retryAfterSeconds = 9),
         ), events)
     }
 
