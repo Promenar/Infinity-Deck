@@ -54,6 +54,22 @@ class TheaterSkillsTest : StoryTestRoom() {
             TheaterWorkspaceMedia(ApplicationProvider.getApplicationContext(), resolver, assets.root))
     }
 
+    @Test fun `建房工具前置初始状态分区和开场白约束`() {
+        val room = skills().single { it.name == "theater_room" }
+        val props = Json.parseToJsonElement(room.parametersSchema).jsonObject.getValue("properties").jsonObject
+        val initial = props.getValue("initial_state").jsonObject
+        for (description in listOf(room.description, initial.getValue("description").jsonPrimitive.content)) {
+            assertThat(description).contains("initial_state.player_fields")
+            assertThat(description).contains("PLAYER_PRIVATE")
+            assertThat(description).contains("无需建房后再迁移")
+            assertThat(description).contains("initial_state.shared_fields")
+            assertThat(description).contains("上限 20 项")
+            assertThat(description).contains("【状态卡】")
+        }
+        assertThat(props.getValue("opening").jsonObject.getValue("description").jsonPrimitive.content)
+            .contains("严禁手写【状态卡】")
+    }
+
     @Test fun `状态板工具公开精确可见域契约和按动作的错误`() = runBlocking<Unit> {
         val room = skills().single { it.name == "theater_room" }
         val props = Json.parseToJsonElement(room.parametersSchema).jsonObject.getValue("properties").jsonObject

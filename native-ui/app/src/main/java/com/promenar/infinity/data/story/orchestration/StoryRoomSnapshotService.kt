@@ -454,15 +454,6 @@ class StoryRoomSnapshotService(
                 else -> null
             }
         }
-        // 修订号对应持久化分支，隐藏分轨的修订在预览期间也须扣除。
-        val hiddenSyncRevisions = baseScope.activeChain.count { row ->
-            val group = groups[row]
-            if (group == null) StorySyncTurnCodec.isReply(row.turnContext) &&
-                (row.content.isBlank() || !canRead(baseScope, row))
-            else row.id == group.root.id && group.messages.none {
-                it.id in baseScope.activeAncestorIds && it.content.isNotBlank() && canRead(baseScope, it)
-            }
-        }
         val presentedRoom = if (director) {
             if (scope !== baseScope || rawHead != null && groups[rawHead] != null) {
                 scope.room.copy(activeHeadMessageId = projectedHead)
@@ -470,19 +461,26 @@ class StoryRoomSnapshotService(
         }
         else scope.room.copy(
             activeHeadMessageId = projectedHead,
-            headRevision = (scope.headRevision - hiddenSyncRevisions).coerceAtLeast(0),
+            headRevision = projectedHeadRevision(baseScope, viewer, baseScope.activeChain, groups, scope.headRevision),
             playerSnapshotJson = storySnapshotJson.encodeToString(player.copy(secretNotes = "", scenario = scenario, roomConfig = config)),
         )
-        // 当前可见的玩家子分支仍存在时视为已使用，删除该子分支后自然恢复。
-        val head = scope.activeChain.lastOrNull { !it.isManualStateAnchor() }
-        val visibleHead = head?.let { representative(it)?.id ?: visibleParent(it) }
-        val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null &&
-            representatives.none { it.storyAuthorKind == "PLAYER" && visibleParent(it) == visibleHead }
-        ) {
-            artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name).firstOrNull {
-                it.anchorMessageId == head.id && it.visibleToJson == null &&
-                    head.storyAuthorKind in setOf("GM", "NARRATOR") && scope.knows(head, viewer)
-            }?.let { row -> StoryQuickChoiceCodec.decode(row.payloadJson) }.orEmpty()
+        // 只在可读分支上沿用旧建议。当前分支上已有玩家行动时，不越过该行动向前查找。
+        val head = scope.activeChain.lastOrNull { !it.isManualStateAnchor() && canRead(scope, it) }
+        val choices = if (config.quickChoicesEnabled && head != null && head.visibleToJson == null) {
+            val byAnchor = artifacts.getArtifacts(sessionId, StoryArtifactKind.QUICK_CHOICES.name)
+                .filter { it.visibleToJson == null }.groupBy { it.anchorMessageId }
+            val candidate = scope.activeChain.asReversed().asSequence()
+                .takeWhile { it.storyAuthorKind != "PLAYER" || !canRead(scope, it) }
+                .filter { it.visibleToJson == null && it.storyAuthorKind in setOf("GM", "NARRATOR") && canRead(scope, it) }
+                .firstNotNullOfOrNull { anchor -> byAnchor[anchor.id]?.firstOrNull() }
+            candidate?.let { row ->
+                // 旧建议也可能在后续公开锚点显示。该路径上的可见玩家子分支仍算已使用。
+                val index = scope.chainOrder.getValue(row.anchorMessageId)
+                val shownAt = scope.activeChain.drop(index).filter { it.visibleToJson == null && canRead(scope, it) }
+                    .mapTo(hashSetOf()) { representative(it)?.id ?: visibleParent(it) }
+                val used = representatives.any { it.storyAuthorKind == "PLAYER" && visibleParent(it) in shownAt }
+                row.takeUnless { used }?.let { StoryQuickChoiceCodec.decode(it.payloadJson) }
+            }.orEmpty()
         } else emptyList()
         val activeSummary = runCatching { retrieval.findSummary(scope) }.getOrNull()
         val bindings = rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) }
@@ -541,32 +539,86 @@ class StoryRoomSnapshotService(
     )
 
     fun observeLiveState(sessionId: String, viewer: StoryReader): Flow<StoryOrchestratorLiveState> =
-        combine(liveState, db.invalidationTracker.createFlow("story_rooms", "session_participants")) { live, _ ->
-            val ownsRun = live.activeSessionId == sessionId
-            val ownsError = live.errorSessionId == sessionId
-            if (!ownsRun && !ownsError) {
-                return@combine StoryOrchestratorLiveState()
-            }
+        combine(liveState, db.invalidationTracker.createFlow("story_rooms", "session_participants", "messages", "story_artifacts")) { observed, _ ->
             db.withTransaction {
+                val live = (liveState as? StateFlow)?.value ?: observed
+                val ownsRun = live.activeSessionId == sessionId
+                val ownsError = live.errorSessionId == sessionId
+                val pending = live.pendingCommit?.takeIf { it.sessionId == sessionId }
+                if (!ownsRun && !ownsError && pending == null) return@withTransaction StoryOrchestratorLiveState()
                 val scope = viewerScope(sessionId, viewer) ?: return@withTransaction StoryOrchestratorLiveState()
+                val committedDraft = live.committingDraft?.takeIf { ownsRun && it.sessionId == sessionId }
+                    ?.forViewer(scope, viewer)
                 val projected = (if (ownsRun) live else StoryOrchestratorLiveState()).copy(
                     lastError = live.lastError.takeIf { ownsError },
                     errorSessionId = live.errorSessionId.takeIf { ownsError },
                     errorSeq = if (ownsError) live.errorSeq else 0L,
                     branchPreview = null,
+                    pendingCommit = committedDraft ?: pending?.forViewer(scope, viewer),
+                    committingDraft = null,
+                    syncExpansionDrafts = if (ownsRun && live.syncExpansionDraftRevision == (scope.headRevision to scope.policyRevision)) {
+                        live.syncExpansionDrafts.filter { scope.access.isVisibleToReader(it.visibleToJson, viewer) }
+                    } else emptyList(),
+                    syncExpansionDraftRevision = null,
                 )
                 val current = projected.streamingHeadRevision == null ||
                     (projected.streamingHeadRevision == scope.headRevision && projected.streamingPolicyRevision == scope.policyRevision)
-                if (current && scope.access.isVisibleToReader(projected.streamingVisibleToJson, viewer)) {
-                    projected
+                if (committedDraft == null && current && scope.access.isVisibleToReader(projected.streamingVisibleToJson, viewer)) {
+                    // 有新正文时由流式气泡接手，后续生成失败仍可回到尚未确认的已提交正文。
+                    projected.copy(
+                        pendingCommit = projected.pendingCommit?.takeUnless {
+                            projected.streamingText.isNotBlank() && it.coveredBy(projected.streamingVisibleToJson)
+                        },
+                        streamingHeadRevision = null, streamingPolicyRevision = null,
+                    )
                 } else {
                     projected.copy(
                         activeSpeakerParticipantId = null, activeSpeakerName = null, streamingText = "", streamingVisibleToJson = null,
-                        stage = null,
+                        stage = null, streamingHeadRevision = null, streamingPolicyRevision = null,
                     )
                 }
             }
         }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    private fun StoryLivePendingCommit.coveredBy(audience: String?): Boolean =
+        audience == null || if (syncSegments.isEmpty()) visibleToJson == audience
+        else syncSegments.all { it.visibleToJson == audience }
+
+    private fun StoryLivePendingCommit.forViewer(scope: StoryScope, viewer: StoryReader): StoryLivePendingCommit? {
+        if (committedHeadRevision > scope.headRevision) return null
+        val tail = committedMessageIds.lastOrNull()?.let(scope.chainOrder::get) ?: return null
+        fun canRead(id: String, audience: String?): Boolean {
+            val row = scope.messagesById[id] ?: return false
+            return row.visibleToJson == audience && scope.knows(row, viewer) &&
+                scope.access.isVisibleToReader(audience, viewer)
+        }
+        val visible = if (syncSegments.isEmpty()) {
+            val id = committedMessageIds.singleOrNull() ?: return null
+            takeIf { canRead(id, visibleToJson) } ?: return null
+        } else {
+            val readable = committedMessageIds.zip(syncSegments).filter { (id, segment) -> canRead(id, segment.visibleToJson) }
+            if (readable.isEmpty()) return null
+            copy(committedMessageIds = readable.map { it.first }, syncSegments = readable.map { it.second })
+        }
+        val prefix = scope.activeChain.take(tail + 1)
+        val revision = projectedHeadRevision(scope, viewer, prefix, StorySyncGroups(prefix), committedHeadRevision)
+        return visible.copy(committedHeadRevision = revision)
+    }
+
+    private fun projectedHeadRevision(
+        scope: StoryScope, viewer: StoryReader, chain: List<MessageEntity>, groups: StorySyncGroups, revision: Long,
+    ): Long {
+        if (viewer == StoryReader.Director) return revision
+        val ids = chain.mapTo(hashSetOf()) { it.id }
+        fun readable(row: MessageEntity) = row.content.isNotBlank() && scope.knows(row, viewer) &&
+            scope.access.isVisibleToReader(row.visibleToJson, viewer)
+        val hidden = chain.count { row ->
+            val group = groups[row]
+            if (group == null) StorySyncTurnCodec.isReply(row.turnContext) && !readable(row)
+            else row.id == group.root.id && group.messages.none { it.id in ids && readable(it) }
+        }
+        return (revision - hidden).coerceAtLeast(0)
+    }
 
     private suspend fun viewerScope(sessionId: String, viewer: StoryReader): StoryScope? {
         val room = rooms.getRoom(sessionId) ?: return null

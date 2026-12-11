@@ -38,7 +38,10 @@ internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<St
         privateAudienceInstruction(audienceNames) +
         "只描写环境、氛围、时间、事件和外在可感知的因果。直接从叙述正文开始。" +
         "禁止代写玩家或角色台词、内心与自主行动，禁止输出原始【状态卡】、数值面板或工具内容。" +
-        speechPrefixContract + wordTarget(config.narratorWordTarget)
+        "严禁复述紧邻上一轮旁白已描写的环境意象、物品细节与固定句式。聚焦本回合新产生的时间推移、动作后果与场景变化。" +
+        speechPrefixContract + if (config.narratorWordTarget == 0) {
+            "节奏从容，自然收束在 2～3 个短段、约 180～280 字，避免拉长或堆砌重复环境描写。"
+        } else wordTarget(config.narratorWordTarget)
 
 internal fun actorInstruction(
     actor: SessionParticipantEntity, audienceNames: List<String>?, reroll: Boolean, config: StoryRoomConfig,

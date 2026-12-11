@@ -270,10 +270,10 @@ class StoryPlayerIntentTest : StoryTestRoom() {
         assertEquals("room-model", requests[1].modelId)
         assertTrue(rooms.getMessages(id).none { it.storyAuthorKind == "PLAYER" })
         engine.triggerNarratorAdvance(id)
-        assertEquals("host-model", requests[2].modelId)
+        assertEquals(listOf("host-model", "host-model", "room-model"), requests.drop(2).map { it.modelId })
         val text = "  继续？我想先问主持人一条规则。  "
         engine.sendPlayerMessage(id, text, listOf(host.id), expandIntent = true)
-        assertEquals("host-model", requests[4].modelId)
+        assertEquals("host-model", requests.last().modelId)
         assertEquals(text, rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }.content)
         assertNull(rooms.getMessages(id).single { it.storyAuthorKind == "PLAYER" }.turnContext)
 

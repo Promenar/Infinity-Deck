@@ -221,6 +221,10 @@ class StoryToolBridge(
         }
     }
 
+    internal fun privateSettlementRejection(correction: String): StoryToolReceipt =
+        rejected(StoryToolCode.PRIVATE_WORLD_TEXT,
+            reason = "结算动作已拒绝。请移除私聊细节，只保留公开客观状态变更与公开可读的建议。$correction")
+
     internal suspend fun executeHostRound(
         ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>, round: Int,
     ): List<StoryToolReceipt> {

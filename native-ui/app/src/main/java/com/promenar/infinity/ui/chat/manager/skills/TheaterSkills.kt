@@ -14,6 +14,12 @@ import com.promenar.infinity.ui.chat.manager.registry.SkillExecutionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
+private const val initialPlayerFieldsGuide =
+    "initial_state.player_fields 专放主角私密属性、资源、随身空间和现金，建房时直接传入，默认 PLAYER_PRIVATE，无需建房后再迁移。"
+private const val initialSharedFieldsGuide =
+    "initial_state.shared_fields 仅放时间、地点、天气等全员客观环境，上限 20 项。"
+private const val theaterOpeningGuide = "opening 只写开场叙事，正文严禁手写【状态卡】文本块，状态统一由 initial_state 承载。"
+
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
         "查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
@@ -37,7 +43,8 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。用 initial_state 写入初始场景状态、数值、进度条、道具和线索，opening 只写开场叙事。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
+        "创建剧场或编辑未开演且未锁定的房间。" + initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide +
+            "创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
             "inspect_state_board 按房间当前持久化模式列字段 ID、可见域和 revision，不接受 perspective 参数。切换导演模式须由用户操作或经 theater_admin(update_started_room) 逐次审批。" +
             "migrate_state_fields 默认预览，提交须传 dry_run=false、预览的 expected_revision 和 field_ids。玩家模式允许 shared 公开字段移入 PLAYER（PLAYER_PRIVATE），也允许同一角色卡内 PUBLIC -> ACTOR_PLAYER。防剧透锁开启时仍可收窄。其他迁移须未锁定的导演模式。" +
             "完整剧场搭建与状态板分层规范见 infinity-deck 技能的 references/theater.md。" +
@@ -48,12 +55,13 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "角色只扮演自身台词、神态和动作。NARRATOR 是公开旁白步骤，专写环境与外在因果，不占席位及受众。" +
             "rag_top_k=0 关闭动态召回，常驻与关键词世界书仍生效。预算跟随实际模型窗口，budget_preset 仅用于旧数据兼容。" +
             "rag_top_k 范围 0～20（默认 8），auto_compaction_threshold 范围 0.50～0.95（默认 0.80），" +
-            "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 表示不设目标。" +
+            "keep_recent_messages 范围 6～30（默认 12）。character_word_target 与 narrator_word_target 分别为 0～2000、0～3000，0 时角色不设目标，旁白采用自然短段节奏。" +
             "host_model_id 覆盖主持规划、结算和戏外私聊，并与主持席位模型同步。intent_expander_model_id 指定扩写模型，缺省跟随房间模型。" +
             "模型覆盖字段传 null 或空白可清除。player_intent_word_target 范围 0～1000（默认 120），0 表示不设目标。" +
             "player_intent_pov 可选 AUTO、FIRST_PERSON、SECOND_PERSON、THIRD_PERSON。default_input_mode 可选 INTENT、PROSE，默认 INTENT。",
         listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields"),
-        roomFields + roomContextFields + fields("lorebook_id", "opening", "participant_id", "note") + mapOf(
+        roomFields + roomContextFields + fields("lorebook_id", "participant_id", "note") + mapOf(
+            "opening" to described(string, theaterOpeningGuide),
             "present" to boolean,
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
@@ -228,13 +236,14 @@ private fun initialStateSchema(): JsonObject {
         "fields" to array(field(described(enumSchema("ACTOR_PLAYER", "ACTOR_SECRET", "PUBLIC", "GM_ONLY"),
             "默认 ACTOR_PLAYER（主角、该角色与主持可见，其他角色与旁白不可见）。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 全员外在可见，GM_ONLY 仅主持可见。"))),
     ))
-    return objectSchema(mapOf(
-        "shared_title" to string,
-        "shared_fields" to array(field()),
+    return described(objectSchema(mapOf(
+        "player_fields" to described(array(field(described(enumSchema("PLAYER_PRIVATE", "GM_ONLY"),
+            "默认 PLAYER_PRIVATE。"))), initialPlayerFieldsGuide),
+        "shared_fields" to described(array(field()), initialSharedFieldsGuide),
         "player_title" to string,
-        "player_fields" to array(field(described(enumSchema("PLAYER_PRIVATE", "GM_ONLY"), "默认 PLAYER_PRIVATE。"))),
+        "shared_title" to string,
         "cards" to array(card),
-    ))
+    )), initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide)
 }
 
 private fun described(schema: JsonObject, description: String) =

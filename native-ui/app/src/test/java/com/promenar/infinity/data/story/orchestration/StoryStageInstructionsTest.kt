@@ -8,6 +8,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoryStageInstructionsTest {
+    @Test fun `旁白优先推进新变化并仅在自动篇幅时给出温和范围`() {
+        val automatic = narratorInstruction(StoryRoomConfig(narratorWordTarget = 0))
+        val fixed = narratorInstruction(StoryRoomConfig(narratorWordTarget = 360))
+        for (instruction in listOf(automatic, fixed)) {
+            assertTrue("紧邻上一轮旁白" in instruction)
+            assertTrue("环境意象、物品细节与固定句式" in instruction)
+            assertTrue("时间推移、动作后果与场景变化" in instruction)
+        }
+        assertTrue("2～3 个短段" in automatic)
+        assertTrue("180～280 字" in automatic)
+        assertTrue("约 360 字" in fixed)
+        assertFalse("180～280 字" in fixed)
+    }
+
     @Test fun `私聊受众与正文契约写入角色主持人和旁白指令`() {
         val actor = SessionParticipantEntity(
             id = "演员标识", sessionId = "房间标识", kind = "CHARACTER", displayName = "苏晚",

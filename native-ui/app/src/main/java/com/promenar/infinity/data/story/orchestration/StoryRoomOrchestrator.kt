@@ -43,6 +43,29 @@ enum class StoryLiveStage {
 
 internal data class StoryLiveBranchPreview(val sessionId: String, val baseMessageId: String?, val baseHeadRevision: Long)
 
+data class StoryLiveSyncDraftSegment(
+    val channelKind: StorySyncActionChannel,
+    val visibleToJson: String?,
+    val recipientNames: List<String>?,
+    val settleWorldEffects: Boolean,
+    val content: String,
+    val sourceIntent: String?,
+)
+
+data class StoryLivePendingCommit(
+    val sessionId: String,
+    val committedHeadRevision: Long,
+    val committedMessageIds: List<String>,
+    val stage: StoryLiveStage,
+    val speakerParticipantId: String?,
+    val speakerName: String?,
+    val visibleToJson: String?,
+    val content: String,
+    val sourceIntent: String? = null,
+    val sourceChoiceLabel: String? = null,
+    val syncSegments: List<StoryLiveSyncDraftSegment> = emptyList(),
+)
+
 @ConsistentCopyVisibility
 data class StoryOrchestratorLiveState internal constructor(
     val activeSessionId: String? = null,
@@ -62,6 +85,10 @@ data class StoryOrchestratorLiveState internal constructor(
     val retrievalStatusText: String? = null,
     val stage: StoryLiveStage? = null,
     internal val branchPreview: StoryLiveBranchPreview? = null,
+    val pendingCommit: StoryLivePendingCommit? = null,
+    internal val committingDraft: StoryLivePendingCommit? = null,
+    val syncExpansionDrafts: List<StoryLiveSyncDraftSegment> = emptyList(),
+    internal val syncExpansionDraftRevision: Pair<Long, Long>? = null,
 )
 
 class StoryRoomOrchestrator(
@@ -96,6 +123,24 @@ class StoryRoomOrchestrator(
     fun clearError(sessionId: String) {
         state.update {
             if (it.errorSessionId == sessionId) it.copy(lastError = null, errorSessionId = null) else it
+        }
+    }
+
+    /** 使用 Room 原始头修订确认交接，迟到的回执不能清除较新的提交。 */
+    fun clearPendingCommit(sessionId: String, observedHeadRevision: Long) =
+        clearPendingCommitIf(sessionId) { it.committedHeadRevision <= observedHeadRevision }
+
+    /** 视角快照可裁剪不可见修订。按本次投影已显示的消息 ID 确认同一笔原子提交。 */
+    fun clearPendingCommit(sessionId: String, observedMessageIds: Set<String>) =
+        clearPendingCommitIf(sessionId) { it.committedMessageIds.any(observedMessageIds::contains) }
+
+    private fun clearPendingCommitIf(sessionId: String, acknowledged: (StoryLivePendingCommit) -> Boolean) {
+        state.update { live ->
+            fun matches(pending: StoryLivePendingCommit?) = pending?.sessionId == sessionId && acknowledged(pending)
+            live.copy(
+                pendingCommit = live.pendingCommit.takeUnless(::matches),
+                committingDraft = live.committingDraft.takeUnless(::matches),
+            )
         }
     }
 
@@ -676,7 +721,9 @@ class StoryRoomOrchestrator(
             val acquired = checkNotNull(lease)
             currentCoroutineContext().ensureActive()
             val runner = Running(acquired)
-            state.update { it.copy(activeRunId = acquired.id) }
+            state.update {
+                it.copy(activeRunId = acquired.id, pendingCommit = it.pendingCommit.takeUnless { p -> p?.sessionId == sessionId })
+            }
             try {
                 runner.body()
                 status = "COMPLETED"
@@ -715,6 +762,7 @@ class StoryRoomOrchestrator(
                                 lastError = it.lastError,
                                 errorSessionId = it.errorSessionId,
                                 errorSeq = it.errorSeq,
+                                pendingCommit = it.pendingCommit,
                             )
                         }
                         executionSlot.unlock()
@@ -746,16 +794,48 @@ class StoryRoomOrchestrator(
             return branchAnchor?.let { store.scopeAtMessage(base, it) } ?: base
         }
 
+        private suspend fun commitWithHandoff(
+            messages: List<MessageEntity>, stage: StoryLiveStage, speakerName: String?,
+            syncSegments: List<StoryLiveSyncDraftSegment> = emptyList(),
+            persist: suspend () -> StoryRunEntity,
+        ) {
+            val single = messages.singleOrNull().takeIf { syncSegments.isEmpty() }
+            val intent = single?.turnContext?.let(StoryPlayerIntentCodec::decode)
+            val pending = StoryLivePendingCommit(
+                sessionId, Math.addExact(lease.expectedHeadRevision, 1), messages.map { it.id }, stage, single?.storyParticipantId,
+                speakerName, single?.visibleToJson, single?.content.orEmpty(),
+                sourceIntent = intent?.intent, sourceChoiceLabel = intent?.choiceLabel, syncSegments = syncSegments,
+            )
+            // Room 的失效信号可能先到。投影只有在事务读到这些消息后才会使用待交接记录。
+            state.update { it.copy(phase = StoryOrchestratorPhase.COMMITTING, committingDraft = pending) }
+            lease = persist()
+            state.update {
+                it.copy(
+                    pendingCommit = it.committingDraft?.copy(committedHeadRevision = lease.expectedHeadRevision),
+                    committingDraft = null, syncExpansionDrafts = emptyList(), syncExpansionDraftRevision = null,
+                    streamingText = "", stage = null, activeSpeakerName = null, activeSpeakerParticipantId = null,
+                    streamingVisibleToJson = null, streamingHeadRevision = null, streamingPolicyRevision = null,
+                )
+            }
+        }
+
         suspend fun commitEditedPlayer(target: MessageEntity, content: String, expandIntent: Boolean): MessageEntity {
             val (draft, branch) = db.withTransaction { store.editedMessage(target, content) }
             val audience = branch.access.decode(draft.visibleToJson)?.sorted()
-            val edited = if (expandIntent && audience.allowsPlayerIntentExpansion()) {
+            val shouldExpand = expandIntent && audience.allowsPlayerIntentExpansion()
+            val edited = if (shouldExpand) {
                 val intent = content.trim()
                 draft.copy(content = expandPlayerIntentStep(intent, branch, audience),
                     turnContext = StoryPlayerIntentCodec.encode(intent))
             } else draft
-            phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commit(lease, edited, scope = branch, editedFrom = target.id)
+            if (shouldExpand) {
+                commitWithHandoff(listOf(edited), StoryLiveStage.PLAYER_INTENT_EXPANSION, branch.room.playerSnapshot().name) {
+                    store.commit(lease, edited, scope = branch, editedFrom = target.id)
+                }
+            } else {
+                phase(StoryOrchestratorPhase.COMMITTING)
+                lease = store.commit(lease, edited, scope = branch, editedFrom = target.id)
+            }
             finishBranchPreview()
             enqueueEditedMessage(edited, lease.expectedHeadRevision)
             return edited
@@ -767,10 +847,16 @@ class StoryRoomOrchestrator(
         ): MessageEntity {
             require(content.isNotBlank()) { "剧场消息不能为空" }
             val current = branch ?: scope()
-            phase(StoryOrchestratorPhase.COMMITTING)
             val message = message(content, author, current.activeHeadMessageId, current.access.encode(audience))
                 .copy(turnContext = turnContext)
-            lease = store.commit(lease, message, scope = current)
+            if (author == "PLAYER" && turnContext != null) {
+                commitWithHandoff(listOf(message), StoryLiveStage.PLAYER_INTENT_EXPANSION, current.room.playerSnapshot().name) {
+                    store.commit(lease, message, scope = current)
+                }
+            } else {
+                phase(StoryOrchestratorPhase.COMMITTING)
+                lease = store.commit(lease, message, scope = current)
+            }
             postTurnProcessor?.enqueue(message, StoryReader.Player, audience, lease.expectedHeadRevision)
             return message
         }
@@ -778,19 +864,35 @@ class StoryRoomOrchestrator(
         suspend fun commitSyncInputs(actions: List<StorySyncActionInput>, branch: StoryScope): List<MessageEntity> {
             val groupId = storyId()
             var parent = branch.activeHeadMessageId
+            val segments = mutableListOf<StoryLiveSyncDraftSegment>()
+            val hasExpansion = actions.any { it.shouldExpand() }
             // 提交前逐轨生成，每次沿用同一分支基点，其他分轨的草稿不会进入上下文。
             val inputs = actions.mapIndexed { order, action ->
                 val author = if (action.channel == StorySyncActionChannel.NARRATOR) "NARRATOR" else "PLAYER"
                 val intent = action.content.takeIf { action.shouldExpand() }
                 val body = if (intent == null) action.content else expandPlayerIntentStep(intent, branch, action.audience)
-                message(body, author, parent, branch.access.encode(action.audience)).copy(
+                val audience = branch.access.encode(action.audience)
+                segments += StoryLiveSyncDraftSegment(
+                    action.channel, audience, action.audience?.mapNotNull(branch::audienceDisplayName),
+                    action.settleWorldEffects, body, intent,
+                )
+                if (hasExpansion) state.update {
+                    it.copy(
+                        syncExpansionDrafts = segments.toList(),
+                        syncExpansionDraftRevision = branch.headRevision to branch.policyRevision,
+                        streamingText = "", stage = null, activeSpeakerName = null, activeSpeakerParticipantId = null,
+                        streamingVisibleToJson = null, streamingHeadRevision = null, streamingPolicyRevision = null,
+                    )
+                }
+                message(body, author, parent, audience).copy(
                     turnContext = StorySyncTurnCodec.encode(
                         StorySyncSegmentContext(groupId, order, actions.size, action.settleWorldEffects, sourceIntent = intent),
                     ),
                 ).also { parent = it.id }
             }
-            phase(StoryOrchestratorPhase.COMMITTING)
-            lease = store.commitSyncInputs(lease, inputs, branch)
+            commitWithHandoff(inputs, StoryLiveStage.PLAYER_INTENT_EXPANSION, branch.room.playerSnapshot().name, segments.toList()) {
+                store.commitSyncInputs(lease, inputs, branch)
+            }
             finishBranchPreview()
             if (actions.any { it.channel != StorySyncActionChannel.NARRATOR }) {
                 for ((message, action) in inputs.zip(actions)) {
@@ -842,7 +944,7 @@ class StoryRoomOrchestrator(
                     artifactAudienceJson = sharedAudience?.let(current.access::encode),
                 )
             }
-            if (public.isNotEmpty()) relaySyncPublic(public.joinToString("\n") { it.content }, protected)
+            if (public.isNotEmpty()) relaySyncPublic(public, protected)
             val world = protected?.takeIf { marked.isNotEmpty() }
             val host = presentGm(scope().participants.values)
             if (world != null) checkNotNull(host) { "结算需要在场主持人" }
@@ -850,12 +952,12 @@ class StoryRoomOrchestrator(
             narratorStep(effects = effects, world = world, publicGuard = protected)
         }
 
-        private suspend fun relaySyncPublic(origin: String, protection: StoryWorldSettlement?) {
+        private suspend fun relaySyncPublic(inputs: List<MessageEntity>, protection: StoryWorldSettlement?) {
             val current = scope()
             val host = presentGm(current.participants.values)
             if (host == null) {
                 if (current.room.schedulingMode != "GM_LED") {
-                    relay(origin, explicit = null, publicGuard = protection, freezePolicy = true)
+                    relay(inputs.joinToString("\n") { it.content }, explicit = null, publicGuard = protection, freezePolicy = true)
                 }
                 return
             }
@@ -863,7 +965,7 @@ class StoryRoomOrchestrator(
             state.update { it.copy(maxAutoReplies = max) }
             val planning = hostStep(host.id, StoryHostStage.PLANNING, remaining = max,
                 publicOnlyPlanning = true, publicGuard = protection)
-            commitHostEffects(planning)
+            commitHostEffects(planning, triggeringPublicInputs = inputs.map { it.id })
             for (step in planning.buffer.plan) {
                 if (step.participantId == NARRATOR_STEP || step.audience != null) continue
                 if (actorStep(step.participantId, null, acceptNewPolicy = false, publicGuard = protection) != null) countReply()
@@ -885,7 +987,7 @@ class StoryRoomOrchestrator(
             val current = scope()
             val audience = current.access.decode(input.visibleToJson)?.sorted()
             if (audience == null) {
-                relay(input.content, explicit)
+                relay(input.content, explicit, triggeringPublicInputs = listOf(input.id))
                 return
             }
             val recipients = current.participants.values.filter {
@@ -952,7 +1054,7 @@ class StoryRoomOrchestrator(
 
         suspend fun relay(
             origin: String, explicit: String?, publicGuard: StoryWorldSettlement? = null, freezePolicy: Boolean = false,
-            continuation: Boolean = false,
+            continuation: Boolean = false, triggeringPublicInputs: List<String> = emptyList(),
         ) {
             phase(StoryOrchestratorPhase.PLANNING)
             val start = scope()
@@ -982,7 +1084,7 @@ class StoryRoomOrchestrator(
                     return
                 }
                 val effects = hostStep(gm.id, StoryHostStage.PLANNING, remaining = max, continuation = continuation)
-                commitHostEffects(effects)
+                commitHostEffects(effects, triggeringPublicInputs)
                 followHostPlan(gm.id, effects.buffer.plan, max, continuation)
                 return
             }
@@ -1070,9 +1172,10 @@ class StoryRoomOrchestrator(
                     if (syncSourceId == null) reply else reply.copy(turnContext = StorySyncTurnCodec.encodeReply(syncSourceId))
                 }
                 stageTrace.failureAt(StoryHostFailure.COMMIT_FAILED)
-                phase(StoryOrchestratorPhase.COMMITTING)
-                lease = store.commit(lease, message, actor, prepared.buffer, scope, replacement, result.trace,
-                    verifyExternalEvidence = result.verifyEvidence)
+                commitWithHandoff(listOf(message), stage, actor.storyDisplayName) {
+                    store.commit(lease, message, actor, prepared.buffer, scope, replacement, result.trace,
+                        verifyExternalEvidence = result.verifyEvidence)
+                }
                 finishBranchPreview()
                 stageTrace.complete(body.stripped)
                 postTurnProcessor?.enqueue(message, actor.reader(), scope.outputAudience, lease.expectedHeadRevision)
@@ -1131,18 +1234,19 @@ class StoryRoomOrchestrator(
                 }
                 // 阶段事件记录模型收口结果，消息操作事件记录最终运行状态。
                 if (end != null) stageTrace.finish(end) else stageTrace.complete()
-                HostEffects(checkNotNull(prepared.tools).actor, prepared.scope, buffer, consequence, result.trace, result.verifyEvidence)
+                HostEffects(checkNotNull(prepared.tools).actor, prepared.scope, buffer, consequence, result.trace, result.verifyEvidence,
+                    worldSettlement = world.takeIf { end == null })
             }
         }
 
-        private suspend fun commitHostEffects(effects: HostEffects) {
+        private suspend fun commitHostEffects(effects: HostEffects, triggeringPublicInputs: List<String> = emptyList()) {
             val pending = effects.buffer
             if (pending.dice.isEmpty() && pending.board == pending.initialBoard &&
                 pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty()) return
             val anchor = message("", "GM", effects.scope.activeHeadMessageId, null, effects.actor.id)
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commit(lease, anchor, effects.actor, pending, effects.scope,
-                retrievalTrace = effects.trace, verifyExternalEvidence = effects.verifyEvidence)
+                retrievalTrace = effects.trace, triggeringPublicInputs = triggeringPublicInputs, verifyExternalEvidence = effects.verifyEvidence)
             finishBranchPreview()
         }
 
@@ -1182,9 +1286,10 @@ class StoryRoomOrchestrator(
                 val message = message(body.cleanedText, "NARRATOR", commitScope.activeHeadMessageId, null,
                     generated = result.output.copy(thinking = null))
                 stageTrace.failureAt(StoryHostFailure.COMMIT_FAILED)
-                phase(StoryOrchestratorPhase.COMMITTING)
-                lease = store.commit(lease, message, effects?.actor, effects?.buffer, commitScope, replacement,
-                    result.trace, settlement = world, verifyExternalEvidence = result.verifyEvidence)
+                commitWithHandoff(listOf(message), StoryLiveStage.NARRATOR, "旁白") {
+                    store.commit(lease, message, effects?.actor, effects?.buffer, commitScope, replacement,
+                        result.trace, settlement = effects?.worldSettlement, verifyExternalEvidence = result.verifyEvidence)
+                }
                 finishBranchPreview()
                 stageTrace.complete(body.stripped)
                 postTurnProcessor?.enqueue(message, StoryReader.Player, null, lease.expectedHeadRevision)
@@ -1391,6 +1496,7 @@ class StoryRoomOrchestrator(
     private data class HostEffects(
         val actor: SessionParticipantEntity, val scope: StoryScope, val buffer: StoryToolBuffer,
         val consequence: String, val trace: StoryRetrievalTraceViews, val verifyEvidence: suspend () -> Unit,
+        val worldSettlement: StoryWorldSettlement?,
     )
 
     private data class GeneratedScene(

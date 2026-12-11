@@ -110,6 +110,10 @@ abstract class StoryArtifactDao {
         AND anchor_message_id IN (:anchorIds) ORDER BY created_at DESC, id""")
     abstract suspend fun getWindowArtifacts(sessionId: String, kind: String, anchorIds: List<String>): List<StoryArtifactEntity>
 
+    @Query("""UPDATE story_artifacts SET payload_json = :payload
+        WHERE session_id = :sessionId AND id = :artifactId AND kind = 'PRESENCE_SNAPSHOT' AND visible_to_json IS NULL""")
+    internal abstract suspend fun updatePresenceSnapshot(sessionId: String, artifactId: String, payload: String): Int
+
     @Query("SELECT * FROM story_artifact_sources WHERE session_id = :sessionId AND artifact_id = :artifactId ORDER BY ordinal")
     abstract suspend fun getArtifactSources(sessionId: String, artifactId: String): List<StoryArtifactSourceEntity>
 

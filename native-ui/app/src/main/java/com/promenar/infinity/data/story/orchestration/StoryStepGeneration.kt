@@ -22,7 +22,8 @@ internal const val STORY_SPEECH_REQUEST_LIMIT = 7
 internal enum class StoryGenerationPolicy {
     SPEECH, HOST_PLANNING, HOST_SETTLEMENT, WORLD_SETTLEMENT;
 
-    val boundedHost: Boolean get() = this == HOST_PLANNING || this == HOST_SETTLEMENT
+    val boundedHost: Boolean get() = this != SPEECH
+    val settlement: Boolean get() = this == HOST_SETTLEMENT || this == WORLD_SETTLEMENT
 
     companion object {
         fun forContext(context: StoryToolContext?): StoryGenerationPolicy = when {
@@ -72,8 +73,32 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         var repairPending = false
         var noProgress = 0
         var retryingEmptySpeech = false
+        var retriedMissingSettlementTool = false
+        var blockedSettlement = false
+        var acceptedWorldEffects = false
         val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else STORY_SPEECH_REQUEST_LIMIT
         val readQueries = mutableSetOf<Pair<String, JsonElement>>()
+        val settlementToolNames = if (policy == StoryGenerationPolicy.WORLD_SETTLEMENT) {
+            "已开放的状态工具（state_define、state_update 或 state_remove），必要时调用 set_actor_presence"
+        } else "submit_host_settlement（提交状态更新与公开快捷行动建议）"
+        val settlementCorrection = "本次结算纠偏严禁输出正文，必须直接调用$settlementToolNames。"
+
+        fun canRepair(round: Int) = round < requestLimit && repairs < STORY_HOST_REPAIR_LIMIT
+
+        suspend fun rejectSettlementEcho(round: Int, calls: Collection<ProtocolToolCall>) {
+            if (!canRepair(round)) throw StoryPrivateEchoBlocked("主持人未生成可公开的结算动作")
+            requireFresh()
+            blockedSettlement = true
+            repairPending = true
+            // 只回传固定回执与协议占位调用，避免把被拦截的参数、正文、思考或调用标识再次送出。
+            val approvedNames = request.tools.map { it.function.name }
+            val safeName = calls.firstOrNull { it.name in approvedNames }?.name ?: approvedNames.first()
+            val safeCall = ProtocolToolCall("settlement-rejected-$round", safeName, "{}")
+            val receipt = bridge.privateSettlementRejection(settlementCorrection)
+            messages += ProtocolMessage("assistant", "", toolCalls = listOf(safeCall))
+            messages += ProtocolMessage("tool", receipt.body, name = safeName, toolCallId = safeCall.id)
+        }
+
         fun finish(reasoning: String?, end: StoryHostEnd? = null): StoryGeneratedStep {
             val tokens = if (hasUsage) Json.encodeToString(TokenUsage(
                 input.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
@@ -176,18 +201,40 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 total += it.total
             }
             val reasoning = thinking.toString().takeIf(String::isNotBlank)
-            if (publicGuard != null && policy != StoryGenerationPolicy.WORLD_SETTLEMENT) {
+            if (publicGuard != null) {
                 val draft = if (policy.boundedHost) text.toString() else outputText.toString()
                 val blocked = publicGuard.repeatsPrivateText(draft) ||
-                    publicGuard.repeatsPrivateText(reasoning.orEmpty()) || calls.values.any { call ->
+                    (policy != StoryGenerationPolicy.WORLD_SETTLEMENT && publicGuard.repeatsPrivateText(reasoning.orEmpty())) ||
+                    calls.values.any { call ->
                         publicGuard.repeatsPrivateText(call.name) || publicGuard.repeatsPrivateText(call.id) ||
                             publicGuard.repeatsPrivateText(call.arguments) ||
                             runCatching { Json.parseToJsonElement(call.arguments) }.getOrNull()?.exposesPrivateText(publicGuard) == true
                     }
-                // 草稿、思考及工具调用都会进入续轮请求，先检查再交给协议层重放。
-                if (blocked) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的内容")
+                if (blocked) {
+                    if (!policy.settlement) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的内容")
+                    val receipt = bridge.privateSettlementRejection(settlementCorrection)
+                    calls.values.forEach { call ->
+                        val name = call.name.takeUnless(publicGuard::repeatsPrivateText).orEmpty()
+                        stageTrace.tool(name, receipt)
+                    }
+                    rejectSettlementEcho(round, calls.values)
+                    continue
+                }
             }
             if (calls.isEmpty()) {
+                if (blockedSettlement) throw StoryPrivateEchoBlocked("主持人未重新提交可公开的结算动作")
+                if (policy.settlement && !acceptedWorldEffects && !retriedMissingSettlementTool && canRepair(round)) {
+                    requireFresh()
+                    retriedMissingSettlementTool = true
+                    repairPending = true
+                    val instruction = messages.first()
+                    messages[0] = instruction.copy(content = instruction.content + "\n上一轮缺少结算工具调用。$settlementCorrection")
+                    continue
+                }
+                if (policy == StoryGenerationPolicy.WORLD_SETTLEMENT && acceptedWorldEffects) {
+                    outputText.append(text)
+                    return finish(null)
+                }
                 speech?.append(roundSpeech(streaming = false))
                 if (policy == StoryGenerationPolicy.SPEECH && speechSpeakerName != null && speech != null &&
                     !retryingEmptySpeech && pending.dice.isEmpty() && pending.board == pending.initialBoard &&
@@ -233,17 +280,35 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                 currentCoroutineContext().ensureActive()
                 bridge.execute(context, pending, call, "${round - 1}:${call.id}").also { stageTrace.tool(call.name, it) }
             }
-            if (pending.unsafeSettlementOutput) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的工具动作")
+            if (pending.unsafeSettlementOutput || receipts.any { it.code == StoryToolCode.PRIVATE_WORLD_TEXT }) {
+                if (!policy.settlement) throw StoryPrivateEchoBlocked("剧场模型未生成可公开的工具动作")
+                pending.unsafeSettlementOutput = false
+                rejectSettlementEcho(round, confirmedCalls)
+                continue
+            }
             if (policy.boundedHost) {
-                if (receipts.any { it.terminal }) return finish(null, if (policy == StoryGenerationPolicy.HOST_PLANNING) {
-                    StoryHostEnd.PLAN_ACCEPTED
-                } else StoryHostEnd.SETTLEMENT_ACCEPTED)
+                if (receipts.any { it.terminal }) {
+                    if (policy != StoryGenerationPolicy.WORLD_SETTLEMENT) {
+                        return finish(null, if (policy == StoryGenerationPolicy.HOST_PLANNING) {
+                            StoryHostEnd.PLAN_ACCEPTED
+                        } else StoryHostEnd.SETTLEMENT_ACCEPTED)
+                    }
+                    acceptedWorldEffects = true
+                    blockedSettlement = false
+                    // 最后一个请求已提交有效状态时，保留工具效果并省略可选的后果正文。
+                    if (round == requestLimit) return finish(null)
+                }
                 repairPending = receipts.any { it.outcome == StoryToolOutcome.REJECTED }
+                if (blockedSettlement && !canRepair(round)) throw StoryPrivateEchoBlocked("主持人未重新提交可公开的结算动作")
                 if (repairPending && repairs >= STORY_HOST_REPAIR_LIMIT) return finish(null, StoryHostEnd.REPAIR_LIMIT)
                 val progressed = pending.dice.size != previousDice ||
-                    pending.presenceChanges.associateBy { it.participantId } != previousPresence
+                    pending.presenceChanges.associateBy { it.participantId } != previousPresence ||
+                    (policy == StoryGenerationPolicy.WORLD_SETTLEMENT && receipts.any { it.terminal })
                 noProgress = if (progressed) 0 else noProgress + 1
-                if (noProgress >= MAX_NO_PROGRESS) return finish(null, StoryHostEnd.NO_PROGRESS)
+                if (noProgress >= MAX_NO_PROGRESS) {
+                    if (blockedSettlement) throw StoryPrivateEchoBlocked("主持人未重新提交可公开的结算动作")
+                    return finish(null, StoryHostEnd.NO_PROGRESS)
+                }
                 if (round == requestLimit) return finish(null, StoryHostEnd.ROUND_LIMIT)
             } else if (policy == StoryGenerationPolicy.SPEECH) {
                 val learned = readQueries.addAll(confirmedCalls.zip(receipts).mapNotNull { (call, receipt) ->

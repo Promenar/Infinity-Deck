@@ -8,7 +8,6 @@ import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.playerName
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
-import kotlinx.serialization.json.Json
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
@@ -99,7 +98,7 @@ class StoryAccessPolicy(private val db: InfinityDatabase) {
         return db.storyArtifactDao().getArtifacts(room.sessionId, StoryArtifactKind.PRESENCE_SNAPSHOT.name)
             .filter { it.anchorMessageId in ids }
             .associate { row ->
-                row.anchorMessageId to (runCatching { Json.decodeFromString<Set<String>>(row.payloadJson) }
+                row.anchorMessageId to (runCatching { StoryPresenceWitnesses.decode(row.payloadJson).forBranch(ids) }
                     .getOrNull() ?: emptySet())
             }
     }

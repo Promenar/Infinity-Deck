@@ -48,7 +48,11 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
                     "玩家授权世界结算" in prompt -> {
                         order += "结算"
                         check(hostText in prompt && actorText !in prompt)
-                        consequence
+                        if (request.messages.last().role == "tool") consequence else {
+                            emit(StoryLlmEvent.ToolCall(ProtocolToolCall("effect", "state_define",
+                                """{"target":"shared","title":"场景","fields":[{"key":"door","label":"门口","type":"text","value":"通路已打开"}]}""")))
+                            ""
+                        }
                     }
                     "幕后规划" in prompt -> {
                         order += "规划"
@@ -84,7 +88,7 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
             StorySyncActionInput(StorySyncActionChannel.PRIVATE, actorText, listOf(actorId)),
         ))
         assertThat(run.status).isEqualTo("COMPLETED")
-        assertThat(order).containsExactly("私聊", "规划", "公开", "结算", "旁白").inOrder()
+        assertThat(order).containsExactly("私聊", "规划", "公开", "结算", "结算", "旁白").inOrder()
         val reply = db.storyRoomDao().getRoom(id)!!.activeHeadMessageId!!
         assertThat(runCatching { engine.rerollMessage(id, reply, StoryReader.Player, "single-reroll") }.isFailure).isTrue()
         assertThat(db.storyRoomDao().getRunByRequestKey(id, "single-reroll")).isNull()
@@ -110,7 +114,11 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
                     "玩家授权世界结算" in prompt -> {
                         calls += "settlement"
                         check(marked in prompt && markedReply in prompt && unmarked !in prompt && unmarkedReply !in prompt)
-                        "门边的铁链松开"
+                        if (request.messages.last().role == "tool") "门边的铁链松开" else {
+                            emit(StoryLlmEvent.ToolCall(ProtocolToolCall("effect", "state_define",
+                                """{"target":"shared","title":"场景","fields":[{"key":"door","label":"门口","type":"text","value":"通路已打开"}]}""")))
+                            ""
+                        }
                     }
                     "幕后规划" in prompt -> {
                         calls += "planning"
@@ -146,7 +154,7 @@ class StoryAntiLeakAdversarialTest : StoryTestRoom() {
         )
         val run = StoryRoomOrchestrator(db, gateway).sendSyncTurn(id, actions)
         assertThat(run.status).isEqualTo("COMPLETED")
-        assertThat(calls).containsExactly("marked", "unmarked", "planning", "public", "settlement", "narrator").inOrder()
+        assertThat(calls).containsExactly("marked", "unmarked", "planning", "public", "settlement", "settlement", "narrator").inOrder()
         val messages = db.storyRoomDao().getMessages(id)
         check(messages.filter { it.visibleToJson == null }.none { row ->
             listOf(marked, unmarked, markedReply, unmarkedReply).any { it in row.content }

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
+import com.promenar.infinity.data.story.access.StoryPresenceWitnesses
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.allowsDirector
@@ -304,6 +305,7 @@ internal class StoryRunStore(
         retrievalTrace: StoryRetrievalTraceViews? = null,
         settlement: StoryWorldSettlement? = null,
         editedFrom: String? = null,
+        triggeringPublicInputs: List<String> = emptyList(),
         verifyExternalEvidence: suspend () -> Unit = {},
     ): StoryRunEntity = db.withTransaction {
         val persisted = checked(lease)
@@ -379,6 +381,11 @@ internal class StoryRunStore(
         if (branch != null) saveBranchCast(branch.storedParticipants, branch.participants.values, message.createdAt)
         val nextRoom = if (changes.isEmpty()) room else {
             applyPresenceChanges(message, actor, changes)
+            if (room.playerSnapshot().roomConfig.presenceIsolationEnabled && triggeringPublicInputs.isNotEmpty()) {
+                val entrants = changes.asSequence().filter { it.present }.map { it.participantId }
+                    .filter { scope?.participants?.get(it)?.presence == "ABSENT" }.toSet()
+                if (entrants.isNotEmpty()) addTriggerWitnesses(checkNotNull(scope), message.id, triggeringPublicInputs, entrants)
+            }
             room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
         }
         val next = moveHead(nextRoom, message)
@@ -478,6 +485,25 @@ internal class StoryRunStore(
         ).firstOrNull()
         val snapshot = message.presenceSnapshot(cast.filter { it.isAvailable() })
         artifacts.insertArtifact(if (inherited == null) snapshot else snapshot.copy(payloadJson = inherited.payloadJson))
+    }
+
+    private suspend fun addTriggerWitnesses(
+        scope: StoryScope, planningAnchorId: String, inputIds: List<String>, entrants: Set<String>,
+    ) {
+        // 仅更新调用方标记的本回合公开玩家输入，且必须属于本次规划读取的分支。
+        val publicInputs = inputIds.filter { id ->
+            val row = scope.messagesById[id] ?: return@filter false
+            row.storyAuthorKind == "PLAYER" && row.role == "user" && row.visibleToJson == null
+        }
+        if (publicInputs.isEmpty()) return
+        val snapshots = artifacts.getWindowArtifacts(scope.sessionId, StoryArtifactKind.PRESENCE_SNAPSHOT.name, publicInputs)
+        for (snapshot in snapshots.filter { it.visibleToJson == null }) {
+            val witnesses = StoryPresenceWitnesses.decode(snapshot.payloadJson)
+            val added = entrants - witnesses.present
+            if (added.isEmpty()) continue
+            val updated = witnesses.copy(planning = witnesses.planning + (planningAnchorId to added.toSortedSet()))
+            check(artifacts.updatePresenceSnapshot(scope.sessionId, snapshot.id, Json.encodeToString(updated)) == 1)
+        }
     }
 
     private suspend fun saveTurnArtifact(message: MessageEntity, kind: StoryArtifactKind, payload: String) {

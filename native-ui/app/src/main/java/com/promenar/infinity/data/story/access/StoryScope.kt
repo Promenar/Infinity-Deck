@@ -4,6 +4,10 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import java.util.Collections
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 
 sealed interface StoryReader {
     data object Director : StoryReader
@@ -64,3 +68,21 @@ class StoryScope internal constructor(
 }
 
 internal fun StoryRoomEntity.allowsDirector(): Boolean = !spoilerLocked || unlockedAt != null || concludedAt != null
+
+/** 在场见证沿用原始席位，并仅在相应规划锚点生效的分支合并入场见证。 */
+@Serializable
+internal data class StoryPresenceWitnesses(
+    val present: Set<String>,
+    val planning: Map<String, Set<String>> = emptyMap(),
+) {
+    fun forBranch(ancestors: Set<String>): Set<String> =
+        present + planning.filterKeys(ancestors::contains).values.flatten()
+
+    companion object {
+        fun decode(payload: String): StoryPresenceWitnesses {
+            val json = Json.parseToJsonElement(payload)
+            return if (json is JsonArray) StoryPresenceWitnesses(Json.decodeFromJsonElement(json))
+            else Json.decodeFromJsonElement(json)
+        }
+    }
+}
