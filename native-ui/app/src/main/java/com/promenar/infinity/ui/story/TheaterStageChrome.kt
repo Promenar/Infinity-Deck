@@ -146,6 +146,7 @@ import com.promenar.infinity.ui.chat.ContextCircularIndicator
 import com.promenar.infinity.ui.chat.ContextUsagePanel
 import com.promenar.infinity.ui.chat.GenerationStatus
 import com.promenar.infinity.ui.chat.GenerationStatusButton
+import com.promenar.infinity.ui.chat.LocalComposerIslandStyle
 import com.promenar.infinity.ui.chat.TouchLockButton
 import com.promenar.infinity.ui.chat.TouchLockDialog
 import com.promenar.infinity.ui.chat.TouchLockPhase
@@ -825,8 +826,14 @@ internal fun TheaterStageComposerDock(
             val totalSyncCount = queuedSyncActions.size + if (draftText.isNotBlank()) 1 else 0
             val canSubmitTurn = totalSyncCount > 0 && !isGenerating
             val showDockedDeck = !isGenerating && (composerMode != TheaterComposerMode.PRIVATE || presentActors.isNotEmpty())
+            val theaterIslandStyle = LocalComposerIslandStyle.current.copy(
+                corner = 20.dp,
+                sendCorner = null,
+                chipCorner = 10.dp,
+            )
 
-            ChatComposerIslandShell(
+            CompositionLocalProvider(LocalComposerIslandStyle provides theaterIslandStyle) {
+                ChatComposerIslandShell(
                 text = draftText,
                 placeholder = placeholder,
                 onTextChange = onDraftChange,
@@ -1114,6 +1121,7 @@ internal fun TheaterStageComposerDock(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1428,7 +1436,7 @@ private fun TheaterStageCastRibbon(
         modifier = Modifier
             .fillMaxWidth()
             .background(deckHeaderBg)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1598,14 +1606,14 @@ private fun TheaterStageCastRibbon(
             val castLabel = stringResource(R.string.theater_stage_present_short, npcActors.size)
             Box(
                 modifier = Modifier
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(30.dp)
+                    .clip(chipShape)
                     .background(
                         if (dark) scheme.surfaceContainerHighest.copy(alpha = 0.75f)
                         else scheme.surfaceContainerHigh,
                     )
                     .clickable(role = Role.Button, onClick = onOpenCastInspector)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

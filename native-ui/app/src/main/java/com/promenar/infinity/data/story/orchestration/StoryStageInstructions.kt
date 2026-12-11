@@ -56,6 +56,8 @@ internal fun actorInstruction(
         privateAudienceInstruction(audienceNames) + "只回应玩家当前一句私聊，禁止引发外在场景变化。"
     val plot = if (continuation) "当前回合顺延剧情。按场景氛围通过角色自身言行自然接续互动。" else "禁止推进公共剧情。"
     "以 ${actor.storyDisplayName} 的身份${action}一条发言。直接从自身台词、神态或能力范围内的动作开始。" +
+        "引号内的台词保持角色自然口吻。引号外的动作、神态、体态和心理统一用第三人称，" +
+        "以「${actor.storyDisplayName}」或「他」「她」指代自身。台词外禁止使用第一人称「我」。" +
         plot + "禁止代写他人、输出原始【状态卡】或数值面板。房间有主持人时，状态由主持人结算。" +
         stage + speechPrefixContract + wordTarget(config.characterWordTarget)
 }

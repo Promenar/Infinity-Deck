@@ -8,6 +8,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoryStageInstructionsTest {
+    @Test fun `普通角色在公开私聊重说和顺延时统一使用舞台叙事体`() {
+        val actor = SessionParticipantEntity(
+            id = "演员标识", sessionId = "房间标识", kind = "CHARACTER", displayName = "苏晚",
+            characterSnapshotJson = "{}", sortIndex = 0, createdAt = 0, updatedAt = 0,
+        )
+        val config = StoryRoomConfig()
+        val audience = listOf("陈默", "苏晚")
+        val stages = mapOf(
+            "公开" to actorInstruction(actor, null, reroll = false, config),
+            "私聊" to actorInstruction(actor, audience, reroll = false, config),
+            "公开重说" to actorInstruction(actor, null, reroll = true, config),
+            "私聊重说" to actorInstruction(actor, audience, reroll = true, config),
+            "顺延" to actorInstruction(actor, null, reroll = false, config, continuation = true),
+        )
+        val contract = listOf(
+            "引号内的台词保持角色自然口吻",
+            "引号外的动作、神态、体态和心理统一用第三人称",
+            "以「${actor.displayName}」或「他」「她」指代自身",
+            "台词外禁止使用第一人称「我」",
+        )
+        val missing = stages.flatMap { (stage, instruction) ->
+            contract.filterNot { it in instruction }.map { "$stage 缺少 $it" }
+        }
+        assertEquals(emptyList<String>(), missing)
+    }
+
+    @Test fun `主持人戏外私聊排除普通角色的舞台叙事体契约`() {
+        val host = SessionParticipantEntity(
+            id = "主持人标识", sessionId = "房间标识", kind = "GM", displayName = "主持人",
+            characterSnapshotJson = "{}", sortIndex = 0, createdAt = 0, updatedAt = 0,
+        )
+        val instruction = actorInstruction(host, listOf("陈默"), reroll = false, StoryRoomConfig())
+
+        assertTrue("以戏外导演身份直接开始回应正文" in instruction)
+        for (clause in listOf("引号内", "引号外", "第三人称", "第一人称")) {
+            assertFalse("主持人戏外私聊包含 $clause", clause in instruction)
+        }
+    }
+
     @Test fun `旁白优先推进新变化并仅在自动篇幅时给出温和范围`() {
         val automatic = narratorInstruction(StoryRoomConfig(narratorWordTarget = 0))
         val fixed = narratorInstruction(StoryRoomConfig(narratorWordTarget = 360))
