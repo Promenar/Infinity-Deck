@@ -14,7 +14,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- 修复侧载正式版跨设备同步在打包完成后无法生成临时 TLS 证书的问题。签名与证书解析改用平台 JCA，继续校验二维码中的公钥指纹。
+## [0.115.2-beta] - 2026-12-11
+
+- **跨设备同步临时 TLS 证书改用零反射平台 JCA（[SyncEphemeralTls.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/protocol/SyncEphemeralTls.kt)、[SyncEphemeralTlsTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncEphemeralTlsTest.kt)）**：
+  - 移除 `SyncEphemeralTls.create()` 对应用内 `BouncyCastleProvider` 反射注册表的依赖，改为平台 JCA `Signature("SHA256withECDSA")` 签名器与 `CertificateFactory("X.509")` 解析证书，彻底修复 R8 压缩侧载正式版在打包完成后生成临时 TLS 证书抛出 `OperatorCreationException` 的问题；补充类加载器隔离、EC P-256 验签与真实 TLS 1.3 指纹固定单测。
 
 ## [0.115.1-beta] - 2026-12-11
 
