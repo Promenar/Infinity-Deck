@@ -63,6 +63,8 @@ data class BackupExportTiming(
     val entries: Int = 0,
     val skillEntries: Int = 0,
     val totalBytes: Long = 0,
+    val prefsMs: Long = 0L,
+    val secretsMs: Long = 0L,
 )
 
 data class BackupOptions(

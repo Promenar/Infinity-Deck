@@ -636,6 +636,63 @@ class AndroidTransactionalBackupPreferenceStoreTest {
         assertFails { store().prepare("tx-bad-provider", before, after.copy(providerIds = setOf("forged"))) }
     }
 
+    @Test(timeout = 30_000)
+    fun `万级模型偏好有序导出并通过恢复预检`(): Unit = runBlocking {
+        val settings = context.getSharedPreferences("infinity_settings", 0)
+        val editor = settings.edit()
+        val expected = (9_999 downTo 0).map { index ->
+            entry("settings", "model_info_${index}_name", PreferenceValueType.STRING, "模型 😀 $index")
+        }.onEach { editor.putString(it.key, it.value) }.sortedBy { it.key }
+        editor.putString("model_info_private_token_name", "不导出")
+            .putInt("tool_context_keep_rounds", 3)
+            .putInt("extra_providers_count", 1)
+            .putString("extra_provider_0_id", "remote")
+            .putString("extra_providers_ids", "remote")
+            .commit()
+
+        assertThat(expected.all { BackupPreferencePolicy.isAllowed(it.namespace, it.key) }).isTrue()
+        val adapter = store()
+        val snapshot = adapter.snapshot(BackupPackageLimits.MAX_IN_MEMORY_BYTES)
+        assertThat(snapshot.entries).containsExactlyElementsIn(
+            listOf(
+                entry("settings", "extra_provider_0_id", PreferenceValueType.STRING, "remote"),
+                entry("settings", "extra_providers_count", PreferenceValueType.INT, "1"),
+                entry("settings", "extra_providers_ids", PreferenceValueType.STRING, "remote"),
+            ) + expected,
+        ).inOrder()
+        assertThat(snapshot.providerIds).containsExactly("default", "remote").inOrder()
+        val imported = snapshot.copy(entries = snapshot.entries.asReversed().map { it.copy(namespace = "nexara_settings") })
+        adapter.preflightRestore("tx-large-models", snapshot, imported)
+        assertThat(ledgerFile.exists()).isFalse()
+    }
+
+    @Test
+    fun `导出先于偏好类型错误报告无效的额外 Provider 数量`(): Unit = runBlocking {
+        val settings = context.getSharedPreferences("infinity_settings", 0)
+        settings.edit()
+            .putInt("extra_providers_count", -1)
+            .putString("session_header_provider_default_enabled", "true")
+            .commit()
+
+        val error = runCatching { store().snapshot(Long.MAX_VALUE) }.exceptionOrNull()
+        assertThat(error).isInstanceOf(BackupValidationException::class.java)
+        assertThat(error).hasMessageThat().isEqualTo("额外 Provider 数量无效")
+    }
+
+    @Test
+    fun `快照内存预算按实际 UTF-8 字节数比较`(): Unit = runBlocking {
+        context.getSharedPreferences("infinity_settings", 0).edit()
+            .putString("user_name", "é中😀\n\"\uD800x\uDC00")
+            .commit()
+        val adapter = store()
+        val snapshot = adapter.snapshot(Long.MAX_VALUE)
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val bytes = json.encodeToString(BackupPreferenceSnapshot.serializer(), snapshot).toByteArray().size.toLong()
+
+        assertThat(adapter.snapshot(bytes)).isEqualTo(snapshot)
+        assertThrows<BackupValidationException> { adapter.snapshot(bytes - 1) }
+    }
+
     private fun store(
         maxLedgerBytes: Long = 34L * 1024 * 1024,
         hook: (String, PreferenceApplyDirection) -> Unit = { _, _ -> },

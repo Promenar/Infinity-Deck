@@ -196,3 +196,25 @@ internal object BackupStreams {
         override fun write(bytes: ByteArray, offset: Int, length: Int) = Unit
     }
 }
+
+private val utf8MalformedUnitSize = "\uD800".toByteArray(Charsets.UTF_8).size
+
+internal fun utf8Size(text: String): Long {
+    var size = 0L
+    var index = 0
+    while (index < text.length) {
+        val char = text[index++]
+        size += when {
+            char.code < 0x80 -> 1
+            char.code < 0x800 -> 2
+            char.isHighSurrogate() && index < text.length && text[index].isLowSurrogate() -> {
+                index++
+                4
+            }
+            // 孤立代理项沿用本机 UTF-8 编码器的替换规则。
+            char.isSurrogate() -> utf8MalformedUnitSize
+            else -> 3
+        }
+    }
+    return size
+}

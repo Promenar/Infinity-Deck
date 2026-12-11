@@ -150,6 +150,38 @@ class RoomBackupDataSourceTest {
         }
     }
 
+    @Test fun `流式快照分别记录偏好和密钥耗时`() = runBlocking {
+        val timedPreferences = object : TransactionalBackupPreferenceStore by preferences {
+            override suspend fun snapshot(maxTotalBytes: Long, includeVoiceprints: Boolean): BackupPreferenceSnapshot {
+                kotlinx.coroutines.delay(25)
+                return preferences.snapshot(maxTotalBytes, includeVoiceprints)
+            }
+        }
+        val timedSecrets = object : TransactionalBackupSecretStore by secrets {
+            override suspend fun snapshot(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray> {
+                kotlinx.coroutines.delay(25)
+                return secrets.snapshot(ids, maxTotalBytes)
+            }
+        }
+        val source = newDataSource(preferenceStore = timedPreferences, secretStore = timedSecrets)
+        val cache = Files.createTempDirectory(sourceBase, "snapshot-timing")
+        try {
+            val core = source.snapshotTo(setOf(BackupLayer.CORE), cache)
+            assertThat(requireNotNull(core.timing).prefsMs).isAtLeast(20L)
+            assertThat(requireNotNull(core.timing).secretsMs).isEqualTo(0L)
+            assertThat(core.streamEntries.map { it.path }).contains("preferences.json")
+            core.wipe()
+
+            val encrypted = source.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SECRETS), cache, encrypted = true)
+            assertThat(requireNotNull(encrypted.timing).prefsMs).isAtLeast(20L)
+            assertThat(requireNotNull(encrypted.timing).secretsMs).isAtLeast(20L)
+            assertThat(encrypted.streamEntries.map { it.path }).containsAtLeast("preferences.json", "secrets.json")
+            encrypted.wipe()
+        } finally {
+            BackupStreams.deleteTree(cache)
+        }
+    }
+
     @Test fun `加密分层包恢复完整代理并兼容无代理标记的旧包`() = runBlocking {
         emptyWorkspaceBackup().wipe()
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -4202,7 +4234,7 @@ class RoomBackupDataSourceTest {
     private fun newDataSource(
         crashPoint: RestoreCrashPoint? = null,
         snapshotReadHook: (Path) -> Unit = {},
-        preferenceStore: FakePreferenceStore = preferences,
+        preferenceStore: TransactionalBackupPreferenceStore = preferences,
         secretStore: TransactionalBackupSecretStore = secrets,
         fileOperations: RestoreFileOperations = TestRestoreFileOperations(),
         configurationRevision: () -> Long = { 0L },

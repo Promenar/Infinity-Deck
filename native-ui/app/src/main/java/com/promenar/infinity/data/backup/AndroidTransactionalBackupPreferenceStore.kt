@@ -57,27 +57,41 @@ internal class AndroidTransactionalBackupPreferenceStore(
         snapshot(maxTotalBytes, includeVoiceprints = false)
 
     override suspend fun snapshot(maxTotalBytes: Long, includeVoiceprints: Boolean): BackupPreferenceSnapshot = processMutex.withLock {
-        val entries = buildList {
-            namespaceSpecs.forEach { spec ->
-                val prefs = appContext.getSharedPreferences(spec.physicalName, Context.MODE_PRIVATE)
-                prefs.all.toSortedMap().forEach { (key, rawValue) ->
-                    if (!BackupPreferencePolicy.isAllowed(spec.logicalName, key)) return@forEach
-                    add(encodeEntry(spec.logicalName, key, rawValue))
-                }
+        val entries = mutableListOf<BackupPreferenceEntry>()
+        val normalizedKeys = mutableMapOf<String, String>()
+        for (spec in namespaceSpecs) {
+            val namespace = spec.logicalName
+            val values = appContext.getSharedPreferences(spec.physicalName, Context.MODE_PRIVATE).all
+            for ((key, rawValue) in values) {
+                val normalizedKey = BackupPreferencePolicy.normalize(key)
+                if (!BackupPreferencePolicy.isAllowedNormalized(namespace, key, normalizedKey) ||
+                    BackupPreferencePolicy.isRetiredNormalized(namespace, normalizedKey)
+                ) continue
+                if (normalizedKey != key) normalizedKeys[key] = normalizedKey
+                entries += encodeEntry(namespace, key, rawValue)
             }
         }
-        val withHotwords = if (!hotwordFile.exists()) entries else entries + BackupPreferenceEntry(
-            "recording_hotwords", "library", RecordingHotwordPolicy.encode(hotwordStore.read()), PreferenceValueType.STRING,
-        )
+        if (hotwordFile.exists()) {
+            entries += BackupPreferenceEntry(
+                "recording_hotwords", "library", RecordingHotwordPolicy.encode(hotwordStore.read()),
+            )
+        }
         val voiceprints = if (includeVoiceprints) voiceStore.read() else emptyList()
-        val all = if (voiceprints.isEmpty()) withHotwords else withHotwords + BackupPreferenceEntry(
-            BackupPreferencePolicy.VOICE_NAMESPACE, "library", RecordingVoiceStore.encode(voiceprints),
-        )
-        validateSnapshot(canonicalSnapshot(all, deriveProviderIds(all))).also {
-            if (json.encodeToString(it).toByteArray().size.toLong() > maxTotalBytes) {
-                throw BackupValidationException("偏好快照超过内存预算")
-            }
+        if (voiceprints.isNotEmpty()) {
+            entries += BackupPreferenceEntry(
+                BackupPreferencePolicy.VOICE_NAMESPACE, "library", RecordingVoiceStore.encode(voiceprints),
+            )
         }
+        entries.sortWith(entryOrder)
+        val snapshot = BackupPreferenceSnapshot(entries, deriveProviderIds(entries))
+        val modelIds = snapshotModelIds(entries)
+        for (entry in entries) {
+            validateEntryType(entry, normalizedKeys[entry.key] ?: entry.key, modelIds)
+        }
+        if (utf8Size(json.encodeToString(snapshot)) > maxTotalBytes) {
+            throw BackupValidationException("偏好快照超过内存预算")
+        }
+        snapshot
     }
 
     override suspend fun prepare(
@@ -223,35 +237,50 @@ internal class AndroidTransactionalBackupPreferenceStore(
     }
 
     private fun validateSnapshot(snapshot: BackupPreferenceSnapshot): BackupPreferenceSnapshot {
-        val canonical = canonicalSnapshot(snapshot.entries, snapshot.providerIds)
-        val modelIds = canonical.entries.firstOrNull {
-            it.namespace == "settings" && it.key == "all_models" && it.type == PreferenceValueType.STRING_SET
-        }?.let { decodeStringSet(it.value).toSet() }.orEmpty()
-        val seen = mutableSetOf<Pair<String, String>>()
-        canonical.entries.forEach { entry ->
+        val entries = snapshot.entries.mapTo(ArrayList(snapshot.entries.size)) { entry ->
+            val namespace = BackupPreferencePolicy.normalizeNamespace(entry.namespace)
+            if (namespace == entry.namespace) entry else entry.copy(namespace = namespace)
+        }
+        entries.sortWith(entryOrder)
+        val modelIds = snapshotModelIds(entries)
+        var previous: BackupPreferenceEntry? = null
+        var hasDisallowedEntry = false
+        // 已按原始键排序，等价键相邻。原地保留非退役条目，保持摘要所用的稳定顺序。
+        var retainedCount = 0
+        for (index in entries.indices) {
+            val entry = entries[index]
             if (entry.namespace !in logicalNamespaces) throw BackupValidationException("偏好 namespace 不受支持")
-            if (!BackupPreferencePolicy.isKnown(entry.namespace, entry.key)) {
+            val normalizedKey = BackupPreferencePolicy.normalize(entry.key)
+            val retired = BackupPreferencePolicy.isRetiredNormalized(entry.namespace, normalizedKey)
+            val allowed = !retired && BackupPreferencePolicy.isAllowedNormalized(entry.namespace, entry.key, normalizedKey)
+            if (!retired && !allowed && !BackupPreferencePolicy.isKnownDeniedNormalized(entry.namespace, normalizedKey)) {
                 throw BackupValidationException("偏好键不在白名单")
             }
-            if (!seen.add(entry.namespace to entry.key)) throw BackupValidationException("偏好键重复")
-            if (!BackupPreferencePolicy.isRetired(entry.namespace, entry.key)) {
-                validateEntryType(entry, modelIds)
+            if (previous?.namespace == entry.namespace && previous.key == entry.key) {
+                throw BackupValidationException("偏好键重复")
             }
+            previous = entry
+            if (retired) continue
+            validateEntryType(entry, normalizedKey, modelIds)
+            hasDisallowedEntry = hasDisallowedEntry || !allowed
+            entries[retainedCount++] = entry
         }
-        val retained = canonical.entries.filterNot {
-            BackupPreferencePolicy.isRetired(it.namespace, it.key)
-        }
-        if (retained.any { !BackupPreferencePolicy.isAllowed(it.namespace, it.key) }) {
-            throw BackupValidationException("偏好键不在白名单")
-        }
-        if (canonical.providerIds != deriveProviderIds(retained)) {
+        if (hasDisallowedEntry) throw BackupValidationException("偏好键不在白名单")
+        entries.subList(retainedCount, entries.size).clear()
+        val providerIds = deriveProviderIds(entries)
+        if (snapshot.providerIds != providerIds) {
             throw BackupValidationException("Provider ID 清单与偏好内容不一致")
         }
-        return canonicalSnapshot(retained, canonical.providerIds)
+        return BackupPreferenceSnapshot(entries, providerIds)
     }
 
-    private fun validateEntryType(entry: BackupPreferenceEntry, modelIds: Set<String>) {
-        val expected = expectedType(entry.namespace, entry.key, modelIds)
+    private fun snapshotModelIds(entries: List<BackupPreferenceEntry>): Set<String> =
+        entries.firstOrNull {
+            it.namespace == "settings" && it.key == "all_models" && it.type == PreferenceValueType.STRING_SET
+        }?.let { decodeStringSet(it.value).toSet() }.orEmpty()
+
+    private fun validateEntryType(entry: BackupPreferenceEntry, normalizedKey: String, modelIds: Set<String>) {
+        val expected = expectedTypeNormalized(entry.namespace, entry.key, modelIds)
         if (entry.namespace == "recording_hotwords") {
             try { RecordingHotwordPolicy.decode(entry.value) } catch (error: Exception) {
                 throw BackupValidationException("热词库备份内容无效", error)
@@ -263,7 +292,7 @@ internal class AndroidTransactionalBackupPreferenceStore(
             }
         }
         if (entry.type != expected) throw BackupValidationException("偏好值类型与策略不一致: ${entry.namespace}.${entry.key}")
-        if (BackupPreferencePolicy.isCustomPricing(entry.namespace, entry.key)) {
+        if (BackupPreferencePolicy.isCustomPricingNormalized(entry.namespace, normalizedKey)) {
             validateCustomPricing(entry)
         }
         if (entry.namespace == "settings" && entry.key.startsWith("session_header_model_") &&
@@ -334,17 +363,25 @@ internal class AndroidTransactionalBackupPreferenceStore(
     }
 
     private fun deriveProviderIds(entries: List<BackupPreferenceEntry>): Set<String> {
-        val settings = entries.filter { it.namespace == "settings" }.associateBy { it.key }
-        val count = settings["extra_providers_count"]?.value?.toIntOrNull() ?: 0
+        val settings = buildMap {
+            for (entry in entries) {
+                if (entry.namespace != "settings") continue
+                val key = entry.key
+                if (key == "extra_providers_count" || key == "extra_providers_ids" ||
+                    key.startsWith("extra_provider_") && key.endsWith("_id")
+                ) put(key, entry.value)
+            }
+        }
+        val count = settings["extra_providers_count"]?.toIntOrNull() ?: 0
         if (count !in 0..MAX_EXTRA_PROVIDERS) throw BackupValidationException("额外 Provider 数量无效")
-        val legacyIds = settings["extra_providers_ids"]?.value.orEmpty().split(',')
+        val legacyIds = settings["extra_providers_ids"].orEmpty().split(',')
         if (legacyIds.drop(count).any { it.isNotBlank() }) {
             throw BackupValidationException("Provider ID 清单超过声明数量")
         }
         return buildSet {
             add("default")
             repeat(count) { index ->
-                val explicit = settings["extra_provider_${index}_id"]?.value?.trim().orEmpty()
+                val explicit = settings["extra_provider_${index}_id"]?.trim().orEmpty()
                 val legacy = legacyIds.getOrNull(index)?.trim().orEmpty()
                 val id = explicit.ifEmpty { legacy.ifEmpty { "extra_$index" } }
                 if (explicit.isNotEmpty() && legacy.isNotEmpty() && explicit != legacy) {
@@ -355,14 +392,6 @@ internal class AndroidTransactionalBackupPreferenceStore(
             }
         }.toSortedSet()
     }
-
-    private fun canonicalSnapshot(
-        entries: List<BackupPreferenceEntry>,
-        providerIds: Set<String>,
-    ) = BackupPreferenceSnapshot(
-        entries = entries.map { it.copy(namespace = BackupPreferencePolicy.normalizeNamespace(it.namespace)) }.sortedWith(compareBy(BackupPreferenceEntry::namespace, BackupPreferenceEntry::key)),
-        providerIds = providerIds.toSortedSet(),
-    )
 
     private fun readLedger(): PreferenceTransactionLedger {
         if (!atomicLedger.baseFile.exists()) return PreferenceTransactionLedger()
@@ -404,7 +433,7 @@ internal class AndroidTransactionalBackupPreferenceStore(
     ) = ledger.copy(records = ledger.records + (txId to candidate))
 
     private fun validateLedgerCapacity(ledger: PreferenceTransactionLedger) {
-        if (json.encodeToString(ledger).toByteArray().size.toLong() > maxLedgerBytes) {
+        if (utf8Size(json.encodeToString(ledger)) > maxLedgerBytes) {
             throw BackupValidationException("偏好事务状态超过安全限制")
         }
     }
@@ -463,6 +492,7 @@ internal class AndroidTransactionalBackupPreferenceStore(
         private const val MAX_LEDGER_BYTES = 34L * 1024 * 1024
         private val TX_ID = Regex("[A-Za-z0-9._-]{1,200}")
         private val processMutex = Mutex()
+        private val entryOrder = compareBy(BackupPreferenceEntry::namespace, BackupPreferenceEntry::key)
         private val defaultJson = Json { encodeDefaults = true; explicitNulls = true; ignoreUnknownKeys = false }
         private val namespaceSpecs = listOf(
             NamespaceSpec("provider", "infinity_provider"),
@@ -477,9 +507,14 @@ internal class AndroidTransactionalBackupPreferenceStore(
             namespace: String,
             key: String,
             modelIds: Set<String> = emptySet(),
+        ): PreferenceValueType = expectedTypeNormalized(BackupPreferencePolicy.normalizeNamespace(namespace), key, modelIds)
+
+        private fun expectedTypeNormalized(
+            normalizedNamespace: String,
+            key: String,
+            modelIds: Set<String>,
         ): PreferenceValueType {
-            val normalizedNamespace = BackupPreferencePolicy.normalizeNamespace(namespace)
-            BackupPreferencePolicy.sessionHeaderType(normalizedNamespace, key)?.let { return it }
+            BackupPreferencePolicy.sessionHeaderTypeNormalized(normalizedNamespace, key)?.let { return it }
             if (normalizedNamespace == "settings" && key.startsWith("model_info_")) {
                 return when {
                     key.endsWith("_caps") || key.endsWith("_user_edited_fields") ||

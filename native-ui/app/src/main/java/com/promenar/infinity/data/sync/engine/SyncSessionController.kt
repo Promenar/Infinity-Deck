@@ -222,7 +222,8 @@ class SyncSessionController internal constructor(
                         " totalMs=${timing.totalMs} snapshotMs=${timing.snapshotMs} dbMs=${timing.dbMs}" +
                         " portraitMs=${timing.portraitMs} filesMs=${timing.filesMs} avatarMs=${timing.avatarMs}" +
                         " skillsMs=${timing.skillsMs} encodeMs=${timing.encodeMs} kdfMs=${timing.kdfMs}" +
-                        " entries=${timing.entries} skillEntries=${timing.skillEntries} totalBytes=${timing.totalBytes}")
+                        " entries=${timing.entries} skillEntries=${timing.skillEntries} totalBytes=${timing.totalBytes}" +
+                        " prefsMs=${timing.prefsMs} secretsMs=${timing.secretsMs}")
                 }
             }
             val total = syncFileOperation { Files.size(file) }

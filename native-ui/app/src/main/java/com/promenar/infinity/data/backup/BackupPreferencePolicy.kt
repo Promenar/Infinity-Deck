@@ -5,6 +5,14 @@ import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
 internal object BackupPreferencePolicy {
     const val VOICE_NAMESPACE = "recording_voiceprints"
     const val VOICE_ENTRY = "voiceprints.json"
+    private val sessionHeaderProviderEnabled = Regex("session_header_provider_.+_enabled")
+    private val sessionHeaderProviderName = Regex("session_header_provider_.+_name")
+    private val sessionHeaderModel = Regex("session_header_model_.+")
+    private val modelMediaGeneration = Regex("model_info_.+_media_generation")
+    private val allowedTokenBudgetKeys = setOf(
+        "task_token_limit", "kg_context_max_tokens", "kg_max_output_tokens",
+        "kg_request_max_output_tokens", "kg_request_max_output_tokens_default_v2",
+    )
     private val modelCustomPricing = Regex("model_info_.+_custom_pricing")
 
     private val deniedFragments = listOf(
@@ -71,21 +79,15 @@ internal object BackupPreferencePolicy {
         "backup" to setOf("webdav_enabled", "webdav_url", "webdav_user", "last_backup_time"),
     )
 
-    private val dynamicAllowed = mapOf(
-        "settings" to listOf(
-            Regex("extra_provider_[0-9]+_(id|name|protocol|type|base_url|model|enabled|use_built_in_proxy)"),
-            Regex(
-                "model_info_.+_(name|type|context|provider|provider_id|remote_model_id|maxoutput|cutoff|release_date|deprecation_date|caps|" +
-                    "input|family|canonical_id|chat_endpoint|auto_fingerprint|user_edited_fields|" +
-                    "metadata_sources|metadata_diagnostics|provider_owned_by|source_provider_id|" +
-                    "provider_display_name|provider_workload|provider_context|provider_input|provider_output|" +
-                    "provider_capabilities|media_generation)"
-            ),
-        ),
-        "provider" to listOf(
-            Regex("provider_.+_(id|name|protocol|type|base_url|model|enabled)"),
-        ),
+    private val extraProvider = Regex("extra_provider_[0-9]+_(id|name|protocol|type|base_url|model|enabled|use_built_in_proxy)")
+    private val modelInfo = Regex(
+        "model_info_.+_(name|type|context|provider|provider_id|remote_model_id|maxoutput|cutoff|release_date|deprecation_date|caps|" +
+            "input|family|canonical_id|chat_endpoint|auto_fingerprint|user_edited_fields|" +
+            "metadata_sources|metadata_diagnostics|provider_owned_by|source_provider_id|" +
+            "provider_display_name|provider_workload|provider_context|provider_input|provider_output|" +
+            "provider_capabilities|media_generation)"
     )
+    private val providerField = Regex("provider_.+_(id|name|protocol|type|base_url|model|enabled)")
 
     // 权限询问、本地执行能力与一次性提示属于设备状态，不能随备份迁移到能力或授权不同的新设备。
     private val exactDenied = mapOf(
@@ -136,28 +138,46 @@ internal object BackupPreferencePolicy {
         ),
     )
 
-    fun isAllowed(namespace: String, key: String): Boolean {
-        val normalizedNamespace = normalizeNamespace(namespace)
-        val normalizedKey = normalize(key)
-        if (sessionHeaderType(namespace, key) != null) return true
-        if (isCustomPricing(normalizedNamespace, normalizedKey)) return true
-        if (normalizedNamespace == "settings" && Regex("model_info_.+_media_generation").matches(normalizedKey)) return true
-        if (isDenied(normalizedKey)) return false
-        return normalizedKey in exactAllowed[normalizedNamespace].orEmpty() ||
-            dynamicAllowed[normalizedNamespace].orEmpty().any { it.matches(normalizedKey) }
+    fun isAllowed(namespace: String, key: String): Boolean =
+        isAllowedNormalized(normalizeNamespace(namespace), key, normalize(key))
+
+    internal fun isAllowedNormalized(namespace: String, rawKey: String, key: String): Boolean {
+        if (sessionHeaderTypeNormalized(namespace, rawKey) != null) return true
+        if (isCustomPricingNormalized(namespace, key)) return true
+        val modelKey = namespace == "settings" && key.startsWith("model_info_")
+        if (modelKey && key.endsWith("_media_generation") && modelMediaGeneration.matches(key)) return true
+        if (isDeniedNormalized(key)) return false
+        if (exactAllowed[namespace]?.contains(key) == true) return true
+        return when (namespace) {
+            "settings" -> when {
+                modelKey -> modelInfo.matches(key)
+                key.startsWith("extra_provider_") -> extraProvider.matches(key)
+                else -> false
+            }
+            "provider" -> key.startsWith("provider_") && providerField.matches(key)
+            else -> false
+        }
     }
 
     internal fun isCustomPricing(namespace: String, key: String): Boolean =
-        normalizeNamespace(namespace) == "settings" &&
-            (normalize(key) == CUSTOM_MODEL_PRICING_OVERRIDES_KEY || modelCustomPricing.matches(normalize(key)))
+        isCustomPricingNormalized(normalizeNamespace(namespace), normalize(key))
 
-    /** 稳定 ID 可以包含标点或 token 等字样，仅按完整键形状识别这三类配置。 */
+    internal fun isCustomPricingNormalized(namespace: String, key: String): Boolean =
+        namespace == "settings" && (key == CUSTOM_MODEL_PRICING_OVERRIDES_KEY ||
+            key.startsWith("model_info_") && key.endsWith("_custom_pricing") && modelCustomPricing.matches(key))
+
     fun sessionHeaderType(namespace: String, key: String): PreferenceValueType? {
-        if (normalizeNamespace(namespace) != "settings") return null
+        if (!key.startsWith("session_header_")) return null
+        return sessionHeaderTypeNormalized(normalizeNamespace(namespace), key)
+    }
+
+    /** 稳定 ID 可以包含标点或 token 等字样，仅按原始键的完整形状识别。 */
+    internal fun sessionHeaderTypeNormalized(namespace: String, key: String): PreferenceValueType? {
+        if (!key.startsWith("session_header_") || namespace != "settings") return null
         return when {
-            Regex("session_header_provider_.+_enabled").matches(key) -> PreferenceValueType.BOOLEAN
-            Regex("session_header_provider_.+_name").matches(key) -> PreferenceValueType.STRING
-            Regex("session_header_model_.+").matches(key) -> PreferenceValueType.STRING
+            sessionHeaderProviderEnabled.matches(key) -> PreferenceValueType.BOOLEAN
+            sessionHeaderProviderName.matches(key) -> PreferenceValueType.STRING
+            sessionHeaderModel.matches(key) -> PreferenceValueType.STRING
             else -> null
         }
     }
@@ -165,27 +185,29 @@ internal object BackupPreferencePolicy {
     fun isKnown(namespace: String, key: String): Boolean {
         val normalizedNamespace = normalizeNamespace(namespace)
         val normalizedKey = normalize(key)
-        return isAllowed(namespace, key) ||
-            normalizedKey in exactDenied[normalizedNamespace].orEmpty() ||
-            normalizedKey in exactRetired[normalizedNamespace].orEmpty() ||
-            isDenied(key)
+        return isAllowedNormalized(normalizedNamespace, key, normalizedKey) ||
+            isRetiredNormalized(normalizedNamespace, normalizedKey) ||
+            isKnownDeniedNormalized(normalizedNamespace, normalizedKey)
     }
 
-    fun isRetired(namespace: String, key: String): Boolean {
-        val normalizedNamespace = normalizeNamespace(namespace)
-        val normalizedKey = normalize(key)
-        return normalizedKey in exactRetired[normalizedNamespace].orEmpty()
-    }
+    internal fun isKnownDeniedNormalized(namespace: String, key: String): Boolean =
+        exactDenied[namespace]?.contains(key) == true || isDeniedNormalized(key)
 
-    fun isDenied(key: String): Boolean {
-        val normalized = normalize(key)
+    fun isRetired(namespace: String, key: String): Boolean =
+        isRetiredNormalized(normalizeNamespace(namespace), normalize(key))
+
+    internal fun isRetiredNormalized(namespace: String, key: String): Boolean =
+        exactRetired[namespace]?.contains(key) == true
+
+    fun isDenied(key: String): Boolean = isDeniedNormalized(normalize(key))
+
+    private fun isDeniedNormalized(key: String): Boolean {
         // 数字预算逐键列举，不能把认证令牌的通用拒绝规则放宽。
-        if (normalized in setOf("task_token_limit", "kg_context_max_tokens", "kg_max_output_tokens", "kg_request_max_output_tokens",
-            "kg_request_max_output_tokens_default_v2")) return false
-        return deniedFragments.any(normalized::contains)
+        if (key in allowedTokenBudgetKeys) return false
+        return deniedFragments.any { key.contains(it) }
     }
 
-    fun normalizeNamespace(value: String): String = when (normalize(value)) {
+    fun normalizeNamespace(value: String): String = when (val normalized = normalize(value)) {
         "nexara_provider", "infinity_provider", "provider", "model" -> "provider"
         "nexara_provider_status", "infinity_provider_status", "provider_status" -> "provider_status"
         "nexara_settings", "infinity_settings", "settings" -> "settings"
@@ -194,8 +216,38 @@ internal object BackupPreferencePolicy {
         "nexara_prefs", "infinity_prefs", "ui" -> "ui"
         "nexara_backup_settings", "infinity_backup_settings", "backup" -> "backup"
         "nexara_onboarding", "infinity_onboarding", "onboarding" -> "onboarding"
-        else -> normalize(value)
+        else -> normalized
     }
 
-    private fun normalize(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "_")
+    internal fun normalize(value: String): String {
+        var previousUnderscore = false
+        for (index in value.indices) {
+            val char = value[index]
+            if (!char.isAsciiLowerOrDigit() && (char != '_' || previousUnderscore)) {
+                return normalizeNonCanonical(value)
+            }
+            previousUnderscore = char == '_'
+        }
+        return value
+    }
+
+    private fun normalizeNonCanonical(value: String): String {
+        // Unicode 小写可能展开成多个字符，也可能产生 ASCII 字符（如 K → k）。
+        val source = if (value.any { it.code >= 128 }) value.lowercase() else value
+        return buildString(source.length) {
+            var inSeparator = false
+            for (char in source) {
+                val lower = if (char in 'A'..'Z') char.lowercaseChar() else char
+                if (lower.isAsciiLowerOrDigit()) {
+                    append(lower)
+                    inSeparator = false
+                } else if (!inSeparator) {
+                    append('_')
+                    inSeparator = true
+                }
+            }
+        }
+    }
+
+    private fun Char.isAsciiLowerOrDigit(): Boolean = this in 'a'..'z' || this in '0'..'9'
 }

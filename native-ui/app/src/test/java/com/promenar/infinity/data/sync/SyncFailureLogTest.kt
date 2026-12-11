@@ -101,6 +101,7 @@ class SyncFailureLogTest {
                     timing = BackupExportTiming(
                         totalMs = 101, snapshotMs = 40, dbMs = 10, portraitMs = 9, filesMs = 8, avatarMs = 7, skillsMs = 6,
                         encodeMs = 37, kdfMs = 20, entries = 240, skillEntries = 200, totalBytes = 3_000_000_001,
+                        prefsMs = 51, secretsMs = 13,
                     ),
                 )
             }
@@ -121,7 +122,7 @@ class SyncFailureLogTest {
         val log = logs.single { it.type == Log.INFO }
         assertThat(log.msg).isEqualTo(
             "stage=send_export_timing totalMs=101 snapshotMs=40 dbMs=10 portraitMs=9 filesMs=8 avatarMs=7" +
-                " skillsMs=6 encodeMs=37 kdfMs=20 entries=240 skillEntries=200 totalBytes=3000000001",
+                " skillsMs=6 encodeMs=37 kdfMs=20 entries=240 skillEntries=200 totalBytes=3000000001 prefsMs=51 secretsMs=13",
         )
         assertThat(log.throwable).isNull()
         logs.forEach {
