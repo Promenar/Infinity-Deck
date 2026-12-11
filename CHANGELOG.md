@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 修复侧载正式版跨设备同步在打包完成后无法生成临时 TLS 证书的问题。签名与证书解析改用平台 JCA，继续校验二维码中的公钥指纹。
+
 ## [0.115.1-beta] - 2026-12-11
 
 - **修复备份与跨设备同步偏好类型映射遗漏、工作区体积估算边界与旧代理槽孤立项过滤（[AndroidTransactionalBackupPreferenceStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/AndroidTransactionalBackupPreferenceStore.kt)、[RoomBackupDataSource.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/RoomBackupDataSource.kt)、[BuiltInProxyStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/proxy/BuiltInProxyStore.kt)、[SyncSessionController.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncSessionController.kt)、[SyncQrScannerView.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/sync/SyncQrScannerView.kt)、[BackupPreferenceInventoryTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/BackupPreferenceInventoryTest.kt)、[AndroidTransactionalBackupPreferenceStoreTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/AndroidTransactionalBackupPreferenceStoreTest.kt)、[RoomBackupDataSourceTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/backup/RoomBackupDataSourceTest.kt)、[SyncFailureLogTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncFailureLogTest.kt)）**：

@@ -1,10 +1,12 @@
 package com.promenar.infinity.data.sync.protocol
 
 import android.annotation.SuppressLint
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.jce.provider.BouncyCastleProvider
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.bouncycastle.operator.ContentSigner
+import java.io.ByteArrayInputStream
+import java.io.OutputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -12,7 +14,9 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.Signature
 import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.util.Date
@@ -51,14 +55,14 @@ internal class SyncEphemeralTls private constructor(
 
     companion object {
         fun create(): SyncEphemeralTls {
-            val provider = BouncyCastleProvider()
             val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
             val name = X500Principal("CN=Infinity Deck Sync")
             val now = System.currentTimeMillis()
             val builder = JcaX509v3CertificateBuilder(name, BigInteger(1, syncRandomBytes(16)).setBit(127),
                 Date(now - 60_000), Date(now + 60L * 60 * 1000), name, pair.public)
-            val signer = JcaContentSignerBuilder("SHA256withECDSA").setProvider(provider).build(pair.private)
-            val cert = JcaX509CertificateConverter().setProvider(provider).getCertificate(builder.build(signer))
+            val holder = builder.build(EcdsaContentSigner(pair.private))
+            val cert = CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(holder.encoded)) as X509Certificate
             val password = CharArray(0)
             val ks = KeyStore.getInstance("PKCS12").apply {
                 load(null, null)
@@ -88,6 +92,22 @@ internal class SyncEphemeralTls private constructor(
                 code.substring(0, 3) + " " + code.substring(3)
             } finally { bytes.fill(0) }
         }
+    }
+
+    private class EcdsaContentSigner(privateKey: PrivateKey) : ContentSigner {
+        private val signature = Signature.getInstance("SHA256withECDSA").apply { initSign(privateKey) }
+        private val stream = object : OutputStream() {
+            override fun write(value: Int) = signature.update(value.toByte())
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) =
+                signature.update(bytes, offset, length)
+        }
+
+        override fun getAlgorithmIdentifier() = AlgorithmIdentifier(X9ObjectIdentifiers.ecdsa_with_SHA256)
+
+        override fun getOutputStream(): OutputStream = stream
+
+        override fun getSignature(): ByteArray = signature.sign()
     }
 
     /** 点对点临时自签名证书强制校验二维码公钥 SHA-256 指纹，不走公共 CA 链。 */
