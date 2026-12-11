@@ -22,7 +22,7 @@
 2. 安装前核对文件摘要与发布页一致：
 
 ```bash
-sha256sum infinity-v0.115.5-beta.apk
+sha256sum infinity-v0.115.6-beta.apk
 ```
 
 3. 在 Android 系统设置中允许当前浏览器或文件管理器「安装未知应用」，直接安装即可。
