@@ -76,6 +76,7 @@ internal val SettingsPaneRoots: List<String> = listOf(
     NavDestinations.BACKGROUND_ACTIVITY,
     NavDestinations.KEYCHAIN,
     NavDestinations.TOKEN_USAGE,
+    NavDestinations.CROSS_DEVICE_SYNC,
     NavDestinations.BACKUP_SETTINGS,
     NavDestinations.DEVELOPER,
 )

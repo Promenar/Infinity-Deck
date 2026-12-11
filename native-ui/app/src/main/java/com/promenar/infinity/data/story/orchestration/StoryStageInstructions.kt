@@ -2,7 +2,6 @@ package com.promenar.infinity.data.story.orchestration
 
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
-import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.serialization.json.JsonArray
@@ -78,25 +77,30 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
         StoryHostStage.SETTLEMENT -> {
             append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。")
             if (tools.worldSettlement == null) {
-                append("根据公开历史和当前状态，用 submit_host_settlement 按顺序一次提交全部动作。无变更时提交空 actions。")
+                append("根据公开历史和当前状态，用 submit_host_settlement 按顺序一次提交全部动作，每个动作填写 tool 和 arguments。无变更时提交空 actions。")
                 append("可附带可选 narration_cue，用最多 240 字提供 1～2 句可公开的外在神态、语气、体态或氛围，供紧随其后的旁白描写。禁止写入原始数值、私聊原文、随身空间和未公开秘密。")
                 append("时间、地点、天气与公共危机写入 shared。主角属性、库存、随身空间和系统数值写入 PLAYER。角色状态写入对应席位。默认 ACTOR_PLAYER，主角、该角色与主持人可见，其他角色与旁白不可见。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
-                append("若使用单项工具，把本阶段全部动作放在同一个响应中。结算成功即结束，公开外在变化由旁白描写。")
+                append("无需 narration_cue 时，也可以在同一个响应中直接调用所需的单项工具：state_define、state_update、state_remove、set_actor_presence")
+                if (tools.quickChoicesEnabled) append("、propose_player_choices")
+                append("。每批使用一种提交方式。结算成功即结束，公开外在变化由旁白描写。")
             } else {
                 append("仅调用已开放的结算工具，并按世界结算要求返回可公开的外在后果。")
             }
         }
     }
     if (tools.canManagePresence) {
-        val roster = JsonArray(tools.cast.filter { it.kind == "CHARACTER" && !it.snapshot().retired }.map {
+        val roster = JsonArray(tools.cast.activeCharacterSeats().map {
             buildJsonObject {
                 put("participant_id", it.id)
-                put("name", it.displayName)
+                put("name", it.storyDisplayName)
                 put("presence", it.presence)
             }
         })
         append("剧情需要首次入场、暂离或回归时使用 set_actor_presence。")
         if (tools.canPropose) append("先将未入场角色设为 PRESENT，再安排该角色发言。")
+        if (stage == StoryHostStage.SETTLEMENT) {
+            append("角色状态的 target 与在场变更的 participant_id 请使用下列名册中的席位 ID。")
+        }
         append("角色席位：$roster")
     }
 }

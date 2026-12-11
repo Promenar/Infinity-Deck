@@ -99,6 +99,7 @@ object NavDestinations {
     const val THEME_CONFIG = "theme_config"
     const val WALLPAPER_SETTINGS = "wallpaper_settings"
     const val PET_SETTINGS = "pet_settings"
+    const val CROSS_DEVICE_SYNC = "cross_device_sync"
     const val BACKUP_SETTINGS = "backup_settings"
     const val LOCAL_MODELS = "local_models"
     const val RECORDING_SETTINGS = "recording_settings"
@@ -1055,6 +1056,14 @@ internal fun NavGraphBuilder.settingsDestinations(
     composablePage(NavDestinations.DEFAULT_MODELS) { entry ->
         navigator.Page(entry) {
             DefaultModelsScreen(
+                onNavigateBack = { navigator.back() },
+            )
+        }
+    }
+
+    composablePage(NavDestinations.CROSS_DEVICE_SYNC) { entry ->
+        navigator.Page(entry) {
+            com.promenar.infinity.ui.sync.CrossDeviceSyncScreen(
                 onNavigateBack = { navigator.back() },
             )
         }

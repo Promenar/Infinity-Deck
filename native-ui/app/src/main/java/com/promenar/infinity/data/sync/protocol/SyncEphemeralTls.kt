@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.sync.protocol
 
+import android.annotation.SuppressLint
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -89,6 +90,8 @@ internal class SyncEphemeralTls private constructor(
         }
     }
 
+    /** 点对点临时自签名证书强制校验二维码公钥 SHA-256 指纹，不走公共 CA 链。 */
+    @SuppressLint("CustomX509TrustManager")
     private class PinnedPublicKeyTrust(private val expected: ByteArray) : X509TrustManager {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {

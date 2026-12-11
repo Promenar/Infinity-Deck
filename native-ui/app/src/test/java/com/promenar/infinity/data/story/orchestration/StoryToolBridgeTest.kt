@@ -2,13 +2,17 @@ package com.promenar.infinity.data.story.orchestration
 
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.state.StateBoard
+import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.dice.StoryDiceEngine
 import com.promenar.infinity.data.story.state.StoryActorStateCard
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import com.promenar.infinity.data.story.state.StoryFieldAcl
+import com.promenar.infinity.data.story.state.storyPlayerStateCard
 import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.domain.tool.ToolSchemaValidator
 import com.promenar.infinity.domain.tool.ToolSchemaValidation
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -278,6 +282,171 @@ class StoryToolBridgeTest {
         assertTrue(pending.unsafeSettlementOutput)
         assertFalse(secret in result.body)
     }
+
+    @Test fun `批量动作清理空白兄弟字段并兼容扁平参数`() {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val pending = StoryToolBuffer(initial)
+        fun submit(actions: String) = bridge.execute(ctx, pending, ProtocolToolCall("batch", "submit_host_settlement",
+            """{"actions":[$actions]}"""))
+        val define = """{"tool":"state_define","arguments":{"target":"SHARED","title":"状态","operations":null,
+            "fields":[{"key":"score","label":"分数","type":"number","value":2,"unit":null,"op":null}]}}"""
+        val update = """{"tool":"state_update","target":"shared","choices":null,
+            "operations":[{"key":"score","op":"add","value":3,"label":null}]}"""
+        assertTrue(submit("$define,$update").terminal)
+        assertEquals(JsonPrimitive(5), pending.board.shared.board.fields.single().value)
+        assertEquals("/actions/0", submit(define.dropLast(1) + """, "target":null}""").fieldPath)
+        val invalid = submit(update.replace("\"add\"", "\"set\"").replace("\"value\":3", "\"value\":null"))
+        assertEquals(StoryToolCode.INVALID_STATE_VALUE, invalid.code)
+        assertEquals("/actions/0/arguments/operations/0/value", invalid.fieldPath)
+    }
+
+    @Test fun `状态与在场工具支持唯一角色名和保留目标且执行原有权限`() {
+        val host = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val pending = StoryToolBuffer(initial.copy(cards = initial.cards + storyPlayerStateCard()))
+        fun call(name: String, arguments: String, ctx: StoryToolContext = host) =
+            bridge.execute(ctx, pending, ProtocolToolCall(name, name, arguments))
+        fun define(target: String, ctx: StoryToolContext = host) = call("state_define", """{"target":"$target",
+            "title":"状态","fields":[{"key":"ready","label":"准备","type":"text","value":"就绪"}]}""", ctx)
+        assertTrue(define("player").ok)
+        assertTrue(define("  乙  ").ok)
+        assertTrue("就绪" in call("state_get", """{"target":"player","key":"ready"}""").body)
+        assertTrue(call("state_remove", """{"target":"乙","key":"ready","operations":null}""").ok)
+        assertTrue(call("set_actor_presence", """{"participant_id":" 乙 ","presence":"ABSENT","target":null}""").ok)
+        assertEquals(b.id, pending.presenceChanges.single().participantId)
+        val duplicate = host.copy(cast = host.cast.map { if (it.id == a.id) it.copy(displayName = "乙") else it })
+        assertTrue("重名" in define("乙", duplicate).body)
+        assertTrue("重名" in call("set_actor_presence", """{"participant_id":"乙","presence":"PRESENT"}""", duplicate).body)
+        assertTrue(define(b.id, duplicate).ok)
+        assertEquals(StoryToolCode.UNAUTHORIZED_TARGET, define("乙", context(a, self = true)).code)
+        assertEquals(StoryToolCode.SHARED_BOARD_HOST_ONLY, define("SHARED", context(a, self = true)).code)
+        assertEquals(StoryToolCode.STATE_UNAVAILABLE, define("player", context(a, self = true)).code)
+    }
+
+    @Test fun `独立结算工具共享参数清洗和末轮计数`() = runTest {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val pending = StoryToolBuffer(initial)
+        val definition = ProtocolToolCall("define", "state_define", """{"target":" 甲 ","title":"状态","choices":null,
+            "fields":[{"key":"ready","label":"准备","type":"text","value":"就绪","intent":null}]}""")
+        val absence = ProtocolToolCall("absent", "set_actor_presence", """{"participant_id":"乙","presence":"ABSENT","target":null}""")
+        val choices = ProtocolToolCall("choices", "propose_player_choices", """{"participant_id":null,
+            "choices":[{"label":"进门","intent":"推门进入","key":null},{"label":"离开","intent":"沿来路离开"}]}""")
+        val calls = listOf(definition, absence, choices)
+        assertTrue(bridge.executeHostRound(ctx, pending, calls, round = 0).last().terminal)
+        assertEquals(JsonPrimitive("就绪"), pending.board.cards.first().board.fields.single().value)
+        assertEquals(b.id, pending.presenceChanges.single().participantId)
+        assertEquals(2, pending.quickChoices.size)
+
+        val fallback = StoryToolBuffer(initial)
+        val bad = choices.copy(arguments = """{"choices":["进门"]}""")
+        val receipts = bridge.executeHostRound(ctx, fallback, listOf(definition, bad, absence),
+            round = 1, allowPartialSettlement = true)
+        val accepted = receipts.single { it.terminal }
+        assertEquals(StorySettlementCounts(2, 1), accepted.settlementCounts)
+        assertEquals(JsonPrimitive(2), Json.parseToJsonElement(accepted.body).jsonObject["accepted_actions"])
+        assertEquals(JsonPrimitive(1), Json.parseToJsonElement(accepted.body).jsonObject["dropped_actions"])
+        assertEquals(StoryToolCode.INVALID_ARGUMENT, receipts[1].code)
+        assertTrue(fallback.quickChoices.isEmpty())
+    }
+
+    @Test fun `两条结算路径末轮都拒绝含私聊或不可访问字段的批次`() = runTest {
+        val secret = "暗线接头口令藏在旧钟柜里"
+        val row = MessageEntity("source", "room", "user", secret, createdAt = 1L)
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT,
+            publicEffectGuard = StoryWorldSettlement(row.id, listOf(row), row))
+        val board = initial.copy(shared = initial.shared.copy(
+            board = initial.shared.board.copy(fields = listOf(StateField("hidden", "暗号", "text", JsonPrimitive("封存")))),
+            fieldAcl = mapOf("hidden" to StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER"))),
+        ))
+        val valid = ProtocolToolCall("ok", "set_actor_presence", """{"participant_id":"甲","presence":"ABSENT"}""")
+        val malformed = ProtocolToolCall("bad", "propose_player_choices", """{"choices":["等待"]}""")
+        val hidden = ProtocolToolCall("acl", "state_update", """{"target":"shared","operations":[{"key":"hidden","op":null}]}""")
+        val echo = malformed.copy(id = "echo", arguments = """{"choices":["$secret"]}""")
+        for (bundled in listOf(true, false)) for ((offense, reason) in listOf(
+            hidden to StoryToolCode.STATE_UNAVAILABLE, echo to StoryToolCode.PRIVATE_WORLD_TEXT,
+        )) {
+            val calls = listOf(valid, malformed, offense)
+            val batch = if (bundled) listOf(settlementCall(calls)) else calls
+            val pending = StoryToolBuffer(board)
+            val receipts = bridge.executeHostRound(ctx, pending, batch, round = 1, allowPartialSettlement = true)
+            assertEquals(reason, receipts.single { it.outcome == StoryToolOutcome.REJECTED }.code)
+            assertFalse(receipts.any { it.ok || it.terminal || secret in it.body })
+            assertEquals(reason == StoryToolCode.PRIVATE_WORLD_TEXT, pending.unsafeSettlementOutput)
+            assertEquals(board, pending.board)
+            assertTrue(pending.presenceChanges.isEmpty())
+        }
+        val hiddenCard = initial.cards.first().copy(id = "private-card", visibility = StoryVisibility.SECRET,
+            visibleTo = listOf("PLAYER"))
+        val withHiddenCard = board.copy(cards = board.cards + hiddenCard)
+        val target = ProtocolToolCall("card", "state_remove", """{"target":"private-card","key":"flag"}""")
+        for (bundled in listOf(true, false)) for (offense in listOf(hidden, target)) {
+            val replies = listOf(initial, withHiddenCard).map { envelope ->
+                val pending = StoryToolBuffer(envelope)
+                val calls = listOf(valid, offense)
+                val batch = if (bundled) listOf(settlementCall(calls)) else calls
+                val receipts = bridge.executeHostRound(ctx, pending, batch, round = 1, allowPartialSettlement = true)
+                assertFalse(receipts.any { it.ok || it.terminal })
+                assertTrue(pending.presenceChanges.isEmpty())
+                receipts.map { it.body }
+            }
+            assertEquals(replies.first(), replies.last())
+        }
+    }
+
+    @Test fun `末轮丢弃无效旁白提示并保留合法状态动作`() = runTest {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val valid = ProtocolToolCall("ok", "set_actor_presence", """{"participant_id":"甲","presence":"ABSENT"}""")
+        val pending = StoryToolBuffer(initial)
+        val call = settlementCall(listOf(valid), JsonPrimitive(17))
+        assertFalse(bridge.executeHostRound(ctx, pending, listOf(call), round = 0).single().ok)
+        assertTrue(pending.presenceChanges.isEmpty())
+        val receipt = bridge.executeHostRound(ctx, pending, listOf(call), round = 1, allowPartialSettlement = true).single()
+        assertEquals(StorySettlementCounts(1, 0), receipt.settlementCounts)
+        assertEquals("", pending.narrationCue)
+        assertEquals(a.id, pending.presenceChanges.single().participantId)
+    }
+
+    @Test fun `旧主持卡的隐藏字段与空卡产生相同的结算结果`() = runTest {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val card = StoryActorStateCard(gm.id, gm.id, board = StateBoard("主持旧卡", emptyList()))
+        val hiddenOnly = card.copy(board = card.board.copy(fields = listOf(
+            StateField("hidden", "暗号", "text", JsonPrimitive("封存")),
+        )), fieldAcl = mapOf("hidden" to StoryFieldAcl(StoryVisibility.SECRET, listOf("PLAYER"))))
+        val valid = ProtocolToolCall("ok", "set_actor_presence", """{"participant_id":"甲","presence":"ABSENT"}""")
+        val read = ProtocolToolCall("read", "state_get", """{"target":"${gm.id}"}""")
+        val replies = listOf(card, hiddenOnly).map { gmCard ->
+            val pending = StoryToolBuffer(initial.copy(cards = initial.cards + gmCard))
+            val receipts = bridge.executeHostRound(ctx, pending, listOf(valid, read), round = 1, allowPartialSettlement = true)
+            assertFalse(receipts.any { it.ok || it.terminal })
+            assertTrue(pending.presenceChanges.isEmpty())
+            receipts.map { it.body }
+        }
+        assertEquals(replies.first(), replies.last())
+    }
+
+    @Test fun `末轮可跳过已授权字段的非法操作和关闭的快捷行动工具`() = runTest {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT, quickChoicesEnabled = false)
+        val valid = ProtocolToolCall("ok", "state_define", """{"target":"shared","title":"天气",
+            "fields":[{"key":"rain","label":"降水","type":"number","value":2}]}""")
+        val badUpdate = ProtocolToolCall("bad", "state_update", """{"target":"shared",
+            "operations":[{"key":"rain","op":"multiply","value":4}]}""")
+        val disabled = ProtocolToolCall("disabled", "propose_player_choices", """{"choices":["等待","进门"]}""")
+        val pending = StoryToolBuffer(initial)
+        val actions = listOf(valid, badUpdate, disabled)
+        val receipts = bridge.executeHostRound(ctx, pending, actions, round = 1, allowPartialSettlement = true)
+        assertEquals(listOf(StoryToolCode.OK, StoryToolCode.STATE_UNAVAILABLE, StoryToolCode.TOOL_NOT_AVAILABLE),
+            receipts.map { it.code })
+        assertEquals(StorySettlementCounts(1, 2), receipts.single { it.terminal }.settlementCounts)
+        assertEquals(JsonPrimitive(2), pending.board.shared.board.fields.single().value)
+    }
+
+    private fun settlementCall(actions: List<ProtocolToolCall>, cue: JsonElement = JsonNull) =
+        ProtocolToolCall("batch", "submit_host_settlement", buildJsonObject {
+            put("narration_cue", cue)
+            putJsonArray("actions") { actions.forEach { call -> add(buildJsonObject {
+                put("tool", call.name)
+                put("arguments", Json.parseToJsonElement(call.arguments))
+            }) } }
+        }.toString())
 
     @Test fun diceReceiptUsesInclusiveThresholdAndOmitsRuleForRawRolls() {
         val pending = StoryToolBuffer(initial)

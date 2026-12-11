@@ -122,6 +122,12 @@ def is_intent_expansion_outcome(row):
     return row["event"] == "theater.host_outcome" and row.get("stage") == "PLAYER_INTENT_EXPANSION"
 
 
+def is_partial_host_settlement(row):
+    return (row["event"] == "theater.host_tool_result" and row.get("stage") == "HOST_SETTLEMENT"
+            and row.get("outcome") == "ACCEPTED" and type(row.get("acceptedActions")) is int
+            and type(row.get("droppedActions")) is int)
+
+
 def failed_context(rows):
     failures = [
         row for row in rows if row["event"] == "trace.tool_call"
@@ -139,6 +145,7 @@ def failed_context(rows):
         row for row in rows
         if (row["event"] == "trace.turn" and row.get("messageId") in neighbors) or id(row) in failure_records
         or row["event"] == "theater.host_retry"
+        or is_partial_host_settlement(row)
         or (row["event"] == "theater.sync_turn" and row.get("outcome") in SYNC_TURN_FAILURES)
         or (is_intent_expansion_outcome(row) and row.get("outcome") in INTENT_EXPANSION_FAILURES)
         or (row["event"] == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS
@@ -252,6 +259,9 @@ def text_lines(rows):
         elif event == "theater.host_retry":
             yield (f"剧场传输重试 · {row.get('stage', '未知')} · {row.get('failureCode', '未知')}"
                    f" · 第 {row.get('attempt', '未知')} 次 · 等待 {row.get('delayMs', '未知')} ms")
+            continue
+        elif is_partial_host_settlement(row):
+            yield f"幕后结算部分提交 · 已接受 {row['acceptedActions']} 项 · 已丢弃 {row['droppedActions']} 项"
             continue
         elif is_intent_expansion_outcome(row):
             yield (f"玩家指令扩写 · {row.get('outcome', '未知')} · {row.get('reasonCode', '未知')}"

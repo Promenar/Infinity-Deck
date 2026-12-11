@@ -97,6 +97,22 @@ class AdbSessionTraceTest(TestCase):
         self.assertEqual([json.loads(line)["event"] for line in output.splitlines()],
                          ["trace.header", "theater.host_outcome", "theater.message_operation", "trace.end"])
 
+    def test_partial_host_settlement_preserves_only_counts_in_text(self):
+        partial = {"event": "theater.host_tool_result", "stage": "HOST_SETTLEMENT", "outcome": "ACCEPTED",
+                   "toolName": "state_update", "acceptedActions": 2, "droppedActions": 1}
+        rows = wrapped(
+            {"event": "trace.header", "sessionId": "room"},
+            {"event": "theater.host_tool_result", "stage": "HOST_SETTLEMENT", "outcome": "ACCEPTED"},
+            partial, {"event": "trace.end"},
+        )
+        code, output, _, _ = self.invoke(["timeline", "room", "--format", "text", "--failed-only"], rows)
+        self.assertEqual(code, 0)
+        self.assertIn("幕后结算部分提交 · 已接受 2 项 · 已丢弃 1 项", output)
+        self.assertNotIn("state_update", output)
+        code, output, _, _ = self.invoke(["timeline", "room", "--format", "rich-jsonl", "--failed-only"], rows)
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line) for line in output.splitlines()[1:-1]], [partial])
+
     def test_call_selects_attempt_and_shell_quotes_identifiers(self):
         code, output, _, commands = self.invoke(
             ["call", "latest", "call;literal", "--attempt", "2", "--format", "rich-jsonl"],

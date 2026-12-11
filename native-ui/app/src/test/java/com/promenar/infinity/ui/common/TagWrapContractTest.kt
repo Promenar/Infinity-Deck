@@ -39,6 +39,8 @@ class TagWrapContractTest {
         "settings/ThemeScreen.kt",
         // 字段编辑器「可见范围」仅含 1–4 项固定权限枚举，两行全可见防窄屏大字号横向裁切。
         "story/TheaterStateBoardComponents.kt",
+        // 跨设备同步配对确认卡仅含 1–5 项固定分层替换摘要微标，防窄屏大字号横向裁切。
+        "sync/CrossDeviceSyncScreen.kt",
         // 新手引导下拉预设行与已选摘要行复用同等至多 2 枚固定权益微标。
         "welcome/OnboardingProviderStep.kt",
         "workspace/AgentReachSheet.kt",

@@ -536,8 +536,8 @@ android {
         applicationId = "com.promenar.infinity"
         minSdk = 31
         targetSdk = 36
-        versionCode = 329
-        versionName = "0.114.1-beta"
+        versionCode = 330
+        versionName = "0.115.0-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PACKAGED_PYTHON_VERSION", "\"$packagedPythonVersion\"")
@@ -853,6 +853,14 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     implementation("io.coil-kt.coil3:coil-video:3.6.3")
     implementation("io.coil-kt.coil3:coil-svg:3.6.3")
+
+    // ─── 跨设备扫码同步（无 GMS 依赖，双渠道一致） ───
+    val cameraXVersion = "1.7.0"
+    implementation("androidx.camera:camera-core:$cameraXVersion")
+    implementation("androidx.camera:camera-camera2:$cameraXVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
+    implementation("androidx.camera:camera-view:$cameraXVersion")
+    implementation("com.google.zxing:core:3.5.4")
 
     // ─── 音视频播放（会话内工作区媒体） ───
     val media3Version = "1.11.1"

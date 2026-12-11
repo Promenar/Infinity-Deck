@@ -53,14 +53,17 @@ internal class StoryHostTrace(private val sessionId: String, private val stage: 
         "completed" to completed, "textOnly" to textOnly,
     )
 
-    fun tool(name: String, receipt: StoryToolReceipt) = tool(name, receipt.outcome, receipt.code)
+    fun tool(name: String, receipt: StoryToolReceipt) = tool(name, receipt.outcome, receipt.code, receipt.settlementCounts)
 
     fun skipTool(name: String, reason: StoryToolCode) = tool(name, StoryToolOutcome.SKIPPED, reason)
 
-    private fun tool(name: String, outcome: StoryToolOutcome, reason: StoryToolCode) = record("theater.host_tool_result",
-        "round" to requests, "toolName" to DiagnosticRedactor.theaterToolName(name),
-        "outcome" to outcome.name, "reasonCode" to reason.name,
-    )
+    private fun tool(name: String, outcome: StoryToolOutcome, reason: StoryToolCode, counts: StorySettlementCounts? = null) {
+        val fields = listOf(
+            "round" to requests, "toolName" to DiagnosticRedactor.theaterToolName(name),
+            "outcome" to outcome.name, "reasonCode" to reason.name,
+        ) + counts?.let { listOf("acceptedActions" to it.accepted, "droppedActions" to it.dropped) }.orEmpty()
+        record("theater.host_tool_result", *fields.toTypedArray())
+    }
 
     fun failureAt(reason: StoryHostFailure) {
         failure = reason

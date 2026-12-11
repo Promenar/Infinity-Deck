@@ -1118,12 +1118,12 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertNotNull(artifacts.getStateVersion(id, rooms.getRoom(id)!!.activeHeadMessageId!!))
     }
 
-    @Test fun `普通结算的旧工具批次连续失败后保留既有状态并继续旁白`() = runBlocking<Unit> {
+    @Test fun `普通结算的旧工具批次没有合法动作时继续旁白`() = runBlocking<Unit> {
         val id = room(cast = listOf(StoryParticipantDraft.host(), actor("向导"))).sessionId
         val engine = StoryRoomOrchestrator(db, gateway)
         gateway.reply = { _, request ->
             if ("幕后结算" in request.messages.first().content) tools(
-                define(),
+                ProtocolToolCall("read", "state_get", """{"target":"shared"}"""),
                 ProtocolToolCall("missing", "state_remove", """{"target":"shared","key":"missing"}"""),
             ) else {
                 assertFalse(request.messages.any { "旗帜" in it.content })
@@ -1133,6 +1133,55 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
         assertEquals(3, gateway.requests.size)
         assertTrue(artifacts.getStateVersions(id).none { it.source == "TURN" })
+    }
+
+    @Test fun `双轨结算首轮拒绝整批并在末轮按顺序提交合法动作`() = runBlocking<Unit> {
+        for (bundled in listOf(true, false)) {
+            AppDiagnostics.initialize(assets.newFolder())
+            val id = room(cast = listOf(StoryParticipantDraft.host(), actor("向导"))).sessionId
+            val definition = define()
+            val bad = ProtocolToolCall("bad", "propose_player_choices", """{"choices":["返回"]}""")
+            val update = ProtocolToolCall("update", "state_update", """{"target":"SHARED","title":null,
+                "operations":[{"key":"flag","op":"set","value":"旗帜已升起","label":null}]}""")
+            val actions = listOf(definition, bad, update)
+            val bundle = ProtocolToolCall("settlement", "submit_host_settlement", buildJsonObject {
+                put("narration_cue", "窗扇轻响")
+                putJsonArray("actions") { actions.forEach { call -> add(buildJsonObject {
+                    put("tool", call.name)
+                    put("arguments", Json.parseToJsonElement(call.arguments))
+                }) } }
+            }.toString())
+            var requests = 0
+            gateway.reply = { _, request ->
+                if (request.tools.any { it.function.name == "submit_host_settlement" }) {
+                    requests++
+                    assertTrue(artifacts.getStateVersions(id).none { it.source == "TURN" })
+                    if (requests == 2) {
+                        val correction = request.messages.filter { it.role == "tool" }
+                            .single { "INVALID_ARGUMENT" in it.content }
+                        assertTrue((if (bundled) "/actions/1/arguments/choices" else "/choices") in correction.content)
+                        if (!bundled) assertEquals(2, request.messages.count { "BATCH_REJECTED" in it.content })
+                    }
+                    if (bundled) tools(bundle) else tools(*actions.toTypedArray())
+                } else {
+                    if (bundled) assertTrue(request.messages.any { "窗扇轻响" in it.content })
+                    finish("风吹过走廊")
+                }
+            }
+            assertEquals("COMPLETED", StoryRoomOrchestrator(db, gateway).triggerNarratorAdvance(id).status)
+            assertEquals(2, requests)
+            val snapshot = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
+            assertEquals(JsonPrimitive("旗帜已升起"), snapshot.stateBoard.shared.fields.single().value)
+            assertTrue(snapshot.quickChoices.isEmpty())
+            val outcome = AppDiagnostics.readEvents(sessionId = id).single {
+                it.event == "theater.host_outcome" && it.fieldText("stage") == "HOST_SETTLEMENT"
+            }
+            assertEquals("SETTLEMENT_ACCEPTED", outcome.fieldText("outcome"))
+            val partial = AppDiagnostics.readEvents(sessionId = id).single {
+                it.event == "theater.host_tool_result" && it.fieldText("acceptedActions") == "2"
+            }
+            assertEquals("1", partial.fieldText("droppedActions"))
+        }
     }
 
     @Test fun `公开发送触及修正上限与重生成协议失败均有脱敏轨迹`() = runBlocking<Unit> {
@@ -2229,7 +2278,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     }
 
     @Test fun `同步结算拒绝回执不含密文且可重交 或耗尽后保留已提交发言`() = runBlocking<Unit> {
-        for (recover in listOf(true, false)) {
+        for (recoverAt in listOf(2, 1 + STORY_HOST_REPAIR_LIMIT, null)) {
+            val recover = recoverAt != null
             AppDiagnostics.initialize(assets.newFolder())
             val room = manager.createRoom(StoryRoomDraft("同步私聊", listOf(actor("主持", true), actor("甲")),
                 opening = "门厅寂静", scheduling = StoryScheduling.GM_LED))
@@ -2253,9 +2303,13 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                             assertEquals("{}", rejected.arguments)
                             assertEquals(rejected.id, receipt.toolCallId)
                         }
-                        val cue = if (recover && attempts > 1) "窗扇摇晃" else secret
-                        tools(ProtocolToolCall("settle", "submit_host_settlement",
-                            """{"actions":[],"narration_cue":"$cue"}"""))
+                        val cue = if (attempts == recoverAt) "窗扇摇晃" else secret
+                        val invalidChoice = if (attempts == 1 + STORY_HOST_REPAIR_LIMIT) {
+                            "," + """{"tool":"propose_player_choices","arguments":{"choices":["等待"]}}"""
+                        } else ""
+                        tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[
+                            {"tool":"state_define","arguments":${define().arguments}}$invalidChoice
+                        ],"narration_cue":"$cue"}"""))
                     }
                     "幕后规划" in instruction -> tools(ProtocolToolCall("plan", "propose_next_speakers",
                         """{"steps":[{"participant_id":"${npc.id}","audience":"PUBLIC"}]}"""))
@@ -2273,17 +2327,20 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                 StorySyncActionInput(StorySyncActionChannel.PRIVATE, secret, listOf(npc.id)),
             ))
             assertEquals(if (recover) "COMPLETED" else "FAILED", run.status)
-            assertEquals(if (recover) 2 else 1 + STORY_HOST_REPAIR_LIMIT, attempts)
+            assertEquals(recoverAt ?: 1 + STORY_HOST_REPAIR_LIMIT, attempts)
             assertEquals(recover, narratorCalled)
+            assertEquals(recover, artifacts.getStateVersions(id).any { it.source == "TURN" })
             val persisted = rooms.getMessages(id)
             assertTrue(persisted.any { it.visibleToJson == null && it.content == "我推门进入" })
             assertTrue(persisted.any { it.visibleToJson == null && it.content == "甲推开窗扇" })
             assertTrue(persisted.any { it.visibleToJson != null && it.content == "甲点头确认" })
             assertTrue(persisted.none { it.visibleToJson == null && secret in it.toString() })
-            val outcome = AppDiagnostics.readEvents(sessionId = id).last {
+            val events = AppDiagnostics.readEvents(sessionId = id)
+            val outcome = events.last {
                 it.event == "theater.host_outcome" && it.fieldText("stage") == "HOST_SETTLEMENT"
             }
             assertEquals(if (recover) "SETTLEMENT_ACCEPTED" else "PRIVATE_ECHO_BLOCKED", outcome.fieldText("reasonCode"))
+            assertEquals(recoverAt == 1 + STORY_HOST_REPAIR_LIMIT, events.any { it.fieldText("droppedActions") == "1" })
             assertFalse(secret in outcome.toJsonLine())
         }
     }

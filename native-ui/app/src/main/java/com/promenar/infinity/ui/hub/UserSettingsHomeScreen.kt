@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Info
@@ -596,6 +597,14 @@ internal fun UserSettingsHomeScreenContent(
                         subtitle = stringResource(R.string.settings_batch1_home_token_summary),
                         onClick = { actions.onNavigateToSecondary(NavDestinations.TOKEN_USAGE) },
                         selected = state.selectedRoute == NavDestinations.TOKEN_USAGE,
+                    )
+                    UserSettingsNavigationItem(
+                        icon = Icons.Rounded.QrCode2,
+                        title = stringResource(R.string.settings_cross_device_sync),
+                        subtitle = stringResource(R.string.settings_cross_device_sync_desc),
+                        onClick = { actions.onNavigateToSecondary(NavDestinations.CROSS_DEVICE_SYNC) },
+                        selected = state.selectedRoute == NavDestinations.CROSS_DEVICE_SYNC,
+                        modifier = Modifier.testTag("settings_cross_device_sync"),
                     )
                     UserSettingsNavigationItem(
                         icon = Icons.Rounded.Backup,

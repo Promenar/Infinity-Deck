@@ -92,7 +92,7 @@ internal class StoryStepGeneration(
         val readQueries = mutableSetOf<Pair<String, JsonElement>>()
         val settlementToolNames = if (policy == StoryGenerationPolicy.WORLD_SETTLEMENT) {
             "已开放的状态工具（state_define、state_update 或 state_remove），必要时调用 set_actor_presence"
-        } else "submit_host_settlement（提交状态更新与公开快捷行动建议）"
+        } else "submit_host_settlement，或在无需旁白提示时在同一个响应中调用所需的单项结算工具"
         val settlementCorrection = "本次结算纠偏严禁输出正文，必须直接调用$settlementToolNames。"
 
         fun canRepair(round: Int) = round < requestLimit && repairs < STORY_HOST_REPAIR_LIMIT
@@ -311,7 +311,9 @@ internal class StoryStepGeneration(
             val previousExpression = pending.expressionMood
             stageTrace.failureAt(StoryHostFailure.TOOL_EXECUTION_FAILED)
             val receipts = if (policy.boundedHost) {
-                val results = bridge.executeHostRound(context, pending, confirmedCalls, round - 1)
+                val allowPartial = policy == StoryGenerationPolicy.HOST_SETTLEMENT &&
+                    (!canRepair(round) || noProgress + 1 >= MAX_NO_PROGRESS)
+                val results = bridge.executeHostRound(context, pending, confirmedCalls, round - 1, allowPartial)
                 val submittedPlan = results.indexOfFirst { it.terminal }
                 val interaction = if (policy == StoryGenerationPolicy.HOST_PLANNING && submittedPlan >= 0 &&
                     publicInteractionRepairRound == null && canRepair(round) && pending.skipsAllCharacters()

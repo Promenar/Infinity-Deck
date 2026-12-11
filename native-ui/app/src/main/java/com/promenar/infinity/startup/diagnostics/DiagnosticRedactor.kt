@@ -200,7 +200,7 @@ object DiagnosticRedactor {
         "theater.sync_turn" to keys("sessionId operation segmentCount publicCount privateCount narratorCount hasWorldSettlement outcome"),
         "theater.host_retry" to keys("sessionId stage attempt failureCode delayMs"),
         "theater.host_round" to keys("sessionId stage round elapsedMs toolCallCount completed textOnly"),
-        "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode"),
+        "theater.host_tool_result" to keys("sessionId stage round toolName outcome reasonCode acceptedActions droppedActions"),
         "theater.host_outcome" to keys("sessionId stage requests repairs outcome reasonCode"),
         "session.delete" to keys("sessionId targetId deleted elapsedMs"),
         "mutation_refresh_failed" to keys("sessionId targetId cause reason"),
@@ -347,6 +347,8 @@ object DiagnosticRedactor {
             "requests" -> number(0L..requestLimit)
             "repairs" -> number(0L..STORY_HOST_REPAIR_LIMIT.toLong())
             "toolCallCount" -> number(0L..STORY_MAX_TOOLS_PER_ROUND.toLong())
+            "acceptedActions", "droppedActions" -> number(0L..STORY_MAX_TOOLS_PER_ROUND.toLong())
+                ?.takeIf { toolResult && stageName == StoryLiveStage.HOST_SETTLEMENT.name }
             "elapsedMs" -> number(0L..1_000_000_000_000L)
             "completed", "textOnly" -> value.booleanOrNull?.takeIf { !value.isString }?.let(::JsonPrimitive)
             "toolName" -> if (value.isString) JsonPrimitive(theaterToolName(value.content)) else null

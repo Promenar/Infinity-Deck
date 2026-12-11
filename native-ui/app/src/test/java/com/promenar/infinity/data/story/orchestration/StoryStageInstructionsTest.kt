@@ -8,6 +8,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoryStageInstructionsTest {
+    @Test fun `幕后结算同时指引打包和独立调用并列出有效席位`() {
+        val gm = seat("主持", kind = "GM")
+        val actor = seat("苏晚").copy(presence = "ABSENT")
+        val retired = seat("已退场角色").copy(characterSnapshotJson = """{"retired":true}""")
+        val ctx = StoryToolContext(gm, listOf(gm, actor, retired), null, hostStage = StoryHostStage.SETTLEMENT)
+        val instruction = hostInstruction(StoryHostStage.SETTLEMENT, ctx)
+        for (fragment in listOf("submit_host_settlement", "空 actions", "narration_cue", "同一个响应",
+            "state_update", "set_actor_presence", "propose_player_choices", "shared", "PLAYER",
+            "\"participant_id\":\"${actor.id}\"", "\"name\":\"苏晚\"")) {
+            assertTrue(fragment, fragment in instruction)
+        }
+        assertFalse(retired.id in instruction)
+        assertFalse("propose_player_choices" in hostInstruction(StoryHostStage.SETTLEMENT,
+            ctx.copy(quickChoicesEnabled = false)))
+    }
+
     @Test fun `普通角色在公开私聊重说和顺延时统一使用舞台叙事体`() {
         val actor = SessionParticipantEntity(
             id = "演员标识", sessionId = "房间标识", kind = "CHARACTER", displayName = "苏晚",

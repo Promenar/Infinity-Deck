@@ -153,14 +153,19 @@ internal enum class StoryToolCode(val reason: String) {
 internal class StoryToolValidation(val code: StoryToolCode, val fieldPath: String, hint: String = code.reason) :
     IllegalArgumentException(hint)
 
+internal data class StorySettlementCounts(val accepted: Int, val dropped: Int)
+
 internal data class StoryToolReceipt(
     val outcome: StoryToolOutcome,
     val body: String,
     val code: StoryToolCode = StoryToolCode.OK,
     val fieldPath: String? = null,
     val terminal: Boolean = false,
+    val settlementCounts: StorySettlementCounts? = null,
+    val blocksSettlementFallback: Boolean = false,
 ) {
     val ok: Boolean get() = outcome == StoryToolOutcome.ACCEPTED
+    val canDropFromSettlement: Boolean get() = !blocksSettlementFallback && code in recoverableSettlementCodes
 }
 
 class StoryToolBridge(
@@ -195,6 +200,7 @@ class StoryToolBridge(
 
     internal fun execute(
         context: StoryToolContext, buffer: StoryToolBuffer, call: ProtocolToolCall, callKey: String = call.id,
+        allowPartialSettlement: Boolean = false,
     ): StoryToolReceipt {
         if (tools(context).none { it.function.name == call.name }) return rejected(StoryToolCode.TOOL_NOT_AVAILABLE)
         val isPlan = call.name == PLAN_TOOL
@@ -209,12 +215,13 @@ class StoryToolBridge(
             } else if (context.hostStage != null && context.worldSettlement == null) {
                 StoryJson.decode(call.arguments) as? JsonObject ?: invalid()
             } else Json.parseToJsonElement(call.arguments).jsonObject
-            if (call.name == SETTLEMENT_TOOL) return submitSettlement(context, buffer, args)
+            val allowPartial = allowPartialSettlement && context.crossLaneHostSettlement
+            if (call.name == SETTLEMENT_TOOL) return submitSettlement(context, buffer, args, allowPartial)
             if (context.publicEffectGuard?.let { args.exposesPrivateText(it) } == true) {
                 buffer.unsafeSettlementOutput = true
                 return rejected(StoryToolCode.PRIVATE_WORLD_TEXT)
             }
-            executeAction(context, buffer, call.name, args, callKey)
+            executeAction(context, buffer, call.name, args, callKey, allowPartial)
         } catch (invalid: StoryToolValidation) {
             if (isPlan) rejectPlan(context, buffer, invalid.code, invalid.fieldPath)
             else rejected(invalid.code, invalid.fieldPath, reason = invalid.message ?: invalid.code.reason)
@@ -230,116 +237,205 @@ class StoryToolBridge(
 
     internal suspend fun executeHostRound(
         ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>, round: Int,
+        allowPartialSettlement: Boolean = false,
     ): List<StoryToolReceipt> {
         if (ctx.hostStage == StoryHostStage.PLANNING && calls.count { it.name == PLAN_TOOL } > 1) {
             val error = rejectPlan(ctx, buffer, StoryToolCode.MULTIPLE_PLANS, "/steps")
             return calls.map { if (it.name == PLAN_TOOL) error else error.copy(outcome = StoryToolOutcome.SKIPPED) }
         }
         if (ctx.hostStage == StoryHostStage.SETTLEMENT) {
-            if (calls.none { it.name == SETTLEMENT_TOOL }) return executeLegacySettlement(ctx, buffer, calls)
+            if (calls.none { it.name == SETTLEMENT_TOOL }) {
+                return executeLegacySettlement(ctx, buffer, calls, allowPartialSettlement && ctx.crossLaneHostSettlement)
+            }
             if (calls.size > 1) return calls.map { rejected(StoryToolCode.MULTIPLE_SETTLEMENTS, "/actions") }
         }
         var terminal = false
         return calls.map { call ->
             currentCoroutineContext().ensureActive()
             if (terminal) skipped(StoryToolCode.STAGE_TERMINATED)
-            else execute(ctx, buffer, call, "$round:${call.id}").also { terminal = it.terminal }
+            else execute(ctx, buffer, call, "$round:${call.id}", allowPartialSettlement).also { terminal = it.terminal }
         }
     }
 
     private suspend fun executeLegacySettlement(
-        ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>,
+        ctx: StoryToolContext, buffer: StoryToolBuffer, calls: List<ProtocolToolCall>, allowPartial: Boolean,
     ): List<StoryToolReceipt> {
+        fun rejectBatch(index: Int, failure: StoryToolReceipt): List<StoryToolReceipt> {
+            val data = Json.parseToJsonElement(failure.body).jsonObject
+            val indexed = failure.copy(body = buildJsonObject {
+                data.forEach { (key, value) -> put(key, value) }
+                put("action_index", index)
+                put("field_path", failure.fieldPath.orEmpty())
+            }.toString())
+            return calls.indices.map { if (it == index) indexed else skipped(StoryToolCode.BATCH_REJECTED) }
+        }
+
+        ctx.publicEffectGuard?.let { guard ->
+            val arguments = mutableListOf<JsonElement>()
+            for ((index, call) in calls.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val parsed = if (call.arguments.length <= STORY_MAX_TOOL_ARGUMENTS) {
+                    runCatching { Json.parseToJsonElement(call.arguments) }.getOrNull()
+                } else null
+                if (guard.repeatsPrivateText(call.name) || guard.repeatsPrivateText(call.id) ||
+                    guard.repeatsPrivateText(call.arguments) || parsed?.exposesPrivateText(guard) == true
+                ) {
+                    buffer.unsafeSettlementOutput = true
+                    return rejectBatch(index, rejected(StoryToolCode.PRIVATE_WORLD_TEXT))
+                }
+                parsed?.let(arguments::add)
+            }
+            if (arguments.isNotEmpty() && JsonArray(arguments).exposesPrivateText(guard)) {
+                buffer.unsafeSettlementOutput = true
+                return rejectBatch(0, rejected(StoryToolCode.PRIVATE_WORLD_TEXT))
+            }
+        }
+
         val snapshot = buffer.settlementSnapshot()
         val receipts = mutableListOf<StoryToolReceipt>()
         for ((index, call) in calls.withIndex()) {
             currentCoroutineContext().ensureActive()
-            val result = execute(ctx, snapshot, call)
-            if (!result.ok) {
+            val result = execute(ctx, snapshot, call, allowPartialSettlement = allowPartial)
+            if (!result.ok && (!allowPartial || !result.canDropFromSettlement)) {
                 buffer.unsafeSettlementOutput = buffer.unsafeSettlementOutput || snapshot.unsafeSettlementOutput
-                return calls.indices.map { if (it == index) result else skipped(StoryToolCode.BATCH_REJECTED) }
+                return rejectBatch(index, result)
             }
             receipts += result
         }
+
+        val acceptedActions = calls.indices.filter { calls[it].name in settlementActions && receipts[it].ok }
+        val firstFailure = receipts.indexOfFirst { !it.ok }
+        if (firstFailure >= 0 && acceptedActions.isEmpty()) return rejectBatch(firstFailure, receipts[firstFailure])
         buffer.applySettlement(snapshot)
-        if (calls.any { it.name != "state_get" }) receipts[receipts.lastIndex] = receipts.last().copy(terminal = true)
+        if (firstFailure >= 0) {
+            val terminal = acceptedActions.last()
+            receipts[terminal] = receipts[terminal].withSettlementCounts(
+                acceptedActions.size, receipts.count { !it.ok },
+            )
+        } else if (acceptedActions.isNotEmpty()) {
+            receipts[receipts.lastIndex] = receipts.last().copy(terminal = true)
+        }
         return receipts
     }
 
     private fun executeAction(
-        ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, args: JsonObject, callKey: String,
+        ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, rawArgs: JsonObject, callKey: String,
+        allowPartial: Boolean,
     ): StoryToolReceipt = try {
+        val args = normalizeSettlementArguments(name, rawArgs)
         when (name) {
             "propose_player_choices" -> choices(buffer, args)
             "roll_dice" -> roll(ctx, buffer, callKey, args)
             PLAN_TOOL -> plan(ctx, buffer, args)
-            "set_actor_presence" -> presence(ctx, buffer, args)
+            "set_actor_presence" -> presence(ctx, buffer, args, allowPartial)
             "get_actor_presence" -> readPresence(ctx, args)
             "set_expression" -> expression(ctx, buffer, args)
-            else -> state(ctx, buffer, name, args)
+            else -> state(ctx, buffer, name, args, allowPartial)
         }
     } catch (invalid: StateInputException) {
         invalidState(invalid)
     }
 
     private fun submitSettlement(
-        ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject,
+        ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject, allowPartial: Boolean,
     ): StoryToolReceipt {
+        val guard = ctx.publicEffectGuard
+        if (guard != null && args.exposesPrivateText(guard)) {
+            buffer.unsafeSettlementOutput = true
+            if (args["narration_cue"]?.exposesPrivateText(guard) == true) {
+                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, "/narration_cue")
+            }
+            val index = (args["actions"] as? JsonArray)?.indexOfFirst { it.exposesPrivateText(guard) }?.takeIf { it >= 0 }
+            return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, index?.let { "/actions/$it" } ?: "/actions", index)
+        }
         args.onlyFields("", "actions", "narration_cue")
         val actions = args.arrayAt("actions")
         if (actions.size > STORY_MAX_TOOLS_PER_ROUND) return rejected(StoryToolCode.ACTION_LIMIT_EXCEEDED, "/actions")
-        val cuePath = "/narration_cue"
+
+        var firstFailure: StoryToolReceipt? = null
+        val snapshot = buffer.settlementSnapshot()
+        snapshot.narrationCue = try {
+            narrationCue(args)
+        } catch (invalid: StoryToolValidation) {
+            val failure = rejected(invalid.code, invalid.fieldPath, reason = invalid.message.orEmpty())
+            if (!allowPartial) return failure
+            firstFailure = failure
+            ""
+        }
+        val available = settlementActionTools(ctx.quickChoicesEnabled).mapTo(hashSetOf()) { it.function.name }
+        var accepted = 0
+        for ((index, element) in actions.withIndex()) {
+            val result = executeBundledAction(ctx, snapshot, element, index, available, allowPartial)
+            if (result.ok) {
+                accepted++
+            } else {
+                if (!allowPartial || !result.canDropFromSettlement) {
+                    buffer.unsafeSettlementOutput = buffer.unsafeSettlementOutput || snapshot.unsafeSettlementOutput
+                    return result
+                }
+                if (firstFailure == null) firstFailure = result
+            }
+        }
+        if (firstFailure != null && accepted == 0) return firstFailure
+        buffer.applySettlement(snapshot)
+        return if (firstFailure == null) {
+            success(buildJsonObject { put("accepted_actions", accepted) }, terminal = true)
+        } else {
+            success(buildJsonObject {}).withSettlementCounts(accepted, actions.size - accepted)
+        }
+    }
+
+    private fun narrationCue(args: JsonObject): String {
         val rawCue = args.optionalStringAt("narration_cue").orEmpty()
         val cue = rawCue.trim()
         if (rawCue.any { it.isISOControl() || it == '\u2028' || it == '\u2029' } ||
             cue.codePointCount(0, cue.length) > MAX_NARRATION_CUE_CODE_POINTS || containsStoryPanel(cue)
         ) {
-            return rejected(StoryToolCode.INVALID_ARGUMENT, cuePath,
-                reason = "请填写不超过 $MAX_NARRATION_CUE_CODE_POINTS 字的单行公开描写提示，或省略该字段。")
+            invalidAt("/narration_cue",
+                "请填写不超过 $MAX_NARRATION_CUE_CODE_POINTS 字的单行公开描写提示，或省略该字段。")
         }
-        val guard = ctx.publicEffectGuard
-        if (guard != null) {
-            if (guard.repeatsPrivateText(cue)) {
-                buffer.unsafeSettlementOutput = true
-                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, cuePath)
-            }
-            if (args.exposesPrivateText(guard)) {
-                buffer.unsafeSettlementOutput = true
-                val index = actions.indexOfFirst { it.exposesPrivateText(guard) }.takeIf { it >= 0 }
-                return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, index?.let { "/actions/$it" } ?: "/actions", index)
-            }
-        }
-        val snapshot = buffer.settlementSnapshot()
-        snapshot.narrationCue = cue
-        val available = settlementActionTools(ctx.quickChoicesEnabled).mapTo(hashSetOf()) { it.function.name }
-        for ((index, element) in actions.withIndex()) {
-            val path = "/actions/$index"
+        return cue
+    }
+
+    private fun executeBundledAction(
+        ctx: StoryToolContext, snapshot: StoryToolBuffer, element: JsonElement, index: Int,
+        available: Set<String>, allowPartial: Boolean,
+    ): StoryToolReceipt {
+        val path = "/actions/$index"
+        return try {
             val action = element as? JsonObject
-                ?: return rejected(StoryToolCode.INVALID_ARGUMENT, path, index, "请提交包含 tool 和 arguments 的对象。")
-            val result = try {
+                ?: invalidAt("", "请提交包含 tool 和 arguments 的对象。")
+            val name = action.stringAt("tool")
+            val arguments = if ("arguments" in action) {
                 action.onlyFields("", "tool", "arguments")
-                val name = action.stringAt("tool")
-                val arguments = action["arguments"] as? JsonObject
-                    ?: invalidAt("/arguments", "请将动作参数写为 JSON 对象。")
-                if (name !in available) return rejected(StoryToolCode.TOOL_NOT_AVAILABLE, "$path/tool", index,
-                    "请选择本阶段开放的结算动作。")
-                try {
-                    executeAction(ctx, snapshot, name, arguments, "")
-                } catch (failure: StoryToolValidation) {
-                    throw StoryToolValidation(failure.code, "/arguments${failure.fieldPath}", failure.message.orEmpty())
-                } catch (_: IllegalArgumentException) {
-                    invalidAt("/arguments", "请按该动作的参数定义修正后重新提交整批动作。")
-                }
+                action["arguments"] as? JsonObject ?: invalidAt("/arguments", "请将动作参数写为 JSON 对象。")
+            } else JsonObject(action - "tool")
+            if (name !in available) return rejected(StoryToolCode.TOOL_NOT_AVAILABLE, "$path/tool", index,
+                "请选择本阶段开放的结算动作。")
+            val result = try {
+                executeAction(ctx, snapshot, name, arguments, "", allowPartial)
             } catch (failure: StoryToolValidation) {
-                return rejected(failure.code, path + failure.fieldPath, index, failure.message.orEmpty())
+                throw StoryToolValidation(failure.code, "/arguments${failure.fieldPath}", failure.message.orEmpty())
+            } catch (_: IllegalArgumentException) {
+                invalidAt("/arguments", "请按该动作的参数定义修正后重新提交整批动作。")
             }
-            if (!result.ok) {
+            if (result.ok) result else {
                 val reason = Json.parseToJsonElement(result.body).jsonObject["reason"]?.jsonPrimitive?.content
-                return rejected(result.code, "$path/arguments${result.fieldPath.orEmpty()}", index, reason ?: result.code.reason)
+                rejected(result.code, "$path/arguments${result.fieldPath.orEmpty()}", index, reason ?: result.code.reason)
+                    .copy(blocksSettlementFallback = result.blocksSettlementFallback)
             }
+        } catch (failure: StoryToolValidation) {
+            rejected(failure.code, path + failure.fieldPath, index, failure.message.orEmpty())
         }
-        buffer.applySettlement(snapshot)
-        return success(buildJsonObject { put("accepted_actions", actions.size) }, terminal = true)
+    }
+
+    private fun StoryToolReceipt.withSettlementCounts(accepted: Int, dropped: Int): StoryToolReceipt {
+        val data = Json.parseToJsonElement(body).jsonObject
+        return copy(terminal = true, settlementCounts = StorySettlementCounts(accepted, dropped), body = buildJsonObject {
+            data.forEach { (key, value) -> put(key, value) }
+            put("accepted_actions", accepted)
+            put("dropped_actions", dropped)
+        }.toString())
     }
 
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
@@ -510,11 +606,25 @@ class StoryToolBridge(
         return success(buildJsonObject { put("present", seat.isAvailable()) })
     }
 
-    private fun presence(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
-        args.onlyFields("", "participant_id", "presence", "note")
-        val id = args.stringAt("participant_id")
-        val target = ctx.cast.activeCharacterSeats().find { it.id == id }
-            ?: invalidAt("/participant_id", "请填写未退场角色的席位 ID。")
+    private fun presence(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject, allowPartial: Boolean,
+    ): StoryToolReceipt {
+        if (!allowPartial) args.onlyFields("", "participant_id", "presence", "note")
+        val supplied = args.stringAt("participant_id")
+        val target = ctx.cast.activeCharacterSeats().find { it.id == supplied } ?: run {
+            val match = StoryCharacterNameMatch(ctx.cast, supplied)
+            val reason = if (match.ambiguous) {
+                "角色名称重名，请填写名册中的席位 ID。"
+            } else "未找到匹配的未退场角色，请核对名册中的席位 ID 或名称。"
+            match.seat ?: return rejected(StoryToolCode.INVALID_ARGUMENT, "/participant_id", reason = reason)
+                .copy(blocksSettlementFallback = allowPartial)
+        }
+        val id = target.id
+        if (id != supplied && ctx.publicEffectGuard?.repeatsPrivateText(id) == true) {
+            buffer.unsafeSettlementOutput = true
+            return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, "/participant_id")
+        }
+        if (allowPartial) args.onlyFields("", "participant_id", "presence", "note")
         val presence = args.stringAt("presence")
         if (presence !in setOf("PRESENT", "ABSENT")) invalidAt("/presence", "请填写 PRESENT 或 ABSENT。")
         val providedNote = args.optionalStringAt("note").orEmpty()
@@ -533,36 +643,60 @@ class StoryToolBridge(
         })
     }
 
-    private fun state(ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, args: JsonObject): StoryToolReceipt {
-        when (name) {
+    private fun state(
+        ctx: StoryToolContext, buffer: StoryToolBuffer, name: String, args: JsonObject, allowPartial: Boolean,
+    ): StoryToolReceipt {
+        fun validateFields() = when (name) {
             "state_get" -> args.allowOnly("target", "key", "field_id")
             "state_define" -> args.onlyFields("", "target", "title", "fields", "visibility")
             "state_update" -> args.onlyFields("", "target", "operations")
-            "state_remove" -> args.onlyFields("", "target", "key")
+            else -> args.onlyFields("", "target", "key")
         }
+        if (!allowPartial) validateFields()
         val board = buffer.board
         val writingAsCharacter = name in stateWriteTools && !ctx.isGm
-        val target = args.stringAt("target").let { id ->
-            if (writingAsCharacter && ctx.hasGm && id == "shared") {
-                return rejected(StoryToolCode.SHARED_BOARD_HOST_ONLY, "/target")
+        val supplied = args.stringAt("target")
+        val target = when {
+            supplied.equals("shared", ignoreCase = true) -> {
+                if (writingAsCharacter && ctx.hasGm) return rejected(StoryToolCode.SHARED_BOARD_HOST_ONLY, "/target")
+                StoryStateTarget.Shared
             }
-            if (id == "shared") StoryStateTarget.Shared else if (id == STORY_PLAYER_CARD_ID) {
+            supplied.equals(STORY_PLAYER_CARD_ID, ignoreCase = true) -> {
                 if (!ctx.crossLaneHostSettlement) return rejected(StoryToolCode.STATE_UNAVAILABLE, "/target")
+                    .copy(blocksSettlementFallback = true)
                 StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
-            } else {
-                val owner = ctx.cast.firstOrNull { it.id == id }?.id
-                    ?: board.cards.singleOrNull { it.id == id && ctx.permits(StoryFieldAcl(it.visibility, it.visibleTo)) }?.ownerId
+            }
+            else -> {
+                val exactSeat = ctx.cast.firstOrNull { it.id == supplied }
+                val exactCard = board.cards.singleOrNull {
+                    it.id == supplied && ctx.permits(StoryFieldAcl(it.visibility, it.visibleTo))
+                }
+                val match = if (exactSeat == null && exactCard == null) StoryCharacterNameMatch(ctx.cast, supplied) else null
+                val owner = exactSeat?.id ?: exactCard?.ownerId ?: match?.seat?.id
                 if (writingAsCharacter && owner != ctx.actor.id) {
                     return rejected(StoryToolCode.UNAUTHORIZED_TARGET, "/target")
                 }
                 if (owner == null || ctx.cast.none { it.id == owner }) {
-                    invalidAt("/target", "请核对目标是否在当前阶段可用。")
+                    val reason = if (match?.ambiguous == true) {
+                        "角色名称重名，请填写名册中的席位 ID。"
+                    } else "未找到可用的状态目标，请核对名册中的席位 ID、角色名称或状态卡 ID。"
+                    return rejected(StoryToolCode.INVALID_ARGUMENT, "/target", reason = reason)
+                        .copy(blocksSettlementFallback = allowPartial)
+                }
+                if (match?.seat != null && ctx.publicEffectGuard?.repeatsPrivateText(owner) == true) {
+                    buffer.unsafeSettlementOutput = true
+                    return rejected(StoryToolCode.PRIVATE_WORLD_TEXT, "/target")
                 }
                 StoryStateTarget.Card(owner)
             }
         }
         val access = ctx.stateAccess
         val stageBoard = stateBoardForTools(ctx, board)
+        if (allowPartial) {
+            val authorizedBoard = if (name == "state_define") board else stageBoard
+            settlementAclRejection(access, authorizedBoard, target, name, args)?.let { return it }
+            validateFields()
+        }
         val result = when (name) {
             "state_get" -> StoryStateBoardExecutor.get(
                 stageBoard, access, target, args.string("key"), fieldId = args.string("field_id"),
@@ -611,8 +745,7 @@ class StoryToolBridge(
                     "state_remove" -> "/key"
                     else -> "/target"
                 }
-                return rejected(StoryToolCode.STATE_UNAVAILABLE, path,
-                    reason = "请核对目标、字段、操作类型及当前阶段的写入权限。")
+                return stateUnavailable(path)
             }
             is StoryStateResult.Read -> result.partition
             is StoryStateResult.Changed -> {
@@ -638,6 +771,47 @@ class StoryToolBridge(
             }
         })
     }
+
+    private fun settlementAclRejection(
+        access: StoryStateAccess, authorizedBoard: StoryStateBoardEnvelope,
+        target: StoryStateTarget, name: String, args: JsonObject,
+    ): StoryToolReceipt? {
+        if (name == "state_define") {
+            val visibility = (args["visibility"] as? JsonPrimitive)?.takeIf { it.isString }
+                ?.let { value -> StoryStateFieldVisibility.entries.find { it.name == value.content } }
+            if (visibility != null && target.fieldAcl(visibility) == null) {
+                return stateUnavailable("/visibility", blocksFallback = true)
+            }
+        }
+        if (StoryStateBoardExecutor.get(authorizedBoard, access, target) !is StoryStateResult.Read) {
+            return stateUnavailable("/target", blocksFallback = true)
+        }
+        // 只根据授权投影判断可达性。缺失键与隐藏键共用同一阻断回执，避免通过提交结果推断私密字段。
+        val keys = when (name) {
+            "state_update" -> (args["operations"] as? JsonArray).orEmpty().mapIndexedNotNull { index, entry ->
+                (entry as? JsonObject)?.get("key").stringValueOrNull()?.let { "/operations/$index/key" to it }
+            }
+            "state_remove", "state_get" -> listOfNotNull(args["key"].stringValueOrNull()?.let { "/key" to it })
+            else -> emptyList()
+        }
+        val unresolved = keys.firstOrNull { (_, key) ->
+            StoryStateBoardExecutor.get(authorizedBoard, access, target, key) !is StoryStateResult.Read
+        }
+        if (unresolved != null) return stateUnavailable(unresolved.first, blocksFallback = true)
+        val fieldId = args["field_id"].stringValueOrNull()
+        if (name == "state_get" && fieldId != null &&
+            StoryStateBoardExecutor.get(authorizedBoard, access, target, fieldId = fieldId) !is StoryStateResult.Read
+        ) return stateUnavailable("/field_id", blocksFallback = true)
+        return null
+    }
+
+    private fun JsonElement?.stringValueOrNull(): String? =
+        (this as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+
+    private fun stateUnavailable(path: String, blocksFallback: Boolean = false) =
+        rejected(StoryToolCode.STATE_UNAVAILABLE, path,
+            reason = "请核对目标、字段、操作类型及当前阶段的写入权限。")
+            .copy(blocksSettlementFallback = blocksFallback)
 
     private fun updateState(
         ctx: StoryToolContext, board: StoryStateBoardEnvelope, target: StoryStateTarget, operations: List<StateOperation>,
@@ -788,7 +962,7 @@ class StoryToolBridge(
             add("set_actor_presence: participant_id、presence，note 可省略")
             if (choicesEnabled) add("propose_player_choices: choices")
         }.joinToString("；")
-        return tool(SETTLEMENT_TOOL, "按顺序原子提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
+        return tool(SETTLEMENT_TOOL, "按顺序提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
             putJsonObject("narration_cue") {
                 put("type", nullableStringType)
                 put("maxLength", MAX_NARRATION_CUE_CODE_POINTS)
@@ -808,7 +982,7 @@ class StoryToolBridge(
                         }
                         putJsonObject("arguments") {
                             put("type", "object")
-                            put("description", "各动作参数沿用同名工具。必填字段：$required。")
+                            put("description", "只填写所选动作的参数。角色目标及在场变更请使用阶段名册中的席位 ID。必填字段：$required。")
                             put("properties", JsonObject(argumentProperties))
                             put("additionalProperties", false)
                         }
@@ -909,12 +1083,11 @@ internal fun filterBoardForStatePrompt(
 ): StoryStateBoardEnvelope {
     val canSettle = hostSettlement && speaker == StoryReader.Gm && audience == null && !publicOnly
     val actorId = (speaker as? StoryReader.Character)?.participantId
-    return filterStateBoard(
+    val projected = filterStateBoard(
         board,
         keepCard = { card ->
             when {
                 card.isPlayerCard() -> canSettle && card.hasPlayerCardLock()
-                card.ownerId in gmSeatIds && card.board.fields.isEmpty() -> false
                 card.visibility == StoryVisibility.PUBLIC && card.visibleTo == null -> true
                 canSettle -> StoryFieldAcl(card.visibility, card.visibleTo).isHostReadable()
                 publicOnly -> false
@@ -932,6 +1105,8 @@ internal fun filterBoardForStatePrompt(
             else -> permits(acl)
         }
     }
+    // 以可见字段判断旧主持卡是否为空，防止投影暴露隐藏字段的存在。
+    return projected.copy(cards = projected.cards.filterNot { it.ownerId in gmSeatIds && it.board.fields.isEmpty() })
 }
 
 private fun filterStateBoard(
@@ -960,6 +1135,10 @@ private val emptySkipPresentReasons = setOf(
 private val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
 private val worldSettlementTools = stateWriteTools + "set_actor_presence"
 private val settlementActions = worldSettlementTools + "propose_player_choices"
+private val recoverableSettlementCodes = setOf(
+    StoryToolCode.INVALID_ARGUMENT, StoryToolCode.INVALID_STATE_VALUE,
+    StoryToolCode.TOOL_NOT_AVAILABLE, StoryToolCode.STATE_UNAVAILABLE,
+)
 private val planStepFields = setOf("participant_id", "audience", "visible_to")
 private val diceInteger = Regex("[0-9]+")
 private val splitDiceInteger = Regex("[0-9][\\s\\p{Z}]+[0-9]")

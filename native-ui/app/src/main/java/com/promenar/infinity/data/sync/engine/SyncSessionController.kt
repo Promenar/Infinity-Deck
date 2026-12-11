@@ -97,6 +97,14 @@ class SyncSessionController internal constructor(
 
     fun cancel() { stop(null, SyncError.CANCELLED) }
 
+    fun dismissResult(): Boolean = synchronized(lock) {
+        if (active != null) return false
+        val current = mutable.value.session
+        if (current == SyncSessionState.Idle) return false
+        mutable.update { it.copy(operationId = null, role = null, session = SyncSessionState.Idle) }
+        true
+    }
+
     fun hotspotRuntimePermission(): String = AndroidSyncLanProvider.hotspotPermission()
 
     fun requestPendingRestart(): Boolean = synchronized(lock) {
