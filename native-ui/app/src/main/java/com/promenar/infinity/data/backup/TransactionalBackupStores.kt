@@ -29,6 +29,7 @@ interface TransactionalBackupSecretStore {
     /** 仅枚举标识；实现不解密密钥值。 */
     suspend fun ids(): Set<SecretId>
     suspend fun snapshot(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray>
+    suspend fun snapshotForRestore(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray> = snapshot(ids, maxTotalBytes)
     suspend fun prepare(txId: String, before: Map<SecretId, ByteArray>, after: Map<SecretId, ByteArray>)
     suspend fun commitPrepared(txId: String)
     suspend fun rollbackPrepared(txId: String)

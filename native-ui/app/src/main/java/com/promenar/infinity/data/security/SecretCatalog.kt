@@ -15,6 +15,7 @@ object SecretCatalog {
         return SecretId("built_in_proxy_local_v1:$slot")
     }
 
+    val builtInProxyBackupSnapshot = SecretId("built_in_proxy_backup_v1")
     val tavilyApiKey = SecretId("tavily_api_key")
     val keenableApiKey = SecretId("keenable_api_key")
     val embeddingApiKey = SecretId("embedding_api_key")
@@ -27,6 +28,7 @@ object SecretCatalog {
     fun keychainPassphrase(id: String): SecretId = SecretId("keychain_v1:$id:passphrase")
 
     fun backupEligible(providerIds: Collection<String>): Set<SecretId> = buildSet {
+        add(builtInProxyBackupSnapshot)
         add(tavilyApiKey)
         add(keenableApiKey)
         add(embeddingApiKey)
@@ -48,7 +50,7 @@ object SecretCatalog {
     }
 
     fun addedInBackupV19(id: SecretId): Boolean =
-        id == webDavPassword || id.value in setOf("tailnet_auth_key_v1", "git_credential_index_v1") || dynamicBackupId.matches(id.value)
+        id == builtInProxyBackupSnapshot || id == webDavPassword || id.value in setOf("tailnet_auth_key_v1", "git_credential_index_v1") || dynamicBackupId.matches(id.value)
 
     private val dynamicBackupId = Regex(
         "(?:keychain_v1:[A-Za-z0-9_-]{1,128}(?::passphrase)?|(?:ssh_credential_v1|git_credential_token_v1|mcp_bearer_v1):[0-9a-f]{64})",

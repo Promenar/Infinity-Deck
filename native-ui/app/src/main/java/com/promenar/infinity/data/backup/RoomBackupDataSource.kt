@@ -399,9 +399,11 @@ class RoomBackupDataSource(
                     entries += BackupSourceEntry(BackupPreferencePolicy.VOICE_ENTRY, BackupLayer.CORE, BackupBlob.File(path))
                 } finally { bytes.fill(0) }
             }
+            var includesBuiltInProxy: Boolean? = null
             if (BackupLayer.SECRETS in layers) {
                 val values = snapshotSecrets(prefs.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES)
                 try {
+                    includesBuiltInProxy = SecretCatalog.builtInProxyBackupSnapshot in values
                     val bytes = json.encodeToString(values.map { (id, value) -> SecretBackupEntry(id.value, java.util.Base64.getEncoder().encodeToString(value)) }).toByteArray()
                     try {
                         val path = root.resolve("secrets.json"); Files.write(path, bytes)
@@ -417,6 +419,7 @@ class RoomBackupDataSource(
             if (entries.sumOf { it.blob.size } > BackupPackageLimits.MAX_TOTAL_BYTES) throw BackupValidationException("内容超过整包容量", reason = BackupFailureReason.CAPACITY_EXCEEDED)
             return BackupSnapshot(databaseSchemaVersion = DATABASE_SCHEMA_VERSION, appVersion = appVersion, layers = layers,
                 streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embeddingMetadata(payload, prefs),
+                includesBuiltInProxy = includesBuiltInProxy,
                 portraitReferences = true.takeIf { portrait.files.isNotEmpty() || portrait.skipped.isNotEmpty() },
             )
         } catch (error: Throwable) { BackupStreams.deleteTree(root); throw error }
@@ -611,11 +614,14 @@ class RoomBackupDataSource(
         preferences.preflightRestore(restoreId, beforePreferences, preferenceSnapshot)
         val eligibleIds = eligibleSecretIds(preferenceSnapshot.providerIds + beforePreferences.providerIds) + validated.secrets.keys
         val includeSecretLayer = validated.manifest.containsSecrets
-        val beforeSecrets = if (includeSecretLayer) secrets.snapshot(eligibleIds, BackupPackageLimits.MAX_ENTRY_BYTES) else emptyMap()
+        val proxyKey = SecretCatalog.builtInProxyBackupSnapshot
+        val preserveProxy = proxyKey !in validated.secrets && validated.manifest.includesBuiltInProxy == null
+        val restoreIds = if (preserveProxy) eligibleIds - proxyKey else eligibleIds
+        val beforeSecrets = if (includeSecretLayer) secrets.snapshotForRestore(restoreIds, BackupPackageLimits.MAX_ENTRY_BYTES) else emptyMap()
         val afterSecrets = if (includeSecretLayer) {
             validated.secrets.mapValuesTo(linkedMapOf()) { it.value.copyOf() }.apply {
                 if (layerSet != null && validated.manifest.databaseSchemaVersion < 19) {
-                    beforeSecrets.filterKeys(SecretCatalog::addedInBackupV19).forEach { (id, value) ->
+                    beforeSecrets.filterKeys { it != proxyKey && SecretCatalog.addedInBackupV19(it) }.forEach { (id, value) ->
                         if (id !in this) put(id, value.copyOf())
                     }
                 }
@@ -1913,6 +1919,7 @@ class RoomBackupDataSource(
     }
 
     private fun validateSecrets(secrets: Map<SecretId, ByteArray>, providerIds: Set<String>) {
+        secrets[SecretCatalog.builtInProxyBackupSnapshot]?.let { BuiltInProxyBackupBridge.validate(it) }
         if (secrets.keys.any { !SecretCatalog.isBackupEligible(it, providerIds) }) {
             throw BackupValidationException("恢复包包含不可备份的密钥")
         }

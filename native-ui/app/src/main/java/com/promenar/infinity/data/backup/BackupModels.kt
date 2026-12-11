@@ -42,6 +42,8 @@ data class BackupResultSummary(
     val skipped: List<BackupSkippedItem> = emptyList(),
     val degraded: List<BackupDegradedReference> = emptyList(),
     val skills: SkillBackupSummary? = null,
+    val manifestDigest: String? = null,
+    val includesBuiltInProxy: Boolean? = null,
 )
 
 data class BackupOptions(
@@ -77,6 +79,7 @@ data class BackupSnapshot(
     val embedding: BackupEmbeddingMetadata? = null,
     val portraits: Map<String, ByteArray> = emptyMap(),
     val portraitReferences: Boolean? = null,
+    val includesBuiltInProxy: Boolean? = null,
 )
 
 class ValidatedBackup(
@@ -90,6 +93,7 @@ class ValidatedBackup(
     val blobs: Map<String, BackupBlob> = emptyMap(),
     val ownedDirectory: java.nio.file.Path? = null,
     val portraits: Map<String, ByteArray> = emptyMap(),
+    internal val manifestDigest: String? = null,
 ) : AutoCloseable {
     private val consumed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -134,6 +138,7 @@ data class BackupManifest(
     val skipped: List<BackupSkippedItem> = emptyList(),
     val embedding: BackupEmbeddingMetadata? = null,
     val portraitReferences: Boolean? = null,
+    val includesBuiltInProxy: Boolean? = null,
 )
 
 /** spaceKey 为不可逆的向量空间摘要；dimension 以备份中的实际字节长度确认。 */

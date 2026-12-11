@@ -87,6 +87,8 @@ class SecretStoreTest {
         val result = SecretCatalog.backupEligible(providerIds)
 
         assertThat(result).containsExactly(
+            SecretCatalog.builtInProxyBackupSnapshot,
+
             SecretCatalog.tavilyApiKey,
             SecretCatalog.keenableApiKey,
             SecretCatalog.embeddingApiKey,

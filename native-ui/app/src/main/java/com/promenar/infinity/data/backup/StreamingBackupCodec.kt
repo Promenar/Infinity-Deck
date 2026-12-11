@@ -63,16 +63,19 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                 }
                 val manifest = BackupManifest(3, snapshot.databaseSchemaVersion, snapshot.appVersion, snapshot.createdAt,
                     entries, encrypted, options.includeSecrets, kdf, snapshot.skills?.metadata, stats, snapshot.skipped, snapshot.embedding,
+                    includesBuiltInProxy = snapshot.includesBuiltInProxy,
                     portraitReferences = snapshot.portraitReferences ?: true.takeIf { entries.any { entry ->
                         entry.path.startsWith(PortraitBackupFiles.PREFIX)
                     } },
                 )
                 val bytes = json.encodeToString(manifest).toByteArray()
+                val manifestDigest = sha256(bytes)
                 try {
                     if (bytes.size > BackupPackageLimits.MAX_MANIFEST_BYTES) capacity()
                     zip.putNextEntry(ZipEntry("manifest.json").apply { time = 0 }); zip.write(bytes); zip.closeEntry()
                 } finally { bytes.fill(0) }
-                summary = BackupResultSummary(stats, snapshot.skipped, skills = snapshot.skills?.metadata?.summary)
+                summary = BackupResultSummary(stats, snapshot.skipped, skills = snapshot.skills?.metadata?.summary,
+                    manifestDigest = manifestDigest, includesBuiltInProxy = snapshot.includesBuiltInProxy)
             }
         }
         if (encrypted) crypto.encryptStream(output, options.password!!) { target, kdf -> write(target, kdf) }
@@ -80,12 +83,26 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
         return summary
     }
 
-    fun decode(input: InputStream, password: CharArray?, directory: Path, legacy: (ByteArray, CharArray?) -> ValidatedBackup): ValidatedBackup {
+    fun decode(input: InputStream, password: CharArray?, directory: Path, legacy: (ByteArray, CharArray?) -> ValidatedBackup): ValidatedBackup =
+        decodeIn(directory, password, legacy) { root ->
+            root.resolve("input.iwb").also { wire ->
+                Files.newOutputStream(wire).use { BackupStreams.copy(input, it, BackupStreams.MAX_WIRE_BYTES) }
+            }
+        }
+
+    fun decodeFile(wire: Path, password: CharArray?, directory: Path, legacy: (ByteArray, CharArray?) -> ValidatedBackup): ValidatedBackup =
+        decodeIn(directory, password, legacy) { wire }
+
+    private fun decodeIn(
+        directory: Path,
+        password: CharArray?,
+        legacy: (ByteArray, CharArray?) -> ValidatedBackup,
+        input: (Path) -> Path,
+    ): ValidatedBackup {
         val root = Files.createTempDirectory(directory, "decode-")
         try {
-            val wire = root.resolve("input.iwb")
-            Files.newOutputStream(wire).use { BackupStreams.copy(input, it, BackupStreams.MAX_WIRE_BYTES) }
-            if (Files.size(wire) == 0L) throw BackupValidationException("备份包为空")
+            val wire = input(root)
+            if (Files.size(wire) !in 1..BackupStreams.MAX_WIRE_BYTES) capacity()
             val prefix = ByteArray(4)
             Files.newInputStream(wire).use { java.io.DataInputStream(it).readFully(prefix) }
             if (crypto.isEncrypted(prefix)) return legacyFile(wire, password, legacy).also { BackupStreams.deleteTree(root) }
@@ -106,6 +123,7 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                 val manifestEntry = zip.getEntry("manifest.json") ?: throw BackupValidationException("备份缺少清单")
                 if (manifestEntry.size !in 1..BackupPackageLimits.MAX_MANIFEST_BYTES) throw BackupValidationException("清单大小无效")
                 val manifestBytes = readSmall(zip.getInputStream(manifestEntry), BackupPackageLimits.MAX_MANIFEST_BYTES)
+                val manifestDigest = sha256(manifestBytes)
                 val manifest = try { json.decodeFromString<BackupManifest>(manifestBytes.toString(Charsets.UTF_8)) }
                     finally { manifestBytes.fill(0) }
                 if (manifest.layers == null) {
@@ -134,18 +152,30 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                     blobs["secrets.json"]?.let { source ->
                         val result = linkedMapOf<SecretId, ByteArray>()
                         secrets = result
-                        source.open().use { input ->
-                            json.decodeFromStream<List<SecretBackupEntry>>(input).forEach { value ->
-                                val id = SecretId(value.id)
-                                if (id == SecretCatalog.automaticBackupPassword || id in result) throw BackupValidationException("密钥目录无效")
-                                result[id] = Base64.getDecoder().decode(value.valueBase64)
+                        try {
+                            source.open().use { input ->
+                                json.decodeFromStream<List<SecretBackupEntry>>(input).forEach { value ->
+                                    val id = SecretId(value.id)
+                                    if (id == SecretCatalog.automaticBackupPassword || id in result) throw BackupValidationException("密钥目录无效")
+                                    result[id] = Base64.getDecoder().decode(value.valueBase64)
+                                }
                             }
+                        } catch (error: BackupValidationException) {
+                            throw error
+                        } catch (error: java.util.concurrent.CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            throw BackupValidationException("密钥备份条目格式无效")
                         }
                     }
-                    Files.delete(wire)
+                    val reportedProxy = manifest.includesBuiltInProxy
+                    if (reportedProxy != null &&
+                        (!manifest.containsSecrets || reportedProxy != (SecretCatalog.builtInProxyBackupSnapshot in secrets))
+                    ) throw BackupValidationException("内置代理清单与备份内容不一致")
+                    if (wire.parent == root) Files.delete(wire)
                     if (zipPath != wire) Files.delete(zipPath)
                     return ValidatedBackup(manifest, preferences = preferences, secrets = secrets,
-                        skills = manifest.skills?.let { SkillBackupPartition(emptyMap(), it, blobs.filterKeys { path -> path.startsWith("skills/") }.mapKeys { entry -> entry.key.removePrefix("skills/") }) }, blobs = blobs, ownedDirectory = root)
+                        skills = manifest.skills?.let { SkillBackupPartition(emptyMap(), it, blobs.filterKeys { path -> path.startsWith("skills/") }.mapKeys { entry -> entry.key.removePrefix("skills/") }) }, blobs = blobs, ownedDirectory = root, manifestDigest = manifestDigest)
                 } catch (error: Throwable) {
                     preferences.fill(0); secrets.values.forEach { it.fill(0) }; throw error
                 }
@@ -156,6 +186,8 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
             throw BackupValidationException("备份格式无效或内容读取失败", error)
         }
     }
+
+    private fun sha256(value: ByteArray) = BackupStreams.hex(MessageDigest.getInstance("SHA-256").digest(value))
 
     private fun legacyFile(path: Path, password: CharArray?, legacy: (ByteArray, CharArray?) -> ValidatedBackup): ValidatedBackup {
         if (Files.size(path) > BackupPackageLimits.MAX_IN_MEMORY_BYTES) capacity()

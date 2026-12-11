@@ -1,12 +1,15 @@
 package com.promenar.infinity.data.proxy
 
 import android.content.SharedPreferences
+import com.promenar.infinity.data.backup.BackupValidationException
 import com.promenar.infinity.data.security.SecretCatalog
+import com.promenar.infinity.data.security.SecretMutationRevision
 import com.promenar.infinity.data.security.SecretStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -63,6 +66,50 @@ private class ProxySecrets(
 ) {
     fun withNodes(nodes: Map<String, JsonObject>) = ProxySecrets(nodes, subscriptionUrls, advancedYaml)
 }
+
+@Serializable
+private class ProxyBackupSnapshot(val metadata: ProxyMetadata?, val secrets: ProxySecrets)
+
+private const val MAX_NODES = 512
+
+private val proxyBackupJson = Json { encodeDefaults = true }
+
+private fun decodeProxyBackup(bytes: ByteArray, forRollback: Boolean): ProxyBackupSnapshot = checkedProxyBackup("内置代理备份格式无效") {
+    proxyBackupJson.decodeFromString<ProxyBackupSnapshot>(bytes.decodeToString(throwOnInvalidSequence = true))
+        .also { validateProxyBackup(it, forRollback) }
+}
+
+private fun validateProxyBackup(snapshot: ProxyBackupSnapshot, forRollback: Boolean) {
+    val metadata = snapshot.metadata
+    val secrets = snapshot.secrets
+    val managed = metadata?.managed ?: ProxyNodeSelection()
+    val advanced = metadata?.advanced
+    val nodes = (managed.nodes + advanced?.nodes.orEmpty()).map { it.id }.toSet()
+    val subscriptions = metadata?.subscriptions.orEmpty().map { it.id }.toSet()
+    val slot = metadata?.secretSlot
+    if (managed.nodes.size > MAX_NODES || (advanced?.nodes?.size ?: 0) > MAX_NODES ||
+        !forRollback && nodes.size > MAX_NODES ||
+        secrets.nodes.keys != nodes || secrets.subscriptionUrls.keys != subscriptions ||
+        (advanced != null) != (secrets.advancedYaml != null) ||
+        slot != null && slot !in 0..1 || slot == null && secrets.hasData()
+    ) throw BackupValidationException("内置代理备份配置不一致或节点超过 512 个")
+    secrets.nodes.values.forEach { validateProxyBackupDepth(it, 0) }
+}
+
+private fun validateProxyBackupDepth(value: JsonElement, depth: Int) {
+    if (depth > 32) throw BackupValidationException("内置代理备份节点配置嵌套过深")
+    when (value) {
+        is JsonObject -> value.values.forEach { validateProxyBackupDepth(it, depth + 1) }
+        is JsonArray -> value.forEach { validateProxyBackupDepth(it, depth + 1) }
+        else -> Unit
+    }
+}
+
+private fun ProxySecrets.hasData() = nodes.isNotEmpty() || subscriptionUrls.isNotEmpty() || advancedYaml != null
+
+private inline fun <T> checkedProxyBackup(message: String, block: () -> T): T =
+    try { block() } catch (error: BackupValidationException) { throw error }
+    catch (_: Exception) { throw BackupValidationException(message) }
 
 /** 明文偏好保存设置与摘要。敏感内容先写备用加密槽，再一次提交指向新槽的偏好快照。 */
 class BuiltInProxyStore(
@@ -233,6 +280,62 @@ class BuiltInProxyStore(
     @Synchronized
     internal fun runtimeYaml(): String = yamlFor(metadata.active.nodes, readSecrets().nodes, useIds = true)
 
+    @Synchronized
+    internal fun backupSnapshot(forRollback: Boolean): ByteArray? = checkedProxyBackup("内置代理备份读取失败") {
+        if (!settingsReadable) throw BackupValidationException("内置代理设置格式无效")
+        val present = preferences.contains(KEY_METADATA)
+        val current = readSecrets()
+        val snapshot = ProxyBackupSnapshot(metadata.takeIf { present }, current)
+        validateProxyBackup(snapshot, forRollback)
+        if (!forRollback && !current.hasData() && !metadata.enabled) null
+        else canonicalValue(proxyBackupJson.encodeToJsonElement(ProxyBackupSnapshot.serializer(), snapshot)).toString().encodeToByteArray()
+    }
+
+    @Synchronized
+    internal fun applyBackupSnapshot(bytes: ByteArray?, restoringBefore: Boolean) =
+        checkedProxyBackup("内置代理备份写入失败") {
+            SecretMutationRevision.blocking {
+                val snapshot = bytes?.let { decodeProxyBackup(it, restoringBefore) }
+                val next = snapshot?.metadata
+                val targetSlot = if (restoringBefore) next?.secretSlot
+                    else 0.takeIf { snapshot?.secrets?.hasData() == true }
+                if (targetSlot != null && snapshot != null) {
+                    val currentSlot = metadata.secretSlot
+                    val encoded = proxyJson.encodeToString(snapshot.secrets).encodeToByteArray()
+                    try {
+                        if (currentSlot == targetSlot) {
+                            val id = SecretCatalog.builtInProxyStorage(currentSlot)
+                            val old = secrets.get(id) ?: throw BackupValidationException("内置代理加密槽缺失")
+                            try {
+                                if (!MessageDigest.isEqual(old, encoded)) {
+                                    // 先把原指针挪至完整的备用槽，任何提交点都保留可用配置。
+                                    val alternate = 1 - currentSlot
+                                    secrets.put(SecretCatalog.builtInProxyStorage(alternate), old)
+                                    commitBackupMetadata(metadata.copy(secretSlot = alternate))
+                                }
+                            } finally { old.fill(0) }
+                        }
+                        if (metadata.secretSlot != targetSlot) secrets.put(SecretCatalog.builtInProxyStorage(targetSlot), encoded)
+                    } finally { encoded.fill(0) }
+                }
+                commitBackupMetadata(next?.copy(secretSlot = targetSlot))
+                for (slot in 0..1) {
+                    if (slot != targetSlot) secrets.remove(SecretCatalog.builtInProxyStorage(slot))
+                }
+            }
+        }
+
+    private fun commitBackupMetadata(next: ProxyMetadata?) {
+        val previous = preferences.getString(KEY_METADATA, null)
+        val encoded = next?.let { proxyJson.encodeToString(it) }
+        if (previous != encoded && !preferences.edit().putString(KEY_METADATA, encoded).commit()) {
+            preferences.edit().putString(KEY_METADATA, previous).commit()
+            throw BackupValidationException("内置代理设置提交失败")
+        }
+        metadata = next ?: ProxyMetadata()
+        mutable.value = metadata.settings()
+    }
+
     private fun editSelection(edit: (ProxyNodeSelection) -> ProxyNodeSelection) = save(metadata.editSelection(edit))
 
     private fun save(next: ProxyMetadata, sensitive: ProxySecrets? = null) {
@@ -271,6 +374,7 @@ class BuiltInProxyStore(
 
     private fun readSecrets(): ProxySecrets {
         val slot = metadata.secretSlot ?: return ProxySecrets()
+        if (slot !in 0..1) throw IOException("内置代理加密槽无效")
         val bytes = try {
             secrets.get(SecretCatalog.builtInProxyStorage(slot))
         } catch (_: Exception) {
@@ -329,7 +433,7 @@ class BuiltInProxyStore(
     companion object {
         const val PREFERENCES_NAME = "infinity_proxy"
         internal const val KEY_METADATA = "settings_v1"
-        private const val MAX_NODES = 512
+        internal fun validateBackupSnapshot(bytes: ByteArray, forRollback: Boolean) { decodeProxyBackup(bytes, forRollback) }
     }
 }
 

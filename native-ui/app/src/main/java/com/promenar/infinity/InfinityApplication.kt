@@ -237,16 +237,21 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             ).timeoutMillis
         }, liveOutput = toolLiveOutputStore, vault = sessionSecretVault, redactor = secretOutputRedactor)
     }
+    val crossDeviceSyncController by lazy {
+        com.promenar.infinity.data.sync.engine.SyncSessionController.android(this, startupScope)
+    }
+
+    internal val builtInProxyStore by lazy {
+        com.promenar.infinity.data.proxy.BuiltInProxyStore(
+            getSharedPreferences(com.promenar.infinity.data.proxy.BuiltInProxyStore.PREFERENCES_NAME, MODE_PRIVATE),
+            secretStore = { AndroidKeystoreSecretStore(this, "infinity_proxy_secrets", "infinity.proxy.secrets.v1") },
+        )
+    }
     val builtInProxyManager: com.promenar.infinity.data.proxy.BuiltInProxyManager by lazy {
         val proxyDir = File(applicationInfo.nativeLibraryDir, "libnxproxy.so")
         val dns = com.promenar.infinity.data.proxy.AndroidBuiltInProxyDns(this)
-        val preferences = getSharedPreferences(com.promenar.infinity.data.proxy.BuiltInProxyStore.PREFERENCES_NAME, MODE_PRIVATE)
-        val store = com.promenar.infinity.data.proxy.BuiltInProxyStore(
-            preferences,
-            secretStore = { AndroidKeystoreSecretStore(this, "infinity_proxy_secrets", "infinity.proxy.secrets.v1") },
-        )
         com.promenar.infinity.data.proxy.BuiltInProxyManager(
-            store = store,
+            store = builtInProxyStore,
             launcher = proxyDir.takeIf(File::isFile)?.let {
                 com.promenar.infinity.data.proxy.AndroidBuiltInProxyProcessLauncher(it, File(cacheDir, "nxproxy"))
             },

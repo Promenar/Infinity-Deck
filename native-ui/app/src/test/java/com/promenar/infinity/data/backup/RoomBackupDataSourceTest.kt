@@ -88,6 +88,77 @@ import kotlinx.serialization.json.jsonPrimitive
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class RoomBackupDataSourceTest {
+    @Test fun `加密分层包恢复完整代理并兼容无代理标记的旧包`() = runBlocking {
+        emptyWorkspaceBackup().wipe()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun localStore() = object : SecretStore {
+            private val values = mutableMapOf<SecretId, ByteArray>()
+            override fun get(id: SecretId) = values[id]?.copyOf()
+            override fun contains(id: SecretId) = id in values
+            override fun put(id: SecretId, value: ByteArray) { values.put(id, value.copyOf())?.fill(0) }
+            override fun remove(id: SecretId) { values.remove(id)?.fill(0) }
+            override fun ids() = values.keys.toSet()
+        }
+        fun proxy(name: String) = com.promenar.infinity.data.proxy.BuiltInProxyStore(
+            context.getSharedPreferences(name, 0), localStore(),
+        )
+        fun source(name: String, proxy: com.promenar.infinity.data.proxy.BuiltInProxyStore): RoomBackupDataSource =
+            newDataSource(secretStore = AndroidTransactionalBackupSecretStore(
+                localStore(), localStore(), context.getSharedPreferences(name, 0), BuiltInProxyBackupBridge { proxy },
+            ))
+
+        val original = proxy("proxy-original")
+        val target = proxy("proxy-target")
+        val empty = proxy("proxy-empty")
+        val from = source("proxy-original-tx", original)
+        val to = source("proxy-target-tx", target)
+        val fromEmpty = source("proxy-empty-tx", empty)
+        val config = com.promenar.infinity.data.proxy.ProxyNodeConfig(
+            com.promenar.infinity.data.proxy.ProxyNodeSummary("测试节点", "ss", "example.com", 443),
+            Json.parseToJsonElement("""{"name":"测试节点","type":"ss","server":"example.com","port":443,"password":"fixture"}""").jsonObject,
+        )
+        val subscription = original.addSubscription("测试订阅", "https://example.com/subscription")
+        original.replaceSubscriptionNodes(subscription.id, listOf(config))
+        original.setAdvancedYaml("proxies: []", emptyList())
+        original.setMode(com.promenar.infinity.data.proxy.ProxyMode.FALLBACK)
+        original.setEnabled(true)
+        assertThat(from.estimate().getValue(BackupLayer.SECRETS).entryCount).isEqualTo(1)
+        assertThat(fromEmpty.estimate().getValue(BackupLayer.SECRETS).entryCount).isEqualTo(0)
+
+        val cache = Files.createTempDirectory(sourceBase, "proxy-backup")
+        val password = "合成测试口令".toCharArray()
+        val codec = DefaultBackupPackageCodec()
+        suspend fun transfer(exporter: RoomBackupDataSource, filename: String, legacy: Boolean) {
+            val file = cache.resolve(filename)
+            val snapshot = exporter.snapshotTo(setOf(BackupLayer.CORE, BackupLayer.SECRETS), cache, encrypted = true)
+            try {
+                val input = if (legacy) snapshot.copy(includesBuiltInProxy = null) else snapshot
+                Files.newOutputStream(file).use { codec.encodeTo(input, BackupOptions(
+                    CANONICAL_CONTENT + BackupContent.SECRETS, includeSecrets = true, password = password, encryptPackage = true,
+                ), it) }
+                codec.decodeFile(file, password, cache).use { backup -> to.restore(backup) }
+            } finally { snapshot.wipe() }
+        }
+        try {
+            transfer(from, "configured.iwb", legacy = false)
+            assertThat(target.settings.value.enabled).isTrue()
+            assertThat(target.settings.value.mode).isEqualTo(com.promenar.infinity.data.proxy.ProxyMode.FALLBACK)
+            assertThat(target.readAdvancedYaml()).isEqualTo("proxies: []")
+            assertThat(target.readSubscriptionUrl(subscription.id)).isEqualTo("https://example.com/subscription")
+            transfer(fromEmpty, "legacy.iwb", legacy = true)
+            assertThat(target.settings.value.enabled).isTrue()
+            target.syncAdvancedYaml()
+            assertThat(target.settings.value.nodes.single().id).isEqualTo(config.id)
+            assertThat(target.runtimeYaml().contains("fixture")).isTrue()
+            transfer(fromEmpty, "empty.iwb", legacy = false)
+            assertThat(target.settings.value.enabled).isFalse()
+            assertThat(target.settings.value.subscriptions).isEmpty()
+        } finally {
+            password.fill('\u0000')
+            BackupStreams.deleteTree(cache)
+        }
+    }
+
     @Test fun `全量恢复旧备份保留本机在途媒体任务和费用`() = runBlocking {
         verifyMediaRuntimeSurvivesRestore(layered = false)
     }
@@ -3796,7 +3867,7 @@ class RoomBackupDataSourceTest {
         crashPoint: RestoreCrashPoint? = null,
         snapshotReadHook: (Path) -> Unit = {},
         preferenceStore: FakePreferenceStore = preferences,
-        secretStore: FakeSecretStore = secrets,
+        secretStore: TransactionalBackupSecretStore = secrets,
         fileOperations: RestoreFileOperations = TestRestoreFileOperations(),
         configurationRevision: () -> Long = { 0L },
         userSkillsRoot: Path? = null,

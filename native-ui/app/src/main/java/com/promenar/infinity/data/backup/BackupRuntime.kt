@@ -30,6 +30,7 @@ class BackupRuntime internal constructor(
     private val pendingStore: PendingRestoreStore? = null,
     private val codec: BackupPackageCodec? = null,
     private val cacheDirectory: java.nio.file.Path? = null,
+    private val syncTempDirectory: java.nio.file.Path? = null,
 ) {
     private val _state = MutableStateFlow<BackupStartupState>(BackupStartupState.Recovering)
     val state: StateFlow<BackupStartupState> = _state.asStateFlow()
@@ -86,6 +87,9 @@ class BackupRuntime internal constructor(
 
     private suspend fun recoverAll() {
         cacheDirectory?.let(BackupStreams::cleanCache)
+        syncTempDirectory?.let { root ->
+            runCatching { com.promenar.infinity.data.sync.engine.SyncTransferFiles.cleanOrphans(root) }
+        }
         // journal 始终优先；它可能是 pending 对应 restore 在上次崩溃后留下的事务。
         dataSource.recoverInterruptedRestore()
         val store = pendingStore ?: return
@@ -131,7 +135,7 @@ class BackupRuntime internal constructor(
 
     private fun decodePayload(codec: BackupPackageCodec, payload: PendingRestorePayload): ValidatedBackup =
         if (payload.packageFile == null) codec.decode(payload.packageBytes, payload.password)
-        else payload.openPackage().use { codec.decodeFrom(it, payload.password, payload.packageFile.parent) }
+        else codec.decodeFile(payload.packageFile, payload.password, payload.packageFile.parent)
 
     companion object {
         fun createAndroid(
@@ -165,6 +169,8 @@ class BackupRuntime internal constructor(
                 pendingStore = AndroidPendingRestoreStore(appContext),
                 codec = DefaultBackupPackageCodec(),
                 cacheDirectory = appContext.cacheDir.resolve("backup-stream-v3").toPath(),
+                syncTempDirectory = appContext.noBackupFilesDir
+                    .resolve(com.promenar.infinity.data.sync.engine.SyncSessionController.DIRECTORY).toPath(),
             )
         }
     }

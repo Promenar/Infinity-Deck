@@ -37,6 +37,17 @@ import com.promenar.infinity.data.remote.webdav.WebDavBackupClient
 import com.promenar.infinity.data.remote.webdav.WebDavConfig
 import com.promenar.infinity.data.remote.webdav.WebDavPruneWarning
 import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
+import com.promenar.infinity.data.backup.FileRestoreJournal
+import com.promenar.infinity.data.backup.ValidatedBackup
+import com.promenar.infinity.data.story.catalog.StoryPortraitStore
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,20 +96,59 @@ class BackupRepository internal constructor(
             summary
         }
 
-    private suspend fun createPackage(root: java.nio.file.Path, options: BackupExportOptions): Pair<java.nio.file.Path, BackupResultSummary> {
+    internal suspend fun exportToFile(target: Path, options: BackupExportOptions): BackupResultSummary =
+        withSpool { root ->
+            val path = target.toAbsolutePath().normalize()
+            FileRestoreJournal.requireTrustedDirectory(path.parent)
+            writePackage(root, path, options.copy(encryptPackage = true), MAX_SYNC_PACKAGE_BYTES)
+        }
+
+    private suspend fun createPackage(root: Path, options: BackupExportOptions): Pair<Path, BackupResultSummary> {
+        val target = root.resolve("export.iwb")
+        return target to writePackage(root, target, options, BackupStreams.MAX_WIRE_BYTES)
+    }
+
+    private suspend fun writePackage(root: Path, target: Path, options: BackupExportOptions, limit: Long): BackupResultSummary {
         val password = validatedPassword(options)
         val layers = options.layers + BackupLayer.CORE + if (options.includeSecrets) setOf(BackupLayer.SECRETS) else emptySet()
         var snapshot: com.promenar.infinity.data.backup.BackupSnapshot? = null
+        var created = false
+        val job = kotlin.coroutines.coroutineContext
         try {
             if (BackupLayer.SECRETS in layers && !options.includeSecrets) throw BackupValidationException("密钥层需要加密密码确认")
             snapshot = dataSource.snapshotTo(layers, root, encrypted = options.encryptPackage || options.includeSecrets)
-            val target = root.resolve("export.iwb")
-            val summary = java.nio.file.Files.newOutputStream(target).use { output -> codec.encodeTo(snapshot,
-                BackupOptions(CANONICAL_CONTENT + if (options.includeSecrets) setOf(BackupContent.SECRETS) else emptySet(),
-                    options.includeSecrets, password, options.encryptPackage || options.includeSecrets), output) }
-            if (java.nio.file.Files.size(target) > BackupStreams.MAX_WIRE_BYTES) throw BackupValidationException("备份包超过传输上限", reason = BackupFailureReason.CAPACITY_EXCEEDED)
-            return target to summary
-        } finally { snapshot?.wipe(); password?.fill('\u0000') }
+            return Files.newOutputStream(target, CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
+                created = true
+                val sink = object : OutputStream() {
+                    private var written = 0L
+                    override fun write(value: Int) {
+                        reserve(1)
+                        output.write(value)
+                    }
+                    override fun write(bytes: ByteArray, offset: Int, count: Int) {
+                        reserve(count)
+                        output.write(bytes, offset, count)
+                    }
+                    private fun reserve(count: Int) {
+                        job.ensureActive()
+                        if (count > limit - written) throw BackupValidationException(
+                            "备份包超过传输上限", reason = BackupFailureReason.CAPACITY_EXCEEDED,
+                        )
+                        written += count
+                    }
+                }
+                codec.encodeTo(snapshot, BackupOptions(
+                    CANONICAL_CONTENT + if (options.includeSecrets) setOf(BackupContent.SECRETS) else emptySet(),
+                    options.includeSecrets, password, options.encryptPackage || options.includeSecrets,
+                ), sink)
+            }
+        } catch (error: Throwable) {
+            if (created) Files.deleteIfExists(target)
+            throw error
+        } finally {
+            snapshot?.wipe()
+            password?.fill('\u0000')
+        }
     }
 
     private suspend fun <T> withSpool(block: suspend (java.nio.file.Path) -> T): T = withContext(Dispatchers.IO) {
@@ -190,14 +240,49 @@ class BackupRepository internal constructor(
         stageValidatedFile(operationId, path, password, root)
     }
 
-    private suspend fun stageValidatedFile(operationId: String, path: java.nio.file.Path, password: CharArray?, root: java.nio.file.Path): PendingRestoreMetadata {
-        val owned = password?.copyOf()
+    internal suspend fun stageSyncPackageFile(
+        operationId: String,
+        packageFile: Path,
+        password: CharArray?,
+        verify: (ValidatedBackup) -> Unit = {},
+    ): PendingRestoreMetadata = withSpool { root ->
+        val path = packageFile.toAbsolutePath().normalize()
+        FileRestoreJournal.rejectSymlinkAncestors(path)
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) !in 1..MAX_SYNC_PACKAGE_BYTES) {
+            throw BackupValidationException("同步包文件或大小无效")
+        }
+        pendingStore.begin(operationId)
         try {
-            val summary = java.nio.file.Files.newInputStream(path).use { codec.decodeFrom(it, owned, root).use { validated ->
+            stageValidatedFile(operationId, path, password, root) { validated ->
+                if (validated.manifest.formatVersion != 3 || !validated.manifest.encrypted || validated.manifest.layers == null) {
+                    throw BackupValidationException("同步需要加密的第 3 版分层备份包")
+                }
+                verify(validated)
+            }.also { Files.delete(path) }
+        } catch (error: Throwable) {
+            runCatching { pendingStore.cancel(operationId) }
+            throw error
+        }
+    }
+
+    private suspend fun stageValidatedFile(
+        operationId: String,
+        path: Path,
+        password: CharArray?,
+        root: Path,
+        verify: (ValidatedBackup) -> Unit = {},
+    ): PendingRestoreMetadata {
+        val owned = password?.copyOf()
+        var opened: ValidatedBackup? = null
+        try {
+            val summary = try {
+                runInterruptible { opened = codec.decodeFile(path, owned, root) }
+                val validated = checkNotNull(opened)
+                verify(validated)
                 dataSource.validateStaged(validated)
                 BackupResultSummary(validated.manifest.layers.orEmpty(), validated.manifest.skipped, skills = validated.manifest.skills?.summary)
-            } }
-            return pendingStore.stageFile(operationId, path, owned).copy(summary = summary)
+            } finally { opened?.close() }
+            return runInterruptible { pendingStore.stageFile(operationId, path, owned) }.copy(summary = summary)
         } finally { owned?.fill('\u0000') }
     }
 
@@ -275,6 +360,7 @@ class BackupRepository internal constructor(
 
     companion object {
         val CANONICAL_CONTENT = setOf(BackupContent.DATABASE, BackupContent.PREFERENCES, BackupContent.FILES)
+        internal const val MAX_SYNC_PACKAGE_BYTES = 512L * 1024 * 1024
         const val REMOTE_KEEP = 5
         private val spoolMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -293,6 +379,7 @@ class BackupRepository internal constructor(
                 journalAuthenticator = AndroidRestoreJournalAuthenticator(),
                 userSkillsRoot = app.filesDir.resolve("agent_skills").toPath(),
                 avatarRoot = app.filesDir.resolve("avatars").toPath(),
+                portraitRoot = StoryPortraitStore.directoryIn(app.filesDir).toPath(),
                 embeddingSpaceKey = { app.embeddingClient.vectorSpaceKey() },
             )
         }

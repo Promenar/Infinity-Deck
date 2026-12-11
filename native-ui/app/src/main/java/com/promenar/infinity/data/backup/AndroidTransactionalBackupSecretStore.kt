@@ -17,6 +17,7 @@ class AndroidTransactionalBackupSecretStore internal constructor(
     private val liveStore: SecretStore,
     private val stagingStore: SecretStore,
     private val metadataPreferences: SharedPreferences,
+    private val proxyBackup: BuiltInProxyBackupBridge? = null,
 ) : TransactionalBackupSecretStore {
     constructor(
         context: Context,
@@ -28,13 +29,20 @@ class AndroidTransactionalBackupSecretStore internal constructor(
             METADATA_PREFERENCES,
             Context.MODE_PRIVATE,
         ),
+        proxyBackup = BuiltInProxyBackupBridge.android(context),
     )
 
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = false }
 
     override suspend fun ids(): Set<SecretId> = liveStore.ids()
 
-    override suspend fun snapshot(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray> {
+    override suspend fun snapshot(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray> =
+        takeSnapshot(ids, maxTotalBytes, forRollback = false)
+
+    override suspend fun snapshotForRestore(ids: Set<SecretId>, maxTotalBytes: Long): Map<SecretId, ByteArray> =
+        takeSnapshot(ids, maxTotalBytes, forRollback = true)
+
+    private fun takeSnapshot(ids: Set<SecretId>, maxTotalBytes: Long, forRollback: Boolean): Map<SecretId, ByteArray> {
         require(maxTotalBytes >= 0) { "Secret snapshot 预算无效" }
         val result = linkedMapOf<SecretId, ByteArray>()
         var total = 0L
@@ -43,7 +51,8 @@ class AndroidTransactionalBackupSecretStore internal constructor(
                 .filter { it != SecretCatalog.automaticBackupPassword }
                 .sortedBy(SecretId::value)
                 .forEach { id ->
-                    val value = liveStore.get(id) ?: return@forEach
+                    val value = (if (id == SecretCatalog.builtInProxyBackupSnapshot) proxyBackup?.snapshot(forRollback) else liveStore.get(id))
+                        ?: return@forEach
                     if (value.size.toLong() > maxTotalBytes - total) {
                         value.fill(0)
                         throw BackupValidationException("密钥快照超过内存预算")
@@ -66,6 +75,14 @@ class AndroidTransactionalBackupSecretStore internal constructor(
         requireTxId(txId)
         val safeBefore = before.filterKeys { it != SecretCatalog.automaticBackupPassword }
         val safeAfter = after.filterKeys { it != SecretCatalog.automaticBackupPassword }
+        safeBefore[SecretCatalog.builtInProxyBackupSnapshot]?.let {
+            requireProxyBackup()
+            BuiltInProxyBackupBridge.validate(it, forRollback = true)
+        }
+        safeAfter[SecretCatalog.builtInProxyBackupSnapshot]?.let {
+            requireProxyBackup()
+            BuiltInProxyBackupBridge.validate(it)
+        }
         val existing = readRecord(txId)
         if (existing != null && existing.phase != SecretTxPhase.PREPARING) {
             if (existing.phase == SecretTxPhase.PREPARED &&
@@ -112,12 +129,12 @@ class AndroidTransactionalBackupSecretStore internal constructor(
                 val value = stagingStore.get(stagingId(txId, StageSide.AFTER, id))
                     ?: throw BackupValidationException("Secret after staging 缺失")
                 try {
-                    liveStore.put(id, value)
+                    applyValue(id, value, restoringBefore = false)
                 } finally {
                     value.fill(0)
                 }
             } else {
-                liveStore.remove(id)
+                applyValue(id, null, restoringBefore = false)
             }
             record = record.copy(completedIds = (record.completedIds + rawId).distinct().sorted())
             writeRecord(record)
@@ -147,12 +164,12 @@ class AndroidTransactionalBackupSecretStore internal constructor(
                 val value = stagingStore.get(stagingId(txId, StageSide.BEFORE, id))
                     ?: throw BackupValidationException("Secret before staging 缺失")
                 try {
-                    liveStore.put(id, value)
+                    applyValue(id, value, restoringBefore = true)
                 } finally {
                     value.fill(0)
                 }
             } else {
-                liveStore.remove(id)
+                applyValue(id, null, restoringBefore = true)
             }
             record = record.copy(completedIds = (record.completedIds + rawId).distinct().sorted())
             writeRecord(record)
@@ -163,27 +180,32 @@ class AndroidTransactionalBackupSecretStore internal constructor(
     override suspend fun finalizePrepared(txId: String) = synchronized(LOCK) {
         requireTxId(txId)
         val record = readRecord(txId) ?: return@synchronized
-        if (record.phase == SecretTxPhase.FINALIZED_COMMIT || record.phase == SecretTxPhase.FINALIZED_ROLLBACK) {
-            return@synchronized
-        }
         val finalPhase = when (record.phase) {
-            SecretTxPhase.COMMITTED -> SecretTxPhase.FINALIZED_COMMIT
-            SecretTxPhase.ROLLED_BACK -> SecretTxPhase.FINALIZED_ROLLBACK
+            SecretTxPhase.COMMITTED, SecretTxPhase.FINALIZED_COMMIT -> SecretTxPhase.FINALIZED_COMMIT
+            SecretTxPhase.ROLLED_BACK, SecretTxPhase.FINALIZED_ROLLBACK -> SecretTxPhase.FINALIZED_ROLLBACK
             else -> throw BackupValidationException("Secret 事务尚未到达可 finalize 状态")
         }
-        (record.beforeIds + record.afterIds).distinct().forEach { rawId ->
+        // 先持久化不可回滚的状态，再删除 BEFORE；进程中断后能按保留的键重试清理。
+        val finalized = record.copy(phase = finalPhase, completedIds = emptyList())
+        val ids = (record.beforeIds + record.afterIds).distinct()
+        if (record.phase != finalPhase || ids.isNotEmpty()) writeRecord(finalized)
+        if (ids.isEmpty()) return@synchronized
+        ids.forEach { rawId ->
             val id = SecretId(rawId)
             stagingStore.remove(stagingId(txId, StageSide.BEFORE, id))
             stagingStore.remove(stagingId(txId, StageSide.AFTER, id))
         }
-        writeRecord(
-            SecretTxRecord(
-                txId = txId,
-                phase = finalPhase,
-                beforeIds = emptyList(),
-                afterIds = emptyList(),
-            )
-        )
+        writeRecord(finalized.copy(beforeIds = emptyList(), afterIds = emptyList()))
+    }
+
+    private fun requireProxyBackup() = proxyBackup ?: throw BackupValidationException("内置代理备份桥接不可用")
+
+    private fun applyValue(id: SecretId, value: ByteArray?, restoringBefore: Boolean) {
+        when {
+            id == SecretCatalog.builtInProxyBackupSnapshot -> requireProxyBackup().apply(value, restoringBefore)
+            value == null -> liveStore.remove(id)
+            else -> liveStore.put(id, value)
+        }
     }
 
     private fun stage(txId: String, side: StageSide, id: SecretId, value: ByteArray) {
@@ -228,8 +250,12 @@ class AndroidTransactionalBackupSecretStore internal constructor(
         }
 
     private fun writeRecord(record: SecretTxRecord) {
-        check(metadataPreferences.edit().putString(recordKey(record.txId), json.encodeToString(record)).commit()) {
-            "Secret 事务元数据写入失败"
+        val key = recordKey(record.txId)
+        val previous = metadataPreferences.getString(key, null)
+        if (!metadataPreferences.edit().putString(key, json.encodeToString(record)).commit()) {
+            // Android 提交失败时内存可能已更新，恢复原记录并保留暂存数据。
+            metadataPreferences.edit().putString(key, previous).commit()
+            throw BackupValidationException("密钥事务元数据写入失败")
         }
     }
 

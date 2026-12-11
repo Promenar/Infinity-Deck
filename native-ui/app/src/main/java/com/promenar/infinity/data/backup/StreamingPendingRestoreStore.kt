@@ -41,10 +41,12 @@ internal class StreamingPendingRestoreStore(base: AtomicFile, private val crypto
         val target = AtomicFile(payload(tx).toFile())
         val output = target.startWrite()
         try {
-            Files.newInputStream(source).use { encrypt(tx, it, output) }
-            output.fd.sync(); target.finishWrite(output)
             val digest = MessageDigest.getInstance("SHA-256")
-            Files.newInputStream(source).use { BackupStreams.copy(it, BackupStreams.DISCARD, size, digest) }
+            Files.newInputStream(source).use { input ->
+                encrypt(tx, java.security.DigestInputStream(BackupStreams.limited(input, size), digest), output)
+                if (input.read() != -1) throw BackupValidationException("待恢复包大小发生变化")
+            }
+            output.fd.sync(); target.finishWrite(output)
             val record = Record(PendingRestoreMetadata(tx, digest.digest(), PendingRestorePhase.STAGING), size, password?.copyOf())
             try { return writeRecord(record) } finally { record.close() }
         } catch (error: Throwable) { target.failWrite(output); target.delete(); throw error }
@@ -93,6 +95,7 @@ internal class StreamingPendingRestoreStore(base: AtomicFile, private val crypto
         var index = 0L
         try {
             while (true) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
                 var used = 0
                 while (used < buffer.size) {
                     val read = input.read(buffer, used, buffer.size - used)

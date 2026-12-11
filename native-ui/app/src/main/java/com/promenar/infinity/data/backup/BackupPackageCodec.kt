@@ -36,6 +36,9 @@ interface BackupPackageCodec {
             try { return decode(bytes, password) } finally { bytes.fill(0) }
         } finally { buffer.wipe() }
     }
+    fun decodeFile(file: java.nio.file.Path, password: CharArray?, directory: java.nio.file.Path): ValidatedBackup =
+        java.nio.file.Files.newInputStream(file).use { decodeFrom(it, password, directory) }
+
 }
 
 class DefaultBackupPackageCodec private constructor(
@@ -54,6 +57,9 @@ class DefaultBackupPackageCodec private constructor(
 
     override fun decodeFrom(input: java.io.InputStream, password: CharArray?, directory: java.nio.file.Path): ValidatedBackup =
         StreamingBackupCodec(crypto).decode(input, password, directory, ::decode)
+
+    override fun decodeFile(file: java.nio.file.Path, password: CharArray?, directory: java.nio.file.Path): ValidatedBackup =
+        StreamingBackupCodec(crypto).decodeFile(file, password, directory, ::decode)
 
     override fun encode(snapshot: BackupSnapshot, options: BackupOptions): ByteArray =
         withWipeSession(resultWiper = { it.fill(0) }) {
