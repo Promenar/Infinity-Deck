@@ -91,7 +91,7 @@ internal fun SyncQrScannerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(276.dp)
-                    .background(InfinityPureBlack),
+                    .background(if (cameraGranted) InfinityPureBlack else scheme.surfaceContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 if (cameraGranted) {
@@ -141,14 +141,14 @@ internal fun SyncQrScannerCard(
                         Text(
                             text = stringResource(R.string.sync_scanner_permission_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = InfinityPureWhite,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(R.string.sync_scanner_permission_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = InfinityPureWhite.copy(alpha = 0.72f),
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
