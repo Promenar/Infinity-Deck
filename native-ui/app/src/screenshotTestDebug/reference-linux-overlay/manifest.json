@@ -157,8 +157,8 @@
       "linux_sha256": "d4607b3819472b0663b42fbc3dcce7778b2c58bfd16f42c30e6800489359944f"
     },
     "com/promenar/infinity/ui/chat/ChatComposerBatch2ScreenshotTestKt/chatPageEmptyBatch2Preview_会话空态 深中411_14dfa456_0.png": {
-      "base_sha256": "bde9d19250db271284ed443bf8f5e3eea28aeae1fe7d096c12d786de94b55385",
-      "linux_sha256": "bde9d19250db271284ed443bf8f5e3eea28aeae1fe7d096c12d786de94b55385"
+      "base_sha256": "176026eadee7cae4dd0a29035363f3100340e359cf436ea40fd606791b910872",
+      "linux_sha256": "176026eadee7cae4dd0a29035363f3100340e359cf436ea40fd606791b910872"
     },
     "com/promenar/infinity/ui/chat/ChatPipelineBatch2ScreenshotTestKt/chatBatch2ExpandedToolsDarkPreview_工具展开 长参数与结果_b449bf94_0.png": {
       "base_sha256": "248550ca8ceab550b657c70846de8cc73adf25322cc6a5a350f6c99419e77546",
@@ -229,8 +229,8 @@
       "linux_sha256": "4da3623a4096b84b5712f3f2553252aec81da2c53cb1b15b12628b76f2ed7fd4"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/chatInspectorInnerShiftDarkPreview_内屏检视器让位 深中814_68c06936_0.png": {
-      "base_sha256": "1960c643e5f27feb176a11756a3f9ebd76ee4e8526e4bde26a269484db924590",
-      "linux_sha256": "1960c643e5f27feb176a11756a3f9ebd76ee4e8526e4bde26a269484db924590"
+      "base_sha256": "4a2bb3d0a41fe69de4d79262e28cf642ada209a19b0511b3cc957d10d07f9ee5",
+      "linux_sha256": "4a2bb3d0a41fe69de4d79262e28cf642ada209a19b0511b3cc957d10d07f9ee5"
     },
     "com/promenar/infinity/ui/chat/GenerationProgressScreenshotTestKt/emptyChatWordmarkDarkPreview_空会话字标 深中411_2736a12a_0.png": {
       "base_sha256": "d71717f5ce340ed49f23ae15c5a0b69da915a344e8e8ad4fdc0354897a2a349a",
@@ -417,8 +417,8 @@
       "linux_sha256": "028d85fbdf4ee3132c78c5de3cbd591e3d6ec7efc4fd7089c504bb483aa8cbb7"
     },
     "com/promenar/infinity/ui/chat/runmode/RunModeScreenshotTestKt/runModeTopBarAndUnavailableDarkPreview_运行模式 顶栏与修复 深中360_d6ae7266_0.png": {
-      "base_sha256": "8c61e47f1fa1a3bc12b3d1f5588cb8a02b8691a21a0c1a186e32455dac440eee",
-      "linux_sha256": "8c61e47f1fa1a3bc12b3d1f5588cb8a02b8691a21a0c1a186e32455dac440eee"
+      "base_sha256": "bf2e07a699e4ca0734e434f5b7c0e3d0751339f14f63c7907b8827a1e84a4abb",
+      "linux_sha256": "bf2e07a699e4ca0734e434f5b7c0e3d0751339f14f63c7907b8827a1e84a4abb"
     },
     "com/promenar/infinity/ui/common/SettingsComponentsBatch1ScreenshotTestKt/settingsComponentsBatch1Preview_设置组件 深中130_483fa756_0.png": {
       "base_sha256": "552c31a5aecff79f4f19d0d03bcf0d81e028f5c48972a81430faf180e5bf0089",

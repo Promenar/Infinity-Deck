@@ -117,9 +117,11 @@ internal fun ChatComposerIslandShell(
     runDockVisible: Boolean = false,
     runDockSessionKey: Any? = null,
     runDock: @Composable () -> Unit = {},
+    showRunDockStrip: Boolean = true,
     topContent: @Composable ColumnScope.() -> Unit = {},
     attachmentContent: @Composable () -> Unit = {},
     placeholderSingleLine: Boolean = false,
+    compactTextTopPadding: Boolean = false,
     surfaceTestTag: String? = null,
     inputTestTag: String? = null,
     toolbarTestTag: String? = null,
@@ -226,7 +228,7 @@ internal fun ChatComposerIslandShell(
                         ) {
                             Column {
                                 runDock()
-                                ComposerDockStrip(glow)
+                                if (showRunDockStrip) ComposerDockStrip(glow)
                             }
                         }
                         topContent()
@@ -269,7 +271,7 @@ internal fun ChatComposerIslandShell(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateContentSize(InfinityMotion.contentSizeSpec())
-                                    .heightIn(min = InfinitySpacing.MinimumTouchTarget)
+                                    .heightIn(min = if (compactTextTopPadding) 42.dp else InfinitySpacing.MinimumTouchTarget)
                                     .infinityImeSafeKeyEvent { keyEvent ->
                                         when (
                                             resolveComposerKeyAction(
@@ -311,7 +313,11 @@ internal fun ChatComposerIslandShell(
                                             .padding(
                                                 start = textSide,
                                                 end = textSide,
-                                                top = if (hasAttachments) 12.dp else 16.dp,
+                                                top = when {
+                                                    compactTextTopPadding -> 10.dp
+                                                    hasAttachments -> 12.dp
+                                                    else -> 16.dp
+                                                },
                                                 bottom = 8.dp,
                                             ),
                                         contentAlignment = Alignment.CenterStart,

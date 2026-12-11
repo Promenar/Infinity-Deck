@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 
 internal enum class StoryHostEnd { PLAN_ACCEPTED, SETTLEMENT_ACCEPTED, NO_TOOLS, REPAIR_LIMIT, NO_PROGRESS, ROUND_LIMIT }
 
-internal enum class StoryHostOutcome { PLAN_ACCEPTED, SETTLEMENT_ACCEPTED, FALLBACK_NARRATOR, EMPTY_SETTLEMENT, COMPLETED, STALE_RUN, FAILED, CANCELLED }
+internal enum class StoryHostOutcome { PLAN_ACCEPTED, SETTLEMENT_ACCEPTED, FALLBACK_NARRATOR, FALLBACK_CHARACTER, EMPTY_SETTLEMENT, COMPLETED, STALE_RUN, FAILED, CANCELLED }
 
 internal enum class StoryStageSuccess { COMPLETED, COMPLETED_PANEL_STRIPPED }
 
@@ -72,10 +72,11 @@ internal class StoryHostTrace(private val sessionId: String, private val stage: 
         throw error
     }
 
-    fun finish(end: StoryHostEnd) {
-        val outcome = when (end) {
-            StoryHostEnd.PLAN_ACCEPTED -> StoryHostOutcome.PLAN_ACCEPTED
-            StoryHostEnd.SETTLEMENT_ACCEPTED -> StoryHostOutcome.SETTLEMENT_ACCEPTED
+    fun finish(end: StoryHostEnd, characterFallback: Boolean = false) {
+        val outcome = when {
+            characterFallback -> StoryHostOutcome.FALLBACK_CHARACTER
+            end == StoryHostEnd.PLAN_ACCEPTED -> StoryHostOutcome.PLAN_ACCEPTED
+            end == StoryHostEnd.SETTLEMENT_ACCEPTED -> StoryHostOutcome.SETTLEMENT_ACCEPTED
             else -> if (stage == StoryLiveStage.HOST_PLANNING) StoryHostOutcome.FALLBACK_NARRATOR else StoryHostOutcome.EMPTY_SETTLEMENT
         }
         outcome(outcome, end.name)

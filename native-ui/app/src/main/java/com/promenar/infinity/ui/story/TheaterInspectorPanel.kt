@@ -20,8 +20,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +54,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
@@ -152,12 +151,15 @@ import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityIconButton
 import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityInlineStepper
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
+import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySegment
@@ -165,9 +167,13 @@ import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySlider
 import com.promenar.infinity.ui.common.InfinityStepperSetting
 import com.promenar.infinity.ui.common.InfinityTextField
+import com.promenar.infinity.ui.common.LocalInfinityHaptics
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
+import com.promenar.infinity.ui.theme.InfinityTypography
+import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -2631,7 +2637,6 @@ private fun theaterTwoLineRowMinHeight(): Dp {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TheaterIntentPovSelectorRow(
     selectedPov: StoryIntentPov,
@@ -2639,45 +2644,100 @@ private fun TheaterIntentPovSelectorRow(
     onSelectPov: (StoryIntentPov) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
+    var menuOpen by remember { mutableStateOf(false) }
     val povOptions = listOf(
         StoryIntentPov.AUTO to stringResource(R.string.theater_settings_intent_pov_auto),
         StoryIntentPov.FIRST_PERSON to stringResource(R.string.theater_settings_intent_pov_first),
         StoryIntentPov.SECOND_PERSON to stringResource(R.string.theater_settings_intent_pov_second),
         StoryIntentPov.THIRD_PERSON to stringResource(R.string.theater_settings_intent_pov_third, protagonistName),
     )
+    val selectedLabel = povOptions.firstOrNull { it.first == selectedPov }?.second
+        ?: stringResource(R.string.theater_settings_intent_pov_auto)
     val helperText = when (selectedPov) {
         StoryIntentPov.AUTO -> stringResource(R.string.theater_settings_intent_pov_desc_auto)
         StoryIntentPov.FIRST_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_first)
         StoryIntentPov.SECOND_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_second)
         StoryIntentPov.THIRD_PERSON -> stringResource(R.string.theater_settings_intent_pov_desc_third, protagonistName)
     }
+    val chipShape = InfinityShapeTokens.Chip
+    val triggerFill = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
+    val triggerBorder = if (dark) InfinityPureWhite.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.55f)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = stringResource(R.string.theater_settings_intent_pov_title),
-            style = MaterialTheme.typography.bodyLarge,
-            color = scheme.onSurface,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            povOptions.forEach { (pov, label) ->
-                InfinityFilterChip(
-                    selected = selectedPov == pov,
-                    onClick = { onSelectPov(pov) },
-                    label = { Text(label, maxLines = 1, softWrap = false) },
-                )
+            Text(
+                text = stringResource(R.string.theater_settings_intent_pov_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box {
+                Row(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(chipShape)
+                        .background(triggerFill)
+                        .border(0.65.dp, triggerBorder, chipShape)
+                        .clickable(role = Role.Button) {
+                            haptics.perform(InfinityHapticEvent.SELECTION)
+                            menuOpen = true
+                        }
+                        .padding(start = 10.dp, end = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = selectedLabel,
+                        style = InfinityTypography.labelMedium,
+                        color = scheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                InfinityDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    minWidth = 200.dp,
+                ) {
+                    povOptions.forEach { (pov, label) ->
+                        InfinityMenuItem(
+                            text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = selectedPov == pov,
+                            onClick = {
+                                menuOpen = false
+                                onSelectPov(pov)
+                            },
+                        )
+                    }
+                }
             }
         }
         Text(
             text = helperText,
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

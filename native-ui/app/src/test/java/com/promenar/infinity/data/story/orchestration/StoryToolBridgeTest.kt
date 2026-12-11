@@ -156,6 +156,38 @@ class StoryToolBridgeTest {
         assertEquals(listOf(StorySpeakerStep(a.id)), pending.plan)
     }
 
+    @Test fun `规划工具映射非退场席位并且只为合法计划保存跳过理由`() {
+        val absent = b.copy(presence = "ABSENT")
+        val retired = seat("退场").copy(characterSnapshotJson = """{"retired":true}""")
+        val ctx = context(gm).copy(cast = listOf(gm, a, absent, retired), gmRelay = true,
+            remainingReplies = 1, hostStage = StoryHostStage.PLANNING)
+        val schema = bridge.tools(ctx).single { it.function.name == "propose_next_speakers" }
+        val properties = Json.parseToJsonElement(schema.function.parameters).jsonObject.getValue("properties").jsonObject
+        val participant = properties.getValue("steps").jsonObject.getValue("items").jsonObject
+            .getValue("properties").jsonObject.getValue("participant_id").jsonObject
+        assertEquals(JsonArray(listOf("NARRATOR", a.id, b.id).map(::JsonPrimitive)), participant["enum"])
+        assertTrue("${a.id} = 甲（在场）" in participant.getValue("description").jsonPrimitive.content)
+        assertTrue("${b.id} = 乙（暂离" in participant.getValue("description").jsonPrimitive.content)
+        val pending = StoryToolBuffer(initial)
+        fun plan(id: String, reason: String) = bridge.execute(ctx, pending, ProtocolToolCall("plan",
+            "propose_next_speakers", """{"steps":[{"participant_id":"$id","audience":"PUBLIC"}],"skip_present_reason":"$reason"}"""))
+        assertTrue(plan("甲", " ").ok)
+        assertEquals(listOf(StorySpeakerStep(a.id)), pending.plan)
+        assertNull(pending.planSkipPresentReason)
+        for (placeholder in listOf("无。", "待填写", "N/A")) {
+            assertTrue(plan("NARRATOR", placeholder).ok)
+            assertNull(pending.planSkipPresentReason)
+        }
+        assertFalse(plan("乙", "暂离").ok)
+        assertTrue(plan("NARRATOR", "  甲已昏迷  ").ok)
+        assertFalse(plan("NARRATOR", "一".repeat(161)).ok)
+        assertEquals(listOf(StorySpeakerStep(NARRATOR_STEP)), pending.plan)
+        assertEquals("甲已昏迷", pending.planSkipPresentReason)
+        val ambiguous = bridge.execute(ctx.copy(cast = ctx.cast + seat("甲")), pending, ProtocolToolCall("duplicate",
+            "propose_next_speakers", """{"steps":[{"participant_id":"甲","audience":"PUBLIC"}]}"""))
+        assertEquals(StoryToolCode.ACTOR_NOT_PRESENT, ambiguous.code)
+    }
+
     @Test fun `规划暗骰按规范化输入重放且公共骰定义独立`() {
         var samples = 0
         val diceBridge = StoryToolBridge(StoryDiceEngine { samples++ })
@@ -194,6 +226,29 @@ class StoryToolBridgeTest {
         assertFalse(pending.presenceChanges.single().present)
         assertEquals(listOf(StoryQuickChoice("进入"), StoryQuickChoice("离开")), pending.quickChoices)
         assertTrue(submit("").ok)
+    }
+
+    @Test fun `批量结算兼容可选空值并精确定位失败动作`() {
+        val ctx = context(gm).copy(hostStage = StoryHostStage.SETTLEMENT)
+        val pending = StoryToolBuffer(initial)
+        val absence = """{"tool":"set_actor_presence","arguments":{"participant_id":"${a.id}","presence":"ABSENT","note":null}}"""
+        fun submit(extra: String) = bridge.execute(ctx, pending,
+            ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[$absence,$extra],"narration_cue":null}"""))
+        val invalid = submit("""{"tool":"set_actor_presence","arguments":{"participant_id":"${b.id}","presence":"LEAK_MARKER"}}""")
+        val receipt = Json.parseToJsonElement(invalid.body).jsonObject
+        assertEquals(JsonPrimitive(1), receipt["action_index"])
+        assertEquals(JsonPrimitive("/actions/1/arguments/presence"), receipt["field_path"])
+        assertTrue("PRESENT" in invalid.body)
+        assertFalse("LEAK_MARKER" in invalid.body)
+        assertTrue(pending.presenceChanges.isEmpty())
+        val badUnit = submit("""{"tool":"state_define","arguments":{"target":"shared","title":"天气",
+            "fields":[{"key":"rain","label":"降水","type":"number","value":1,"unit":7}]}}""")
+        assertEquals("/actions/1/arguments/fields/0/unit", badUnit.fieldPath)
+        assertTrue(pending.presenceChanges.isEmpty())
+        assertTrue(submit("""{"tool":"state_define","arguments":{"target":"shared","title":"天气","visibility":null,
+            "fields":[{"key":"rain","label":"降水","type":"number","value":1,"unit":null}]}}""").ok)
+        assertFalse(pending.presenceChanges.single().present)
+        assertNull(pending.board.shared.board.fields.single().unit)
     }
 
     @Test fun `旁白提示校验类型控制字符长度及私聊原文`() {

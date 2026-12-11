@@ -2482,11 +2482,11 @@
     <string name="theater_settings_intent_pov_first">1st Person (“I”)</string>
     <string name="theater_settings_intent_pov_second">2nd Person (“You”)</string>
     <string name="theater_settings_intent_pov_third">3rd Person (“%1$s”)</string>
-    <string name="theater_settings_intent_pov_desc_auto">Follows the protagonist POV already established in the opening and recent turns.</string>
-    <string name="theater_settings_intent_pov_desc_first">Always narrates expanded protagonist actions in first person.</string>
-    <string name="theater_settings_intent_pov_desc_second">Always narrates expanded protagonist actions in second person.</string>
-    <string name="theater_settings_intent_pov_desc_third">Always narrates expanded protagonist actions in third person (%1$s).</string>
+    <string name="theater_settings_intent_pov_desc_auto">Follows the room\'s existing POV</string>
+    <string name="theater_settings_intent_pov_desc_first">Narrates the protagonist as \"I\"</string>
+    <string name="theater_settings_intent_pov_desc_second">Narrates the protagonist as \"you\"</string>
+    <string name="theater_settings_intent_pov_desc_third">Narrates the protagonist as \"%1$s\"</string>
     <string name="theater_settings_intent_word_target">Intent Expansion Length</string>
-    <string name="theater_settings_intent_word_target_desc">Soft target keeping protagonist actions crisp without overshadowing NPCs or narrator.</string>
+    <string name="theater_settings_intent_word_target_desc">Soft guide for concise protagonist actions</string>
     <string name="theater_sync_track_mode_toggle_cd">Toggle track intent expansion or raw prose</string>
 </resources>

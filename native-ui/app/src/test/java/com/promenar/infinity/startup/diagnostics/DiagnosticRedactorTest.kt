@@ -63,6 +63,18 @@ class DiagnosticRedactorTest {
         assertThat(malformed["toolName"]).isEqualTo(JsonPrimitive("UNKNOWN_TOOL"))
     }
 
+    @Test fun `互动纠偏与补位只保留固定诊断枚举`() {
+        val common = mapOf("stage" to JsonPrimitive("HOST_PLANNING"))
+        val correction = common + mapOf("toolName" to JsonPrimitive("propose_next_speakers"),
+            "outcome" to JsonPrimitive("REJECTED"), "reasonCode" to JsonPrimitive("PRESENT_INTERACTION_UNSCHEDULED"))
+        val fallback = common + mapOf("outcome" to JsonPrimitive("FALLBACK_CHARACTER"), "reasonCode" to JsonPrimitive("PLAN_ACCEPTED"))
+        val privateFields = mapOf("skip_present_reason" to JsonPrimitive("未公开动机"), "candidateNames" to JsonPrimitive("隐藏姓名"))
+        assertThat(DiagnosticRedactor.projectStructuredFields("theater.host_tool_result", correction + privateFields))
+            .containsExactlyEntriesIn(correction)
+        assertThat(DiagnosticRedactor.projectStructuredFields("theater.host_outcome", fallback + privateFields))
+            .containsExactlyEntriesIn(fallback)
+    }
+
     @Test fun `剧场所有阶段及第七次收口严格验证标量和枚举`() {
         for (stage in listOf("HOST_PLANNING", "HOST_SETTLEMENT", "CHARACTER", "NARRATOR", "PRIVATE_HOST", "COMPACTION")) {
             val round = if (stage == "HOST_PLANNING") 6 else 7

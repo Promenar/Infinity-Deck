@@ -579,6 +579,153 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         }
     }
 
+    @Test fun `公开点名经一次纠偏后前置角色而独处与顺延先结算再旁白`() = runBlocking<Unit> {
+        AppDiagnostics.initialize(assets.newFolder())
+        val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
+            StoryParticipantDraft.host(), actor("苏晚"),
+        ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 2,
+            roomConfig = StoryRoomConfig(quickChoicesEnabled = true))).sessionId
+        val stageOrder = mutableListOf<String>()
+        var skipReason = ""
+        var settleExploration = false
+        gateway.reply = { _, request ->
+            val instruction = request.messages.first().content
+            when {
+                "幕后规划" in instruction -> {
+                    val correction = request.messages.any { "规划纠偏" in it.content && "苏晚" in it.content }
+                    stageOrder += if (correction) "纠偏" else "规划"
+                    tools(ProtocolToolCall("plan", "propose_next_speakers",
+                        """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}],"skip_present_reason":"$skipReason"}"""))
+                }
+                "幕后结算" in instruction -> {
+                    stageOrder += "结算"
+                    val actions = if (settleExploration) """[
+                        {"tool":"state_define","arguments":{"target":"shared","title":"场景","fields":[
+                            {"key":"lamp","label":"壁灯","type":"text","value":"已点亮"}]}},
+                        {"tool":"propose_player_choices","arguments":{"choices":["查看壁灯","离开门厅"]}}
+                    ]""" else "[]"
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":$actions}"""))
+                }
+                "公开旁白阶段" in instruction -> {
+                    stageOrder += "旁白"
+                    finish("光照进门厅")
+                }
+                else -> {
+                    stageOrder += "角色"
+                    finish("苏晚抬手示意")
+                }
+            }
+        }
+        val engine = StoryRoomOrchestrator(db, gateway)
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "苏晚，门能打开吗？").status)
+        assertEquals(listOf("规划", "纠偏", "角色", "结算", "旁白"), stageOrder)
+        val planningTrace = AppDiagnostics.readEvents(sessionId = id).filter { it.fieldText("stage") == "HOST_PLANNING" }
+        assertTrue(planningTrace.any { it.fieldText("reasonCode") == "PRESENT_INTERACTION_UNSCHEDULED" })
+        val outcome = planningTrace.single { it.event == "theater.host_outcome" }
+        assertEquals("FALLBACK_CHARACTER", outcome.fieldText("outcome"))
+        assertEquals("2", outcome.fieldText("requests"))
+        assertEquals("1", outcome.fieldText("repairs"))
+        stageOrder.clear()
+        assertEquals("COMPLETED", engine.continueStory(id).status)
+        assertEquals(listOf("规划", "结算", "旁白"), stageOrder)
+        stageOrder.clear()
+        settleExploration = true
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "独自沿着门厅探索").status)
+        assertEquals(listOf("规划", "结算", "旁白"), stageOrder)
+        val snapshot = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
+        assertEquals(JsonPrimitive("已点亮"), snapshot.stateBoard.shared.fields.single().value)
+        assertEquals(listOf("查看壁灯", "离开门厅"), snapshot.quickChoices)
+        settleExploration = false
+        stageOrder.clear()
+        skipReason = "对方昏迷，无法回应"
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "「你还好吗？」").status)
+        assertEquals(listOf("规划", "结算", "旁白"), stageOrder)
+    }
+
+    @Test fun `同步公开分轨补位读取原始意图且私聊对象只留在私聊轨`() = runBlocking<Unit> {
+        val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
+            StoryParticipantDraft.host(), actor("苏晚"), actor("老赵"),
+        ), scheduling = StoryScheduling.GM_LED)).sessionId
+        val (publicActor, privateActor) = rooms.getParticipants(id).filter { it.kind == "CHARACTER" }
+        val secret = "老赵，蓝纹密匣藏在码头底下"
+        val stages = mutableListOf<String>()
+        gateway.reply = { _, request ->
+            val instruction = request.messages.first().content
+            when {
+                "扩写为主角" in instruction -> finish("我站在门厅，轻轻抬头")
+                "幕后规划" in instruction -> {
+                    assertTrue(request.messages.none { secret in it.content })
+                    stages += "规划"
+                    if (stages.count { it == "规划" } > 1) {
+                        val receipt = request.messages.last().content
+                        assertTrue("苏晚" in receipt && "老赵" !in receipt)
+                    }
+                    tools(ProtocolToolCall("plan", "propose_next_speakers",
+                        """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+                }
+                "幕后结算" in instruction -> {
+                    assertTrue(request.messages.none { secret in it.content })
+                    stages += "结算"
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+                }
+                "公开旁白阶段" in instruction -> {
+                    stages += "旁白"
+                    finish("门厅里的光线渐暗")
+                }
+                else -> {
+                    val privateReply = request.messages.any { secret in it.content }
+                    stages += if (privateReply) "私聊" else "公开角色"
+                    finish(if (privateReply) "已记下密匣去向" else "可以通过")
+                }
+            }
+        }
+        val run = StoryRoomOrchestrator(db, gateway).sendSyncTurn(id, listOf(
+            StorySyncActionInput(StorySyncActionChannel.PUBLIC, "问苏晚这里能否通行", expandIntent = true),
+            StorySyncActionInput(StorySyncActionChannel.PRIVATE, secret, audience = listOf(privateActor.id)),
+        ))
+        assertEquals("COMPLETED", run.status)
+        assertEquals(listOf("私聊", "规划", "规划", "公开角色", "结算", "旁白"), stages)
+        val replies = rooms.getMessages(id).filter { it.storyAuthorKind == "CHARACTER" }
+        assertEquals(publicActor.id, replies.single { it.visibleToJson == null }.storyParticipantId)
+        assertEquals(privateActor.id, replies.single { it.visibleToJson != null }.storyParticipantId)
+    }
+
+    @Test fun `预算为一时空规划和单次纠偏失败均只补首个点名角色并结算`() = runBlocking<Unit> {
+        for (submitNarrator in listOf(false, true)) {
+            gateway.requests.clear()
+            val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
+                StoryParticipantDraft.host(), actor("苏晚"), actor("老赵"),
+            ), scheduling = StoryScheduling.GM_LED, maxAutoReplies = 1)).sessionId
+            var planningRequests = 0
+            gateway.reply = { _, request ->
+                when {
+                    request.tools.any { it.function.name == "propose_next_speakers" } -> {
+                        planningRequests++
+                        when {
+                            !submitNarrator -> finish("规划未提交")
+                            planningRequests == 1 -> tools(ProtocolToolCall("plan", "propose_next_speakers",
+                                """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+                            else -> {
+                                assertEquals(2, planningRequests)
+                                tools(ProtocolToolCall("invalid", "propose_next_speakers", """{"steps":[]}"""))
+                            }
+                        }
+                    }
+                    request.tools.any { it.function.name == "submit_host_settlement" } ->
+                        tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+                    else -> finish("老赵应了一声")
+                }
+            }
+            val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "老赵、苏晚，请过来")
+            assertEquals("COMPLETED", run.status)
+            val cast = rooms.getParticipants(id)
+            val replies = artifacts.getRunCommits(id, run.id).mapNotNull { rooms.getMessage(id, it.messageId) }
+            assertEquals(listOf("PLAYER", "CHARACTER"), replies.map { it.storyAuthorKind })
+            assertEquals(cast.single { it.displayName == "老赵" }.id, replies.last().storyParticipantId)
+            assertEquals(if (submitNarrator) 4 else 3, gateway.requests.size)
+        }
+    }
+
     @Test fun `主持持续调用工具达到请求预算后回到公开旁白且不提交暗骰`() = runBlocking<Unit> {
         val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
             StoryParticipantDraft.host(), actor("向导"),
@@ -649,12 +796,13 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                     assertTrue(receipts.all { "MULTIPLE_PLANS" in it.content })
                     tools(plan)
                 }
+                2 -> tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
                 else -> finish("脚步声从门外传来")
             }
         }
         val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "继续")
         assertEquals("COMPLETED", run.status)
-        assertEquals(3, gateway.requests.size)
+        assertEquals(4, gateway.requests.size)
         assertFalse(rooms.getMessages(id).any { it.storyAuthorKind == "GM" })
     }
 
@@ -667,11 +815,13 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
             if ("幕后规划" in request.messages.first().content) tools(
                 die(secret = true),
                 ProtocolToolCall("leave", "set_actor_presence", """{"participant_id":"${npc.id}","presence":"ABSENT"}"""),
-            ) else finish("风吹过门厅")
+            ) else if ("幕后结算" in request.messages.first().content) {
+                tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+            } else finish("风吹过门厅")
         }
         val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "继续")
         assertEquals("COMPLETED", run.status)
-        assertEquals(4, gateway.requests.size)
+        assertEquals(5, gateway.requests.size)
         assertEquals("PRESENT", rooms.getParticipants(id).single { it.id == npc.id }.presence)
         assertFalse(rooms.getMessages(id).any { it.storyAuthorKind == "GM" })
     }
@@ -872,6 +1022,27 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val outcome = AppDiagnostics.readEvents(sessionId = id).single { it.event == "theater.host_outcome" }
         assertEquals("STALE_RUN", outcome.fieldText("outcome"))
         assertEquals("STALE_RUN", outcome.fieldText("reasonCode"))
+    }
+
+    @Test fun `互动纠偏请求期间席位变动不会提交过期计划或兜底`() = runBlocking<Unit> {
+        val id = manager.createRoom(StoryRoomDraft("公开舞台", listOf(
+            StoryParticipantDraft.host(), actor("苏晚"),
+        ), scheduling = StoryScheduling.GM_LED)).sessionId
+        val npc = rooms.getParticipants(id).single { it.kind == "CHARACTER" }
+        gateway.reply = { index, request ->
+            if (index == 1) {
+                assertTrue(request.messages.any { "PRESENT_INTERACTION_UNSCHEDULED" in it.content })
+                manager.setParticipantPresence(id, npc.id, false)
+            }
+            tools(ProtocolToolCall("plan", "propose_next_speakers",
+                """{"steps":[{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+        }
+
+        val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "苏晚，你听得到吗？")
+        assertEquals("FAILED", run.status)
+        assertEquals(2, gateway.requests.size)
+        assertEquals(1, run.committedSteps)
+        assertFalse(rooms.getMessages(id).any { it.role == "assistant" && it.content.isNotBlank() })
     }
 
     @Test fun `私聊分片与拒单续轮只显示和重放正文`() = runBlocking<Unit> {
@@ -1342,7 +1513,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                 }
             }
             assertEquals("COMPLETED", StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "前方是什么？").status)
-            assertEquals(if (narratorFirst) listOf("旁白", "角色", "结算") else listOf("角色", "结算", "旁白"), stageOrder)
+            assertEquals(if (narratorFirst) listOf("结算", "旁白", "角色", "结算")
+                else listOf("角色", "结算", "旁白"), stageOrder)
             val lines = rooms.getMessages(id).filter { it.content.isNotBlank() }
             assertFalse(lines.any { it.storyAuthorKind == "GM" })
             assertFalse(rooms.getMessages(id).any { it.reasoning?.contains("主持调度思考") == true })
@@ -3097,6 +3269,10 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                     tools(ProtocolToolCall("read", "state_get", """{"target":"shared"}"""))
                 }
                 1 -> finish("重复剧情")
+                2 -> {
+                    assertFalse(request.messages.any { "重复剧情" in it.content })
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+                }
                 else -> {
                     assertFalse(request.messages.any { "重复剧情" in it.content })
                     finish("公开叙事")
@@ -3105,7 +3281,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         }
         val run = StoryRoomOrchestrator(db, gateway).sendPlayerMessage(id, "继续")
         assertEquals("COMPLETED", run.status)
-        assertEquals(3, gateway.requests.size)
+        assertEquals(4, gateway.requests.size)
         assertEquals(2, run.committedSteps)
         assertEquals(listOf("继续", "公开叙事"), rooms.getMessages(id).map { it.content }.filter(String::isNotBlank))
         assertTrue(rooms.getMessages(id).all { it.visibleToJson == null })
@@ -3192,15 +3368,16 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
                 }
                 2 -> {
                     assertFalse(request.messages.joinToString { it.content }.contains("只给GM"))
-                    finish("一阵风吹开窗户")
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
                 }
+                3 -> finish("一阵风吹开窗户")
                 else -> finish("显式私聊答复")
             }
         }
         val orchestrator = StoryRoomOrchestrator(db, gateway)
         val gmRun = orchestrator.sendPlayerMessage(id, "请继续")
         assertEquals("COMPLETED", gmRun.status)
-        assertEquals(3, gateway.requests.size)
+        assertEquals(4, gateway.requests.size)
         val service = StoryRoomSnapshotService(db, liveState = orchestrator.liveState)
         val director = service.observeRoomSnapshot(id, StoryReader.Director).first()!!
         val player = service.observeRoomSnapshot(id, StoryReader.Player).first()!!

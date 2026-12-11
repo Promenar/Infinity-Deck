@@ -3309,37 +3309,43 @@ internal fun ChatTopBar(
             // 标题独占首行；运行模式、工作区与 Git 合并为其下的状态行，标题再长也不挤动模式标识。
             val statusLine = git != null || runMode != null || workspace != null
             Column {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isBranch) {
-                    val branchLabel = stringResource(R.string.branch_label)
-                    Icon(
-                        Icons.Rounded.AccountTree,
-                        contentDescription = branchLabel,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .heightIn(min = if (statusLine) 32.dp else 48.dp)
-                            .then(
-                                if (branchOpenParent != null) Modifier.clickable(
-                                    role = Role.Button,
-                                    onClickLabel = stringResource(R.string.session_message_open_parent),
-                                    onClick = branchOpenParent,
-                                ) else Modifier,
-                            )
-                            .padding(end = 6.dp)
-                            .size(18.dp)
-                            .testTag("chat_top_branch"),
-                    )
+              Box(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = if (statusLine) 30.dp else 48.dp)
+                      .padding(bottom = if (statusLine) 1.dp else 0.dp),
+                  contentAlignment = if (statusLine) Alignment.BottomStart else Alignment.CenterStart,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  if (isBranch) {
+                      val branchLabel = stringResource(R.string.branch_label)
+                      Icon(
+                          Icons.Rounded.AccountTree,
+                          contentDescription = branchLabel,
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier
+                              .then(
+                                  if (branchOpenParent != null) Modifier.clickable(
+                                      role = Role.Button,
+                                      onClickLabel = stringResource(R.string.session_message_open_parent),
+                                      onClick = branchOpenParent,
+                                  ) else Modifier,
+                              )
+                              .padding(end = 6.dp)
+                              .size(18.dp)
+                              .testTag("chat_top_branch"),
+                      )
+                  }
+                  // 长标题单行横滑、右侧渐隐，不用省略号。
+                  InfinityHeaderTitle(
+                      text = title,
+                      style = MaterialTheme.typography.titleMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier
+                          .clickable(role = Role.Button, onClickLabel = stringResource(R.string.chat_menu_rename), onClick = onRename)
+                          .testTag("chat_top_title"),
+                  )
                 }
-                // 长标题单行横滑、右侧渐隐，不用省略号。
-                InfinityHeaderTitle(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .heightIn(min = if (statusLine) 32.dp else 48.dp)
-                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.chat_menu_rename), onClick = onRename)
-                        .testTag("chat_top_title"),
-                )
               }
                 if (statusLine) BoxWithConstraints {
                     val style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
@@ -3373,7 +3379,7 @@ internal fun ChatTopBar(
                             ),
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.Top) {
                         // 运行模式标识只在侧载版出现；模式、工作区、分支各是独立的点按目标。
                         if (runMode != null) {
                             com.promenar.infinity.ui.chat.runmode.RunModeChip(
@@ -3390,7 +3396,14 @@ internal fun ChatTopBar(
                             )
                         }
                         if (runMode != null && (workspace != null || git != null)) {
-                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 24.dp)
+                                    .padding(top = 2.dp),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                            }
                         }
                         if (workspace != null && workspaceName != null) {
                             ChatTopBarWorkspace(
@@ -3402,44 +3415,56 @@ internal fun ChatTopBar(
                             )
                         }
                         if (workspace != null && git != null) {
-                            Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 24.dp)
+                                    .padding(top = 2.dp),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                Text(" $InfinityMetaSeparator ", style = style, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                            }
                         }
                         // 分支 · 改动数 · ↑领先，点开 Git 面板；收缩时依次去掉分支名、只留图标，读屏始终读完整摘要。
                         if (git != null && gitLine != null) {
                             val description = stringResource(R.string.git_top_bar_cd, gitLine)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            Box(
                                 modifier = Modifier
                                     .then(if (workspace == null) Modifier.weight(1f, fill = false) else Modifier)
                                     .heightIn(min = 24.dp)
                                     .clickable(role = Role.Button, onClick = onOpenGit)
                                     .clearAndSetSemantics { contentDescription = description }
-                                    .testTag(UiTags.CHAT_GIT_LINE),
+                                    .testTag(UiTags.CHAT_GIT_LINE)
+                                    .padding(top = 2.dp),
+                                contentAlignment = Alignment.TopStart,
                             ) {
-                                Icon(
-                                    Icons.Rounded.AccountTree,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                when (fit) {
-                                    StatusLineFit.FULL -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                        // 长分支名先从中间缩短，仍放不下时只截分支名，改动数与领先落后始终完整。
-                                        Text(
-                                            text = gitBranch.orEmpty(),
-                                            style = style,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Text(text = gitSuffix, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AccountTree,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    when (fit) {
+                                        StatusLineFit.FULL -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                            // 长分支名先从中间缩短，仍放不下时只截分支名，改动数与领先落后始终完整。
+                                            Text(
+                                                text = gitBranch.orEmpty(),
+                                                style = style,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            Text(text = gitSuffix, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                                        }
+                                        StatusLineFit.GIT_SUFFIX -> if (gitCounts.isNotEmpty()) {
+                                            Text(text = gitCounts, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                                        }
+                                        StatusLineFit.GIT_ICON, StatusLineFit.RUN_ICON -> Unit
                                     }
-                                    StatusLineFit.GIT_SUFFIX -> if (gitCounts.isNotEmpty()) {
-                                        Text(text = gitCounts, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                                    }
-                                    StatusLineFit.GIT_ICON, StatusLineFit.RUN_ICON -> Unit
                                 }
                             }
                         }
@@ -3627,22 +3652,27 @@ private fun ChatTopBarWorkspace(
     val unavailable = workspace is com.promenar.infinity.ui.workspace.SessionWorkspaceUi.Unavailable
     val color = if (unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val description = stringResource(R.string.chat_top_workspace_cd, workspaceStatusName(workspace))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    Box(
         modifier = modifier
             .heightIn(min = 24.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics { contentDescription = description }
-            .testTag(UiTags.CHAT_WORKSPACE_LINE),
+            .testTag(UiTags.CHAT_WORKSPACE_LINE)
+            .padding(top = 2.dp),
+        contentAlignment = Alignment.TopStart,
     ) {
-        Icon(
-            if (unavailable) Icons.Rounded.Warning else Icons.Outlined.Folder,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(13.dp),
-        )
-        Text(text = name, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                if (unavailable) Icons.Rounded.Warning else Icons.Outlined.Folder,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(text = name, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

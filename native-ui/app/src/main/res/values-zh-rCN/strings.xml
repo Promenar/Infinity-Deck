@@ -2474,11 +2474,11 @@
     <string name="theater_settings_intent_pov_first">第一人称「我」</string>
     <string name="theater_settings_intent_pov_second">第二人称「你」</string>
     <string name="theater_settings_intent_pov_third">第三人称「%1$s」</string>
-    <string name="theater_settings_intent_pov_desc_auto">自动模式将沿用房间已有开场白与最近正文的叙述人称。</string>
-    <string name="theater_settings_intent_pov_desc_first">指令扩写将统一以第一人称「我」描写主角言行与心理。</string>
-    <string name="theater_settings_intent_pov_desc_second">指令扩写将统一以第二人称「你」描写主角言行与心理。</string>
-    <string name="theater_settings_intent_pov_desc_third">指令扩写将统一以第三人称「%1$s」描写主角言行与心理。</string>
+    <string name="theater_settings_intent_pov_desc_auto">沿用开场白与最近正文的叙述人称</string>
+    <string name="theater_settings_intent_pov_desc_first">统一以第一人称「我」描写主角</string>
+    <string name="theater_settings_intent_pov_desc_second">统一以第二人称「你」描写主角</string>
+    <string name="theater_settings_intent_pov_desc_third">统一以第三人称「%1$s」描写主角</string>
     <string name="theater_settings_intent_word_target">主角指令扩写期望字数</string>
-    <string name="theater_settings_intent_word_target_desc">软约束篇幅，凝练刻画主角言行与心理，不抢占 NPC 回应与旁白篇幅。</string>
+    <string name="theater_settings_intent_word_target_desc">软引导篇幅，凝练刻画主角言行</string>
     <string name="theater_sync_track_mode_toggle_cd">切换分轨指令扩写或正文直发</string>
 </resources>

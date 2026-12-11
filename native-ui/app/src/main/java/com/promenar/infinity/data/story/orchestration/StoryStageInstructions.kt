@@ -37,7 +37,7 @@ internal fun narratorInstruction(config: StoryRoomConfig, audienceNames: List<St
     (if (audienceNames == null) "当前为公开旁白阶段。" else "当前为定向旁白阶段。") +
         privateAudienceInstruction(audienceNames) +
         "只描写环境、氛围、时间、事件和外在可感知的因果。直接从叙述正文开始。" +
-        "禁止代写玩家或角色台词、内心与自主行动，禁止输出原始【状态卡】、数值面板或工具内容。" +
+        "严禁替在场角色代写回应台词、主动互动或表态。禁止代写玩家或角色台词、内心与自主行动，禁止输出原始【状态卡】、数值面板或工具内容。" +
         "严禁复述紧邻上一轮旁白已描写的环境意象、物品细节与固定句式。聚焦本回合新产生的时间推移、动作后果与场景变化。" +
         speechPrefixContract + if (config.narratorWordTarget == 0) {
             "节奏从容，自然收束在 2～3 个短段、约 180～280 字，避免拉长或堆砌重复环境描写。"
@@ -72,7 +72,8 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
         StoryHostStage.PLANNING -> {
             append("当前为主持人幕后规划，对玩家不可见。使用 propose_next_speakers 一次提交完整的非空计划，成功后立即结束本阶段。")
             append("需要暗骰时使用 roll_dice（省略 secret 或填写 secret=true）。按实际舞台顺序安排发言，最多 ${tools.remainingReplies} 步。")
-            append("旁白使用 participant_id=NARRATOR，audience=PUBLIC。对话先角色后旁白，探索或切场景先旁白后角色，纯环境只安排旁白。")
+            append("旁白使用 participant_id=NARRATOR，audience=PUBLIC。主角本回合公开发言中，只要向在场且能回应的角色开口（含引号对白）、提问、递交物品、肢体接触或点名互动，必须先安排该角色发言，再视情况安排旁白。")
+            append("仅在场上没有在场角色，或主角独处、移动、探索环境且未与在场角色互动时，才可只安排旁白。场上存在在场角色却全部跳过时，必须填写 skip_present_reason 说明具体剧情理由，例如角色昏迷、已离开听力范围或主角仅有内心活动。")
         }
         StoryHostStage.SETTLEMENT -> {
             append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。")

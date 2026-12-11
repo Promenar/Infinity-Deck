@@ -964,7 +964,7 @@ class StoryRoomOrchestrator(
             val max = current.room.maxAutoReplies.coerceIn(1, MAX_SYNC_SEGMENTS)
             state.update { it.copy(maxAutoReplies = max) }
             val planning = hostStep(host.id, StoryHostStage.PLANNING, remaining = max,
-                publicOnlyPlanning = true, publicGuard = protection)
+                publicOnlyPlanning = true, publicGuard = protection, publicPlanningInputs = inputs)
             commitHostEffects(planning, triggeringPublicInputs = inputs.map { it.id })
             for (step in planning.buffer.plan) {
                 if (step.participantId == NARRATOR_STEP || step.audience != null) continue
@@ -987,7 +987,7 @@ class StoryRoomOrchestrator(
             val current = scope()
             val audience = current.access.decode(input.visibleToJson)?.sorted()
             if (audience == null) {
-                relay(input.content, explicit, triggeringPublicInputs = listOf(input.id))
+                relay(input.content, explicit, publicPlanningInputs = listOf(input))
                 return
             }
             val recipients = current.participants.values.filter {
@@ -1024,8 +1024,15 @@ class StoryRoomOrchestrator(
             narratorStep(effects = effects)
         }
 
-        private suspend fun followHostPlan(gmId: String, plan: List<StorySpeakerStep>, max: Int, continuation: Boolean = false) {
-            var needsSettlement = false
+        private suspend fun followHostPlan(
+            gmId: String, plan: List<StorySpeakerStep>, max: Int, initiallyNeedsSettlement: Boolean,
+            continuation: Boolean,
+        ) {
+            var needsSettlement = initiallyNeedsSettlement
+
+            suspend fun settlePending() =
+                if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT) else null
+
             val steps = plan.ifEmpty { listOf(StorySpeakerStep(NARRATOR_STEP)) }
             for (step in steps.take(max)) {
                 val current = scope()
@@ -1035,8 +1042,7 @@ class StoryRoomOrchestrator(
                         current.room.allowBackstageActions, remaining = 1)
                 }.getOrNull()?.singleOrNull() ?: continue
                 if (valid.participantId == NARRATOR_STEP) {
-                    val effects = if (needsSettlement) hostStep(gmId, StoryHostStage.SETTLEMENT) else null
-                    narratorStep(effects = effects, continuation = continuation)
+                    narratorStep(effects = settlePending(), continuation = continuation)
                     needsSettlement = false
                 } else {
                     if (actorStep(valid.participantId, valid.audience, acceptNewPolicy = false, relayMode = "GM_LED",
@@ -1045,16 +1051,15 @@ class StoryRoomOrchestrator(
                 }
                 countReply()
             }
-            if (needsSettlement) commitHostEffects(hostStep(gmId, StoryHostStage.SETTLEMENT))
             if (state.value.completedAutoReplies == 0) {
-                narratorStep(continuation = continuation)
+                narratorStep(effects = settlePending(), continuation = continuation)
                 countReply()
-            }
+            } else settlePending()?.let { commitHostEffects(it) }
         }
 
         suspend fun relay(
             origin: String, explicit: String?, publicGuard: StoryWorldSettlement? = null, freezePolicy: Boolean = false,
-            continuation: Boolean = false, triggeringPublicInputs: List<String> = emptyList(),
+            continuation: Boolean = false, publicPlanningInputs: List<MessageEntity> = emptyList(),
         ) {
             phase(StoryOrchestratorPhase.PLANNING)
             val start = scope()
@@ -1083,9 +1088,11 @@ class StoryRoomOrchestrator(
                     countReply()
                     return
                 }
-                val effects = hostStep(gm.id, StoryHostStage.PLANNING, remaining = max, continuation = continuation)
-                commitHostEffects(effects, triggeringPublicInputs)
-                followHostPlan(gm.id, effects.buffer.plan, max, continuation)
+                val effects = hostStep(gm.id, StoryHostStage.PLANNING, remaining = max, continuation = continuation,
+                    publicPlanningInputs = publicPlanningInputs)
+                commitHostEffects(effects, triggeringPublicInputs = publicPlanningInputs.map { it.id })
+                followHostPlan(gm.id, effects.buffer.plan, max,
+                    initiallyNeedsSettlement = continuation || publicPlanningInputs.isNotEmpty(), continuation = continuation)
                 return
             }
 
@@ -1188,6 +1195,7 @@ class StoryRoomOrchestrator(
             replacement: MessageEntity? = null, publicOnlyPlanning: Boolean = false,
             publicGuard: StoryWorldSettlement? = world,
             continuation: Boolean = false,
+            publicPlanningInputs: List<MessageEntity> = emptyList(),
         ): HostEffects {
             val live = if (stage == StoryHostStage.PLANNING) StoryLiveStage.HOST_PLANNING else StoryLiveStage.HOST_SETTLEMENT
             val stageTrace = StoryHostTrace(sessionId, live)
@@ -1211,7 +1219,7 @@ class StoryRoomOrchestrator(
                 }
                 val result = generate(prepared, live,
                     if (stage == StoryHostStage.PLANNING) "主持调度" else "主持结算", replacement = replacement,
-                    publicGuard = publicGuard, stageTrace = stageTrace)
+                    publicGuard = publicGuard, stageTrace = stageTrace, publicPlanningInputs = publicPlanningInputs)
                 verifyStepFresh(prepared.scope, replacement, stageTrace, result.verifyEvidence)
                 if (prepared.buffer.unsafeSettlementOutput) {
                     throw StoryPrivateEchoBlocked("主持人未生成可公开的工具动作")
@@ -1220,6 +1228,13 @@ class StoryRoomOrchestrator(
                 val buffer = when (end) {
                     null, StoryHostEnd.PLAN_ACCEPTED, StoryHostEnd.SETTLEMENT_ACCEPTED -> prepared.buffer
                     else -> StoryToolBuffer(prepared.buffer.initialBoard)
+                }
+                val fallbackIds = if (stage == StoryHostStage.PLANNING && buffer.skipsAllCharacters()) {
+                    detectPublicStoryInteraction(publicPlanningInputs,
+                        buffer.effectiveCast(prepared.scope.participants.values.toList()))?.unambiguousIds.orEmpty()
+                } else emptyList()
+                if (fallbackIds.isNotEmpty()) {
+                    buffer.plan = (fallbackIds.map { StorySpeakerStep(it) } + StorySpeakerStep(NARRATOR_STEP)).take(remaining)
                 }
                 val consequence = if (world != null) {
                     stageTrace.failureAt(StoryHostFailure.UNSAFE_SETTLEMENT_OUTPUT)
@@ -1233,7 +1248,9 @@ class StoryRoomOrchestrator(
                     }
                 }
                 // 阶段事件记录模型收口结果，消息操作事件记录最终运行状态。
-                if (end != null) stageTrace.finish(end) else stageTrace.complete()
+                if (end != null) {
+                    stageTrace.finish(end, characterFallback = fallbackIds.isNotEmpty())
+                } else stageTrace.complete()
                 HostEffects(checkNotNull(prepared.tools).actor, prepared.scope, buffer, consequence, result.trace, result.verifyEvidence,
                     worldSettlement = world.takeIf { end == null })
             }
@@ -1361,6 +1378,7 @@ class StoryRoomOrchestrator(
             verifyPriorEvidence: suspend () -> Unit = {},
             stageTrace: StoryHostTrace,
             playerIntent: String? = null,
+            publicPlanningInputs: List<MessageEntity> = emptyList(),
         ): GeneratedScene {
             val (scope, toolContext, pending, requestedModel, instruction, sampling) = prepared
             phase(StoryOrchestratorPhase.BUILDING_CONTEXT)
@@ -1452,6 +1470,7 @@ class StoryRoomOrchestrator(
                     speechSpeakerName = speakerName.takeUnless { silent },
                     publicGuard = publicGuard,
                     stageTrace = stageTrace,
+                    publicPlanningInputs = publicPlanningInputs,
                 )
             } catch (failure: StoryModelFailure) {
                 if (failure is StoryPrivateEchoBlocked) throw failure

@@ -6,9 +6,13 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -151,10 +155,6 @@ import com.promenar.infinity.ui.chat.TouchLockButton
 import com.promenar.infinity.ui.chat.TouchLockDialog
 import com.promenar.infinity.ui.chat.TouchLockPhase
 import com.promenar.infinity.ui.chat.TouchLockUiState
-import com.promenar.infinity.ui.chat.components.RunDockLabel
-import com.promenar.infinity.ui.chat.components.RunDockRow
-import com.promenar.infinity.ui.chat.components.RunDockTone
-import com.promenar.infinity.ui.chat.components.RunDockUiState
 import com.promenar.infinity.ui.chat.liveClockText
 import com.promenar.infinity.ui.common.BackdropSource
 import com.promenar.infinity.ui.common.FrostedChromeBackdropLayer
@@ -329,31 +329,34 @@ internal fun TheaterStageTopBar(
                             }
                         },
                         title = {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(1.dp),
-                            ) {
-                                // 与 ChatTopBar 一致：标题点击重命名房间，副行各段各自跳转对应功能
-                                InfinityHeaderTitle(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = scheme.onSurface,
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // 与 ChatTopBar 保持 1:1 视觉间距：主标题保留 30dp 热区并贴底对齐、副行保留 24dp 热区并贴顶对齐（视觉空隙约 3dp）
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = if (hasStatusLine) 32.dp else 48.dp)
+                                        .heightIn(min = if (hasStatusLine) 30.dp else 48.dp)
                                         .clickable(
                                             role = Role.Button,
                                             onClickLabel = stringResource(R.string.theater_menu_rename_room),
                                             onClick = onRenameRoom,
-                                        ),
-                                )
+                                        )
+                                        .padding(bottom = if (hasStatusLine) 1.dp else 0.dp),
+                                    contentAlignment = if (hasStatusLine) Alignment.BottomStart else Alignment.CenterStart,
+                                ) {
+                                    InfinityHeaderTitle(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = scheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                                 if (snapshot != null) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .horizontalFadingEdges(statusScroll)
                                             .horizontalScroll(statusScroll),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.Top,
                                     ) {
                                         val metaStyle = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum")
                                         var renderedAny = false
@@ -361,13 +364,20 @@ internal fun TheaterStageTopBar(
                                         @Composable
                                         fun metaSep() {
                                             if (renderedAny) {
-                                                Text(
-                                                    text = " $InfinityMetaSeparator ",
-                                                    style = metaStyle,
-                                                    color = scheme.outline,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .heightIn(min = 24.dp)
+                                                        .padding(top = 2.dp),
+                                                    contentAlignment = Alignment.TopStart,
+                                                ) {
+                                                    Text(
+                                                        text = " $InfinityMetaSeparator ",
+                                                        style = metaStyle,
+                                                        color = scheme.outline,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                             renderedAny = true
                                         }
@@ -375,51 +385,61 @@ internal fun TheaterStageTopBar(
                                         // 防剧透锁定时前置提醒；导演模式不再插入副行文字以免切换时整段横跳
                                         if (isSpoilerLocked && !isDirectorView) {
                                             metaSep()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            Box(
                                                 modifier = Modifier
                                                     .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = onRequestUnlock),
+                                                    .clickable(role = Role.Button, onClick = onRequestUnlock)
+                                                    .padding(top = 2.dp),
+                                                contentAlignment = Alignment.TopStart,
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Lock,
-                                                    contentDescription = null,
-                                                    tint = domain.warning,
-                                                    modifier = Modifier.size(12.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.theater_header_spoiler_locked_short),
-                                                    style = metaStyle,
-                                                    color = domain.warning,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Lock,
+                                                        contentDescription = null,
+                                                        tint = domain.warning,
+                                                        modifier = Modifier.size(12.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.theater_header_spoiler_locked_short),
+                                                        style = metaStyle,
+                                                        color = domain.warning,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                         }
 
                                         metaSep()
                                         Box {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            Box(
                                                 modifier = Modifier
                                                     .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = { schedulingMenuOpen = true }),
+                                                    .clickable(role = Role.Button, onClick = { schedulingMenuOpen = true })
+                                                    .padding(top = 2.dp),
+                                                contentAlignment = Alignment.TopStart,
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AutoAwesome,
-                                                    contentDescription = null,
-                                                    tint = scheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(schedulingLabelRes(snapshot.room.schedulingMode)),
-                                                    style = metaStyle,
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(schedulingLabelRes(snapshot.room.schedulingMode)),
+                                                        style = metaStyle,
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                             InfinityDropdownMenu(
                                                 expanded = schedulingMenuOpen,
@@ -450,26 +470,31 @@ internal fun TheaterStageTopBar(
                                             metaSep()
                                             val firstTitle = loreInfos.first().title
                                             val loreLabel = if (loreInfos.size > 1) "$firstTitle +${loreInfos.size - 1}" else firstTitle
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            Box(
                                                 modifier = Modifier
                                                     .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = onOpenLorebooksSettings),
+                                                    .clickable(role = Role.Button, onClick = onOpenLorebooksSettings)
+                                                    .padding(top = 2.dp),
+                                                contentAlignment = Alignment.TopStart,
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                                    contentDescription = null,
-                                                    tint = scheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = loreLabel,
-                                                    style = metaStyle,
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                                        contentDescription = null,
+                                                        tint = scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = loreLabel,
+                                                        style = metaStyle,
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -481,26 +506,31 @@ internal fun TheaterStageTopBar(
                                         }
                                         if (extCount > 0) {
                                             metaSep()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            Box(
                                                 modifier = Modifier
                                                     .heightIn(min = 24.dp)
-                                                    .clickable(role = Role.Button, onClick = onOpenExternalKnowledgeSettings),
+                                                    .clickable(role = Role.Button, onClick = onOpenExternalKnowledgeSettings)
+                                                    .padding(top = 2.dp),
+                                                contentAlignment = Alignment.TopStart,
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
-                                                    contentDescription = null,
-                                                    tint = scheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(13.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.theater_header_external_badge, extCount),
-                                                    style = metaStyle,
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
+                                                        contentDescription = null,
+                                                        tint = scheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.theater_header_external_badge, extCount),
+                                                        style = metaStyle,
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -831,6 +861,7 @@ internal fun TheaterStageComposerDock(
                 sendCorner = null,
                 chipCorner = 10.dp,
             )
+            val runHeaderBg = if (dark) InfinityPureWhite.copy(alpha = 0.03f) else scheme.surfaceContainerLow.copy(alpha = 0.72f)
 
             CompositionLocalProvider(LocalComposerIslandStyle provides theaterIslandStyle) {
                 ChatComposerIslandShell(
@@ -843,15 +874,17 @@ internal fun TheaterStageComposerDock(
                 borderOverride = borderOverride,
                 runDockVisible = isGenerating,
                 runDockSessionKey = sessionKey,
+                showRunDockStrip = false,
                 placeholderSingleLine = true,
+                compactTextTopPadding = true,
                 runDock = {
-                    RunDockRow(
-                        state = RunDockUiState(
-                            tone = RunDockTone.RUNNING,
-                            label = RunDockLabel.Step(runDockTitle),
-                        ),
-                        onOpen = { onOpenRunInspector() },
-                        startedAt = runStartedAtMs,
+                    TheaterStageRunStatusStrip(
+                        title = runDockTitle,
+                        startedAtMs = runStartedAtMs,
+                        animationsEnabled = animationsEnabled,
+                        deckHeaderBg = runHeaderBg,
+                        deckDivider = deckDivider,
+                        onOpenRunInspector = onOpenRunInspector,
                     )
                 },
                 topContent = {
@@ -1124,6 +1157,86 @@ internal fun TheaterStageComposerDock(
             }
             }
         }
+    }
+}
+
+@Composable
+private fun TheaterStageRunStatusStrip(
+    title: String,
+    startedAtMs: Long?,
+    animationsEnabled: Boolean,
+    deckHeaderBg: Color,
+    deckDivider: Color,
+    onOpenRunInspector: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val inspection = LocalInspectionMode.current
+    var elapsedSec by remember(startedAtMs) {
+        mutableIntStateOf(
+            if (startedAtMs != null) {
+                ((System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) / 1000L).toInt()
+            } else 0,
+        )
+    }
+    LaunchedEffect(startedAtMs) {
+        if (startedAtMs == null) return@LaunchedEffect
+        while (true) {
+            elapsedSec = ((System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) / 1000L).toInt()
+            delay(1000L)
+        }
+    }
+    val dotAlpha = if (animationsEnabled && !inspection) {
+        val transition = rememberInfiniteTransition(label = "theater_run_dot")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "theater_run_dot_alpha",
+        ).value
+    } else {
+        1f
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(deckHeaderBg)
+                .heightIn(min = 38.dp)
+                .clickable(role = Role.Button, onClick = onOpenRunInspector)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(scheme.primary),
+            )
+            Text(
+                text = title,
+                style = InfinityTypography.labelMedium,
+                color = scheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (startedAtMs != null) {
+                Text(
+                    text = liveClockText(elapsedSec.toLong()),
+                    style = InfinityTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = deckDivider)
     }
 }
 
@@ -1436,7 +1549,7 @@ private fun TheaterStageCastRibbon(
         modifier = Modifier
             .fillMaxWidth()
             .background(deckHeaderBg)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

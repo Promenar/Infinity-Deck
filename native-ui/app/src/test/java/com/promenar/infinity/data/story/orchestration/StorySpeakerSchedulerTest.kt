@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.emptyFlow
@@ -18,6 +19,44 @@ class StorySpeakerSchedulerTest {
     private val c = seat("丙", 3)
     private val cast = listOf(c, a, b)
     private val scheduler = StorySpeakerScheduler()
+
+    @Test fun `互动检测按最长名和输入顺序去重并读取公开原始意图`() {
+        val short = seat("苏")
+        val long = seat("苏晚")
+        val ann = seat("Ann")
+        val absent = seat("老赵").copy(presence = "ABSENT")
+        val roster = listOf(short, long, ann, absent, seat("主持", kind = "GM"))
+        fun input(body: String, intent: String? = null, audience: String? = null, author: String = "PLAYER") =
+            MessageEntity("input", "room", "user", body, createdAt = 1, storyAuthorKind = author,
+                visibleToJson = audience, turnContext = intent?.let { StoryPlayerIntentCodec.encode(it) })
+        val hits = detectPublicStoryInteraction(listOf(
+            input("我向苏晚走过去，望向老赵和 Anna", "再问 Ann，顺便等苏晚"),
+            input("我问苏"),
+        ), roster)
+        assertEquals(StoryPublicInteraction(listOf("苏晚", "Ann", "苏"), listOf(long.id, ann.id, short.id)), hits)
+        assertNull(detectPublicStoryInteraction(listOf(
+            input("苏晚，你听到吗？", audience = """["PLAYER","GM"]"""),
+            input("「有人吗？」", author = "NARRATOR"),
+            input("Anna 独自查看环境"),
+        ), roster))
+        assertNull(detectPublicStoryInteraction(emptyList(), roster))
+        assertEquals(listOf(long.id), detectPublicStoryInteraction(listOf(input("我抬头", "问苏晚")), roster)?.unambiguousIds)
+    }
+
+    @Test fun `对白只在独一在场角色时确定对象且同名保留歧义`() {
+        fun detect(body: String, roster: List<SessionParticipantEntity>) = detectPublicStoryInteraction(
+            listOf(MessageEntity("input", "room", "user", body, createdAt = 1, storyAuthorKind = "PLAYER")), roster,
+        )
+        for (quote in listOf("「有人吗？」", "『有人吗？』", "“有人吗？”", "\"Hello?\"")) {
+            assertEquals(listOf(a.id), detect(quote, listOf(a))?.unambiguousIds)
+            assertEquals(emptyList<String>(), detect(quote, cast)?.unambiguousIds)
+        }
+        assertEquals(emptyList<String>(), detect("我问甲", listOf(a, seat("甲")))?.unambiguousIds)
+        assertEquals(emptyList<String>(), detect("我问塔楼的甲", listOf(a, seat("甲").copy(presence = "ABSENT")))?.unambiguousIds)
+        assertNull(detect("我去寻找苏晚", listOf(seat("苏"), seat("苏晚").copy(presence = "ABSENT"))))
+        assertNull(detect("「  」", cast))
+        assertNull(detect("『有人吗？』", listOf(a.copy(presence = "ABSENT"))))
+    }
 
     @Test fun manualResolvesOnlyUnambiguousExplicitMentions() {
         assertEquals(a, scheduler.manual(cast, "请 @甲 发言"))

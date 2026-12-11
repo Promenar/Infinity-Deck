@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.model.TokenUsage
 import com.promenar.infinity.data.generation.ApproximateTokenEstimator
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
@@ -55,6 +56,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         speechSpeakerName: String?,
         publicGuard: StoryWorldSettlement? = null,
         stageTrace: StoryHostTrace,
+        publicPlanningInputs: List<MessageEntity> = emptyList(),
     ): StoryGeneratedStep {
         val policy = StoryGenerationPolicy.forContext(context)
         val messages = request.messages.toMutableList()
@@ -74,6 +76,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
         var noProgress = 0
         var retryingEmptySpeech = false
         var retriedMissingSettlementTool = false
+        var publicInteractionRepairRound: Int? = null
         var blockedSettlement = false
         var acceptedWorldEffects = false
         val requestLimit = if (policy.boundedHost) STORY_HOST_REQUEST_LIMIT else STORY_SPEECH_REQUEST_LIMIT
@@ -273,9 +276,22 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
             val previousExpression = pending.expressionMood
             stageTrace.failureAt(StoryHostFailure.TOOL_EXECUTION_FAILED)
             val receipts = if (policy.boundedHost) {
-                bridge.executeHostRound(context, pending, confirmedCalls, round - 1).also { results ->
-                    confirmedCalls.zip(results).forEach { (call, receipt) -> stageTrace.tool(call.name, receipt) }
+                val results = bridge.executeHostRound(context, pending, confirmedCalls, round - 1)
+                val submittedPlan = results.indexOfFirst { it.terminal }
+                val interaction = if (policy == StoryGenerationPolicy.HOST_PLANNING && submittedPlan >= 0 &&
+                    publicInteractionRepairRound == null && canRepair(round) && pending.skipsAllCharacters()
+                ) {
+                    detectPublicStoryInteraction(publicPlanningInputs, pending.effectiveCast(context.cast))
+                } else null
+                val reviewed = if (interaction == null) results else {
+                    publicInteractionRepairRound = round + 1
+                    pending.plan = emptyList()
+                    results.mapIndexed { index, receipt ->
+                        if (index == submittedPlan) bridge.correctPublicInteraction(interaction) else receipt
+                    }
                 }
+                confirmedCalls.zip(reviewed).forEach { (call, receipt) -> stageTrace.tool(call.name, receipt) }
+                reviewed
             } else confirmedCalls.map { call ->
                 currentCoroutineContext().ensureActive()
                 bridge.execute(context, pending, call, "${round - 1}:${call.id}").also { stageTrace.tool(call.name, it) }
@@ -298,6 +314,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                     // 最后一个请求已提交有效状态时，保留工具效果并省略可选的后果正文。
                     if (round == requestLimit) return finish(null)
                 }
+                if (round == publicInteractionRepairRound) return finish(null, StoryHostEnd.REPAIR_LIMIT)
                 repairPending = receipts.any { it.outcome == StoryToolOutcome.REJECTED }
                 if (blockedSettlement && !canRepair(round)) throw StoryPrivateEchoBlocked("主持人未重新提交可公开的结算动作")
                 if (repairPending && repairs >= STORY_HOST_REPAIR_LIMIT) return finish(null, StoryHostEnd.REPAIR_LIMIT)
@@ -305,7 +322,7 @@ internal class StoryStepGeneration(private val gateway: StoryLlmGateway, private
                     pending.presenceChanges.associateBy { it.participantId } != previousPresence ||
                     (policy == StoryGenerationPolicy.WORLD_SETTLEMENT && receipts.any { it.terminal })
                 noProgress = if (progressed) 0 else noProgress + 1
-                if (noProgress >= MAX_NO_PROGRESS) {
+                if (noProgress >= MAX_NO_PROGRESS && publicInteractionRepairRound != round + 1) {
                     if (blockedSettlement) throw StoryPrivateEchoBlocked("主持人未重新提交可公开的结算动作")
                     return finish(null, StoryHostEnd.NO_PROGRESS)
                 }

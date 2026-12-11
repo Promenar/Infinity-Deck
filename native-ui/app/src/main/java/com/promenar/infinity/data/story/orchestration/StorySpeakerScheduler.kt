@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.story.orchestration
 
+import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.snapshot
@@ -124,6 +125,49 @@ class StorySpeakerScheduler(private val routerTimeoutMillis: Long = 3_000) {
 
     private val order = compareBy<SessionParticipantEntity>({ it.sortIndex }, { it.id })
 }
+
+internal data class StoryPublicInteraction(
+    val candidateNames: List<String>,
+    val unambiguousIds: List<String>,
+)
+
+internal fun detectPublicStoryInteraction(
+    inputs: List<MessageEntity>, cast: List<SessionParticipantEntity>,
+): StoryPublicInteraction? {
+    if (inputs.isEmpty()) return null
+    val characters = cast.activeCharacterSeats()
+    val present = characters.filter { it.isAvailable() }
+    if (present.isEmpty()) return null
+    val texts = inputs.asSequence().filter { it.storyAuthorKind == "PLAYER" && it.visibleToJson == null }
+        .flatMap { input ->
+            val sourceIntent = StoryPlayerIntentCodec.decode(input.turnContext)?.intent
+                ?: StorySyncTurnCodec.decode(input.turnContext)?.sourceIntent
+            sequenceOf(input.content, sourceIntent).filterNotNull()
+        }.toList()
+    val namedSeats = characters.groupBy { it.storyDisplayName }.filterKeys(String::isNotBlank)
+    val presentNames = present.mapTo(hashSetOf()) { it.storyDisplayName }
+    if (presentNames.any(String::isNotBlank)) {
+        val alternatives = namedSeats.keys.sortedByDescending(String::length).joinToString("|", transform = Regex::escape)
+        // 先识别完整席位名，避免把暂离者的长名误当作在场者的短名。
+        // 汉字姓名可紧接中文叙事，拉丁姓名仍须与相邻单词、数字分开。
+        val names = Regex("""(?<![\p{IsLatin}\p{N}_])(?:$alternatives)(?![\p{IsLatin}\p{N}_])""")
+        val matches = texts.asSequence().flatMap(names::findAll).map { it.value }
+            .filter(presentNames::contains).distinct().toList()
+        if (matches.isNotEmpty()) {
+            return StoryPublicInteraction(matches, matches.mapNotNull { namedSeats.getValue(it).singleOrNull()?.id })
+        }
+    }
+    if (texts.none { text -> directDialogue.findAll(text).any { it.value.drop(1).dropLast(1).isNotBlank() } }) return null
+    return StoryPublicInteraction(present.map { it.storyDisplayName }.distinct(), listOfNotNull(present.singleOrNull()?.id))
+}
+
+internal fun StoryToolBuffer.skipsAllCharacters(): Boolean =
+    planSkipPresentReason == null && plan.all { it.participantId == NARRATOR_STEP }
+
+private val directDialogue = Regex("""「[^「」]*」|『[^『』]*』|“[^“”]*”|"[^"]*"""")
+
+internal fun List<SessionParticipantEntity>.activeCharacterSeats() =
+    filter { it.kind == "CHARACTER" && !it.snapshot().retired }
 
 internal fun SessionParticipantEntity.isAvailable(): Boolean = presence == "PRESENT" && !snapshot().retired
 internal fun SessionParticipantEntity.reader(): StoryReader =

@@ -267,10 +267,12 @@ class StoryPlayerIntentTest : StoryTestRoom() {
         assertEquals("COMPLETED", engine.continueStory(id).status)
         assertEquals("host-model", requests.first().modelId)
         assertTrue(requests.first().messages.first().content.contains("顺延"))
-        assertEquals("room-model", requests[1].modelId)
+        assertEquals(listOf("host-model", "host-model", "host-model", "room-model"), requests.map { it.modelId })
+        assertTrue(requests[1].tools.any { it.function.name == "submit_host_settlement" })
         assertTrue(rooms.getMessages(id).none { it.storyAuthorKind == "PLAYER" })
+        val beforeAdvance = requests.size
         engine.triggerNarratorAdvance(id)
-        assertEquals(listOf("host-model", "host-model", "room-model"), requests.drop(2).map { it.modelId })
+        assertEquals(listOf("host-model", "host-model", "room-model"), requests.drop(beforeAdvance).map { it.modelId })
         val text = "  继续？我想先问主持人一条规则。  "
         engine.sendPlayerMessage(id, text, listOf(host.id), expandIntent = true)
         assertEquals("host-model", requests.last().modelId)

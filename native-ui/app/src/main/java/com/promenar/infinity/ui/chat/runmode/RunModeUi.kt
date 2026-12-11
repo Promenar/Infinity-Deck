@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -131,7 +132,7 @@ fun RunModeChip(
         mode == SessionRunMode.LINUX -> colors.primary
         else -> colors.onSurfaceVariant
     }
-    Row(
+    Box(
         modifier = modifier
             .heightIn(min = 24.dp)
             .clip(RoundedCornerShape(6.dp))
@@ -140,27 +141,32 @@ fun RunModeChip(
                 role = Role.Button
                 contentDescription = description
             }
-            .testTag(RunModeTags.CHIP),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .testTag(RunModeTags.CHIP)
+            .padding(top = 2.dp),
+        contentAlignment = Alignment.TopStart,
     ) {
-        Icon(
-            imageVector = when {
-                unavailable -> Icons.Rounded.WarningAmber
-                mode == SessionRunMode.LINUX -> Icons.Rounded.Terminal
-                else -> Icons.Rounded.Inventory2
-            },
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(14.dp),
-        )
-        if (showLabel) Text(
-            text = label,
-            style = InfinityTypography.labelMedium,
-            color = tint,
-            maxLines = 1,
-            softWrap = false,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = when {
+                    unavailable -> Icons.Rounded.WarningAmber
+                    mode == SessionRunMode.LINUX -> Icons.Rounded.Terminal
+                    else -> Icons.Rounded.Inventory2
+                },
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
+            )
+            if (showLabel) Text(
+                text = label,
+                style = InfinityTypography.labelMedium,
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
