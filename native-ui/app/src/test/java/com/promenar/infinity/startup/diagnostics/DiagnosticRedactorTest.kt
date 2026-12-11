@@ -6,6 +6,32 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class DiagnosticRedactorTest {
+    @Test fun `跨设备同步失败仅投影已登记阶段枚举异常名和规则`() {
+        val event = "cross_device_sync_failed"
+        val fields = mapOf(
+            "stage" to JsonPrimitive("receive_restore"), "code" to JsonPrimitive("RESTORE"),
+            "backupReason" to JsonPrimitive("CAPACITY_EXCEEDED"), "backupDetail" to JsonPrimitive("-"),
+            "exception" to JsonPrimitive("BackupValidationException"), "cause" to JsonPrimitive("IllegalArgumentException"),
+            "rule" to JsonPrimitive("制作项目快照无效"),
+        )
+        val safe = DiagnosticRedactor.projectStructuredFields(event, fields)
+        assertThat(safe).containsExactlyEntriesIn(fields)
+        assertThat(DiagnosticRedactor.projectStructuredFields(event, safe, projected = true)).isEqualTo(safe)
+
+        val forged = DiagnosticRedactor.projectStructuredFields(event, mapOf(
+            "stage" to JsonPrimitive("receive_private"), "code" to JsonPrimitive("RESTORE_PRIVATE"),
+            "backupReason" to JsonPrimitive("privateTokenValue"), "backupDetail" to JsonPrimitive(7),
+            "exception" to JsonPrimitive("com.example.IOException"), "cause" to JsonPrimitive("SyntheticCredentialException"),
+            "rule" to JsonPrimitive("制作项目快照无效：/private/synthetic/path"),
+            "password" to JsonPrimitive("token=synthetic-secret"),
+        ))
+        val absent = JsonPrimitive("-")
+        assertThat(forged).containsExactlyEntriesIn(mapOf("exception" to absent, "cause" to absent, "rule" to absent))
+        val unknownRule = DiagnosticRedactor.projectStructuredFields(event, fields +
+            ("rule" to JsonPrimitive("未登记的中文备份错误")))
+        assertThat(unknownRule["rule"]).isEqualTo(absent)
+    }
+
     @Test fun `剧场重试诊断仅导出类型化重试状态`() {
         val fields = mapOf(
             "sessionId" to JsonPrimitive("房间"),

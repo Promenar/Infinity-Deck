@@ -390,19 +390,14 @@ internal fun syncFailureFields(stage: String, code: SyncError, failure: Exceptio
         "code" to code.name,
         "backupReason" to (backup?.reason?.name ?: "-"),
         "backupDetail" to (backup?.detail?.name ?: "-"),
-        "exception" to syncExceptionName(failure),
+        "exception" to syncExceptionLabel(failure.javaClass.simpleName),
         "rule" to syncBackupRule(backup?.message),
-        "cause" to syncExceptionName(failure.cause),
+        "cause" to syncExceptionLabel(failure.cause?.javaClass?.simpleName),
     )
 }
-
-private val simpleExceptionName = Regex("[A-Za-z][A-Za-z0-9_]{2,63}")
-
-private fun syncExceptionName(error: Throwable?): String =
-    error?.javaClass?.simpleName?.takeIf(simpleExceptionName::matches) ?: "-"
 
 private fun logSyncFailure(stage: String, code: SyncError, failure: Exception) {
     val fields = syncFailureFields(stage, code, failure)
     runCatching { android.util.Log.w("CrossDeviceSync", fields.entries.joinToString(" ") { "${it.key}=${it.value}" }) }
-    runCatching { com.promenar.infinity.utils.InfinityLogger.diagnostic("cross_device_sync_failed", fields) }
+    runCatching { com.promenar.infinity.utils.InfinityLogger.diagnostic(SYNC_FAILURE_EVENT, fields) }
 }

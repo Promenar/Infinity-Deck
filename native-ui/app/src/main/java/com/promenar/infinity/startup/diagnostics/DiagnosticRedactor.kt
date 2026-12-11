@@ -1,5 +1,7 @@
 package com.promenar.infinity.startup.diagnostics
 
+import com.promenar.infinity.data.backup.BackupFailureDetail
+import com.promenar.infinity.data.backup.BackupFailureReason
 import com.promenar.infinity.data.story.orchestration.StoryHostEnd
 import com.promenar.infinity.data.story.orchestration.StoryHostFailure
 import com.promenar.infinity.data.story.orchestration.StoryHostOutcome
@@ -11,6 +13,11 @@ import com.promenar.infinity.data.story.orchestration.StoryToolCode
 import com.promenar.infinity.data.story.orchestration.StoryToolOutcome
 import com.promenar.infinity.data.story.orchestration.STORY_HOST_REPAIR_LIMIT
 import com.promenar.infinity.data.story.orchestration.STORY_MAX_TOOLS_PER_ROUND
+import com.promenar.infinity.data.sync.SyncError
+import com.promenar.infinity.data.sync.engine.SYNC_FAILURE_EVENT
+import com.promenar.infinity.data.sync.engine.syncBackupRule
+import com.promenar.infinity.data.sync.engine.syncExceptionLabel
+import com.promenar.infinity.data.sync.engine.syncFailureStages
 import com.promenar.infinity.utils.SensitiveDataRedactor
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
@@ -155,6 +162,7 @@ object DiagnosticRedactor {
     private val processFields = keys("sessionId exitCode timedOut elapsedMs")
     private val structuredFields = mapOf(
         "app.uncaught" to keys("exception"),
+        SYNC_FAILURE_EVENT to keys("stage code backupReason backupDetail exception rule cause"),
         "llm.route" to keys("sessionId providerId protocol sessionHeaderInjected sessionHeaderName"),
         "llm.complete" to llmFields,
         "llm.error" to llmFields,
@@ -259,6 +267,7 @@ object DiagnosticRedactor {
             if (hideRevision && key == "headRevision") continue
             val value = fields[key] as? JsonPrimitive ?: continue
             val safe = when {
+                event == SYNC_FAILURE_EVENT -> syncFailureField(key, value)
                 event in theaterHostEvents -> theaterHostField(event, key, value, projected, fields["stage"] as? JsonPrimitive)
                 event == "theater.sync_turn" -> theaterSyncTurnField(key, value, projected)
                 value == JsonNull -> value
@@ -280,6 +289,23 @@ object DiagnosticRedactor {
                 else -> JsonPrimitive(safeLabel(value.content) ?: "[omitted]")
             }
             if (safe != null) put(key, safe)
+        }
+    }
+
+    private val syncErrorNames = SyncError.entries.mapTo(hashSetOf()) { it.name }
+    private val syncBackupReasons = BackupFailureReason.entries.mapTo(hashSetOf("-")) { it.name }
+    private val syncBackupDetails = BackupFailureDetail.entries.mapTo(hashSetOf("-")) { it.name }
+
+    private fun syncFailureField(key: String, value: JsonPrimitive): JsonPrimitive? {
+        if (!value.isString) return null
+        return when (key) {
+            "stage" -> value.takeIf { it.content in syncFailureStages }
+            "code" -> value.takeIf { it.content in syncErrorNames }
+            "backupReason" -> value.takeIf { it.content in syncBackupReasons }
+            "backupDetail" -> value.takeIf { it.content in syncBackupDetails }
+            "exception", "cause" -> JsonPrimitive(syncExceptionLabel(value.content))
+            "rule" -> JsonPrimitive(syncBackupRule(value.content))
+            else -> null
         }
     }
 

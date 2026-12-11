@@ -7,6 +7,7 @@ import java.nio.charset.CodingErrorAction
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.put
 import org.junit.Assume.assumeNoException
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +60,32 @@ class AppDiagnosticRecorderTest {
     }
 
     @get:Rule val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun `同步失败分片读回只保留受控标量并丢弃嵌入异常`() = runTest {
+        val directory = temporaryFolder.newFolder()
+        val injected = UnifiedDiagnosticRecord(
+            seq = 1, timestampMs = 1, event = "cross_device_sync_failed",
+            fields = kotlinx.serialization.json.buildJsonObject {
+                put("code", "RESTORE")
+                put("rule", "制作项目快照无效")
+                put("cause", "SyntheticCredentialException")
+                put("password", "token=synthetic-secret")
+            },
+            exception = DiagnosticEvent(
+                timestamp = 1, step = "BackupStartupRecovery", exceptionType = "IllegalStateException",
+                summary = "IllegalStateException: 移动类 journal 文件布局冲突",
+                frames = listOf("com.promenar.infinity.Sample.recover(Sample.kt:42)"),
+            ),
+        )
+        File(directory, "events-00000000000000000001.jsonl").writeText(injected.toJsonLine() + "\n")
+
+        val record = AppDiagnosticRecorder(directory).readRecentEvents().single()
+        assertThat(record.fieldText("rule")).isEqualTo("制作项目快照无效")
+        assertThat(record.fieldText("cause")).isEqualTo("-")
+        assertThat(record.fields).doesNotContainKey("password")
+        assertThat(record.exception).isNull()
+    }
 
     @Test
     fun `记录保留安全恢复原因和应用栈帧但不含外部栈帧及路径`() = runTest {

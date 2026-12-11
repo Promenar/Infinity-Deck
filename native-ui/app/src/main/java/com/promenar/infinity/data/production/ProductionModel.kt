@@ -341,24 +341,18 @@ fun Production.isPostProcessTabVisible(): Boolean =
     stageStatus(ProductionStage.POST_PROCESS) != StageStatus.SKIPPED || hasDerivedTakes()
 
 /**
- * 兼容旧版清单与数据库快照：补齐新增阶段（如 [ProductionStage.POST_PROCESS]），并保持枚举声明顺序。
+ * 兼容旧版清单与数据库快照：仅补齐新增的 [ProductionStage.POST_PROCESS]，并保持枚举声明顺序。
  * 已有派生候选的旧项目自动置为进行中，其余默认跳过隐藏。
  */
 fun Production.normalizeStages(): Production {
     val existing = stages.associateBy { it.stage }
-    if (stages.size == ProductionStage.entries.size && existing.size == ProductionStage.entries.size) return this
-    val hasDerived = hasDerivedTakes()
-    val normalized = ProductionStage.entries.map { stage ->
-        existing[stage] ?: StageState(
-            stage = stage,
-            status = when {
-                stage == ProductionStage.POST_PROCESS && hasDerived -> StageStatus.IN_PROGRESS
-                stage == ProductionStage.POST_PROCESS -> StageStatus.SKIPPED
-                else -> StageStatus.NOT_STARTED
-            },
-        )
+    val postProcess = ProductionStage.POST_PROCESS
+    require(existing.size == stages.size && ProductionStage.entries.all { it == postProcess || it in existing }) {
+        "制作阶段必须各出现一次。"
     }
-    return copy(stages = normalized)
+    if (postProcess in existing) return this
+    val added = StageState(postProcess, if (hasDerivedTakes()) StageStatus.IN_PROGRESS else StageStatus.SKIPPED)
+    return copy(stages = ProductionStage.entries.map { if (it == postProcess) added else existing.getValue(it) })
 }
 
 /** 登记派生候选时，若后处理阶段此前处于默认跳过状态，自动切为进行中使总览开关与动态页签保持一致。 */

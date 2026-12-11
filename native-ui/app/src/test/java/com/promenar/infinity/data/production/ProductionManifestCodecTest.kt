@@ -1,6 +1,11 @@
 package com.promenar.infinity.data.production
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
@@ -60,6 +65,16 @@ class ProductionManifestCodecTest {
         val text = ProductionManifestCodec.encode(production(), 1).toString(Charsets.UTF_8)
         assertThrows(IllegalArgumentException::class.java) { ProductionManifestCodec.decode(text.replace(ProductionManifestCodec.SCHEMA, "other").toByteArray()) }
         assertThrows(IllegalArgumentException::class.java) { ProductionManifestCodec.decode("{".toByteArray()) }
+    }
+
+    @Test fun `兼容旧阶段的清单仍拒绝重复阶段和缺失核心阶段`() {
+        val root = Json.parseToJsonElement(ProductionManifestCodec.encode(production(), 1).decodeToString()).jsonObject
+        val project = root.getValue("production").jsonObject
+        val missingEdit = project.getValue("stages").jsonArray.dropLast(1)
+        for (stages in listOf(missingEdit, missingEdit + missingEdit.first())) {
+            val forged = JsonObject(root + ("production" to JsonObject(project + ("stages" to JsonArray(stages)))))
+            assertThrows(IllegalArgumentException::class.java) { ProductionManifestCodec.decode(forged.toString().toByteArray()) }
+        }
     }
 
     @Test fun `拒绝重复标识与越界路径`() {

@@ -94,7 +94,7 @@ class BackupRuntime internal constructor(
         dataSource.recoverInterruptedRestore()
         val store = pendingStore ?: return
         val packageCodec = codec ?: throw BackupValidationException("恢复编解码器不可用")
-        val pending = store.read() ?: return
+        val pending = store.readForStartup() ?: return
         pending.use { payload ->
             val txId = payload.metadata.txId
             if (payload.metadata.phase != PendingRestorePhase.STAGED) {

@@ -57,6 +57,8 @@ internal interface PendingRestoreStore {
     }
     fun authorize(expectedTxId: String): PendingRestoreMetadata
     fun read(): PendingRestorePayload?
+    /** 启动清理未授权事务只需要票据元数据。 */
+    fun readForStartup(): PendingRestorePayload? = read()
     fun clear(expectedTxId: String)
     fun cancel(expectedTxId: String)
 }
@@ -197,6 +199,10 @@ internal class AndroidPendingRestoreStore internal constructor(
         streaming.cleanupOrphans()
         return readLegacyRecord()
     }
+
+    @Synchronized
+    override fun readForStartup(): PendingRestorePayload? =
+        if (streaming.exists()) streaming.read(authorizedOnly = true) else read()
 
     private fun readLegacyRecord(): PendingRestorePayload? {
         if (!atomicFile.baseFile.exists()) return null

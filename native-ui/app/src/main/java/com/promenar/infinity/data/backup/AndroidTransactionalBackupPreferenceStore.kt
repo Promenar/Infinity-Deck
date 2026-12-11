@@ -56,6 +56,10 @@ internal class AndroidTransactionalBackupPreferenceStore(
     override suspend fun snapshot(maxTotalBytes: Long): BackupPreferenceSnapshot =
         snapshot(maxTotalBytes, includeVoiceprints = false)
 
+    override fun validateRestoreSnapshot(snapshot: BackupPreferenceSnapshot) {
+        validateSnapshot(snapshot)
+    }
+
     override suspend fun snapshot(maxTotalBytes: Long, includeVoiceprints: Boolean): BackupPreferenceSnapshot = processMutex.withLock {
         val entries = mutableListOf<BackupPreferenceEntry>()
         val normalizedKeys = mutableMapOf<String, String>()

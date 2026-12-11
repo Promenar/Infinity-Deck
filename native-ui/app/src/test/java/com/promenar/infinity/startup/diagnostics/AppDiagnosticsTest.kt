@@ -14,6 +14,36 @@ import org.junit.rules.TemporaryFolder
 class AppDiagnosticsTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
+    @Test fun `跨设备同步失败落盘及近期事件保留中文规则且排除私密细节`() = runTest {
+        val directory = temporaryFolder.newFolder()
+        AppDiagnostics.initialize(directory)
+        val failure = com.promenar.infinity.data.backup.BackupValidationException(
+            "制作项目快照无效", IllegalArgumentException("token=synthetic-hidden /private/project"),
+        )
+        InfinityLogger.diagnostic("cross_device_sync_failed", com.promenar.infinity.data.sync.engine.syncFailureFields(
+            "receive_restore", com.promenar.infinity.data.sync.SyncError.RESTORE, failure,
+        ) + ("password" to "token=synthetic-hidden"))
+        val recent = AppDiagnostics.recent()
+        assertThat(recent).contains("cross_device_sync_failed")
+        assertThat(recent).contains("制作项目快照无效")
+        assertThat(recent).contains("IllegalArgumentException")
+        assertThat(recent).doesNotContain("synthetic-hidden")
+        assertThat(recent).doesNotContain("/private/project")
+        val shard = directory.resolve("diagnostics").listFiles().orEmpty().single { it.name.endsWith(".jsonl") }
+        assertThat(shard.readText()).contains("制作项目快照无效")
+        assertThat(shard.readText()).doesNotContain("synthetic-hidden")
+
+        AppDiagnostics.initialize(temporaryFolder.newFolder())
+        AppDiagnostics.initialize(directory)
+        val dump = DiagnosticDump(debug = true, developerModeEnabled = { true }, exporter = { null })
+        val rows = dump.lines(arrayOf("--recent", "--since", "0"))
+        assertThat(rows.single()).contains("制作项目快照无效")
+        assertThat(rows.single()).doesNotContain("synthetic-hidden")
+        val reopened = AppDiagnostics.readRecentEvents(limit = 10).single()
+        assertThat(reopened.fieldText("rule")).isEqualTo("制作项目快照无效")
+        assertThat(reopened.fields.keys).containsExactly("stage", "code", "backupReason", "backupDetail", "exception", "rule", "cause")
+    }
+
     @Test fun `同步回合落盘及近期事件保留严格类型的安全字段`() = runTest {
         AppDiagnostics.initialize(temporaryFolder.newFolder())
         AppDiagnostics.record("theater.sync_turn", mapOf(

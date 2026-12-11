@@ -15,6 +15,9 @@ import com.promenar.infinity.data.local.db.migrateLegacyRagOptions
 import com.promenar.infinity.data.local.db.entity.WorkspaceEntity
 import com.promenar.infinity.data.memory.LongTermMemoryKind
 import com.promenar.infinity.data.memory.LongTermMemoryValidation
+import com.promenar.infinity.data.production.Production
+import com.promenar.infinity.data.production.ProductionManifestCodec
+import com.promenar.infinity.data.production.normalizeStages
 import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretId
@@ -95,6 +98,7 @@ class RoomBackupDataSource(
         explicitNulls = true
         ignoreUnknownKeys = false
     }
+    private val productionSnapshotJson = Json { ignoreUnknownKeys = true }
     private val restoreMutex = Mutex()
     private val userSkillsDirectory = userSkillsRoot
     private val skillSnapshotter = userSkillsRoot?.let(::SkillBackupSnapshotter)
@@ -1212,7 +1216,10 @@ class RoomBackupDataSource(
         )
         val prefs = parseValidatedPreferences(validated)
         validateSecrets(validated.secrets, prefs.providerIds)
-        AvatarBackupFiles.planRestoreBlobs(payload, prefs, validated.avatarBlobs(), avatarRoot, validated.manifest.formatVersion >= 3)
+        val avatarPlan = AvatarBackupFiles.planRestoreBlobs(
+            payload, prefs, validated.avatarBlobs(), avatarRoot, validated.manifest.formatVersion >= 3,
+        )
+        preferences.validateRestoreSnapshot(avatarPlan.preferences)
         PortraitBackupFiles.planRestore(payload, validated.portraitBlobs(), portraitRoot, validated.manifest.portraitReferences == true)
         Unit
     }
@@ -1842,8 +1849,12 @@ class RoomBackupDataSource(
         val productions = payload.ids("productions", "id")
         payload.rows("productions").forEach { row ->
             val production = try {
-                Json { ignoreUnknownKeys = true }.decodeFromString<com.promenar.infinity.data.production.Production>(row.requiredString("snapshot")).also { com.promenar.infinity.data.production.ProductionManifestCodec.validate(it, row.requiredLong("revision")) }
-            } catch (_: Exception) { throw BackupValidationException("制作项目快照无效") }
+                productionSnapshotJson.decodeFromString<Production>(row.requiredString("snapshot"))
+                    .normalizeStages()
+                    .also { ProductionManifestCodec.validate(it, row.requiredLong("revision")) }
+            } catch (error: Exception) {
+                throw BackupValidationException("制作项目快照无效", error)
+            }
             if (production.id != row.requiredString("id") || production.title != row.requiredString("title") || production.rootPath != row.requiredString("root_path") || row.requiredLong("revision") < 0) throw BackupValidationException("制作项目快照与记录不一致")
         }
         val activeProductionIds = mutableSetOf<String>()

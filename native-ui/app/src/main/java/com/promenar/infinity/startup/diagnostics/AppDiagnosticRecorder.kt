@@ -1,5 +1,6 @@
 package com.promenar.infinity.startup.diagnostics
 
+import com.promenar.infinity.data.sync.engine.SYNC_FAILURE_EVENT
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -356,7 +357,9 @@ class AppDiagnosticRecorder(
     private fun sanitizeRecord(record: UnifiedDiagnosticRecord, projected: Boolean): UnifiedDiagnosticRecord {
         val fields = DiagnosticRedactor.projectStructuredFields(record.event, record.fields, projected)
         return record.copy(timestampMs = record.timestampMs.coerceAtLeast(0), fields = fields,
-            exception = record.exception?.takeUnless { DiagnosticRedactor.isTheaterEvent(record.event) }
+            exception = record.exception?.takeUnless {
+                record.event == SYNC_FAILURE_EVENT || DiagnosticRedactor.isTheaterEvent(record.event)
+            }
                 ?.let(DiagnosticRedactor::sanitize))
     }
 

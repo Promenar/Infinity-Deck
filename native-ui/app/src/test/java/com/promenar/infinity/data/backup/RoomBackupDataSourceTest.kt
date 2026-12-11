@@ -3296,6 +3296,29 @@ class RoomBackupDataSourceTest {
     }
 
     @Test
+    fun `暂存和启动恢复均拒绝类型错误或 Provider 清单不一致的偏好`() = runBlocking {
+        val snapshot = emptyWorkspaceBackup().copy(secrets = emptyMap())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val ledger = restoreParent.resolve("preferences-ledger.json")
+        val source = newDataSource(preferenceStore = AndroidTransactionalBackupPreferenceStore(context, ledger.toFile()))
+        val invalid = listOf(
+            BackupPreferenceSnapshot(listOf(BackupPreferenceEntry("settings", "language", "1", PreferenceValueType.INT)), emptySet()) to
+                "偏好值类型与策略不一致: settings.language",
+            BackupPreferenceSnapshot(emptyList(), setOf("unregistered-provider")) to "Provider ID 清单与偏好内容不一致",
+        )
+        for ((preferences, rule) in invalid) {
+            val backup = snapshot.copy(preferences = Json.encodeToString(preferences).encodeToByteArray())
+            val staging = validated(backup).use { runCatching { source.validateStaged(it) }.exceptionOrNull() }
+            val startup = validated(backup).use { runCatching { source.restore(it) }.exceptionOrNull() }
+            assertThat(startup).isInstanceOf(BackupValidationException::class.java)
+            assertThat(startup?.message).isEqualTo(rule)
+            assertThat(staging).isInstanceOf(BackupValidationException::class.java)
+            assertThat(staging?.message).isEqualTo(rule)
+            assertThat(Files.exists(ledger)).isFalse()
+        }
+    }
+
+    @Test
     fun `preference preflight failure occurs before journal and external writes`() {
         runBlocking {
             seedCompleteGraph()

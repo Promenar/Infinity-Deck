@@ -3,6 +3,25 @@ package com.promenar.infinity.data.sync.engine
 private const val MAX_BACKUP_RULE_MESSAGE_LENGTH = 1024
 private const val MANAGED_ROOT_INVENTORY_RULE = "旧 managed root 包含未登记、缺失或异常内容"
 
+internal const val SYNC_FAILURE_EVENT = "cross_device_sync_failed"
+
+internal val syncFailureStages: Set<String> = SyncRole.entries.mapTo(mutableSetOf("estimate", "send_export", "receive_restore")) {
+    "operation_${it.name.lowercase()}"
+}
+
+private val syncExceptionNames = setOf(
+    "BackupValidationException", "BackupStartupException", "SyncException",
+    "IllegalArgumentException", "IllegalStateException", "IllegalThreadStateException", "SecurityException",
+    "IOException", "EOFException", "InterruptedIOException", "FileNotFoundException",
+    "SocketException", "SocketTimeoutException", "ConnectException", "UnknownHostException",
+    "SSLException", "SSLHandshakeException", "SSLPeerUnverifiedException",
+    "FileSystemException", "NoSuchFileException", "AccessDeniedException", "FileAlreadyExistsException",
+    "CancellationException", "TimeoutCancellationException", "SerializationException", "JsonDecodingException",
+    "MissingFieldException", "SQLiteException", "SQLiteConstraintException", "SQLiteDatabaseCorruptException",
+)
+
+internal fun syncExceptionLabel(name: String?): String = name?.takeIf { it in syncExceptionNames } ?: "-"
+
 internal fun syncBackupRule(message: String?): String {
     if (message == null || message.length > MAX_BACKUP_RULE_MESSAGE_LENGTH) return "-"
     if (message.codePoints().anyMatch { codePoint ->

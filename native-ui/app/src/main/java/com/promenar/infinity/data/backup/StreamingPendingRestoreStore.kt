@@ -56,11 +56,15 @@ internal class StreamingPendingRestoreStore(base: AtomicFile, private val crypto
         verify(record, BackupStreams.DISCARD)
         writeRecord(record.copy(metadata = record.metadata.copy(phase = PendingRestorePhase.STAGED)))
     }
-    fun read(): PendingRestorePayload {
+    fun read(authorizedOnly: Boolean = false): PendingRestorePayload {
         cleanupOpenTrees()
         val record = readRecord()
         try {
-            if (record.size == 0L) return PendingRestorePayload(record.metadata.copy(packageSha256 = record.metadata.packageSha256.copyOf()), ByteArray(0), null)
+            // 启动期只需要未授权票据的身份来清理它，无需分配磁盘空间或读取载荷。
+            val metadata = record.metadata
+            if (record.size == 0L || authorizedOnly && metadata.phase != PendingRestorePhase.STAGED) {
+                return PendingRestorePayload(metadata.copy(packageSha256 = metadata.packageSha256.copyOf()), ByteArray(0), null)
+            }
             BackupStreams.requireSpace(parent, record.size * 3 + 8L * 1024 * 1024)
             val root = Files.createTempDirectory(parent, ".pending-open-${record.metadata.txId}-")
             try {

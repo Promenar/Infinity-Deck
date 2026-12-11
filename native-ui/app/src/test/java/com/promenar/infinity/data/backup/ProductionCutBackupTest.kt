@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.backup
 
 import android.content.Context
+import android.util.AtomicFile
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,20 +9,36 @@ import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.ProductionEntity
+import com.promenar.infinity.data.local.db.entity.SessionEntity
+import com.promenar.infinity.data.local.db.entity.SessionProductionEntity
 import com.promenar.infinity.data.production.CutExportRecord
 import com.promenar.infinity.data.production.Production
 import com.promenar.infinity.data.production.ProductionCuts
 import com.promenar.infinity.data.production.ProductionKind
+import com.promenar.infinity.data.production.ProductionStage
+import com.promenar.infinity.data.production.ProductionWorkspaceFiles
 import com.promenar.infinity.data.production.Episode
 import com.promenar.infinity.data.production.Scene
 import com.promenar.infinity.data.production.Season
 import com.promenar.infinity.data.production.Shot
+import com.promenar.infinity.data.production.StageStatus
+import com.promenar.infinity.data.production.Take
+import com.promenar.infinity.data.production.TakeDerivation
+import com.promenar.infinity.data.production.TakeSource
+import com.promenar.infinity.data.production.stageStatus
+import com.promenar.infinity.data.remote.webdav.KtorWebDavBackupClient
+import com.promenar.infinity.data.repository.BackupRepository
+import com.promenar.infinity.data.repository.ProductionRepository
 import com.promenar.infinity.data.security.SecretId
+import com.promenar.infinity.data.sync.engine.RepositorySyncPackageStore
+import com.promenar.infinity.data.sync.protocol.SyncOffer
+import com.promenar.infinity.data.sync.protocol.SyncScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Before
@@ -108,6 +125,113 @@ class ProductionCutBackupTest {
         val failure = codec.decode(bytes, null).use { runCatching { source.restore(it) }.exceptionOrNull() }
         assertThat(failure).isInstanceOf(BackupValidationException::class.java)
         assertThat(failure?.message).contains("制作项目快照无效")
+    }
+
+    @Test fun `完整备份暂存和恢复兼容旧制作阶段及预算字段`() = runBlocking {
+        storeLegacyProjects()
+        val bytes = packageBytes()
+        codec.decode(bytes, null).use { source.validateStaged(it) }
+        db.clearAllTables()
+        codec.decode(bytes, null).use { source.restore(it) }
+        assertRestoredLegacyProjects()
+    }
+
+    @Test fun `同步接收校验和启动分层恢复均兼容旧制作阶段`() = runBlocking {
+        storeLegacyProjects()
+        val ticket = AtomicFile(base.resolve("pending.bin").toFile())
+        val cryptor = PendingRestoreStoreTest.TestCryptor(ByteArray(32) { 7 })
+        val pending = AndroidPendingRestoreStore(ticket, cryptor)
+        val cache = Files.createDirectory(base.resolve("cache"))
+        val packages = RepositorySyncPackageStore(lazy {
+            BackupRepository(source, codec, KtorWebDavBackupClient(), pending, cacheDirectory = cache)
+        })
+        val packageFile = base.resolve("sync.iwb")
+        val password = "test-sync-password".toCharArray()
+        try {
+            val layers = setOf(BackupLayer.CORE, BackupLayer.SESSIONS)
+            val summary = packages.export(packageFile, layers, password)
+            val offer = SyncOffer(
+                1, 3, SyncOffer.SNAPSHOT_REPLACE, SyncOffer.CAPABILITIES, SyncScope(layers, summary.layers, false),
+                checkNotNull(summary.manifestDigest), checkNotNull(summary.packageSha256), Files.size(packageFile), "测试设备",
+            )
+            db.clearAllTables()
+            val tx = "legacy-production-sync"
+            packages.stage(tx, packageFile, password, offer)
+            assertThat(Files.exists(packageFile)).isFalse()
+            packages.authorize(tx)
+            val reopened = AndroidPendingRestoreStore(ticket, cryptor)
+            val startup = BackupRuntime(source, reopened, codec)
+            assertThat(startup.recoverBeforeWriters()).isEqualTo(BackupStartupState.Ready)
+            assertThat(startup.hasCompletedRestore(tx)).isTrue()
+            assertThat(reopened.read()).isNull()
+            assertRestoredLegacyProjects()
+        } finally { password.fill('\u0000') }
+    }
+
+    @Test fun `旧制作快照只兼容后处理阶段缺失并保留领域校验原因`() = runBlocking {
+        val p = production()
+        store(p)
+        val legacy = p.stages.filterNot { it.stage == ProductionStage.POST_PROCESS }
+        val invalid = listOf(
+            p.copy(stages = legacy + legacy.first()),
+            p.copy(stages = legacy.dropLast(1)),
+            p.copy(stages = legacy, rootPath = "../out"),
+            p.copy(stages = legacy, policyChangedAt = 2),
+        )
+        for (project in invalid) {
+            db.productionDao().update(db.productionDao().get(p.id)!!.copy(snapshot = json.encodeToString(project)))
+            val bytes = packageBytes()
+            for (restore in listOf(false, true)) {
+                val failure = codec.decode(bytes, null).use {
+                    runCatching { if (restore) source.restore(it) else source.validateStaged(it) }.exceptionOrNull()
+                }
+                assertThat(failure).isInstanceOf(BackupValidationException::class.java)
+                assertThat(failure?.message).isEqualTo("制作项目快照无效")
+                assertThat(failure?.cause).isInstanceOf(IllegalArgumentException::class.java)
+            }
+        }
+    }
+
+    private suspend fun storeLegacyProjects() {
+        val plain = production()
+        val derived = plain.copy(id = "derived", rootPath = "productions/derived", seasons = plain.seasons.map { season ->
+            season.copy(episodes = season.episodes.map { episode ->
+                episode.copy(scenes = episode.scenes.map { scene ->
+                    scene.copy(shots = scene.shots.map { shot ->
+                        shot.copy(takes = listOf(
+                            Take("one", "productions/derived/one.mp4", TakeSource("生成"), 1),
+                            Take("two", "productions/derived/two.mp4", TakeSource("后处理"), 2,
+                                derivedFrom = TakeDerivation("one", "超分")),
+                        ))
+                    })
+                })
+            })
+        })
+        db.agentDao().insert(AgentEntity("agent", "助手", createdAt = 1))
+        for (project in listOf(plain, derived)) {
+            val legacy = project.copy(stages = project.stages.filterNot { it.stage == ProductionStage.POST_PROCESS })
+            val serialized = JsonObject(json.encodeToJsonElement(Production.serializer(), legacy).jsonObject +
+                ("budgetCents" to JsonPrimitive(300))).toString()
+            db.productionDao().insert(ProductionEntity(project.id, project.title, project.rootPath, 1, serialized, null, null, 1, 1))
+            db.sessionDao().insert(SessionEntity(project.id, "agent", createdAt = 1, updatedAt = 1))
+            db.productionDao().bind(SessionProductionEntity(project.id, project.id, active = true, boundAt = 1))
+        }
+    }
+
+    private suspend fun assertRestoredLegacyProjects() {
+        val panel = ProductionRepository(db, object : ProductionWorkspaceFiles {
+            override suspend fun read(sessionId: String, path: String): ByteArray? = null
+            override suspend fun write(sessionId: String, path: String, bytes: ByteArray, expectedSha256: String?) = Unit
+            override suspend fun isImageOrVideo(sessionId: String, path: String) = false
+        })
+        for ((id, status) in mapOf("p" to StageStatus.SKIPPED, "derived" to StageStatus.IN_PROGRESS)) {
+            val row = checkNotNull(db.productionDao().get(id))
+            assertThat(json.decodeFromString<Production>(row.snapshot).stages).hasSize(7)
+            val restored = checkNotNull(panel.get(id))
+            assertThat(restored.revision).isEqualTo(1)
+            assertThat(restored.production.stages.map { it.stage }).containsExactlyElementsIn(ProductionStage.entries).inOrder()
+            assertThat(restored.production.stageStatus(ProductionStage.POST_PROCESS)).isEqualTo(status)
+        }
     }
 
     private class EmptyPreferences : TransactionalBackupPreferenceStore {

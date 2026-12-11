@@ -8,6 +8,7 @@ import org.junit.Assert.assertThrows
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -15,6 +16,38 @@ import javax.crypto.spec.SecretKeySpec
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class PendingRestoreStoreTest {
+    @Test
+    fun `启动清理未授权的流式票据时不需要读取载荷`() = runBlocking {
+        val root = Files.createTempDirectory("pending-stream-startup")
+        try {
+            val ticket = AtomicFile(root.resolve("pending.bin").toFile())
+            val cryptor = TestCryptor(ByteArray(32) { 7 })
+            val source = Files.write(root.resolve("source.iwb"), byteArrayOf(1, 2, 3))
+            val dataSource = object : BackupDataSource {
+                override suspend fun snapshot(content: Set<BackupContent>): BackupSnapshot = error("启动不生成备份")
+                override suspend fun restore(validated: ValidatedBackup): Unit = error("损坏或未授权的载荷不能恢复")
+                override suspend fun recoverInterruptedRestore() = Unit
+            }
+            for (authorized in listOf(false, true)) {
+                val store = AndroidPendingRestoreStore(ticket, cryptor)
+                store.begin(TX_ID)
+                store.stageFile(TX_ID, source, null)
+                if (authorized) store.authorize(TX_ID)
+                Files.delete(root.resolve(".pending-package-$TX_ID.bin"))
+
+                val reopened = AndroidPendingRestoreStore(ticket, cryptor)
+                val startup = BackupRuntime(dataSource, reopened, DefaultBackupPackageCodec())
+                if (authorized) {
+                    assertThat(startup.recoverBeforeWriters()).isEqualTo(BackupStartupState.Blocked)
+                    assertThat(Files.exists(root.resolve("pending.bin.stream"))).isTrue()
+                } else {
+                    assertThat(startup.recoverBeforeWriters()).isEqualTo(BackupStartupState.Ready)
+                    assertThat(reopened.read()).isNull()
+                }
+            }
+        } finally { BackupStreams.deleteTree(root) }
+    }
+
     @Test
     fun `流式暂存保留旧记录支持的四千零九十六字符密码`() {
         val root = Files.createTempDirectory("pending-password-compat")
@@ -215,7 +248,7 @@ class PendingRestoreStoreTest {
         assertThrows(BackupValidationException::class.java) { store.read() }
     }
 
-    private class TestCryptor(key: ByteArray) : PendingRestoreCryptor {
+    internal class TestCryptor(key: ByteArray) : PendingRestoreCryptor {
         private val key = SecretKeySpec(key.copyOf(), "AES")
         var maximumPlainBytes = 0
         override fun encrypt(plain: ByteArray): ByteArray {

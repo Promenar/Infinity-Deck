@@ -3,6 +3,7 @@ package com.promenar.infinity.data.production
 import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.ProductionEntity
 import com.promenar.infinity.data.repository.ProductionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,11 +17,13 @@ class RoomProductionReviewDeliveryStore(
     private val repository: ProductionRepository,
 ) : ProductionReviewDeliveryStore {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+    private fun snapshot(row: ProductionEntity) = ProductionSnapshot(
+        json.decodeFromString<Production>(row.snapshot).normalizeStages(), row.revision, ManifestSync.Pending,
+    )
+
     override suspend fun get(sessionId: String) = repository.get(sessionId)
     override suspend fun getById(productionId: String): ProductionSnapshot? = withContext(Dispatchers.IO) {
-        database.productionDao().get(productionId)?.let { row ->
-            ProductionSnapshot(json.decodeFromString<Production>(row.snapshot), row.revision, ManifestSync.Pending)
-        }
+        database.productionDao().get(productionId)?.let(::snapshot)
     }
     override suspend fun apply(sessionId: String, productionId: String, revision: Long, action: ProductionUserAction) = withContext(Dispatchers.IO) {
         val dao = database.productionDao()
@@ -39,8 +42,7 @@ class RoomProductionReviewDeliveryStore(
             val next = database.withTransaction {
                 if (dao.activeSession(productionId) != null) throw ProductionRevisionConflictException()
                 val row = dao.get(productionId) ?: return@withTransaction null
-                val snapshot = ProductionSnapshot(json.decodeFromString<Production>(row.snapshot), row.revision, ManifestSync.Pending)
-                val updated = ProductionUserEngine.apply(snapshot, revision, action, System.currentTimeMillis())
+                val updated = ProductionUserEngine.apply(snapshot(row), revision, action, System.currentTimeMillis())
                 dao.update(row.copy(revision = updated.revision, snapshot = json.encodeToString(updated.production), updatedAt = updated.production.updatedAt))
                 updated
             } ?: return@withContext
