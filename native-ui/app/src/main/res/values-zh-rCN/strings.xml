@@ -2067,7 +2067,8 @@
     <string name="theater_inspector_tab_graph">图谱</string>
     <string name="theater_inspector_tab_settings">设置</string>
     <string name="theater_state_board_title">状态面板</string>
-    <string name="theater_state_director_mode">导演模式</string>
+    <string name="theater_state_perspective_player">玩家</string>
+    <string name="theater_state_perspective_director">导演</string>
     <string name="theater_state_action_edit">编辑</string>
     <string name="theater_state_action_add_short">新增</string>
     <string name="theater_state_action_done">完成</string>
@@ -2205,9 +2206,7 @@
     <string name="theater_room_model_section">本房通用模型</string>
     <string name="theater_room_chat_model">房间聊天模型</string>
     <string name="theater_follow_theater_chat_model">跟随剧场默认</string>
-    <string name="theater_follow_theater_chat_model_named">跟随剧场默认（%1$s）</string>
-    <string name="theater_follow_room_model">跟随房间（%1$s）</string>
-    <string name="theater_follow_theater_model_badge">跟随剧场（%1$s）</string>
+    <string name="theater_follow_room_short">跟随房间</string>
     <string name="theater_follow_room_model_plain">跟随房间默认</string>
     <string name="theater_seat_model_override_badge">专属：%1$s</string>
     <string name="theater_cast_present_section">在场（%1$d）</string>

@@ -2075,7 +2075,8 @@
     <string name="theater_inspector_tab_graph">Graph</string>
     <string name="theater_inspector_tab_settings">Settings</string>
     <string name="theater_state_board_title">State Board</string>
-    <string name="theater_state_director_mode">Director Mode</string>
+    <string name="theater_state_perspective_player">Player</string>
+    <string name="theater_state_perspective_director">Director</string>
     <string name="theater_state_action_edit">Edit</string>
     <string name="theater_state_action_add_short">Add</string>
     <string name="theater_state_action_done">Done</string>
@@ -2213,9 +2214,7 @@
     <string name="theater_room_model_section">Room Default Model</string>
     <string name="theater_room_chat_model">Room Chat Model</string>
     <string name="theater_follow_theater_chat_model">Follow Theater Default</string>
-    <string name="theater_follow_theater_chat_model_named">Follow Theater Default (%1$s)</string>
-    <string name="theater_follow_room_model">Room (%1$s)</string>
-    <string name="theater_follow_theater_model_badge">Theater (%1$s)</string>
+    <string name="theater_follow_room_short">Follow Room</string>
     <string name="theater_follow_room_model_plain">Follow Room Default</string>
     <string name="theater_seat_model_override_badge">Custom: %1$s</string>
     <string name="theater_cast_present_section">Present (%1$d)</string>

@@ -110,6 +110,8 @@ import com.promenar.infinity.ui.common.InfinityIconButtonSize
 import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.horizontalFadingEdges
@@ -475,11 +477,12 @@ internal fun TheaterStateBoardTab(
                                 )
                             }
                         }
-                        DirectorModeTogglePill(
-                            active = isDirectorView,
+                        DirectorPerspectiveSegmentedSwitch(
+                            isDirectorView = isDirectorView,
                             locked = isSpoilerLocked && !isDirectorView,
-                            palette = palette,
-                            onClick = onTogglePerspective,
+                            onSelectDirector = { wantDirector ->
+                                if (wantDirector != isDirectorView) onTogglePerspective()
+                            },
                         )
                     }
                 }
@@ -716,56 +719,41 @@ internal fun TheaterStateBoardTab(
 }
 
 @Composable
-private fun DirectorModeTogglePill(
-    active: Boolean,
+private fun DirectorPerspectiveSegmentedSwitch(
+    isDirectorView: Boolean,
     locked: Boolean,
-    palette: TheaterObsidianPalette,
-    onClick: () -> Unit,
+    onSelectDirector: (Boolean) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val accent = when {
-        active -> scheme.primary
-        locked -> domain.warning
-        else -> scheme.onSurfaceVariant
-    }
-    val bg = when {
-        active -> scheme.primary.copy(alpha = 0.18f)
-        locked -> domain.warning.copy(alpha = 0.12f)
-        else -> palette.chip
-    }
-    val stroke = when {
-        active -> scheme.primary.copy(alpha = 0.50f)
-        locked -> domain.warning.copy(alpha = 0.36f)
-        else -> palette.hairline
-    }
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = bg,
-        border = BorderStroke(0.75.dp, stroke),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = if (locked) Icons.Rounded.Lock else Icons.Rounded.Shield,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(13.dp),
-            )
-            Text(
-                text = stringResource(R.string.theater_state_director_mode),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                color = accent,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
+    val playerLabel = stringResource(R.string.theater_state_perspective_player)
+    val directorLabel = stringResource(R.string.theater_state_perspective_director)
+    val segments = listOf(
+        InfinitySegment(value = false, label = playerLabel),
+        InfinitySegment(
+            value = true,
+            label = directorLabel,
+            leading = if (locked) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = domain.warning,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            } else {
+                null
+            },
+        ),
+    )
+    InfinitySegmentedControl(
+        segments = segments,
+        selected = isDirectorView,
+        onSelect = onSelectDirector,
+        compact = true,
+        fillWidth = true,
+        modifier = Modifier.width(if (locked) 136.dp else 124.dp),
+    )
 }
 
 @Composable
@@ -777,16 +765,17 @@ private fun StateHeaderPillButton(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg = if (filled) accent else accent.copy(alpha = 0.13f)
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val bg = if (filled) accent else accent.copy(alpha = if (dark) 0.16f else 0.11f)
     val content = if (filled) scheme.onPrimary else accent
     Surface(
         onClick = onClick,
-        shape = CircleShape,
+        shape = InfinityShapeTokens.Chip,
         color = bg,
-        border = if (filled) null else BorderStroke(0.75.dp, accent.copy(alpha = 0.36f)),
+        border = if (filled) null else BorderStroke(0.65.dp, accent.copy(alpha = 0.36f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

@@ -820,10 +820,13 @@ private fun TheaterCastActorCard(
     val isAbsent = seat.presence != "PRESENT"
     val seatModelDisplay = seat.modelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+    val effectiveRoomModelDisplay = roomModelDisplay ?: theaterModelDisplay
     val modelBadgeText = when {
         seatModelDisplay != null -> stringResource(R.string.theater_seat_model_override_badge, seatModelDisplay)
-        roomModelDisplay != null -> stringResource(R.string.theater_follow_room_model, roomModelDisplay)
-        theaterModelDisplay != null -> stringResource(R.string.theater_follow_theater_model_badge, theaterModelDisplay)
+        effectiveRoomModelDisplay != null -> formatTheaterModelFollowLabel(
+            prefix = stringResource(R.string.theater_follow_room_short),
+            effectiveModelName = effectiveRoomModelDisplay,
+        )
         else -> stringResource(R.string.theater_follow_room_model_plain)
     }
 
@@ -867,22 +870,36 @@ private fun TheaterCastActorCard(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         TheaterTagBadge(
-                            text = when {
-                                isAbsent -> stringResource(R.string.theater_cast_absent_short)
-                                isGm -> stringResource(R.string.theater_badge_gm)
-                                else -> stringResource(R.string.theater_badge_npc)
-                            },
-                            accent = when {
-                                isAbsent -> domain.warning
-                                isGm -> scheme.primary
-                                else -> theaterActorAccent(seat.id, profile.avatarColor, isGm = false)
-                            },
+                            text = if (isGm) stringResource(R.string.theater_badge_gm) else stringResource(R.string.theater_badge_npc),
+                            accent = if (isGm) scheme.primary else theaterActorAccent(seat.id, profile.avatarColor, isGm = false),
+                        )
+                        if (!isGm) {
+                            TheaterTagBadge(
+                                text = stringResource(
+                                    if (isAbsent) R.string.theater_cast_absent_short else R.string.theater_cast_present,
+                                ),
+                                accent = if (isAbsent) domain.warning else scheme.primary,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SmartToy,
+                            contentDescription = null,
+                            tint = if (seatModelDisplay != null) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = modelBadgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (seatModelDisplay != null) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TheaterTagBadge(
-                        text = modelBadgeText,
-                        accent = if (seatModelDisplay != null) scheme.primary else scheme.onSurfaceVariant,
-                    )
                 }
                 InfinityIconButton(
                     onClick = onEdit,
@@ -1079,10 +1096,14 @@ private fun TheaterInPaneSeatEditor(
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
     val theaterChatDisplay = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
-    val defaultChatLabel = when {
-        roomModelDisplay != null -> stringResource(R.string.theater_follow_room_model, roomModelDisplay)
-        theaterChatDisplay != null -> stringResource(R.string.theater_follow_theater_model_badge, theaterChatDisplay)
-        else -> stringResource(R.string.theater_follow_room_model_plain)
+    val effectiveRoomDisplay = roomModelDisplay ?: theaterChatDisplay
+    val defaultChatLabel = if (effectiveRoomDisplay != null) {
+        formatTheaterModelFollowLabel(
+            prefix = stringResource(R.string.theater_follow_room_short),
+            effectiveModelName = effectiveRoomDisplay,
+        )
+    } else {
+        stringResource(R.string.theater_follow_room_model_plain)
     }
     val seatChatValue = modelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
@@ -1766,15 +1787,22 @@ private fun TheaterRoomSettingsTab(
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val theaterDefaultChatName = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
-    val followTheaterLabel = if (theaterDefaultChatName != null) {
-        stringResource(R.string.theater_follow_theater_chat_model_named, theaterDefaultChatName)
-    } else {
-        stringResource(R.string.theater_follow_theater_chat_model)
-    }
-    val roomModelLabel = snapshot.session.modelId?.takeIf(String::isNotBlank)
+    val followTheaterLabel = formatTheaterModelFollowLabel(
+        prefix = stringResource(R.string.theater_follow_theater_chat_model),
+        effectiveModelName = theaterDefaultChatName,
+    )
+    val explicitRoomModelName = snapshot.session.modelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
-        ?: followTheaterLabel
-    val followRoomLabel = stringResource(R.string.theater_follow_room_model, roomModelLabel)
+    val roomModelLabel = explicitRoomModelName ?: followTheaterLabel
+    val effectiveRoomModelName = explicitRoomModelName ?: theaterDefaultChatName
+    val followRoomLabel = if (effectiveRoomModelName != null) {
+        formatTheaterModelFollowLabel(
+            prefix = stringResource(R.string.theater_follow_room_short),
+            effectiveModelName = effectiveRoomModelName,
+        )
+    } else {
+        stringResource(R.string.theater_follow_room_model_plain)
+    }
     val gmSeat = activeCast.firstOrNull { it.kind == "GM" }
     val effectiveHostModelId = config.hostModelId?.takeIf(String::isNotBlank)
         ?: gmSeat?.modelId?.takeIf(String::isNotBlank)

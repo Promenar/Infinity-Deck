@@ -294,6 +294,12 @@ internal class TheaterRoomViewModel(
         timelineWindowLimit.compareAndSet(displayedLimit, nextLimit)
     }
 
+    fun acknowledgePendingCommit(observedMessageIds: Set<String>) {
+        if (observedMessageIds.isNotEmpty()) {
+            orchestrator.clearPendingCommit(sessionId, observedMessageIds)
+        }
+    }
+
     fun ensureMessageVisible(messageId: String) {
         val snapshot = uiState.value.snapshot ?: return
         if (!snapshot.hasOlderTimeline || snapshot.timeline.any { (it as? StoryTimelineItem.Visible)?.messageId == messageId }) return

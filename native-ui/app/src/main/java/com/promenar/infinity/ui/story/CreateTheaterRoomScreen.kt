@@ -703,11 +703,10 @@ internal fun CreateTheaterRoomScreen(
                     InfinityGroupDivider()
                     val theaterDefaultDisplay = theaterDefaults.chatModelId?.takeIf(String::isNotBlank)
                         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
-                    val followTheaterLabel = if (theaterDefaultDisplay != null) {
-                        stringResource(R.string.theater_follow_theater_chat_model_named, theaterDefaultDisplay)
-                    } else {
-                        stringResource(R.string.theater_follow_theater_chat_model)
-                    }
+                    val followTheaterLabel = formatTheaterModelFollowLabel(
+                        prefix = stringResource(R.string.theater_follow_theater_chat_model),
+                        effectiveModelName = theaterDefaultDisplay,
+                    )
                     val roomModelLabel = selectedRoomModelId?.takeIf(String::isNotBlank)
                         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
                         ?: followTheaterLabel
@@ -1187,11 +1186,10 @@ internal fun CreateTheaterRoomScreen(
     TheaterModelPickerSheet(
         show = showRoomModelPicker,
         title = stringResource(R.string.theater_room_chat_model),
-        defaultLabel = if (theaterDefaultChatName != null) {
-            stringResource(R.string.theater_follow_theater_chat_model_named, theaterDefaultChatName)
-        } else {
-            stringResource(R.string.theater_follow_theater_chat_model)
-        },
+        defaultLabel = formatTheaterModelFollowLabel(
+            prefix = stringResource(R.string.theater_follow_theater_chat_model),
+            effectiveModelName = theaterDefaultChatName,
+        ),
         selectedModelId = selectedRoomModelId,
         models = chatModels,
         onSelect = { selectedRoomModelId = it },

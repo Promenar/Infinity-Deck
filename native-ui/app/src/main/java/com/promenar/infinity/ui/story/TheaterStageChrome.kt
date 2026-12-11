@@ -29,6 +29,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Lock
@@ -139,7 +141,6 @@ import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.ui.chat.ChatComposerIslandShell
-import com.promenar.infinity.ui.chat.ChatComposerToolChip
 import com.promenar.infinity.ui.chat.ChatViewModel
 import com.promenar.infinity.ui.chat.ContextCircularIndicator
 import com.promenar.infinity.ui.chat.ContextUsagePanel
@@ -687,9 +688,10 @@ internal fun TheaterStageTopBar(
 }
 
 /**
- * 剧场底部悬浮输入区：
- * - 浮岛外上方：快捷行动条 + 单行统一轻透舞台条（公开点名 / 私聊多选与右缘固定「世界结算」开关共用一行，生成中自动收起）。
- * - 浮岛本体：100% 纯净 ChatComposerIslandShell，绝无内部割裂横线！生成中无缝滑出 ChatScreen 同款 RunDockRow + 点阵波形屏 + 细灯带。
+ * 剧场底部悬浮输入区（对齐已确认原型 theater-solid-tactile-v1）：
+ * - 浮岛外上方：12dp 厚实实底黑曜石指令卡片砖 + 暂存同步队列条（日常 0 占用）；
+ * - 浮岛顶部一体化舞台托槽（Docked Deck Header）：通过 ChatComposerIslandShell(topContent) 内聚角色软方砖与 0.5dp 发丝线，杜绝透明椭圆浮压滚动正文；
+ * - 浮岛底部工具栏：10dp 实底软方控件，三栏窄舞台下「立绘模式」自适应收拢为 34dp 有界图标钮，零挤压零裁切。
  */
 @Composable
 internal fun TheaterStageComposerDock(
@@ -782,318 +784,441 @@ internal fun TheaterStageComposerDock(
         } else null
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AnimatedVisibility(
-            visible = quickChoicesVisible && quickChoices.isNotEmpty() && !isGenerating,
-            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+    val dark = domain.isDark
+    val deckDivider = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f)
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val compactToolbar = maxWidth < 385.dp
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TheaterStageQuickChoicesBar(
-                choices = quickChoices,
-                enabled = !isGenerating,
-                onSelectChoice = onSelectQuickChoice,
-                onLongPressChoice = onLongPressQuickChoice,
-            )
-        }
-
-        // 单行统一轻透舞台条：公开态固定「旁白」首位 + 在场 NPC；私聊态切换「主持人」首位 + 在场 NPC + 右缘固定「世界结算」
-        AnimatedVisibility(
-            visible = !isGenerating && (composerMode != TheaterComposerMode.PRIVATE || presentActors.isNotEmpty()),
-            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-        ) {
-            TheaterStageCastRibbon(
-                presentActors = presentActors,
-                hostLabel = hostLabel,
-                hasPresentHost = hasPresentHost,
-                composerMode = composerMode,
-                privateTargetIds = privateTargetIds,
-                cueParticipantId = cueParticipantId,
-                settleWorldEffects = settleWorldEffects,
-                onCueActor = onCueActor,
-                onTriggerNarratorAdvance = onTriggerNarratorAdvance,
-                onTogglePrivateTarget = onTogglePrivateTarget,
-                onToggleSettleWorldEffects = onToggleSettleWorldEffects,
-                onOpenCastInspector = onOpenCastInspector,
-            )
-        }
-
-        // 暂存同步队列条：仅队列非空且未生成时平滑滑出，日常 0 占用
-        AnimatedVisibility(
-            visible = queuedSyncActions.isNotEmpty() && !isGenerating,
-            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-        ) {
-            TheaterSyncQueueTray(
-                queuedActions = queuedSyncActions,
-                presentActors = presentActors,
-                hostLabel = hostLabel,
-                onEditQueuedAction = onEditQueuedSyncAction,
-                onRemoveQueuedAction = onRemoveQueuedSyncAction,
-                onOpenManageSheet = onOpenSyncManageSheet,
-            )
-        }
-
-        val totalSyncCount = queuedSyncActions.size + if (draftText.isNotBlank()) 1 else 0
-        val canSubmitTurn = totalSyncCount > 0 && !isGenerating
-
-        ChatComposerIslandShell(
-            text = draftText,
-            placeholder = placeholder,
-            onTextChange = onDraftChange,
-            canSubmit = canSubmitTurn,
-            onSubmit = onSend,
-            isGenerating = isGenerating,
-            borderOverride = borderOverride,
-            runDockVisible = isGenerating,
-            runDockSessionKey = sessionKey,
-            runDock = {
-                RunDockRow(
-                    state = RunDockUiState(
-                        tone = RunDockTone.RUNNING,
-                        label = RunDockLabel.Step(runDockTitle),
-                    ),
-                    onOpen = { onOpenRunInspector() },
-                    startedAt = runStartedAtMs,
-                )
-            },
-        ) { islandMaterial ->
-            val modeIcon = when (composerMode) {
-                TheaterComposerMode.PUBLIC -> Icons.Rounded.Forum
-                TheaterComposerMode.PRIVATE -> Icons.Rounded.Lock
-                TheaterComposerMode.NARRATOR -> Icons.Rounded.Campaign
-            }
-            val modeLabel = when (composerMode) {
-                TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
-                TheaterComposerMode.PRIVATE -> stringResource(R.string.theater_composer_mode_private)
-                TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
-            }
-            val toolbarScroll = rememberScrollState()
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalFadingEdges(toolbarScroll)
-                    .horizontalScroll(toolbarScroll),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            AnimatedVisibility(
+                visible = quickChoicesVisible && quickChoices.isNotEmpty() && !isGenerating,
+                enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
             ) {
-                Box {
-                    ChatComposerToolChip(
-                        icon = modeIcon,
-                        label = modeLabel,
-                        containerColor = islandMaterial.chip,
-                        selected = composerMode != TheaterComposerMode.PUBLIC,
-                        showArrow = true,
-                        onClick = { speechModeMenuOpen = true },
-                    )
-                    InfinityDropdownMenu(
-                        expanded = speechModeMenuOpen,
-                        onDismissRequest = { speechModeMenuOpen = false },
-                        minWidth = 176.dp,
-                    ) {
-                        InfinityMenuItem(
-                            text = { Text(stringResource(R.string.theater_composer_mode_public)) },
-                            leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            selected = composerMode == TheaterComposerMode.PUBLIC,
-                            onClick = {
-                                speechModeMenuOpen = false
-                                onModeChange(TheaterComposerMode.PUBLIC)
-                            },
-                        )
-                        InfinityMenuItem(
-                            text = { Text(stringResource(R.string.theater_composer_mode_private)) },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            selected = composerMode == TheaterComposerMode.PRIVATE,
-                            onClick = {
-                                speechModeMenuOpen = false
-                                onModeChange(TheaterComposerMode.PRIVATE)
-                            },
-                        )
-                        InfinityMenuItem(
-                            text = { Text(stringResource(R.string.theater_composer_mode_narrator)) },
-                            leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            selected = composerMode == TheaterComposerMode.NARRATOR,
-                            onClick = {
-                                speechModeMenuOpen = false
-                                onModeChange(TheaterComposerMode.NARRATOR)
-                            },
-                        )
-                    }
-                }
-
-                val inputModeToggleCd = stringResource(R.string.theater_input_mode_toggle_cd)
-                ChatComposerToolChip(
-                    icon = if (effectiveIntentActive) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
-                    label = stringResource(
-                        if (effectiveIntentActive) R.string.theater_input_mode_intent
-                        else R.string.theater_input_mode_prose,
-                    ),
-                    containerColor = islandMaterial.chip,
-                    selected = effectiveIntentActive,
-                    showArrow = false,
-                    enabled = supportsIntentMode && !isGenerating,
-                    onClick = onToggleInputMode,
-                    modifier = Modifier.semantics {
-                        contentDescription = inputModeToggleCd
-                        selected = effectiveIntentActive
-                    },
-                )
-
-                Box {
-                    val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
-                    ChatComposerToolChip(
-                        icon = storyPortraitModeIcon(effectivePortraitMode),
-                        label = portraitShort,
-                        containerColor = islandMaterial.chip,
-                        selected = effectivePortraitMode != StoryPortraitDisplayMode.OFF,
-                        showArrow = true,
-                        onClick = { portraitModeMenuOpen = true },
-                    )
-                    InfinityDropdownMenu(
-                        expanded = portraitModeMenuOpen,
-                        onDismissRequest = { portraitModeMenuOpen = false },
-                        minWidth = 214.dp,
-                    ) {
-                        InfinityMenuHeader(stringResource(R.string.theater_portrait_mode_title))
-                        StoryPortraitDisplayMode.entries.forEach { mode ->
-                            InfinityMenuItem(
-                                text = { Text(stringResource(storyPortraitModeLabelRes(mode))) },
-                                leadingIcon = {
-                                    Icon(storyPortraitModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                selected = roomPortraitModeOverride == mode ||
-                                    (roomPortraitModeOverride == null && effectivePortraitMode == mode),
-                                onClick = {
-                                    portraitModeMenuOpen = false
-                                    onUpdateRoomPortraitMode(mode)
-                                },
-                            )
-                        }
-                        if (roomPortraitModeOverride != null) {
-                            InfinityMenuDivider()
-                            InfinityMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            R.string.theater_portrait_mode_follow_default,
-                                            stringResource(storyPortraitModeLabelRes(defaultPortraitMode)),
-                                        ),
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        storyPortraitModeIcon(defaultPortraitMode),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                selected = false,
-                                onClick = {
-                                    portraitModeMenuOpen = false
-                                    onUpdateRoomPortraitMode(null)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (contextUsage != null) {
-                TheaterStageContextUsageRingButton(
-                    usage = contextUsage,
-                    isGenerating = isGenerating,
-                    isCompressing = isCompressing,
-                    onManualCompact = onCompactContextNow,
+                TheaterStageQuickChoicesBar(
+                    choices = quickChoices,
+                    enabled = !isGenerating,
+                    onSelectChoice = onSelectQuickChoice,
+                    onLongPressChoice = onLongPressQuickChoice,
                 )
             }
 
-            Spacer(Modifier.width(6.dp))
-
-            // A1 显式「加入本回合同步队列」圆形小图标按钮（紧邻发送键，有草稿即亮起）
-            val haptics = LocalInfinityHaptics.current
-            val dark = domain.isDark
-            val canQueueDraft = draftText.isNotBlank() && !isGenerating
-            val queueAddCd = stringResource(R.string.theater_sync_queue_add_cd)
-            val queueBtnFill = if (canQueueDraft) {
-                scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f)
-            } else {
-                islandMaterial.chip
-            }
-            val queueBtnBorder = if (canQueueDraft) {
-                scheme.primary.copy(alpha = 0.48f)
-            } else if (dark) {
-                InfinityPureWhite.copy(alpha = 0.12f)
-            } else {
-                scheme.outlineVariant.copy(alpha = 0.55f)
-            }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(queueBtnFill)
-                    .border(0.75.dp, queueBtnBorder, CircleShape)
-                    .clickable(enabled = canQueueDraft, role = Role.Button, onClickLabel = queueAddCd) {
-                        haptics.perform(InfinityHapticEvent.SELECTION)
-                        onEnqueueSyncAction()
-                    }
-                    .semantics { contentDescription = queueAddCd },
-                contentAlignment = Alignment.Center,
+            // 暂存同步队列条：仅队列非空且未生成时平滑滑出，日常 0 占用
+            AnimatedVisibility(
+                visible = queuedSyncActions.isNotEmpty() && !isGenerating,
+                enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = null,
-                    tint = if (canQueueDraft) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.size(18.dp),
+                TheaterSyncQueueTray(
+                    queuedActions = queuedSyncActions,
+                    presentActors = presentActors,
+                    hostLabel = hostLabel,
+                    onEditQueuedAction = onEditQueuedSyncAction,
+                    onRemoveQueuedAction = onRemoveQueuedSyncAction,
+                    onOpenManageSheet = onOpenSyncManageSheet,
                 )
             }
 
-            Spacer(Modifier.width(6.dp))
+            val totalSyncCount = queuedSyncActions.size + if (draftText.isNotBlank()) 1 else 0
+            val canSubmitTurn = totalSyncCount > 0 && !isGenerating
+            val showDockedDeck = !isGenerating && (composerMode != TheaterComposerMode.PRIVATE || presentActors.isNotEmpty())
 
-            val syncSendCd = if (queuedSyncActions.isNotEmpty() && !isGenerating) {
-                stringResource(R.string.theater_sync_queue_send_cd, totalSyncCount)
-            } else {
-                null
-            }
-            Box(
-                modifier = if (syncSendCd != null) {
-                    Modifier.semantics { contentDescription = syncSendCd }
-                } else {
-                    Modifier
+            ChatComposerIslandShell(
+                text = draftText,
+                placeholder = placeholder,
+                onTextChange = onDraftChange,
+                canSubmit = canSubmitTurn,
+                onSubmit = onSend,
+                isGenerating = isGenerating,
+                borderOverride = borderOverride,
+                runDockVisible = isGenerating,
+                runDockSessionKey = sessionKey,
+                placeholderSingleLine = true,
+                runDock = {
+                    RunDockRow(
+                        state = RunDockUiState(
+                            tone = RunDockTone.RUNNING,
+                            label = RunDockLabel.Step(runDockTitle),
+                        ),
+                        onOpen = { onOpenRunInspector() },
+                        startedAt = runStartedAtMs,
+                    )
                 },
-            ) {
-                GenerationStatusButton(
-                    status = if (isGenerating) GenerationStatus.RECEIVING else GenerationStatus.IDLE,
-                    onSend = onSend,
-                    onStop = onCancelRun,
-                    onDismissError = {},
-                    enabled = totalSyncCount > 0,
-                    isModelSelected = true,
-                )
-                if (queuedSyncActions.isNotEmpty() && !isGenerating && totalSyncCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(scheme.inverseSurface)
-                            .border(1.2.dp, scheme.background, CircleShape),
-                        contentAlignment = Alignment.Center,
+                topContent = {
+                    AnimatedVisibility(
+                        visible = showDockedDeck,
+                        enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+                        exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
                     ) {
-                        Text(
-                            text = totalSyncCount.toString(),
-                            style = InfinityTypography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 10.sp),
-                            color = scheme.inverseOnSurface,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            TheaterStageCastRibbon(
+                                presentActors = presentActors,
+                                hostLabel = hostLabel,
+                                hasPresentHost = hasPresentHost,
+                                composerMode = composerMode,
+                                privateTargetIds = privateTargetIds,
+                                cueParticipantId = cueParticipantId,
+                                settleWorldEffects = settleWorldEffects,
+                                onCueActor = onCueActor,
+                                onTriggerNarratorAdvance = onTriggerNarratorAdvance,
+                                onTogglePrivateTarget = onTogglePrivateTarget,
+                                onToggleSettleWorldEffects = onToggleSettleWorldEffects,
+                                onOpenCastInspector = onOpenCastInspector,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = deckDivider)
+                        }
+                    }
+                },
+            ) { islandMaterial ->
+                val modeIcon = when (composerMode) {
+                    TheaterComposerMode.PUBLIC -> Icons.Rounded.Forum
+                    TheaterComposerMode.PRIVATE -> Icons.Rounded.Lock
+                    TheaterComposerMode.NARRATOR -> Icons.Rounded.Campaign
+                }
+                val modeLabel = when (composerMode) {
+                    TheaterComposerMode.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
+                    TheaterComposerMode.PRIVATE -> stringResource(R.string.theater_composer_mode_private)
+                    TheaterComposerMode.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
+                }
+                val toolbarScroll = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalFadingEdges(toolbarScroll)
+                        .horizontalScroll(toolbarScroll),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box {
+                        TheaterComposerToolControl(
+                            icon = modeIcon,
+                            label = modeLabel,
+                            active = composerMode != TheaterComposerMode.PUBLIC,
+                            trailingChevron = true,
+                            onClick = { speechModeMenuOpen = true },
                         )
+                        InfinityDropdownMenu(
+                            expanded = speechModeMenuOpen,
+                            onDismissRequest = { speechModeMenuOpen = false },
+                            minWidth = 176.dp,
+                        ) {
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_public)) },
+                                leadingIcon = { Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.PUBLIC,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.PUBLIC)
+                                },
+                            )
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_private)) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.PRIVATE,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.PRIVATE)
+                                },
+                            )
+                            InfinityMenuItem(
+                                text = { Text(stringResource(R.string.theater_composer_mode_narrator)) },
+                                leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                selected = composerMode == TheaterComposerMode.NARRATOR,
+                                onClick = {
+                                    speechModeMenuOpen = false
+                                    onModeChange(TheaterComposerMode.NARRATOR)
+                                },
+                            )
+                        }
+                    }
+
+                    val inputModeToggleCd = stringResource(R.string.theater_input_mode_toggle_cd)
+                    TheaterComposerToolControl(
+                        icon = if (effectiveIntentActive) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
+                        label = stringResource(
+                            if (effectiveIntentActive) R.string.theater_input_mode_intent
+                            else R.string.theater_input_mode_prose,
+                        ),
+                        active = effectiveIntentActive,
+                        trailingChevron = false,
+                        enabled = supportsIntentMode && !isGenerating,
+                        onClick = onToggleInputMode,
+                        modifier = Modifier.semantics {
+                            contentDescription = inputModeToggleCd
+                            selected = effectiveIntentActive
+                        },
+                    )
+
+                    Box {
+                        val portraitShort = stringResource(storyPortraitModeShortLabelRes(effectivePortraitMode))
+                        val portraitCd = stringResource(R.string.theater_portrait_mode_cd)
+                        if (compactToolbar) {
+                            TheaterComposerIconToolControl(
+                                icon = storyPortraitModeIcon(effectivePortraitMode),
+                                active = effectivePortraitMode != StoryPortraitDisplayMode.OFF,
+                                contentDescription = portraitCd,
+                                onClick = { portraitModeMenuOpen = true },
+                            )
+                        } else {
+                            TheaterComposerToolControl(
+                                icon = storyPortraitModeIcon(effectivePortraitMode),
+                                label = portraitShort,
+                                active = effectivePortraitMode != StoryPortraitDisplayMode.OFF,
+                                trailingChevron = true,
+                                onClick = { portraitModeMenuOpen = true },
+                            )
+                        }
+                        InfinityDropdownMenu(
+                            expanded = portraitModeMenuOpen,
+                            onDismissRequest = { portraitModeMenuOpen = false },
+                            minWidth = 214.dp,
+                        ) {
+                            InfinityMenuHeader(stringResource(R.string.theater_portrait_mode_title))
+                            StoryPortraitDisplayMode.entries.forEach { mode ->
+                                InfinityMenuItem(
+                                    text = { Text(stringResource(storyPortraitModeLabelRes(mode))) },
+                                    leadingIcon = {
+                                        Icon(storyPortraitModeIcon(mode), contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    selected = roomPortraitModeOverride == mode ||
+                                        (roomPortraitModeOverride == null && effectivePortraitMode == mode),
+                                    onClick = {
+                                        portraitModeMenuOpen = false
+                                        onUpdateRoomPortraitMode(mode)
+                                    },
+                                )
+                            }
+                            if (roomPortraitModeOverride != null) {
+                                InfinityMenuDivider()
+                                InfinityMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                R.string.theater_portrait_mode_follow_default,
+                                                stringResource(storyPortraitModeLabelRes(defaultPortraitMode)),
+                                            ),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            storyPortraitModeIcon(defaultPortraitMode),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    selected = false,
+                                    onClick = {
+                                        portraitModeMenuOpen = false
+                                        onUpdateRoomPortraitMode(null)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (contextUsage != null) {
+                    TheaterStageContextUsageRingButton(
+                        usage = contextUsage,
+                        isGenerating = isGenerating,
+                        isCompressing = isCompressing,
+                        showPercentage = !compactToolbar && LocalInfinityInspectorLayout.current,
+                        onManualCompact = onCompactContextNow,
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                // A1 显式「加入本回合同步队列」圆形小图标按钮（紧邻发送键，有草稿即亮起）
+                val haptics = LocalInfinityHaptics.current
+                val canQueueDraft = draftText.isNotBlank() && !isGenerating
+                val queueAddCd = stringResource(R.string.theater_sync_queue_add_cd)
+                val queueBtnFill = if (canQueueDraft) {
+                    scheme.primary.copy(alpha = if (dark) 0.18f else 0.11f)
+                } else if (dark) {
+                    scheme.surfaceContainerHigh
+                } else {
+                    islandMaterial.chip
+                }
+                val queueBtnBorder = if (canQueueDraft) {
+                    scheme.primary.copy(alpha = 0.48f)
+                } else if (dark) {
+                    InfinityPureWhite.copy(alpha = 0.10f)
+                } else {
+                    scheme.outlineVariant.copy(alpha = 0.50f)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(queueBtnFill)
+                        .border(0.65.dp, queueBtnBorder, CircleShape)
+                        .clickable(enabled = canQueueDraft, role = Role.Button, onClickLabel = queueAddCd) {
+                            haptics.perform(InfinityHapticEvent.SELECTION)
+                            onEnqueueSyncAction()
+                        }
+                        .semantics { contentDescription = queueAddCd },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = null,
+                        tint = if (canQueueDraft) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.50f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                val syncSendCd = if (queuedSyncActions.isNotEmpty() && !isGenerating) {
+                    stringResource(R.string.theater_sync_queue_send_cd, totalSyncCount)
+                } else {
+                    null
+                }
+                Box(
+                    modifier = if (syncSendCd != null) {
+                        Modifier.semantics { contentDescription = syncSendCd }
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    GenerationStatusButton(
+                        status = if (isGenerating) GenerationStatus.RECEIVING else GenerationStatus.IDLE,
+                        onSend = onSend,
+                        onStop = onCancelRun,
+                        onDismissError = {},
+                        enabled = totalSyncCount > 0,
+                        isModelSelected = true,
+                    )
+                    if (queuedSyncActions.isNotEmpty() && !isGenerating && totalSyncCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(scheme.inverseSurface)
+                                .border(1.2.dp, scheme.background, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = totalSyncCount.toString(),
+                                style = InfinityTypography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 10.sp),
+                                color = scheme.inverseOnSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TheaterComposerToolControl(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    trailingChevron: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
+    val shape = InfinityShapeTokens.Chip
+    val bg = when {
+        active -> scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
+        dark -> scheme.surfaceContainerHigh
+        else -> scheme.surfaceContainerLow
+    }
+    val border = when {
+        active -> scheme.primary.copy(alpha = 0.42f)
+        dark -> InfinityPureWhite.copy(alpha = 0.10f)
+        else -> scheme.outlineVariant.copy(alpha = 0.50f)
+    }
+    val fg = when {
+        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.42f)
+        active -> scheme.primary
+        else -> scheme.onSurface
+    }
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(if (active) 0.75.dp else 0.55.dp, border, shape)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.perform(InfinityHapticEvent.SELECTION)
+                onClick()
+            }
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+        Text(
+            text = label,
+            style = InfinityTypography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (trailingChevron) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = fg.copy(alpha = 0.75f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TheaterComposerIconToolControl(
+    icon: ImageVector,
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val haptics = LocalInfinityHaptics.current
+    val shape = InfinityShapeTokens.Chip
+    val bg = when {
+        active -> scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
+        dark -> scheme.surfaceContainerHigh
+        else -> scheme.surfaceContainerLow
+    }
+    val border = when {
+        active -> scheme.primary.copy(alpha = 0.42f)
+        dark -> InfinityPureWhite.copy(alpha = 0.10f)
+        else -> scheme.outlineVariant.copy(alpha = 0.50f)
+    }
+    val fg = if (active) scheme.primary else scheme.onSurfaceVariant
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(if (active) 0.75.dp else 0.55.dp, border, shape)
+            .clickable(role = Role.Button, onClickLabel = contentDescription) {
+                haptics.perform(InfinityHapticEvent.SELECTION)
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -1109,26 +1234,26 @@ private fun TheaterStageQuickChoicesBar(
     val dark = MaterialTheme.infinityDomainColors.isDark
     val haptics = LocalInfinityHaptics.current
     val scroll = rememberScrollState()
+    val tileShape = RoundedCornerShape(12.dp)
+    val tileFill = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
+    val tileBorder = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.55f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalFadingEdges(scroll)
             .horizontalScroll(scroll)
-            .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         choices.forEach { choice ->
             val choiceCd = stringResource(R.string.theater_quick_choice_cd, choice.label)
             Surface(
-                shape = CircleShape,
-                color = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.86f) else InfinityPureWhite.copy(alpha = 0.92f),
-                border = BorderStroke(
-                    0.65.dp,
-                    if (dark) InfinityPureWhite.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.55f),
-                ),
+                shape = tileShape,
+                color = tileFill,
+                border = BorderStroke(0.75.dp, tileBorder),
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(tileShape)
                     .combinedClickable(
                         enabled = enabled,
                         role = Role.Button,
@@ -1141,21 +1266,32 @@ private fun TheaterStageQuickChoicesBar(
                     .semantics { contentDescription = choiceCd },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .padding(start = 6.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(scheme.primary.copy(alpha = 0.85f)),
+                    )
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
                         tint = scheme.primary,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(13.dp),
                     )
                     Text(
                         text = choice.label,
                         style = InfinityTypography.labelMedium,
+                        fontWeight = FontWeight.Medium,
                         color = scheme.onSurface,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1170,6 +1306,7 @@ private fun TheaterStageContextUsageRingButton(
     usage: StoryContextUsageSummary,
     isGenerating: Boolean,
     isCompressing: Boolean,
+    showPercentage: Boolean,
     onManualCompact: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1199,7 +1336,7 @@ private fun TheaterStageContextUsageRingButton(
 
     Row(
         modifier = Modifier
-            .height(40.dp)
+            .height(36.dp)
             .infinityPopoverAnchor(anchor)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                 if (!anchor.consumeRecentDismiss()) {
@@ -1209,8 +1346,8 @@ private fun TheaterStageContextUsageRingButton(
             }
             .semantics { contentDescription = cd }
             .dimOnPress(interaction)
-            .widthIn(min = 40.dp)
-            .padding(horizontal = 6.dp),
+            .widthIn(min = if (showPercentage) 40.dp else 32.dp)
+            .padding(horizontal = if (showPercentage) 6.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
@@ -1219,7 +1356,7 @@ private fun TheaterStageContextUsageRingButton(
             color = indicatorColor,
             modifier = Modifier.size(18.dp),
         )
-        if (LocalInfinityInspectorLayout.current) {
+        if (showPercentage) {
             Text(
                 text = stringResource(R.string.chat_context_percentage, percentage),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -1273,8 +1410,10 @@ private fun TheaterStageCastRibbon(
     val dark = MaterialTheme.infinityDomainColors.isDark
     val haptics = LocalInfinityHaptics.current
     val scroll = rememberScrollState()
-    val neutralFill = if (dark) InfinityObsidianGlassTint.copy(alpha = 0.92f) else InfinityPureWhite.copy(alpha = 0.95f)
-    val neutralBorder = if (dark) InfinityPureWhite.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.55f)
+    val deckHeaderBg = if (dark) InfinityPureWhite.copy(alpha = 0.03f) else scheme.surfaceContainerLow.copy(alpha = 0.72f)
+    val neutralFill = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
+    val neutralBorder = if (dark) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.50f)
+    val chipShape = InfinityShapeTokens.Chip
     val isPrivateMode = composerMode == TheaterComposerMode.PRIVATE
     val npcActors = remember(presentActors) { presentActors.filter { it.kind != "GM" } }
     val displayActors = remember(presentActors, npcActors, isPrivateMode) {
@@ -1288,10 +1427,10 @@ private fun TheaterStageCastRibbon(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
-            .padding(horizontal = 4.dp),
+            .background(deckHeaderBg)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1301,41 +1440,33 @@ private fun TheaterStageCastRibbon(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // 公开/旁白模式：首位固定为内置「旁白」按钮（点击 = 主持人静默结算 + 旁白推进剧情），不放「主持人」
+            // 公开/旁白模式：首位固定为内置「旁白」软方砖（点击 = 主持人静默结算 + 旁白推进剧情）
             if (!isPrivateMode) {
                 val narratorLabel = stringResource(R.string.theater_narrator_display_name)
                 val narratorCd = stringResource(R.string.theater_narrator_advance_cd)
-                val narratorFill = scheme.primary.copy(alpha = if (dark) 0.16f else 0.10f)
+                val narratorFill = scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
                 val narratorBorder = scheme.primary.copy(alpha = 0.42f)
                 Row(
                     modifier = Modifier
-                        .height(26.dp)
-                        .clip(CircleShape)
+                        .height(30.dp)
+                        .clip(chipShape)
                         .background(narratorFill)
-                        .border(0.65.dp, narratorBorder, CircleShape)
+                        .border(0.75.dp, narratorBorder, chipShape)
                         .clickable(role = Role.Button, onClickLabel = narratorCd) {
                             haptics.perform(InfinityHapticEvent.SELECTION)
                             onTriggerNarratorAdvance()
                         }
                         .semantics { contentDescription = narratorCd }
-                        .padding(start = 3.dp, end = 9.dp),
+                        .padding(horizontal = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primary.copy(alpha = 0.90f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Campaign,
-                            contentDescription = null,
-                            tint = scheme.onPrimary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
                     Text(
                         text = narratorLabel,
                         style = InfinityTypography.labelMedium,
@@ -1355,28 +1486,28 @@ private fun TheaterStageCastRibbon(
                 } else {
                     seat.id == cueParticipantId
                 }
-                val pillFill = when {
-                    selected && isPrivateMode -> scheme.primary.copy(alpha = if (dark) 0.24f else 0.14f)
-                    selected -> accent.copy(alpha = if (dark) 0.24f else 0.14f)
+                val chipFill = when {
+                    selected && isPrivateMode -> scheme.primary.copy(alpha = if (dark) 0.20f else 0.12f)
+                    selected -> accent.copy(alpha = if (dark) 0.20f else 0.12f)
                     else -> neutralFill
                 }
-                val pillBorder = when {
-                    selected && isPrivateMode -> scheme.primary.copy(alpha = 0.58f)
-                    selected -> accent.copy(alpha = 0.55f)
+                val chipBorder = when {
+                    selected && isPrivateMode -> scheme.primary.copy(alpha = 0.48f)
+                    selected -> accent.copy(alpha = 0.48f)
                     else -> neutralBorder
                 }
                 val textColor = when {
                     selected && isPrivateMode -> scheme.primary
                     selected -> accent
-                    else -> scheme.onSurface.copy(alpha = 0.90f)
+                    else -> scheme.onSurface
                 }
 
                 Row(
                     modifier = Modifier
-                        .height(26.dp)
-                        .clip(CircleShape)
-                        .background(pillFill)
-                        .border(0.65.dp, pillBorder, CircleShape)
+                        .height(30.dp)
+                        .clip(chipShape)
+                        .background(chipFill)
+                        .border(if (selected) 0.75.dp else 0.55.dp, chipBorder, chipShape)
                         .clickable(role = Role.Button) {
                             haptics.select(selected)
                             if (isPrivateMode) {
@@ -1385,7 +1516,7 @@ private fun TheaterStageCastRibbon(
                                 onCueActor(seat.id)
                             }
                         }
-                        .padding(start = 3.dp, end = 9.dp),
+                        .padding(start = 5.dp, end = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -1395,7 +1526,7 @@ private fun TheaterStageCastRibbon(
                         avatarColor = if (isGm) null else seat.profile().avatarColor,
                         seed = seat.id,
                         isGm = isGm,
-                        size = 18.dp,
+                        size = 20.dp,
                     )
                     if (selected && isPrivateMode) {
                         Icon(
@@ -1409,7 +1540,7 @@ private fun TheaterStageCastRibbon(
                         text = if (isGm) hostLabel else seat.displayName.substringAfter('·'),
                         style = InfinityTypography.labelMedium,
                         color = textColor,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -1419,12 +1550,12 @@ private fun TheaterStageCastRibbon(
 
         if (isPrivateMode && hasPresentHost) {
             val settleFill = if (settleWorldEffects) {
-                scheme.primary.copy(alpha = if (dark) 0.24f else 0.14f)
+                scheme.primary.copy(alpha = if (dark) 0.20f else 0.12f)
             } else {
                 neutralFill
             }
             val settleBorder = if (settleWorldEffects) {
-                scheme.primary.copy(alpha = 0.60f)
+                scheme.primary.copy(alpha = 0.48f)
             } else {
                 neutralBorder
             }
@@ -1432,10 +1563,10 @@ private fun TheaterStageCastRibbon(
             val settleDesc = stringResource(R.string.theater_private_settle_chip)
             Row(
                 modifier = Modifier
-                    .height(26.dp)
-                    .clip(CircleShape)
+                    .height(30.dp)
+                    .clip(chipShape)
                     .background(settleFill)
-                    .border(0.65.dp, settleBorder, CircleShape)
+                    .border(if (settleWorldEffects) 0.75.dp else 0.55.dp, settleBorder, chipShape)
                     .clickable(role = Role.Button, onClickLabel = settleDesc) {
                         haptics.toggle(!settleWorldEffects)
                         onToggleSettleWorldEffects()
@@ -1444,7 +1575,7 @@ private fun TheaterStageCastRibbon(
                         contentDescription = settleDesc
                         this.selected = settleWorldEffects
                     }
-                    .padding(horizontal = 9.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1465,15 +1596,17 @@ private fun TheaterStageCastRibbon(
             }
         } else {
             val castLabel = stringResource(R.string.theater_stage_present_short, npcActors.size)
-            Row(
+            Box(
                 modifier = Modifier
-                    .height(26.dp)
-                    .clip(CircleShape)
-                    .background(neutralFill)
-                    .border(0.65.dp, neutralBorder, CircleShape)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (dark) scheme.surfaceContainerHighest.copy(alpha = 0.75f)
+                        else scheme.surfaceContainerHigh,
+                    )
                     .clickable(role = Role.Button, onClick = onOpenCastInspector)
-                    .padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = castLabel,
@@ -1493,9 +1626,9 @@ private fun TheaterStageCastRibbon(
 
 private val StageInspectorCorner = 20.dp
 private val StageInspectorStripCorner = 24.dp
-private val StageInspectorTabWidth = 46.dp
-private val StageInspectorTabTrackHeight = 48.dp
-private val StageInspectorTabFadeWidth = 28.dp
+private val StageInspectorTabWidth = 36.dp
+private val StageInspectorTabTrackHeight = 44.dp
+private val StageInspectorTabFadeWidth = 22.dp
 
 @Composable
 internal fun TheaterStageInspectorCard(
@@ -1547,7 +1680,7 @@ internal fun TheaterStageInspectorCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TheaterStageInspectorTabRow(
@@ -1563,7 +1696,7 @@ internal fun TheaterStageInspectorCard(
                             modifier = Modifier
                                 .padding(horizontal = 2.dp)
                                 .width(1.dp)
-                                .height(20.dp)
+                                .height(18.dp)
                                 .background(chrome.edgeDivider.copy(alpha = chrome.edgeDivider.alpha * 0.55f)),
                         )
                         val heldLock = rememberLastNonNull(onLockTouch, key = "theater-inspector-lock")
@@ -1572,7 +1705,13 @@ internal fun TheaterStageInspectorCard(
                             enter = expandHorizontally(tween(InfinityMotion.DurationShort)) + fadeIn(tween(InfinityMotion.DurationShort)),
                             exit = shrinkHorizontally(tween(InfinityMotion.DurationShort)) + fadeOut(tween(InfinityMotion.DurationShort)),
                         ) {
-                            heldLock?.let { TouchLockButton(onLock = it) }
+                            heldLock?.let {
+                                TouchLockButton(
+                                    onLock = it,
+                                    iconSize = 17.dp,
+                                    size = InfinityIconButtonSize.Compact,
+                                )
+                            }
                         }
                         InfinityIconButton(
                             onClick = {
@@ -1580,7 +1719,7 @@ internal fun TheaterStageInspectorCard(
                                 onToggleWiden()
                             },
                             variant = InfinityIconButtonVariant.Ghost,
-                            size = InfinityIconButtonSize.Standard,
+                            size = InfinityIconButtonSize.Compact,
                             contentDescription = stringResource(
                                 if (widened) R.string.chat_inspector_restore_width else R.string.chat_inspector_widen,
                             ),
@@ -1589,7 +1728,7 @@ internal fun TheaterStageInspectorCard(
                                 imageVector = if (widened) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                         InfinityIconButton(
@@ -1598,13 +1737,14 @@ internal fun TheaterStageInspectorCard(
                                 onCollapse()
                             },
                             variant = InfinityIconButtonVariant.Ghost,
-                            size = InfinityIconButtonSize.Standard,
+                            size = InfinityIconButtonSize.Compact,
                             contentDescription = stringResource(R.string.chat_inspector_collapse),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1984,18 +2124,18 @@ private fun TheaterStageInspectorTabItem(
         label = "theater_tab_bg",
     )
     val hPad by animateDpAsState(
-        targetValue = if (selected) 12.dp else 13.dp,
+        targetValue = if (selected) 10.dp else 9.dp,
         animationSpec = tween(if (animate) InfinityMotion.DurationMedium else 0, easing = InfinityMotion.EmphasizedDecelerate),
         label = "theater_tab_pad",
     )
 
     Surface(
         onClick = onClick,
-        shape = InfinityShapeTokens.Medium,
+        shape = InfinityShapeTokens.Chip,
         color = bg,
         border = if (selected) chrome?.innerCardBorder else null,
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 36.dp)
             .widthIn(min = StageInspectorTabWidth)
             .semantics {
                 role = Role.Tab
@@ -2005,14 +2145,14 @@ private fun TheaterStageInspectorTabItem(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 40.dp)
-                .padding(horizontal = hPad, vertical = 8.dp),
+                .heightIn(min = 36.dp)
+                .padding(horizontal = hPad, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
                 if (running) {
                     InfinityCircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
                         color = scheme.primary,
                     )
@@ -2021,7 +2161,7 @@ private fun TheaterStageInspectorTabItem(
                         imageVector = tab.stageIcon(),
                         contentDescription = null,
                         tint = tint,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 if (failed) {
@@ -2042,10 +2182,11 @@ private fun TheaterStageInspectorTabItem(
                     fadeOut(tween(if (animate) InfinityMotion.DurationFadeOut else 0)),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = label,
-                        style = InfinityTypography.labelLarge,
+                        style = InfinityTypography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = tint,
                         maxLines = 1,
                         softWrap = false,

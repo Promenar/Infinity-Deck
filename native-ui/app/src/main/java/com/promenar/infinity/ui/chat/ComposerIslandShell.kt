@@ -119,6 +119,7 @@ internal fun ChatComposerIslandShell(
     runDock: @Composable () -> Unit = {},
     topContent: @Composable ColumnScope.() -> Unit = {},
     attachmentContent: @Composable () -> Unit = {},
+    placeholderSingleLine: Boolean = false,
     surfaceTestTag: String? = null,
     inputTestTag: String? = null,
     toolbarTestTag: String? = null,
@@ -320,6 +321,8 @@ internal fun ChatComposerIslandShell(
                                                 placeholder,
                                                 style = inputStyle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ComposerPlaceholderAlpha),
+                                                maxLines = if (placeholderSingleLine) 1 else Int.MAX_VALUE,
+                                                overflow = if (placeholderSingleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
                                             )
                                         }
                                         innerTextField()

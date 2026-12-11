@@ -2737,6 +2737,8 @@ fun UserMessageBubble(
     onEditSubmit: ((EditedUserMessagePayload) -> Unit)? = null,
     onBranchWithEdit: ((EditedUserMessagePayload) -> Unit)? = null,
     extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    topStrip: (@Composable ColumnScope.() -> Unit)? = null,
+    borderOverride: BorderStroke? = null,
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -2857,11 +2859,17 @@ fun UserMessageBubble(
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             }
-                            val bubbleBorder = if (wallpaper.isActive) {
+                            val bubbleBorder = borderOverride ?: if (wallpaper.isActive) {
                                 BorderStroke(
                                     0.5.dp,
                                     if (dark) InfinityPureWhite.copy(alpha = 0.12f)
                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                                )
+                            } else if (topStrip != null) {
+                                BorderStroke(
+                                    0.5.dp,
+                                    if (dark) InfinityPureWhite.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )
                             } else {
                                 null
@@ -2872,12 +2880,30 @@ fun UserMessageBubble(
                                 border = bubbleBorder,
                                 modifier = Modifier.widthIn(max = bubbleMaxWidth).testTag("CHAT_USER_BUBBLE"),
                             ) {
-                                Text(
-                                    text = message.content,
-                                    style = InfinityTypography.bodyLarge.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.5).sp).forReading(),
-                                    color = bubbleTextColor,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                )
+                                if (topStrip != null) {
+                                    val stripDivider = if (dark) {
+                                        InfinityPureWhite.copy(alpha = 0.08f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    }
+                                    Column {
+                                        topStrip()
+                                        HorizontalDivider(thickness = 0.5.dp, color = stripDivider)
+                                        Text(
+                                            text = message.content,
+                                            style = InfinityTypography.bodyLarge.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.5).sp).forReading(),
+                                            color = bubbleTextColor,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = message.content,
+                                        style = InfinityTypography.bodyLarge.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.5).sp).forReading(),
+                                        color = bubbleTextColor,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    )
+                                }
                             }
                         }
                     }

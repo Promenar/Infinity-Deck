@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
@@ -127,7 +127,7 @@ internal fun formatTheaterContextWindow(tokens: Int): String = when {
 internal fun formatTheaterTokenExact(tokens: Int): String =
     NumberFormat.getIntegerInstance(Locale.US).format(tokens.coerceAtLeast(0))
 
-private data class TheaterTraceDetailItem(
+internal data class TheaterTraceDetailItem(
     val icon: ImageVector,
     val label: String,
     val text: String,
@@ -138,16 +138,16 @@ private data class TheaterTraceDetailItem(
  * 回合内极简检索微条：收起为单行 24dp 胶囊，点击原地展开 2–4 行明细，不弹大窗；
  * 关闭的功能（例如默认关闭的图谱或未启用的 RAG/外部资料）自动隐藏。
  */
-@Composable
-internal fun TheaterRetrievalTraceInline(
-    trace: StoryRetrievalTrace,
-    palette: TheaterObsidianPalette,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val domain = MaterialTheme.infinityDomainColors
-    val animationsEnabled = rememberAnimationsEnabled()
+internal data class TheaterRetrievalTracePresentation(
+    val displaySegments: List<String>,
+    val details: List<TheaterTraceDetailItem>,
+    val tone: TheaterIndicatorTone,
+)
 
+@Composable
+internal fun rememberTheaterRetrievalTracePresentation(
+    trace: StoryRetrievalTrace,
+): TheaterRetrievalTracePresentation? {
     val showLore = trace.lorebookHitCount > 0 || trace.lorebookTrimmedCount > 0
     val showMemory = trace.ragEnabled && trace.memoryHitCount > 0
     val showGraph = trace.graphEnabled && (trace.graphEdgeCount > 0 || trace.graphNodeCount > 0)
@@ -161,7 +161,7 @@ internal fun TheaterRetrievalTraceInline(
     val showBackstage = trace.externalEnabled && (trace.backstageHitCount ?: 0) > 0
     val hasWarningOrError = trace.status != StoryRetrievalStatus.OK
 
-    if (!showLore && !showMemory && !showGraph && !showExternal && !showBackstage && !hasWarningOrError) return
+    if (!showLore && !showMemory && !showGraph && !showExternal && !showBackstage && !hasWarningOrError) return null
 
     val segments = buildList {
         if (showLore) {
@@ -269,7 +269,7 @@ internal fun TheaterRetrievalTraceInline(
             }
             add(
                 TheaterTraceDetailItem(
-                    icon = Icons.Rounded.LibraryBooks,
+                    icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                     label = stringResource(R.string.theater_trace_row_external),
                     text = detailText,
                     tone = externalTone,
@@ -303,111 +303,160 @@ internal fun TheaterRetrievalTraceInline(
         StoryRetrievalStatus.DEGRADED -> TheaterIndicatorTone.DEGRADED
         StoryRetrievalStatus.OK -> TheaterIndicatorTone.OK
     }
-    val borderColor = when (tone) {
-        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = 0.42f)
-        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = 0.42f)
-        else -> palette.hairline
+    return TheaterRetrievalTracePresentation(
+        displaySegments = displaySegments,
+        details = details,
+        tone = tone,
+    )
+}
+
+@Composable
+internal fun TheaterRetrievalTraceSummaryChip(
+    presentation: TheaterRetrievalTracePresentation,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val dark = domain.isDark
+    val border = when (presentation.tone) {
+        TheaterIndicatorTone.FAILED -> BorderStroke(0.65.dp, scheme.error.copy(alpha = 0.42f))
+        TheaterIndicatorTone.DEGRADED -> BorderStroke(0.65.dp, domain.warning.copy(alpha = 0.42f))
+        else -> null
     }
-    val bgColor = when (tone) {
-        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = 0.08f)
-        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = 0.07f)
-        else -> palette.chip.copy(alpha = 0.78f)
+    val bgColor = when (presentation.tone) {
+        TheaterIndicatorTone.FAILED -> scheme.error.copy(alpha = if (dark) 0.14f else 0.08f)
+        TheaterIndicatorTone.DEGRADED -> domain.warning.copy(alpha = if (dark) 0.13f else 0.08f)
+        else -> if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.72f) else scheme.surfaceContainerLow
     }
 
-    var expanded by rememberSaveable(trace) { mutableStateOf(false) }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = bgColor,
-            border = BorderStroke(0.65.dp, borderColor),
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(
-                    enabled = details.isNotEmpty(),
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.theater_trace_expand_cd),
-                ) { expanded = !expanded },
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        border = border,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                enabled = presentation.details.isNotEmpty(),
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.theater_trace_expand_cd),
+                onClick = onToggle,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                TheaterStatusDot(tone)
-                InfinityMetaLine(
-                    segments = displaySegments,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
-                    color = if (tone == TheaterIndicatorTone.FAILED) scheme.error else scheme.onSurfaceVariant,
-                    maxLines = 1,
+            TheaterStatusDot(presentation.tone)
+            InfinityMetaLine(
+                segments = presentation.displaySegments,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                color = if (presentation.tone == TheaterIndicatorTone.FAILED) scheme.error else scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            if (presentation.details.isNotEmpty()) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    modifier = Modifier.size(13.dp),
                 )
-                if (details.isNotEmpty()) {
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
             }
         }
+    }
+}
 
-        AnimatedVisibility(
-            visible = expanded && details.isNotEmpty(),
-            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+@Composable
+internal fun TheaterRetrievalTraceDetailDrawer(
+    presentation: TheaterRetrievalTracePresentation,
+    expanded: Boolean,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val animationsEnabled = rememberAnimationsEnabled()
+    AnimatedVisibility(
+        visible = expanded && presentation.details.isNotEmpty(),
+        enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+        exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+        modifier = modifier,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = palette.chrome.copy(alpha = 0.88f),
+            border = BorderStroke(0.65.dp, palette.hairline),
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = palette.chrome.copy(alpha = 0.88f),
-                border = BorderStroke(0.65.dp, palette.hairline),
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    details.forEach { line ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Icon(
-                                imageVector = line.icon,
-                                contentDescription = null,
-                                tint = when (line.tone) {
-                                    TheaterIndicatorTone.FAILED -> scheme.error
-                                    TheaterIndicatorTone.DEGRADED -> domain.warning
-                                    TheaterIndicatorTone.MUTED -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                    else -> scheme.primary.copy(alpha = 0.85f)
-                                },
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = line.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurface,
-                                modifier = Modifier.widthIn(min = 52.dp),
-                            )
-                            Text(
-                                text = line.text,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = when (line.tone) {
-                                    TheaterIndicatorTone.FAILED -> scheme.error
-                                    TheaterIndicatorTone.DEGRADED -> domain.warning
-                                    else -> scheme.onSurfaceVariant
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                presentation.details.forEach { line ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = line.icon,
+                            contentDescription = null,
+                            tint = when (line.tone) {
+                                TheaterIndicatorTone.FAILED -> scheme.error
+                                TheaterIndicatorTone.DEGRADED -> domain.warning
+                                TheaterIndicatorTone.MUTED -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                else -> scheme.primary.copy(alpha = 0.85f)
+                            },
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = line.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                            modifier = Modifier.widthIn(min = 52.dp),
+                        )
+                        Text(
+                            text = line.text,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = when (line.tone) {
+                                TheaterIndicatorTone.FAILED -> scheme.error
+                                TheaterIndicatorTone.DEGRADED -> domain.warning
+                                else -> scheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TheaterRetrievalTraceInline(
+    trace: StoryRetrievalTrace,
+    palette: TheaterObsidianPalette,
+    modifier: Modifier = Modifier,
+) {
+    val presentation = rememberTheaterRetrievalTracePresentation(trace) ?: return
+    var expanded by rememberSaveable(trace) { mutableStateOf(false) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        TheaterRetrievalTraceSummaryChip(
+            presentation = presentation,
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+        )
+        TheaterRetrievalTraceDetailDrawer(
+            presentation = presentation,
+            expanded = expanded,
+            palette = palette,
+        )
     }
 }
 

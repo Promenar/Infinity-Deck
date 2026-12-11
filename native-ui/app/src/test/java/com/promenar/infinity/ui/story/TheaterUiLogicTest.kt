@@ -9,6 +9,7 @@ import com.promenar.infinity.R
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.model.ModelInfo
 import com.promenar.infinity.data.model.catalog.SupportState
+import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryCatalogRepository
@@ -426,7 +427,20 @@ class TheaterUiLogicTest {
         val gateway = object : StoryLlmGateway {
             override suspend fun stream(request: StoryLlmRequest): Flow<StoryLlmEvent> {
                 val n = ++callIndex
-                val text = if (request.messages.any { it.content.contains("玩家授权世界结算") || it.content.contains("已核准的公开外在后果") }) {
+                val isWorldSettlement = request.messages.any { it.content.contains("玩家授权世界结算") }
+                if (isWorldSettlement && request.tools.isNotEmpty() && request.messages.last().role != "tool") {
+                    return flowOf(
+                        StoryLlmEvent.ToolCall(
+                            ProtocolToolCall(
+                                id = "ws-$n",
+                                name = "state_define",
+                                arguments = """{"target":"shared","title":"场景","fields":[{"label":"供电","key":"power","type":"text","value":"闪断"}]}""",
+                            ),
+                        ),
+                        StoryLlmEvent.Completed,
+                    )
+                }
+                val text = if (isWorldSettlement || request.messages.any { it.content.contains("已核准的公开外在后果") }) {
                     "站台灯管闪了一下，地面震动片刻。"
                 } else {
                     "第 $n 次回复"
@@ -525,5 +539,59 @@ class TheaterUiLogicTest {
         } finally {
             collectorJob.cancel()
         }
+    }
+
+    @Test
+    fun `扁平模型继承副文与内嵌原指令标题应避免嵌套括号与重复正文`() {
+        assertThat(formatTheaterModelFollowLabel("跟随房间", "Qwen3.8 Flash Next"))
+            .isEqualTo("跟随房间 · Qwen3.8 Flash Next")
+        assertThat(formatTheaterModelFollowLabel("跟随剧场默认", "   "))
+            .isEqualTo("跟随剧场默认")
+        assertThat(formatTheaterModelFollowLabel("跟随剧场默认", null))
+            .isEqualTo("跟随剧场默认")
+
+        // 折叠态优先展示短选项标签，无标签时展示原指令
+        assertThat(
+            resolveAttachedIntentHeaderText(
+                intentPrefix = "原指令",
+                choiceLabel = "去仓库盘货",
+                sourceIntent = "把苏晚安顿在屋里，去东区仓库查柴油和货车。",
+                expanded = false,
+            ),
+        ).isEqualTo("原指令 · 去仓库盘货")
+        assertThat(
+            resolveAttachedIntentHeaderText(
+                intentPrefix = "原指令",
+                choiceLabel = null,
+                sourceIntent = "把苏晚安顿在屋里，去东区仓库查柴油和货车。",
+                expanded = false,
+            ),
+        ).isEqualTo("原指令 · 把苏晚安顿在屋里，去东区仓库查柴油和货车。")
+
+        // 展开态无独立短标签或短标签与原指令相同时，标题退回「原指令」杜绝重复正文
+        assertThat(
+            resolveAttachedIntentHeaderText(
+                intentPrefix = "原指令",
+                choiceLabel = null,
+                sourceIntent = "把苏晚安顿在屋里，去东区仓库查柴油和货车。",
+                expanded = true,
+            ),
+        ).isEqualTo("原指令")
+        assertThat(
+            resolveAttachedIntentHeaderText(
+                intentPrefix = "原指令",
+                choiceLabel = "去仓库盘货",
+                sourceIntent = "去仓库盘货",
+                expanded = true,
+            ),
+        ).isEqualTo("原指令")
+        assertThat(
+            resolveAttachedIntentHeaderText(
+                intentPrefix = "原指令",
+                choiceLabel = "去仓库盘货",
+                sourceIntent = "把苏晚安顿在屋里，去东区仓库查柴油和货车。",
+                expanded = true,
+            ),
+        ).isEqualTo("原指令 · 去仓库盘货")
     }
 }

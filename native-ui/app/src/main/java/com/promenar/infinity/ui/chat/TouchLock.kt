@@ -77,6 +77,7 @@ internal fun TouchLockButton(
     modifier: Modifier = Modifier,
     iconSize: androidx.compose.ui.unit.Dp = 18.dp,
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: InfinityIconButtonSize = InfinityIconButtonSize.Standard,
 ) {
     val haptics = LocalInfinityHaptics.current
     InfinityIconButton(
@@ -85,7 +86,7 @@ internal fun TouchLockButton(
             onLock()
         },
         variant = InfinityIconButtonVariant.Ghost,
-        size = InfinityIconButtonSize.Standard,
+        size = size,
         contentDescription = stringResource(R.string.touch_lock_button_cd),
         modifier = modifier.testTag(UiTags.CHAT_TOUCH_LOCK_BUTTON),
     ) {

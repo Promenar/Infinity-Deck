@@ -18,6 +18,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -44,8 +45,10 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.TheaterComedy
 import androidx.compose.material3.HorizontalDivider
@@ -89,10 +92,13 @@ import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.profile
+import com.promenar.infinity.data.story.orchestration.StoryLivePendingCommit
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
+import com.promenar.infinity.data.story.orchestration.StoryLiveSyncDraftSegment
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorLiveState
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryPresenceEvent
+import com.promenar.infinity.data.story.orchestration.StorySyncActionChannel
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
@@ -123,6 +129,7 @@ import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.forInput
+import com.promenar.infinity.ui.theme.forReading
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
 import java.text.SimpleDateFormat
@@ -399,83 +406,24 @@ internal fun TheaterStageVisibleRow(
                                 )
                             }
                         }
-                        if (hasSourceIntent) {
-                            val collapsedLabel = item.sourceChoiceLabel?.takeIf(String::isNotBlank) ?: sourceIntent
-                            val toggleIntentCd = stringResource(R.string.theater_source_intent_toggle_cd)
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = scheme.primary.copy(alpha = if (darkSurface) 0.14f else 0.08f),
-                                border = BorderStroke(
-                                    0.65.dp,
-                                    scheme.primary.copy(alpha = if (darkSurface) 0.34f else 0.24f),
-                                ),
-                                modifier = Modifier
-                                    .widthIn(max = 316.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(role = Role.Button, onClickLabel = toggleIntentCd) {
-                                        haptics.perform(InfinityHapticEvent.SELECTION)
-                                        showSourceIntent = !showSourceIntent
-                                    },
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = scheme.primary,
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.theater_source_intent_label),
-                                            style = InfinityTypography.labelSmall,
-                                            color = scheme.primary,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Text(
-                                            text = InfinityMetaSeparator,
-                                            style = InfinityTypography.labelSmall,
-                                            color = scheme.primary.copy(alpha = 0.65f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Text(
-                                            text = collapsedLabel,
-                                            style = InfinityTypography.labelSmall,
-                                            color = scheme.primary,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Icon(
-                                            imageVector = if (showSourceIntent) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = null,
-                                            tint = scheme.primary.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                    AnimatedVisibility(
-                                        visible = showSourceIntent,
-                                        enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
-                                        exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
-                                    ) {
-                                        Text(
-                                            text = sourceIntent,
-                                            style = InfinityTypography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-                                            color = scheme.onSurfaceVariant,
-                                        )
-                                    }
+                        val attachedIntentStrip: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? =
+                            if (hasSourceIntent) {
+                                {
+                                    TheaterAttachedIntentStrip(
+                                        choiceLabel = item.sourceChoiceLabel,
+                                        sourceIntent = sourceIntent,
+                                        expanded = showSourceIntent,
+                                        animationsEnabled = animationsEnabled,
+                                        darkSurface = darkSurface,
+                                        onToggle = {
+                                            haptics.perform(InfinityHapticEvent.SELECTION)
+                                            showSourceIntent = !showSourceIntent
+                                        },
+                                    )
                                 }
+                            } else {
+                                null
                             }
-                        }
                         val combinedExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
                             if ((hasSourceIntent && item.canEdit && !busy) || settleMenuBlock != null) {
                                 { dismiss ->
@@ -509,6 +457,7 @@ internal fun TheaterStageVisibleRow(
                             } else null,
                             onDelete = if (item.canDelete && !busy) onRequestDelete else null,
                             extraMenuItems = combinedExtraMenu,
+                            topStrip = attachedIntentStrip,
                         )
                         if (totalBranches > 1) {
                             TheaterInlineBranchStepper(
@@ -754,7 +703,11 @@ internal fun TheaterStageVisibleRow(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                // 极简编辑式栏头：26dp 头像 + 角色名 + 静默排版元信息（零边框标签噪点）
+                                val tracePresentation = item.retrievalTrace?.let { rememberTheaterRetrievalTracePresentation(it) }
+                                var traceExpanded by rememberSaveable(item.messageId) { mutableStateOf(false) }
+                                val inlineHeaderTrace = tracePresentation != null && mastheadMeta.isEmpty()
+
+                                // 极简编辑式栏头：26dp 头像 + 角色名 + 右对齐无边微底检索摘要或静默元信息
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -804,6 +757,13 @@ internal fun TheaterStageVisibleRow(
                                             },
                                             maxLines = 1,
                                         )
+                                    } else if (tracePresentation != null) {
+                                        Spacer(Modifier.weight(1f))
+                                        TheaterRetrievalTraceSummaryChip(
+                                            presentation = tracePresentation,
+                                            expanded = traceExpanded,
+                                            onToggle = { traceExpanded = !traceExpanded },
+                                        )
                                     }
                                 }
 
@@ -813,9 +773,17 @@ internal fun TheaterStageVisibleRow(
                                 item.diceRolls.forEach { roll ->
                                     TheaterStageDiceLine(roll = roll)
                                 }
-                                item.retrievalTrace?.let { trace ->
-                                    TheaterRetrievalTraceInline(
-                                        trace = trace,
+                                if (tracePresentation != null) {
+                                    if (!inlineHeaderTrace) {
+                                        TheaterRetrievalTraceSummaryChip(
+                                            presentation = tracePresentation,
+                                            expanded = traceExpanded,
+                                            onToggle = { traceExpanded = !traceExpanded },
+                                        )
+                                    }
+                                    TheaterRetrievalTraceDetailDrawer(
+                                        presentation = tracePresentation,
+                                        expanded = traceExpanded,
                                         palette = palette,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -1494,9 +1462,481 @@ private fun TheaterStageHiddenDiceLine(count: Int) {
     }
 }
 
+internal fun resolveAttachedIntentHeaderText(
+    intentPrefix: String,
+    choiceLabel: String?,
+    sourceIntent: String,
+    expanded: Boolean,
+): String {
+    val cleanChoice = choiceLabel?.trim()?.takeIf(String::isNotEmpty)
+    val cleanIntent = sourceIntent.trim()
+    val distinctChoice = cleanChoice?.takeIf { it != cleanIntent }
+    return if (expanded) {
+        if (distinctChoice != null) "$intentPrefix $InfinityMetaSeparator $distinctChoice" else intentPrefix
+    } else {
+        "$intentPrefix $InfinityMetaSeparator ${cleanChoice ?: cleanIntent}"
+    }
+}
+
+/**
+ * 气泡顶部一体化内嵌「原指令」槽（1:1 对齐 theater-solid-tactile-v1）：
+ * - 与 UserMessageBubble 完全等宽且严丝合缝，杜绝独立悬浮卡片左悬突出；
+ * - 展开态仅在标题行保留「原指令」（若有独立短选单标签则保留「原指令 · 标签」），正下方展示完整原指令，绝不重复同一句话。
+ */
+@Composable
+internal fun TheaterAttachedIntentStrip(
+    choiceLabel: String?,
+    sourceIntent: String,
+    expanded: Boolean,
+    animationsEnabled: Boolean,
+    darkSurface: Boolean,
+    onToggle: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val intentPrefix = stringResource(R.string.theater_source_intent_label)
+    val toggleCd = stringResource(R.string.theater_source_intent_toggle_cd)
+    val headerText = resolveAttachedIntentHeaderText(
+        intentPrefix = intentPrefix,
+        choiceLabel = choiceLabel,
+        sourceIntent = sourceIntent,
+        expanded = expanded,
+    )
+    val stripBg = scheme.primary.copy(alpha = if (darkSurface) 0.11f else 0.08f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(stripBg)
+            .then(
+                if (onToggle != null) {
+                    Modifier.clickable(role = Role.Button, onClickLabel = toggleCd, onClick = onToggle)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = headerText,
+                style = InfinityTypography.labelMedium,
+                color = scheme.primary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onToggle != null) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = scheme.primary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (animationsEnabled) InfinityMotion.expandIn else EnterTransition.None,
+            exit = if (animationsEnabled) InfinityMotion.shrinkOut else ExitTransition.None,
+        ) {
+            Text(
+                text = sourceIntent,
+                style = InfinityTypography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * 流式→持久化无缝交接行：在 Room 快照回流前的 50–200ms 窗口内，以与最终落盘消息完全同构的排版与色板
+ * 原位承接已提交消息，彻底消除气泡消失、跳动与灰暗淡入闪动。
+ */
+@Composable
+internal fun TheaterStagePendingCommitRow(
+    pending: StoryLivePendingCommit,
+    participants: List<SessionParticipantEntity>,
+    fontSize: Int,
+    frostedReadable: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val wallpaper = LocalChatWallpaperConfig.current
+    val darkSurface = scheme.background.luminance() < 0.5f
+    val hostLabel = stringResource(R.string.theater_host_display_name)
+    val narratorLabel = stringResource(R.string.theater_narrator_display_name)
+
+    if (pending.syncSegments.size >= 2) {
+        TheaterPendingSyncAggregatedCard(
+            segments = pending.syncSegments,
+            fontSize = fontSize,
+            hostLabel = hostLabel,
+        )
+        return
+    }
+
+    if (pending.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
+        val bubbleColor = if (wallpaper.isActive) {
+            if (darkSurface) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+            else scheme.primaryContainer.copy(alpha = 0.90f)
+        } else {
+            scheme.surfaceContainerHigh
+        }
+        val bubbleTextColor = if (wallpaper.isActive && !darkSurface) {
+            scheme.onPrimaryContainer
+        } else {
+            scheme.onSurface
+        }
+        val divider = if (darkSurface) {
+            InfinityPureWhite.copy(alpha = 0.08f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.45f)
+        }
+        val sourceIntent = pending.sourceIntent?.takeIf(String::isNotBlank)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val bubbleMaxWidth = maxWidth * 0.82f
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .widthIn(max = bubbleMaxWidth),
+            ) {
+                Surface(
+                    shape = InfinityShapeTokens.ListGroup,
+                    color = bubbleColor,
+                    border = BorderStroke(0.5.dp, divider),
+                    modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                ) {
+                    Column {
+                        if (sourceIntent != null) {
+                            TheaterAttachedIntentStrip(
+                                choiceLabel = pending.sourceChoiceLabel,
+                                sourceIntent = sourceIntent,
+                                expanded = false,
+                                animationsEnabled = false,
+                                darkSurface = darkSurface,
+                                onToggle = null,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = divider)
+                        }
+                        Text(
+                            text = pending.content,
+                            style = InfinityTypography.bodyLarge.copy(
+                                fontSize = fontSize.sp,
+                                lineHeight = (fontSize * 1.5).sp,
+                            ).forReading(),
+                            color = bubbleTextColor,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val isNarrator = pending.stage == StoryLiveStage.NARRATOR
+    if (isNarrator) {
+        val ruleColor = scheme.outlineVariant.copy(alpha = 0.65f)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(vertical = 3.dp)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(ruleColor, CircleShape),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = narratorLabel,
+                        style = InfinityTypography.labelMedium,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.80f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                MarkdownText(
+                    markdown = pending.content,
+                    fontSize = (fontSize - 1).coerceAtLeast(13),
+                    overrideColor = scheme.onSurfaceVariant,
+                    compactSpacing = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        return
+    }
+
+    val seat = participants.firstOrNull { it.id == pending.speakerParticipantId }
+    val isGm = seat?.kind == "GM" || pending.stage == StoryLiveStage.PRIVATE_HOST
+    val displayName = when {
+        isGm -> hostLabel
+        !pending.speakerName.isNullOrBlank() -> pending.speakerName
+        else -> seat?.displayName.orEmpty()
+    }
+    val seatAvatarColor = remember(seat?.id, seat?.characterSnapshotJson) { seat?.profile()?.avatarColor }
+    val accent = theaterActorAccent(pending.speakerParticipantId ?: displayName, seatAvatarColor.takeUnless { isGm }, isGm)
+    val useReadingSurface = frostedReadable || wallpaper.effectiveAssistantCard
+
+    val bodyBlock: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (seat != null || isGm) {
+                    TheaterActorAvatar(
+                        name = displayName.ifBlank { hostLabel },
+                        avatarPath = if (isGm) null else seat?.avatarPath,
+                        avatarColor = if (isGm) null else seatAvatarColor,
+                        seed = pending.speakerParticipantId ?: displayName,
+                        isGm = isGm,
+                        size = 26.dp,
+                    )
+                }
+                if (displayName.isNotBlank()) {
+                    Text(
+                        text = displayName,
+                        style = InfinityTypography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            MarkdownText(
+                markdown = pending.content,
+                fontSize = fontSize,
+                compactSpacing = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    if (useReadingSurface) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InfinityShapeTokens.Large,
+            color = if (darkSurface) {
+                scheme.surfaceContainerLow.copy(alpha = 0.78f)
+            } else {
+                InfinityPureWhite.copy(alpha = 0.84f)
+            },
+            border = BorderStroke(
+                0.5.dp,
+                if (darkSurface) InfinityPureWhite.copy(alpha = 0.10f) else scheme.outlineVariant.copy(alpha = 0.40f),
+            ),
+        ) {
+            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                bodyBlock()
+            }
+        }
+    } else {
+        bodyBlock()
+    }
+}
+
+@Composable
+private fun TheaterPendingSyncAggregatedCard(
+    segments: List<StoryLiveSyncDraftSegment>,
+    fontSize: Int,
+    hostLabel: String,
+    activeStreamingText: String = "",
+    activeSpeakerLabel: String? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val wallpaper = LocalChatWallpaperConfig.current
+    val dark = scheme.background.luminance() < 0.5f
+    val bubbleColor = if (wallpaper.isActive) {
+        if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.88f)
+        else scheme.primaryContainer.copy(alpha = 0.90f)
+    } else {
+        scheme.surfaceContainerHigh
+    }
+    val bubbleTextColor = if (wallpaper.isActive && !dark) {
+        scheme.onPrimaryContainer
+    } else {
+        scheme.onSurface
+    }
+    val borderColor = if (dark) InfinityPureWhite.copy(alpha = 0.11f) else scheme.outlineVariant.copy(alpha = 0.50f)
+    val dividerColor = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.36f)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val bubbleMaxWidth = maxWidth * 0.86f
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .widthIn(max = bubbleMaxWidth),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(end = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.theater_sync_turn_eyebrow),
+                        style = InfinityTypography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    if (activeSpeakerLabel != null) {
+                        GenerationDots()
+                    }
+                }
+                Surface(
+                    shape = InfinityShapeTokens.ListGroup,
+                    color = bubbleColor,
+                    border = BorderStroke(0.6.dp, borderColor),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        segments.forEachIndexed { index, seg ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = dividerColor,
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                )
+                            }
+                            val accent = when (seg.channelKind) {
+                                StorySyncActionChannel.PUBLIC -> scheme.onSurfaceVariant
+                                StorySyncActionChannel.PRIVATE -> scheme.primary
+                                StorySyncActionChannel.NARRATOR -> domain.warning
+                            }
+                            val icon = when (seg.channelKind) {
+                                StorySyncActionChannel.PUBLIC -> Icons.Rounded.Forum
+                                StorySyncActionChannel.PRIVATE -> Icons.Rounded.Lock
+                                StorySyncActionChannel.NARRATOR -> Icons.Rounded.Campaign
+                            }
+                            val label = resolveSyncAudienceLabel(
+                                channel = seg.channelKind,
+                                targetIds = emptyList(),
+                                presentActors = emptyList(),
+                                hostLabel = hostLabel,
+                                presetNames = seg.recipientNames,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Box(modifier = Modifier.matchParentSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(vertical = 2.dp)
+                                            .width(2.5.dp)
+                                            .fillMaxHeight()
+                                            .background(accent.copy(alpha = 0.80f), CircleShape),
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            text = label,
+                                            style = InfinityTypography.labelSmall,
+                                            color = accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = seg.content,
+                                        style = InfinityTypography.bodyLarge.copy(
+                                            fontSize = fontSize.sp,
+                                            lineHeight = (fontSize * 1.5).sp,
+                                        ).forReading(),
+                                        color = bubbleTextColor,
+                                    )
+                                }
+                            }
+                        }
+                        if (activeStreamingText.isNotBlank()) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = dividerColor,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                MarkdownText(
+                                    markdown = activeStreamingText,
+                                    isStreaming = true,
+                                    fontSize = fontSize,
+                                    compactSpacing = false,
+                                )
+                                GenerationDots()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * 剧场实时流式状态行（与智能体会话 LiveStatusRow + RunDockRow 保持 1:1 极简分工）：
- * - 唯一计时器收口于底部 RunDockRow，时间线不重复计时；
+ * - 唯一计时器与检索状态收口于底部 RunDockRow，时间线不重复计时且不弹出跳动检索徽标；
  * - 幕后静默阶段（调度 / 结算 / 压缩）仅呈柔灰极简一行「[点阵] 调度中」，不伪造主持人发言头；
  * - 上台发言阶段（角色 / 旁白 / 私聊主持人）首字前仅呈「[头像/图标] 名称 [点阵]」，流式正文出现后回归纯标题头 + 尾部点阵。
  */
@@ -1511,13 +1951,27 @@ internal fun TheaterStageStreamingRow(
     val hostLabel = stringResource(R.string.theater_host_display_name)
     val narratorLabel = stringResource(R.string.theater_narrator_display_name)
     val seat = participants.firstOrNull { it.id == liveState.activeSpeakerParticipantId }
+
+    // 多轨同步扩写中：已完成分轨保持原位稳定展示，避免轨间切换时回落为「调度中」闪烁
+    if (liveState.syncExpansionDrafts.isNotEmpty()) {
+        TheaterPendingSyncAggregatedCard(
+            segments = liveState.syncExpansionDrafts,
+            fontSize = fontSize,
+            hostLabel = hostLabel,
+            activeStreamingText = if (liveState.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
+                liveState.streamingText
+            } else {
+                ""
+            },
+            activeSpeakerLabel = liveState.activeSpeakerName ?: stringResource(R.string.theater_state_filter_player),
+        )
+        return
+    }
+
     val isBackstage = liveState.stage == StoryLiveStage.HOST_PLANNING ||
         liveState.stage == StoryLiveStage.HOST_SETTLEMENT ||
         liveState.stage == StoryLiveStage.COMPACTION ||
         (liveState.stage == null && seat == null && liveState.activeSpeakerName.isNullOrBlank())
-    val retrievalHint = liveState.retrievalStatusText?.takeIf {
-        it.isNotBlank() && liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT
-    }
 
     if (isBackstage) {
         val quietLabel = when (liveState.stage) {
@@ -1525,84 +1979,96 @@ internal fun TheaterStageStreamingRow(
             StoryLiveStage.COMPACTION -> stringResource(R.string.theater_live_backstage_compacting)
             else -> stringResource(R.string.theater_live_backstage_planning)
         }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GenerationDots()
-                Text(
-                    text = quietLabel,
-                    style = InfinityTypography.labelMedium,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (retrievalHint != null) {
-                TheaterStreamingRetrievalBadge(hint = retrievalHint)
-            }
+            GenerationDots()
+            Text(
+                text = quietLabel,
+                style = InfinityTypography.labelMedium,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         return
     }
 
     if (liveState.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
         val dark = MaterialTheme.infinityDomainColors.isDark
+        val wallpaper = LocalChatWallpaperConfig.current
         val protagonistName = liveState.activeSpeakerName?.takeIf(String::isNotBlank)
             ?: stringResource(R.string.theater_state_filter_player)
         val hasBody = liveState.streamingText.isNotBlank()
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.padding(end = 4.dp),
+        val bubbleColor = if (wallpaper.isActive) {
+            if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.86f)
+            else scheme.primaryContainer.copy(alpha = 0.90f)
+        } else {
+            scheme.surfaceContainerHigh
+        }
+        val stripBg = scheme.primary.copy(alpha = if (dark) 0.11f else 0.08f)
+        val divider = if (dark) InfinityPureWhite.copy(alpha = 0.08f) else scheme.outlineVariant.copy(alpha = 0.45f)
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val bubbleMaxWidth = maxWidth * 0.82f
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .widthIn(max = bubbleMaxWidth),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoFixHigh,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = stringResource(R.string.theater_live_expanding_intent, protagonistName),
-                    style = InfinityTypography.labelSmall,
-                    color = scheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!hasBody) {
-                    GenerationDots()
-                }
-            }
-            if (hasBody) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
-                    color = scheme.primary.copy(alpha = if (dark) 0.12f else 0.08f),
-                    border = BorderStroke(0.9.dp, scheme.primary.copy(alpha = 0.42f)),
-                    modifier = Modifier.widthIn(max = 316.dp),
+                    shape = InfinityShapeTokens.ListGroup,
+                    color = bubbleColor,
+                    border = BorderStroke(0.5.dp, divider),
+                    modifier = Modifier.widthIn(max = bubbleMaxWidth),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        MarkdownText(
-                            markdown = liveState.streamingText,
-                            isStreaming = true,
-                            fontSize = fontSize,
-                            compactSpacing = false,
-                        )
-                        GenerationDots()
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(stripBg)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.theater_live_expanding_intent, protagonistName),
+                                style = InfinityTypography.labelMedium,
+                                color = scheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (!hasBody) {
+                                GenerationDots()
+                            }
+                        }
+                        if (hasBody) {
+                            HorizontalDivider(thickness = 0.5.dp, color = divider)
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                MarkdownText(
+                                    markdown = liveState.streamingText,
+                                    isStreaming = true,
+                                    fontSize = fontSize,
+                                    compactSpacing = false,
+                                )
+                                GenerationDots()
+                            }
+                        }
                     }
                 }
             }
@@ -1696,10 +2162,6 @@ internal fun TheaterStageStreamingRow(
                 }
             }
 
-            if (retrievalHint != null) {
-                TheaterStreamingRetrievalBadge(hint = retrievalHint)
-            }
-
             if (hasStreamingBody) {
                 MarkdownText(
                     markdown = liveState.streamingText,
@@ -1711,31 +2173,6 @@ internal fun TheaterStageStreamingRow(
                 )
                 GenerationDots()
             }
-        }
-    }
-}
-
-@Composable
-private fun TheaterStreamingRetrievalBadge(hint: String) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = scheme.primary.copy(alpha = 0.08f),
-        border = BorderStroke(0.65.dp, scheme.primary.copy(alpha = 0.36f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TheaterStatusDot(TheaterIndicatorTone.RUNNING)
-            Text(
-                text = hint,
-                style = InfinityTypography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

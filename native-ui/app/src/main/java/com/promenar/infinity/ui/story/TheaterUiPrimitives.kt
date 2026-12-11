@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
@@ -63,6 +64,7 @@ import com.promenar.infinity.ui.common.BettboxListGroup
 import com.promenar.infinity.ui.common.InfinityBottomSheet
 import com.promenar.infinity.ui.common.InfinityGroupDivider
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityScrollingLine
 import com.promenar.infinity.ui.common.InfinitySearchBar
 import com.promenar.infinity.ui.common.InfinitySheetHeight
@@ -251,6 +253,18 @@ internal data class TheaterAvatarSpec(
     val isGm: Boolean = false,
 )
 
+/**
+ * 扁平化模型继承副文：单层呈现 `前缀 · 实际模型名`，彻底杜绝 `跟随房间（跟随剧场默认（模型））` 嵌套括号。
+ */
+internal fun formatTheaterModelFollowLabel(
+    prefix: String,
+    effectiveModelName: String?,
+): String {
+    val cleanModel = effectiveModelName?.trim().orEmpty()
+    if (cleanModel.isEmpty()) return prefix
+    return "$prefix $InfinityMetaSeparator $cleanModel"
+}
+
 @Composable
 internal fun TheaterTagBadge(
     text: String,
@@ -258,11 +272,12 @@ internal fun TheaterTagBadge(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
 ) {
+    val dark = MaterialTheme.infinityDomainColors.isDark
+    val tagShape = RoundedCornerShape(6.dp)
     Row(
         modifier = modifier
-            .clip(InfinityShapeTokens.Small)
-            .background(accent.copy(alpha = 0.14f))
-            .border(0.75.dp, accent.copy(alpha = 0.32f), InfinityShapeTokens.Small)
+            .clip(tagShape)
+            .background(accent.copy(alpha = if (dark) 0.16f else 0.11f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -272,10 +287,11 @@ internal fun TheaterTagBadge(
         }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = accent,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -542,6 +543,7 @@ internal fun TheaterRoomRoute(
             onLoadCollectionChapters = vm::loadCollectionChapters,
             onRetryBackgroundTasks = vm::retryBackgroundTasks,
             onLoadOlderHistory = vm::loadOlderHistory,
+            onAcknowledgePendingCommit = vm::acknowledgePendingCommit,
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
     }
@@ -622,6 +624,7 @@ private fun TheaterStageScreen(
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
     onRetryBackgroundTasks: () -> Unit,
     onLoadOlderHistory: () -> Unit,
+    onAcknowledgePendingCommit: (Set<String>) -> Unit = {},
     onDeleteRoom: () -> Unit,
 ) {
     val snapshot = state.snapshot
@@ -724,12 +727,49 @@ private fun TheaterStageScreen(
             }
         }
     }
+    val visibleMessageIds = remember(timelineItems) {
+        buildSet {
+            timelineItems.forEach { item ->
+                if (item is StoryTimelineItem.Visible) {
+                    add(item.messageId)
+                    item.syncSegments.forEach { add(it.messageId) }
+                }
+            }
+        }
+    }
+    val activePendingCommit = remember(state.liveState.pendingCommit, visibleMessageIds) {
+        state.liveState.pendingCommit?.takeIf { pending ->
+            pending.committedMessageIds.isNotEmpty() &&
+                pending.committedMessageIds.none(visibleMessageIds::contains)
+        }
+    }
+    val graduatedMessageIds = remember(sessionId) { LinkedHashSet<String>() }
+    state.liveState.pendingCommit?.committedMessageIds?.let { ids ->
+        graduatedMessageIds.addAll(ids)
+        while (graduatedMessageIds.size > 96) {
+            graduatedMessageIds.iterator().let { iter ->
+                iter.next()
+                iter.remove()
+            }
+        }
+    }
+    LaunchedEffect(state.liveState.pendingCommit, visibleMessageIds) {
+        val pending = state.liveState.pendingCommit ?: return@LaunchedEffect
+        if (pending.committedMessageIds.any(visibleMessageIds::contains)) {
+            onAcknowledgePendingCommit(visibleMessageIds)
+        }
+    }
+
     val timelineSize = timelineItems.size
     val isActive = state.liveState.phase != StoryOrchestratorPhase.IDLE
+    val hasPendingCommitRow = activePendingCommit != null
+    val showLiveStreamingRow = isActive && !(hasPendingCommitRow && state.liveState.phase == StoryOrchestratorPhase.COMMITTING)
     val showHistoryHeader = state.historyWindow.hasOlder || state.historyWindow.loadingOlder
     val leadingItemCount = if (showHistoryHeader) 1 else 0
+    val pendingCommitCount = if (hasPendingCommitRow) 1 else 0
     val tailItemIndex = when {
-        isActive -> leadingItemCount + timelineSize
+        showLiveStreamingRow -> leadingItemCount + timelineSize + pendingCommitCount
+        hasPendingCommitRow -> leadingItemCount + timelineSize
         timelineSize > 0 -> leadingItemCount + timelineSize - 1
         else -> -1
     }
@@ -935,6 +975,8 @@ private fun TheaterStageScreen(
         tailItemIndex,
         tailItemKey,
         isActive,
+        activePendingCommit?.committedMessageIds,
+        state.liveState.syncExpansionDrafts.size,
         state.liveState.streamingText.length,
     ) {
         if (!initialSettled || !autoFollowState.enabled || tailItemIndex < 0) return@LaunchedEffect
@@ -1014,7 +1056,9 @@ private fun TheaterStageScreen(
     )
 
     val hostLabel = stringResource(R.string.theater_host_display_name)
-    val runDockTitle = run {
+    val retrievalDockTitle = state.liveState.retrievalStatusText
+        ?.takeIf { it.isNotBlank() && state.liveState.phase == StoryOrchestratorPhase.BUILDING_CONTEXT }
+    val runDockTitle = retrievalDockTitle ?: run {
         val seat = state.liveState.activeSpeakerParticipantId?.let(participantsById::get)
         val speakerName = when {
             seat?.kind == "GM" -> hostLabel
@@ -1424,10 +1468,12 @@ private fun TheaterStageScreen(
                                     } else {
                                         null
                                     }
+                                    val isGraduated = item is StoryTimelineItem.Visible &&
+                                        (item.messageId in graduatedMessageIds || item.syncSegments.any { it.messageId in graduatedMessageIds })
                                     Column(
                                         modifier = Modifier
                                             .animateItem(
-                                                fadeInSpec = if (inBranchTransition || !animationsEnabled) null else TheaterItemFadeIn,
+                                                fadeInSpec = if (inBranchTransition || !animationsEnabled || isGraduated) null else TheaterItemFadeIn,
                                                 placementSpec = null,
                                                 fadeOutSpec = if (animationsEnabled) TheaterItemFadeOut else null,
                                             )
@@ -1503,11 +1549,53 @@ private fun TheaterStageScreen(
                                     }
                                 }
 
-                                if (isActive) {
+                                if (activePendingCommit != null) {
+                                    item(key = "pending-commit", contentType = "pending_commit") {
+                                        val lastKind = itemsList.lastOrNull()?.let { prev ->
+                                            if ((prev as? StoryTimelineItem.Visible)?.authorKind == "PLAYER") {
+                                                ChatItemKind.USER
+                                            } else {
+                                                ChatItemKind.ASSISTANT
+                                            }
+                                        }
+                                        val pendingKind = if (activePendingCommit.stage == StoryLiveStage.PLAYER_INTENT_EXPANSION) {
+                                            ChatItemKind.USER
+                                        } else {
+                                            ChatItemKind.ASSISTANT
+                                        }
+                                        val pendingSpacingBefore = when {
+                                            itemsList.isEmpty() -> 10.dp
+                                            lastKind == ChatItemKind.ASSISTANT && pendingKind == ChatItemKind.ASSISTANT -> 18.dp
+                                            else -> chatItemSpacing(lastKind, pendingKind).beforeDp.dp
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+                                                .padding(top = pendingSpacingBefore),
+                                        ) {
+                                            TheaterStagePendingCommitRow(
+                                                pending = activePendingCommit,
+                                                participants = snapshot?.participants.orEmpty(),
+                                                fontSize = sessionFontSize,
+                                                frostedReadable = frostedReadable,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (showLiveStreamingRow) {
                                     item(key = "live-streaming", contentType = "live_streaming") {
                                         Column(
                                             modifier = Modifier
-                                                .animateItem(fadeInSpec = TheaterItemFadeIn, placementSpec = null, fadeOutSpec = null)
+                                                .animateItem(
+                                                    fadeInSpec = if (animationsEnabled && state.liveState.syncExpansionDrafts.isEmpty()) {
+                                                        TheaterItemFadeIn
+                                                    } else {
+                                                        null
+                                                    },
+                                                    placementSpec = null,
+                                                    fadeOutSpec = null,
+                                                )
                                                 .padding(top = 20.dp),
                                         ) {
                                             TheaterStageStreamingRow(
@@ -1562,9 +1650,22 @@ private fun TheaterStageScreen(
                                     .fillMaxWidth()
                             }
 
+                            val bottomEdgeScrimModifier = if (!ambientActive && !showWallpaper) {
+                                Modifier.background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.38f to scheme.background.copy(alpha = 0.84f),
+                                        1f to scheme.background,
+                                    ),
+                                )
+                            } else {
+                                Modifier
+                            }
+
                             CompositionLocalProvider(LocalComposerBackdrop provides stageBackdrop) {
                                 Box(
                                     modifier = overlayColumnModifier
+                                        .then(bottomEdgeScrimModifier)
                                         .onSizeChanged {
                                             measuredComposerHeightPx = it.height
                                             measuredForRunDock = isActive

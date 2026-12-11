@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,9 +78,12 @@ import com.promenar.infinity.ui.chat.MessageContextMenu
 import com.promenar.infinity.ui.common.InfinityButton
 import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
+import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityHapticEvent
 import com.promenar.infinity.ui.common.InfinityMetaSeparator
 import com.promenar.infinity.ui.common.InfinityModalSheet
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.InfinitySheetHeight
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.ui.common.LocalInfinityHaptics
@@ -310,10 +312,10 @@ internal fun TheaterSyncQueueTray(
                 }
                 Row(
                     modifier = Modifier
-                        .height(22.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.65f else 0.90f))
-                        .border(0.5.dp, trayBorder, CircleShape)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.72f else 0.90f))
+                        .border(0.5.dp, trayBorder, RoundedCornerShape(8.dp))
                         .clickable(role = Role.Button, onClickLabel = manageLabel) {
                             haptics.perform(InfinityHapticEvent.SELECTION)
                             onOpenManageSheet()
@@ -378,9 +380,9 @@ internal fun TheaterSyncQueueTray(
                     )
                     if (showIntentModeTag) {
                         Surface(
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(6.dp),
                             color = if (isIntentTrack) {
-                                scheme.primary.copy(alpha = if (dark) 0.22f else 0.12f)
+                                scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
                             } else {
                                 scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.72f else 0.90f)
                             },
@@ -392,7 +394,7 @@ internal fun TheaterSyncQueueTray(
                                 ),
                                 style = InfinityTypography.labelSmall.copy(fontSize = 10.sp),
                                 color = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
@@ -639,21 +641,23 @@ internal fun TheaterSyncTurnAggregatedBubble(
                                     if (!seg.sourceIntent.isNullOrBlank()) {
                                         var showSegIntent by remember(seg.messageId) { mutableStateOf(false) }
                                         val segToggleCd = stringResource(R.string.theater_source_intent_toggle_cd)
+                                        val intentPrefix = stringResource(R.string.theater_source_intent_label)
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = scheme.primary.copy(alpha = if (dark) 0.14f else 0.08f),
-                                            border = BorderStroke(0.5.dp, scheme.primary.copy(alpha = if (dark) 0.30f else 0.22f)),
+                                            color = scheme.primary.copy(alpha = if (dark) 0.12f else 0.08f),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable(role = Role.Button, onClickLabel = segToggleCd) {
                                                     showSegIntent = !showSegIntent
                                                 },
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
                                             ) {
                                                 Row(
+                                                    modifier = Modifier.fillMaxWidth(),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
@@ -664,33 +668,30 @@ internal fun TheaterSyncTurnAggregatedBubble(
                                                         modifier = Modifier.size(11.dp),
                                                     )
                                                     Text(
-                                                        text = stringResource(R.string.theater_source_intent_label),
-                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        text = if (showSegIntent) {
+                                                            intentPrefix
+                                                        } else {
+                                                            "$intentPrefix $InfinityMetaSeparator ${seg.sourceIntent}"
+                                                        },
+                                                        style = InfinityTypography.labelSmall.copy(fontSize = 11.sp),
                                                         color = scheme.primary,
                                                         fontWeight = FontWeight.Medium,
                                                         maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                    Text(
-                                                        text = InfinityMetaSeparator,
-                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
-                                                        color = scheme.primary.copy(alpha = 0.65f),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                    Text(
-                                                        text = seg.sourceIntent,
-                                                        style = InfinityTypography.labelSmall.copy(fontSize = 10.5.sp),
-                                                        color = scheme.primary,
-                                                        maxLines = if (showSegIntent) Int.MAX_VALUE else 1,
                                                         overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false),
+                                                        modifier = Modifier.weight(1f),
                                                     )
                                                     Icon(
                                                         imageVector = if (showSegIntent) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                                         contentDescription = null,
                                                         tint = scheme.primary.copy(alpha = 0.8f),
-                                                        modifier = Modifier.size(13.dp),
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                                if (showSegIntent) {
+                                                    Text(
+                                                        text = seg.sourceIntent,
+                                                        style = InfinityTypography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                                                        color = scheme.onSurfaceVariant,
                                                     )
                                                 }
                                             }
@@ -784,9 +785,24 @@ internal fun TheaterSyncTurnManageSheet(
     }
     val deleteCd = stringResource(R.string.theater_sync_sheet_delete_segment_cd)
 
+    val publicLabel = stringResource(R.string.theater_composer_mode_public)
+    val privateLabel = stringResource(R.string.theater_composer_mode_private)
+    val narratorLabel = stringResource(R.string.theater_composer_mode_narrator)
+    val channelSegments = remember(publicLabel, privateLabel, narratorLabel, sortedPrivateActors.isNotEmpty()) {
+        listOf(
+            InfinitySegment(StorySyncActionChannel.PUBLIC, publicLabel),
+            InfinitySegment(
+                StorySyncActionChannel.PRIVATE,
+                privateLabel,
+                clickable = sortedPrivateActors.isNotEmpty(),
+            ),
+            InfinitySegment(StorySyncActionChannel.NARRATOR, narratorLabel),
+        )
+    }
+
     InfinityModalSheet(
         onDismissRequest = { onDismiss(items.toList()) },
-        height = InfinitySheetHeight.Large,
+        height = InfinitySheetHeight.Content,
     ) {
         Column(
             modifier = Modifier
@@ -833,7 +849,7 @@ internal fun TheaterSyncTurnManageSheet(
                         }
                     },
                     enabled = items.size < MAX_SYNC_SEGMENTS,
-                    variant = InfinityButtonVariant.Subtle,
+                    variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Compact,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
@@ -852,10 +868,15 @@ internal fun TheaterSyncTurnManageSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items.forEachIndexed { idx, action ->
+                    val cardBorder = if (action.channel == StorySyncActionChannel.PRIVATE) {
+                        scheme.primary.copy(alpha = 0.35f)
+                    } else {
+                        borderColor
+                    }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = scheme.surfaceContainerHigh,
-                        border = BorderStroke(0.6.dp, borderColor),
+                        border = BorderStroke(0.75.dp, cardBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -869,123 +890,31 @@ internal fun TheaterSyncTurnManageSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    StorySyncActionChannel.entries.forEach { ch ->
-                                        val selected = action.channel == ch
-                                        val chAccent = ch.syncAccent()
-                                        val chLabel = when (ch) {
-                                            StorySyncActionChannel.PUBLIC -> stringResource(R.string.theater_composer_mode_public)
-                                            StorySyncActionChannel.PRIVATE -> stringResource(R.string.theater_composer_mode_private)
-                                            StorySyncActionChannel.NARRATOR -> stringResource(R.string.theater_composer_mode_narrator)
+                                InfinitySegmentedControl(
+                                    segments = channelSegments,
+                                    selected = action.channel,
+                                    onSelect = { ch ->
+                                        val nextTargets = when (ch) {
+                                            StorySyncActionChannel.PRIVATE ->
+                                                action.privateTargetIds.ifEmpty { listOfNotNull(defaultPrivateTarget) }
+                                            else -> emptyList()
                                         }
-                                        val enabledChannel = ch != StorySyncActionChannel.PRIVATE || sortedPrivateActors.isNotEmpty()
-                                        Row(
-                                            modifier = Modifier
-                                                .height(26.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (selected) chAccent.copy(alpha = if (dark) 0.22f else 0.14f)
-                                                    else scheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                                                )
-                                                .border(
-                                                    0.6.dp,
-                                                    if (selected) chAccent.copy(alpha = 0.52f) else borderColor,
-                                                    CircleShape,
-                                                )
-                                                .clickable(enabled = enabledChannel, role = Role.Button) {
-                                                    haptics.select(selected)
-                                                    val nextTargets = when (ch) {
-                                                        StorySyncActionChannel.PRIVATE ->
-                                                            action.privateTargetIds.ifEmpty { listOfNotNull(defaultPrivateTarget) }
-                                                        else -> emptyList()
-                                                    }
-                                                    items[idx] = action.copy(
-                                                        channel = ch,
-                                                        privateTargetIds = nextTargets,
-                                                        settleWorldEffects = ch == StorySyncActionChannel.PRIVATE &&
-                                                            action.settleWorldEffects && hasPresentHost,
-                                                        expandIntent = if (ch == StorySyncActionChannel.NARRATOR) false else action.expandIntent,
-                                                    )
-                                                }
-                                                .semantics { this.selected = selected }
-                                                .padding(horizontal = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = ch.syncIcon(),
-                                                contentDescription = null,
-                                                tint = if (selected) chAccent else scheme.onSurfaceVariant,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                            Text(
-                                                text = chLabel,
-                                                style = InfinityTypography.labelSmall,
-                                                color = if (selected) chAccent else scheme.onSurfaceVariant,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                    if (action.supportsIntentExpansion(presentActors)) {
-                                        val isIntentTrack = action.expandIntent
-                                        val trackModeCd = stringResource(R.string.theater_sync_track_mode_toggle_cd)
-                                        Row(
-                                            modifier = Modifier
-                                                .height(26.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isIntentTrack) scheme.primary.copy(alpha = if (dark) 0.22f else 0.14f)
-                                                    else scheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                                                )
-                                                .border(
-                                                    0.6.dp,
-                                                    if (isIntentTrack) scheme.primary.copy(alpha = 0.52f) else borderColor,
-                                                    CircleShape,
-                                                )
-                                                .clickable(role = Role.Button, onClickLabel = trackModeCd) {
-                                                    haptics.toggle(!isIntentTrack)
-                                                    items[idx] = action.copy(expandIntent = !isIntentTrack)
-                                                }
-                                                .semantics {
-                                                    contentDescription = trackModeCd
-                                                    selected = isIntentTrack
-                                                }
-                                                .padding(horizontal = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isIntentTrack) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
-                                                contentDescription = null,
-                                                tint = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                            Text(
-                                                text = stringResource(
-                                                    if (isIntentTrack) R.string.theater_input_mode_intent
-                                                    else R.string.theater_input_mode_prose,
-                                                ),
-                                                style = InfinityTypography.labelSmall,
-                                                color = if (isIntentTrack) scheme.primary else scheme.onSurfaceVariant,
-                                                fontWeight = if (isIntentTrack) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
-                                }
+                                        items[idx] = action.copy(
+                                            channel = ch,
+                                            privateTargetIds = nextTargets,
+                                            settleWorldEffects = ch == StorySyncActionChannel.PRIVATE &&
+                                                action.settleWorldEffects && hasPresentHost,
+                                            expandIntent = if (ch == StorySyncActionChannel.NARRATOR) false else action.expandIntent,
+                                        )
+                                    },
+                                    compact = true,
+                                    fillWidth = true,
+                                    modifier = Modifier.weight(1f),
+                                )
 
                                 Text(
                                     text = "#${idx + 1}",
-                                    style = InfinityTypography.labelSmall,
+                                    style = InfinityTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
                                     maxLines = 1,
                                     softWrap = false,
@@ -994,9 +923,9 @@ internal fun TheaterSyncTurnManageSheet(
                                 if (items.size > 1 || !editMode) {
                                     Box(
                                         modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.surfaceContainerHighest.copy(alpha = 0.65f))
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(scheme.error.copy(alpha = if (dark) 0.14f else 0.10f))
                                             .clickable(role = Role.Button, onClickLabel = deleteCd) {
                                                 haptics.perform(InfinityHapticEvent.SELECTION)
                                                 items.removeAt(idx)
@@ -1010,42 +939,33 @@ internal fun TheaterSyncTurnManageSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = null,
-                                            tint = scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(15.dp),
+                                            tint = scheme.error,
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }
                             }
 
-                            if (action.channel == StorySyncActionChannel.PRIVATE) {
-                                val targetScroll = rememberScrollState()
+                            val supportsIntent = action.supportsIntentExpansion(presentActors)
+                            val showOptionsRow = action.channel == StorySyncActionChannel.PRIVATE || supportsIntent
+                            if (showOptionsRow) {
+                                val optionsScroll = rememberScrollState()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalFadingEdges(targetScroll)
-                                        .horizontalScroll(targetScroll),
+                                        .horizontalFadingEdges(optionsScroll)
+                                        .horizontalScroll(optionsScroll),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    sortedPrivateActors.forEach { seat ->
-                                        val isGm = seat.kind == "GM"
-                                        val name = if (isGm) hostLabel else seat.displayName.substringAfter('·')
-                                        val selected = seat.id in action.privateTargetIds
-                                        Row(
-                                            modifier = Modifier
-                                                .height(26.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (selected) scheme.primary.copy(alpha = if (dark) 0.24f else 0.14f)
-                                                    else scheme.surfaceContainerHighest.copy(alpha = 0.50f),
-                                                )
-                                                .border(
-                                                    0.6.dp,
-                                                    if (selected) scheme.primary.copy(alpha = 0.55f) else borderColor,
-                                                    CircleShape,
-                                                )
-                                                .clickable(role = Role.Button) {
-                                                    haptics.select(selected)
+                                    if (action.channel == StorySyncActionChannel.PRIVATE) {
+                                        sortedPrivateActors.forEach { seat ->
+                                            val isGm = seat.kind == "GM"
+                                            val name = if (isGm) hostLabel else seat.displayName.substringAfter('·')
+                                            val selected = seat.id in action.privateTargetIds
+                                            InfinityFilterChip(
+                                                selected = selected,
+                                                onClick = {
                                                     val next = action.privateTargetIds.toMutableList()
                                                     if (seat.id in next) {
                                                         if (next.size > 1) next.remove(seat.id)
@@ -1053,70 +973,73 @@ internal fun TheaterSyncTurnManageSheet(
                                                         next.add(seat.id)
                                                     }
                                                     items[idx] = action.copy(privateTargetIds = next)
-                                                }
-                                                .semantics { this.selected = selected }
-                                                .padding(start = 3.dp, end = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            TheaterActorAvatar(
-                                                name = name,
-                                                avatarPath = if (isGm) null else seat.avatarPath,
-                                                avatarColor = if (isGm) null else seat.profile().avatarColor,
-                                                seed = seat.id,
-                                                isGm = isGm,
-                                                size = 18.dp,
+                                                },
+                                                leadingIcon = if (selected) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Lock,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                } else null,
+                                                label = { Text(name, maxLines = 1, softWrap = false) },
                                             )
-                                            Text(
-                                                text = name,
-                                                style = InfinityTypography.labelSmall,
-                                                color = if (selected) scheme.primary else scheme.onSurface,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                softWrap = false,
+                                        }
+                                        if (hasPresentHost) {
+                                            val settleOn = action.settleWorldEffects
+                                            InfinityFilterChip(
+                                                selected = settleOn,
+                                                onClick = {
+                                                    items[idx] = action.copy(settleWorldEffects = !settleOn)
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = stringResource(R.string.theater_private_settle_chip_short),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                },
                                             )
                                         }
                                     }
 
-                                    if (hasPresentHost) {
-                                        val settleOn = action.settleWorldEffects
-                                        Row(
-                                            modifier = Modifier
-                                                .height(26.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (settleOn) scheme.primary.copy(alpha = if (dark) 0.22f else 0.14f)
-                                                    else scheme.surfaceContainerHighest.copy(alpha = 0.50f),
+                                    if (supportsIntent) {
+                                        val isIntentTrack = action.expandIntent
+                                        val trackModeCd = stringResource(R.string.theater_sync_track_mode_toggle_cd)
+                                        InfinityFilterChip(
+                                            selected = isIntentTrack,
+                                            onClick = {
+                                                items[idx] = action.copy(expandIntent = !isIntentTrack)
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (isIntentTrack) Icons.Rounded.AutoAwesome else Icons.Rounded.EditNote,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(13.dp),
                                                 )
-                                                .border(
-                                                    0.6.dp,
-                                                    if (settleOn) scheme.primary.copy(alpha = 0.55f) else borderColor,
-                                                    CircleShape,
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (isIntentTrack) R.string.theater_input_mode_intent
+                                                        else R.string.theater_input_mode_prose,
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                 )
-                                                .clickable(role = Role.Button) {
-                                                    haptics.toggle(!settleOn)
-                                                    items[idx] = action.copy(settleWorldEffects = !settleOn)
-                                                }
-                                                .semantics { this.selected = settleOn }
-                                                .padding(horizontal = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = if (settleOn) scheme.primary else scheme.onSurfaceVariant,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.theater_private_settle_chip_short),
-                                                style = InfinityTypography.labelSmall,
-                                                color = if (settleOn) scheme.primary else scheme.onSurfaceVariant,
-                                                fontWeight = if (settleOn) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
+                                            },
+                                            modifier = Modifier.semantics {
+                                                contentDescription = trackModeCd
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -1153,7 +1076,7 @@ internal fun TheaterSyncTurnManageSheet(
                             onClearQueue?.invoke()
                         }
                     },
-                    variant = InfinityButtonVariant.Outline,
+                    variant = InfinityButtonVariant.Surface,
                     size = InfinityButtonSize.Standard,
                     modifier = Modifier.weight(1f),
                 ) {
