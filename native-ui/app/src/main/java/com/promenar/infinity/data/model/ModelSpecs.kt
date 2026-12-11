@@ -5,6 +5,7 @@ import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
 import com.promenar.infinity.data.model.catalog.ModelWorkload
 import com.promenar.infinity.data.model.catalog.ResolvedModelMetadata
 import com.promenar.infinity.data.model.catalog.SupportState
+import kotlinx.serialization.Serializable
 
 enum class ModelType {
     CHAT, REASONING, IMAGE, EMBEDDING, RERANK, VIDEO, SPEECH, MUSIC, REALTIME
@@ -1829,13 +1830,26 @@ private fun ResolvedModelMetadata.toLegacyModelSpec(): ModelSpec = ModelSpec(
     knowledgeCutoff = knowledgeCutoff,
 )
 
+@Serializable
 data class ModelPricing(
     val inputPerMillion: Double,
     val outputPerMillion: Double,
     val cacheReadPerMillion: Double? = null,
     val cacheWritePerMillion: Double? = null,
     val cacheWriteLongTtlPerMillion: Double? = null,
-)
+) {
+    init {
+        require(inputPerMillion.isValidPrice() && outputPerMillion.isValidPrice() &&
+            cacheReadPerMillion.isValidPrice() && cacheWritePerMillion.isValidPrice() &&
+            cacheWriteLongTtlPerMillion.isValidPrice()) { "单价必须是有限非负数" }
+    }
+
+    private fun Double?.isValidPrice(): Boolean = this == null || (isFinite() && this >= 0.0)
+}
+
+enum class ModelPricingSource { USER_CUSTOM, CATALOG, STATIC_FALLBACK }
+
+data class ResolvedModelPricing(val pricing: ModelPricing, val source: ModelPricingSource)
 
 // 缓存单价按官方标准文本短上下文档填写，单位为美元/百万 Token；未能唯一对应的家族或分档保留 null。
 // 核对日期：2026-11-02。来源：OpenAI 模型页、Claude pricing、Gemini API pricing、Z.AI pricing。
@@ -1886,7 +1900,6 @@ private val MODEL_PRICING: List<Pair<ModelPattern, ModelPricing>> = listOf(
     ModelPattern.StringPattern("gemini-3.1-flash-lite") to ModelPricing(0.25, 1.50, 0.025),
     ModelPattern.StringPattern("gemini-3-pro") to ModelPricing(1.25, 5.0),
     ModelPattern.StringPattern("gemini-3-flash") to ModelPricing(0.15, 0.60, 0.05),
-    ModelPattern.StringPattern("deepseek-v4-pro") to ModelPricing(0.60, 2.40),
     ModelPattern.StringPattern("grok-4.1") to ModelPricing(2.50, 10.0),
     ModelPattern.StringPattern("grok-4-fast") to ModelPricing(1.0, 4.0),
     ModelPattern.StringPattern("glm-5.1") to ModelPricing(0.70, 2.80, 0.26),
@@ -1894,9 +1907,50 @@ private val MODEL_PRICING: List<Pair<ModelPattern, ModelPricing>> = listOf(
     ModelPattern.StringPattern("qwen-flash") to ModelPricing(0.082, 0.32),
     ModelPattern.StringPattern("mistral-3-large") to ModelPricing(2.0, 6.0),
     ModelPattern.StringPattern("mistral-3-small") to ModelPricing(0.20, 0.60),
+
+    // Google Gemini API 标准文本档。
+    ModelPattern.StringPattern("gemini-3.8-flash") to ModelPricing(0.75, 3.75, 0.075),
+    ModelPattern.StringPattern("gemini-3.5-flash") to ModelPricing(1.50, 9.0, 0.15),
+    ModelPattern.StringPattern("gemini-3.5-flash-lite") to ModelPricing(0.30, 2.50, 0.03),
+    ModelPattern.StringPattern("deepseek-v4.1-flash") to ModelPricing(0.12, 0.48, 0.0024),
+    ModelPattern.StringPattern("deepseek-v4.1-flash-1017") to ModelPricing(0.045, 0.25, 0.0025),
+    ModelPattern.StringPattern("deepseek-v4-flash") to ModelPricing(0.15, 0.60, 0.003),
+    ModelPattern.StringPattern("deepseek-v4-pro") to ModelPricing(0.66, 1.98, 0.022),
+    ModelPattern.StringPattern("glm-5.4") to ModelPricing(1.40, 4.40, 0.28),
+    ModelPattern.StringPattern("glm-5.3") to ModelPricing(1.40, 4.40, 0.26),
+    ModelPattern.StringPattern("glm-5.3-flash") to ModelPricing(0.15, 0.50, 0.03),
+    ModelPattern.StringPattern("glm-5.3-flashx") to ModelPricing(0.37, 1.25, 0.075),
+    ModelPattern.StringPattern("minimax-m4") to ModelPricing(0.80, 3.10, 0.05),
+    ModelPattern.StringPattern("minimax-m3") to ModelPricing(0.30, 1.20, 0.06),
+    ModelPattern.StringPattern("minimax-m3.1-flash") to ModelPricing(0.15, 0.60, 0.015),
+    ModelPattern.StringPattern("qwen3.8-flash") to ModelPricing(0.113, 0.382, 0.014, 0.177),
+    ModelPattern.StringPattern("qwen3.8-max") to ModelPricing(2.0, 6.0, 0.25, 2.50),
+    ModelPattern.StringPattern("qwen3.8-omni-flash") to ModelPricing(0.15, 0.47, 0.016),
 )
 
-fun findModelPricing(modelId: String): ModelPricing? {
+fun findModelPricing(modelId: String): ModelPricing? = resolveModelPricing(modelId)?.pricing
+
+fun resolveModelPricing(
+    modelId: String,
+    customPricing: ModelPricing? = null,
+): ResolvedModelPricing? {
+    val remoteModelId = modelId.substringAfter("::")
+    return resolveRemoteModelPricing(remoteModelId, customPricing) {
+        ModelCatalogRuntime.resolver.resolve(remoteModelId).pricing
+    }
+}
+
+internal fun resolveRemoteModelPricing(
+    remoteModelId: String,
+    customPricing: ModelPricing?,
+    catalogPricing: () -> ModelPricing?,
+): ResolvedModelPricing? {
+    if (customPricing != null) return ResolvedModelPricing(customPricing, ModelPricingSource.USER_CUSTOM)
+    catalogPricing()?.let { return ResolvedModelPricing(it, ModelPricingSource.CATALOG) }
+    return findStaticModelPricing(remoteModelId)?.let { ResolvedModelPricing(it, ModelPricingSource.STATIC_FALLBACK) }
+}
+
+private fun findStaticModelPricing(modelId: String): ModelPricing? {
     val matched = MODEL_PRICING.mapNotNull { (pattern, pricing) -> pattern.rank(modelId)?.let { Triple(it, pattern, pricing) } }
         .maxByOrNull { it.first } ?: return null
     val pattern = matched.second as? ModelPattern.StringPattern ?: return matched.third
@@ -1915,4 +1969,6 @@ private val VERIFIED_CACHE_PRICE_SUFFIXES = mapOf(
     "gpt-5.5" to setOf("-2026-04-23"),
     "gemini-3.1-pro" to setOf("-preview", "-preview-customtools"),
     "gemini-3-flash" to setOf("-preview"),
+    "deepseek-v4-flash" to setOf("-vision-exp"),
+    "glm-5.3-flashx" to setOf("-legal"),
 )

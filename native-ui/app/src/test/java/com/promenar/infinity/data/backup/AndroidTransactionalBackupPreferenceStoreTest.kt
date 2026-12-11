@@ -47,6 +47,37 @@ class AndroidTransactionalBackupPreferenceStoreTest {
     }
 
     @Test
+    fun `配置模型与历史模型单价均能经备份事务往返`() = runBlocking {
+        val settings = context.getSharedPreferences("infinity_settings", 0)
+        val modelKey = "model_info_default::token-model_custom_pricing"
+        val overrideKey = "custom_model_pricing_overrides"
+        val price = """{"inputPerMillion":0.75,"outputPerMillion":3.75}"""
+        val overrides = """{"retired::m":$price}"""
+        settings.edit().putString(modelKey, price).putString(overrideKey, overrides).commit()
+        val adapter = store()
+        val saved = adapter.snapshot(BackupPackageLimits.MAX_IN_MEMORY_BYTES)
+        assertThat(saved.entries).containsAtLeast(
+            entry("settings", modelKey, PreferenceValueType.STRING, price),
+            entry("settings", overrideKey, PreferenceValueType.STRING, overrides),
+        )
+        settings.edit().remove(modelKey).remove(overrideKey).commit()
+        val before = adapter.snapshot(BackupPackageLimits.MAX_IN_MEMORY_BYTES)
+        for (invalid in listOf(
+            """{"inputPerMillion":-1,"outputPerMillion":1}""",
+            """{"inputPerMillion":"unexpected","inputPerMillion":1,"outputPerMillion":1}""",
+        )) {
+            val malformed = saved.copy(entries = saved.entries.map { entry ->
+                if (entry.key == modelKey) entry.copy(value = invalid) else entry
+            })
+            assertFails { adapter.preflightRestore("tx-invalid-model-pricing", before, malformed) }
+        }
+        adapter.prepare("tx-model-pricing", before, saved)
+        adapter.commitPrepared("tx-model-pricing")
+        assertThat(settings.getString(modelKey, null)).isEqualTo(price)
+        assertThat(settings.getString(overrideKey, null)).isEqualTo(overrides)
+    }
+
+    @Test
     fun `提供商代理偏好以布尔值往返且旧备份缺省会清除已有开关`() = runBlocking {
         val main = context.getSharedPreferences("infinity_provider", 0)
         val settings = context.getSharedPreferences("infinity_settings", 0)

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -124,6 +125,7 @@ internal fun ModelEditorScreen(
     onToggle: (() -> Unit)? = null,
     onOpenMediaSettings: (() -> Unit)? = null,
     onSetMediaSettings: ((MediaModelSettings?) -> Unit)? = null,
+    onSetCustomPricing: ((com.promenar.infinity.data.model.ModelPricing?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val noticeHost = LocalInfinityNoticeController.current
@@ -140,6 +142,7 @@ internal fun ModelEditorScreen(
     var editingLimit by remember(model.id) { mutableStateOf<ModelSpecField?>(null) }
     var showCapabilities by remember(model.id) { mutableStateOf(false) }
     var showMediaPresetPicker by remember(model.id) { mutableStateOf(false) }
+    var showPricingEditor by remember(model.id) { mutableStateOf(false) }
 
     // 同步或其它入口改动了模型时，以最新快照为准重置本地编辑态。
     LaunchedEffect(
@@ -437,6 +440,90 @@ internal fun ModelEditorScreen(
                     )
                 }
             }
+            if (onSetCustomPricing != null) {
+                item("pricing") {
+                    val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
+                        com.promenar.infinity.data.model.resolveRemoteModelPricing(
+                            remoteModelId = model.remoteModelId,
+                            customPricing = model.customPricing,
+                        ) {
+                            com.promenar.infinity.data.model.catalog.ModelCatalogRuntime.resolver.resolve(
+                                remoteModelId = model.remoteModelId,
+                                sourceProviderId = model.sourceProviderId,
+                                ownedBy = model.providerOwnedBy,
+                            ).pricing
+                        }
+                    }
+                    val pricing = resolvedPricing?.pricing
+                    InfinitySettingsSection(
+                        title = stringResource(R.string.model_editor_pricing_section),
+                        footer = stringResource(R.string.model_editor_pricing_footer),
+                        typographicFooter = true,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            listOf(
+                                stringResource(R.string.model_editor_pricing_input) to formatUsdPerMillion(pricing?.inputPerMillion),
+                                stringResource(R.string.model_editor_pricing_output) to formatUsdPerMillion(pricing?.outputPerMillion),
+                                stringResource(R.string.model_editor_pricing_cache_read) to formatUsdPerMillion(pricing?.cacheReadPerMillion),
+                            ).forEach { (label, value) ->
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFeatureSettings = "tnum",
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = if (pricing != null) scheme.onSurface else scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                        InfinityGroupDivider(startInset = 16.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.model_editor_pricing_source_row,
+                                    pricingSourceLabel(resolvedPricing?.source),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            InfinityButton(
+                                text = stringResource(R.string.model_editor_pricing_customize),
+                                onClick = { showPricingEditor = true },
+                                variant = InfinityButtonVariant.Surface,
+                                size = InfinityButtonSize.Compact,
+                                icon = Icons.Rounded.Edit,
+                            )
+                        }
+                    }
+                }
+            }
             item("type") {
                 InfinitySettingsSection(
                     title = stringResource(R.string.provider_models_editor_type),
@@ -718,6 +805,40 @@ internal fun ModelEditorScreen(
         )
     }
 
+    if (showPricingEditor && onSetCustomPricing != null) {
+        val resolvedPricing = remember(model.id, model.remoteModelId, model.sourceProviderId, model.providerOwnedBy, model.customPricing) {
+            com.promenar.infinity.data.model.resolveRemoteModelPricing(
+                remoteModelId = model.remoteModelId,
+                customPricing = model.customPricing,
+            ) {
+                com.promenar.infinity.data.model.catalog.ModelCatalogRuntime.resolver.resolve(
+                    remoteModelId = model.remoteModelId,
+                    sourceProviderId = model.sourceProviderId,
+                    ownedBy = model.providerOwnedBy,
+                ).pricing
+            }
+        }
+        val savedMsg = stringResource(R.string.token_pricing_saved)
+        val resetMsg = stringResource(R.string.token_pricing_reset_done)
+        ModelPricingEditorSheet(
+            modelName = editName.ifBlank { heroSubtitle },
+            brandModelId = model.canonicalModelId ?: editRemoteModelId,
+            providerLabel = model.providerName.takeIf { it.isNotBlank() },
+            currentPricing = resolvedPricing?.pricing,
+            pricingSource = resolvedPricing?.source,
+            hasCustomOverride = model.customPricing != null,
+            onDismiss = { showPricingEditor = false },
+            onSave = { pricing ->
+                onSetCustomPricing(pricing)
+                showPricingEditor = false
+                noticeHost?.show(
+                    InfinityNoticeSeverity.SUCCESS,
+                    if (pricing != null) savedMsg else resetMsg,
+                )
+            },
+        )
+    }
+
     if (showDeleteConfirmation) {
         InfinityConfirmDialog(
             onDismissRequest = { showDeleteConfirmation = false },
@@ -749,6 +870,7 @@ private fun modelIdentityFooter(model: ModelInfo): String? {
         if ("capabilities" in edited) stringResource(R.string.provider_models_editor_capabilities) else null,
         if ("contextLength" in edited) stringResource(R.string.model_spec_context_label) else null,
         if ("maxOutputTokens" in edited) stringResource(R.string.provider_models_editor_output_limit) else null,
+        if ("pricing" in edited) stringResource(R.string.model_editor_pricing_section) else null,
     )
     return editedLabels.takeIf { it.isNotEmpty() }?.let {
         stringResource(R.string.provider_models_editor_user_overrides, it.joinToString(stringResource(R.string.model_editor_list_separator)))

@@ -20,6 +20,11 @@
       "structured_output": true,
       "inputTokens": 1048576,
       "outputTokens": 65536,
+      "pricing": {
+        "inputPerMillion": 0.75,
+        "outputPerMillion": 3.75,
+        "cacheReadPerMillion": 0.075
+      },
       "knowledge": "2026-03",
       "modalities": {
         "input": [
@@ -36,7 +41,7 @@
       "last_updated": "2026-09-02",
       "status": "stable",
       "evidenceUrl": "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash",
-      "reviewedAt": "2026-11-27"
+      "reviewedAt": "2026-12-11"
     },
     {
       "canonicalModelId": "BAAI/bge-m3",

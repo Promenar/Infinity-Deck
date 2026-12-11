@@ -65,9 +65,30 @@ OFFICIAL_RECORD_FIELDS = {
     "last_updated",
     "deprecation_date",
     "status",
+    "pricing",
     "evidenceUrl",
     "reviewedAt",
 }
+MODELS_DEV_PRICE_FIELDS = {
+    "inputPerMillion": "input",
+    "outputPerMillion": "output",
+    "cacheReadPerMillion": "cache_read",
+    "cacheWritePerMillion": "cache_write",
+}
+LITELLM_PRICE_FIELDS = {
+    "inputPerMillion": "input_cost_per_token",
+    "outputPerMillion": "output_cost_per_token",
+    "cacheReadPerMillion": "cache_read_input_token_cost",
+    "cacheWritePerMillion": "cache_creation_input_token_cost",
+    "cacheWriteLongTtlPerMillion": "cache_creation_input_token_cost_above_1hr",
+}
+OPENROUTER_PRICE_FIELDS = {
+    "inputPerMillion": "prompt",
+    "outputPerMillion": "completion",
+    "cacheReadPerMillion": "input_cache_read",
+    "cacheWritePerMillion": "input_cache_write",
+}
+REQUIRED_PRICE_FIELDS = {"inputPerMillion", "outputPerMillion"}
 WORKLOADS = {
     "GENERATIVE_TEXT",
     "EMBEDDING",
@@ -376,17 +397,55 @@ def _workload(
 
 
 def _positive_number(value: Any) -> bool:
-    if isinstance(value, bool) or value is None:
+    if type(value) not in (int, float, str):
         return False
-    if isinstance(value, (int, float)):
-        return math.isfinite(value) and value > 0
-    if isinstance(value, str):
-        try:
-            parsed = float(value)
-        except ValueError:
-            return False
-        return math.isfinite(parsed) and parsed > 0
-    return False
+    try:
+        parsed = float(value)
+    except (OverflowError, ValueError):
+        return False
+    return math.isfinite(parsed) and parsed > 0
+
+
+def _price_value(value: Any, multiplier: int = 1, *, allow_strings: bool = False) -> float | None:
+    if type(value) not in (int, float) and not (allow_strings and isinstance(value, str)):
+        return None
+    try:
+        value = float(value) * multiplier
+    except (OverflowError, ValueError):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    if value == 0:
+        return 0.0
+    # 正费率低于目录精度时留空，避免在目录中标成免费。
+    return round(value, 6) or None
+
+
+def _copy_pricing(
+    record: dict[str, Any], raw: Any, fields: dict[str, str], multiplier: int = 1, *, allow_strings: bool = False,
+) -> None:
+    if not isinstance(raw, dict):
+        return
+    prices = {}
+    for field, upstream in fields.items():
+        value = _price_value(raw.get(upstream), multiplier, allow_strings=allow_strings)
+        if value is not None:
+            prices[field] = value
+    if REQUIRED_PRICE_FIELDS <= prices.keys():
+        record["pricing"] = prices
+
+
+def _official_pricing(raw: Any, path: str) -> dict[str, float]:
+    prices = _require_object(raw, path)
+    if prices.keys() - LITELLM_PRICE_FIELDS.keys():
+        raise CatalogError(f"{path} 包含不允许的价格字段")
+    result = {}
+    for field in sorted(prices.keys() | REQUIRED_PRICE_FIELDS):
+        value = _price_value(prices.get(field))
+        if value is None:
+            raise CatalogError(f"{path}.{field} 必须是有限非负数")
+        result[field] = value
+    return result
 
 
 def _copy_common(
@@ -435,6 +494,7 @@ def _copy_common(
     explicit_type = _optional_text(source, "type", path)
     record["workload"] = _workload(modalities, explicit_type, canonical_id)
     cost_value = source.get("cost")
+    _copy_pricing(record, cost_value, MODELS_DEV_PRICE_FIELDS)
     if isinstance(cost_value, dict) and _positive_number(cost_value.get("cache_read")):
         record["prompt_caching"] = True
     limit_value = source.get("limit")
@@ -545,6 +605,7 @@ def _normalize_litellm(document: SourceDocument) -> list[dict[str, Any]]:
             "source": "LITELLM",
             "providerScope": provider,
         }
+        _copy_pricing(record, item, LITELLM_PRICE_FIELDS, 1_000_000)
         bool_map = {
             "supports_reasoning": "reasoning",
             "supports_function_calling": "tool_call",
@@ -635,6 +696,7 @@ def _normalize_openrouter(document: SourceDocument) -> list[dict[str, Any]]:
             if "web_search_options" in parameters or "web_search" in parameters:
                 record["web_search"] = True
         pricing_value = item.get("pricing")
+        _copy_pricing(record, pricing_value, OPENROUTER_PRICE_FIELDS, 1_000_000, allow_strings=True)
         if isinstance(pricing_value, dict) and _positive_number(pricing_value.get("input_cache_read")):
             record["prompt_caching"] = True
         knowledge = _optional_text(item, "knowledge_cutoff", path)
@@ -743,6 +805,8 @@ def _normalize_official_overrides(document: SourceDocument) -> tuple[dict[str, s
         modalities = _modalities(item, path)
         if modalities is not None:
             record["modalities"] = modalities
+        if "pricing" in item:
+            record["pricing"] = _official_pricing(item["pricing"], f"{path}.pricing")
         record["evidenceUrl"] = _https_url(item.get("evidenceUrl"), f"{path}.evidenceUrl")
         record["reviewedAt"] = _review_date(item.get("reviewedAt"), f"{path}.reviewedAt")
         records.append(record)
@@ -963,7 +1027,9 @@ def _backfill_missing_fields(
                 break
 
 
-def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
+def _enrich_global_catalog(
+    records: list[dict[str, Any]], official_records: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
     """用一方官方作用域与 OpenRouter/LiteLLM 补全全局规范条目缺失字段，并提升未收录的一方模型。"""
     api_by_scope: dict[str, dict[str, dict[str, Any]]] = {}
     api_so_votes: dict[str, set[bool]] = {}
@@ -971,6 +1037,7 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
     litellm_by_scope: dict[str, dict[str, dict[str, Any]]] = {}
     openrouter_by_id: dict[str, dict[str, Any]] = {}
     openrouter_by_vendor_short: dict[tuple[str, str], dict[str, Any]] = {}
+    openrouter_priced_by_vendor_short: dict[tuple[str, str], dict[str, Any]] = {}
 
     for rec in records:
         scope = rec.get("providerScope")
@@ -995,25 +1062,44 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
         elif src == "OPENROUTER":
             openrouter_by_id.setdefault(cid, rec)
             if vendor is not None:
-                openrouter_by_vendor_short.setdefault((_canonical_vendor(vendor) or vendor, short), rec)
+                key = (_canonical_vendor(vendor) or vendor, short)
+                openrouter_by_vendor_short.setdefault(key, rec)
+                if "pricing" in rec:
+                    openrouter_priced_by_vendor_short.setdefault(key, rec)
 
-    def collect_donors(canonical_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    def collect_donors(target: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        canonical_id = target["canonicalModelId"]
         cid = _norm_id(canonical_id)
         vendor, short = _split_single_vendor(canonical_id)
         canon_vendor = _canonical_vendor(vendor)
         api_donors: list[dict[str, Any]] = []
         or_donors: list[dict[str, Any]] = []
         ll_donors: list[dict[str, Any]] = []
+        pricing_donors: list[dict[str, Any]] = []
 
         scopes = FIRST_PARTY_VENDOR_SCOPES.get(vendor or "", ()) or FIRST_PARTY_VENDOR_SCOPES.get(canon_vendor or "", ())
+
+        def collect_pricing(bucket: dict[str, dict[str, Any]], keys: tuple[str, ...]) -> None:
+            for key in keys:
+                candidate = bucket.get(key)
+                if not candidate or "pricing" not in candidate:
+                    continue
+                candidate_vendor, _ = _split_single_vendor(candidate["canonicalModelId"])
+                if candidate_vendor and candidate_vendor not in scopes and _canonical_vendor(candidate_vendor) != canon_vendor:
+                    continue
+                pricing_donors.append(candidate)
+                break
+
         for scope in scopes:
             bucket = api_by_scope.get(scope)
             if bucket:
+                collect_pricing(bucket, (cid, short))
                 hit = bucket.get(cid) or bucket.get(short)
                 if hit is not None and hit not in api_donors:
                     api_donors.append(hit)
             ll_bucket = litellm_by_scope.get(scope)
             if ll_bucket:
+                collect_pricing(ll_bucket, (cid, f"{scope}/{short}", short))
                 hit = ll_bucket.get(cid) or ll_bucket.get(f"{scope}/{short}") or ll_bucket.get(short)
                 if hit is not None and hit not in ll_donors:
                     ll_donors.append(hit)
@@ -1023,6 +1109,15 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
             or_hit = openrouter_by_vendor_short.get((canon_vendor, short))
         if or_hit is not None:
             or_donors.append(or_hit)
+
+        # 单价整组取自同一条目，避免混用不同提供商或计费档位的缓存费率。
+        price_candidates = [
+            *pricing_donors, target, official_records.get(canonical_id),
+            openrouter_by_id.get(cid), openrouter_priced_by_vendor_short.get((canon_vendor or "", short)),
+        ]
+        pricing = next((r["pricing"] for r in price_candidates if r and "pricing" in r), None)
+        if pricing is not None:
+            target["pricing"] = pricing
 
         # OpenRouter 与一方官方作用域顺序：一般字段优先一方 API，知识截止优先 OpenRouter 官方字段再一方 API。
         general_donors = api_donors + or_donors + ll_donors
@@ -1038,7 +1133,7 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
         global_identities.add(rec["canonicalModelId"])
         for alias in rec.get("exactAliases", []):
             covered_keys.add(_norm_id(alias))
-        donors, knowledge_donors = collect_donors(rec["canonicalModelId"])
+        donors, knowledge_donors = collect_donors(rec)
         if donors:
             _backfill_missing_fields(rec, donors, knowledge_donors)
         if "structured_output" not in rec:
@@ -1090,7 +1185,7 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
                 new_rec[field] = source_rec[field]
         if _valid_knowledge_cutoff(source_rec.get("knowledge"), source_rec.get("release_date")):
             new_rec["knowledge"] = source_rec["knowledge"]
-        donors, knowledge_donors = collect_donors(canonical_id)
+        donors, knowledge_donors = collect_donors(new_rec)
         if donors:
             _backfill_missing_fields(new_rec, donors, knowledge_donors)
         if "contextTokens" not in new_rec and "inputTokens" in new_rec:
@@ -1111,6 +1206,18 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
                 try_promote(rec, target_vendor)
 
     records.extend(promoted)
+    # OpenRouter 独家条目可按完整规范 ID 查询，同时保留自身的报价作用域。
+    openrouter_fallbacks: list[dict[str, Any]] = []
+    for cid, rec in openrouter_by_id.items():
+        if cid not in covered_keys and "pricing" in rec and _split_single_vendor(rec["canonicalModelId"])[0]:
+            official = official_records.get(rec["canonicalModelId"])
+            if official is not None and "pricing" in official:
+                continue
+            # schema 3 的规范合成条目使用 MODELS_DEV，OPENROUTER 来源必须有 providerScope。
+            canonical = {key: value for key, value in rec.items() if key != "providerScope"}
+            if official is not None:
+                canonical["exactAliases"] = official["exactAliases"]
+            openrouter_fallbacks.append({**canonical, "source": "MODELS_DEV"})
 
     # 同族 -highspeed 受控继承基座模型 knowledge 截止日期（仅当同厂商精确基座存在且满足时间合理性）。
     all_global = global_records + promoted
@@ -1131,6 +1238,7 @@ def _enrich_global_catalog(records: list[dict[str, Any]]) -> None:
             base_k = base_rec.get("knowledge")
             if _valid_knowledge_cutoff(base_k, rec.get("release_date")):
                 rec["knowledge"] = base_k
+    return openrouter_fallbacks
 
 
 def build_catalog(
@@ -1159,36 +1267,39 @@ def build_catalog(
     records: list[dict[str, Any]] = []
     for document in documents:
         records.extend(NORMALIZERS[document.source_id](document))
-    _enrich_global_catalog(records)
+    override_source: dict[str, str] | None = None
+    override_document: SourceDocument | None = None
+    override_records: list[dict[str, Any]] = []
+    if official_overrides is not None:
+        url, raw, value = read_source(official_overrides)
+        override_document = SourceDocument("official-overrides", url, raw, value)
+        override_source, override_records = _normalize_official_overrides(override_document)
+
+    openrouter_fallbacks = _enrich_global_catalog(records, {r["canonicalModelId"]: r for r in override_records})
     canonical_records = {
         record["canonicalModelId"]: record
         for record in records
         if record["source"] == "MODELS_DEV" and "providerScope" not in record
     }
-    override_source: dict[str, str] | None = None
-    override_document: SourceDocument | None = None
-    if official_overrides is not None:
-        url, raw, value = read_source(official_overrides)
-        override_document = SourceDocument("official-overrides", url, raw, value)
-        override_source, override_records = _normalize_official_overrides(override_document)
-        for override in override_records:
-            upstream = canonical_records.get(override["canonicalModelId"])
-            if upstream is None:
-                records.append(override)
-            else:
-                # 即使上游已接管规范记录，仍将经核验的官方知识截止补全至缺失该字段的上游条目。
-                if "knowledge" not in upstream and "knowledge" in override:
-                    if _valid_knowledge_cutoff(override["knowledge"], upstream.get("release_date")):
-                        upstream["knowledge"] = override["knowledge"]
-                if override.get("workload") in {"RERANK", "EMBEDDING"}:
-                    # 重排与嵌入模型需要工作负载、上下文和网关别名均已接管。
-                    has_all_facts = (
-                        upstream.get("workload") == override.get("workload")
-                        and upstream.get("contextTokens") == override.get("contextTokens")
-                        and set(override["exactAliases"]) <= set(upstream.get("exactAliases", []))
-                    )
-                    if not has_all_facts:
-                        records.append(override)
+    for override in override_records:
+        upstream = canonical_records.get(override["canonicalModelId"])
+        if upstream is None:
+            records.append(override)
+        else:
+            # 即使上游已接管规范记录，仍将经核验的官方知识截止补全至缺失该字段的上游条目。
+            if "knowledge" not in upstream and "knowledge" in override:
+                if _valid_knowledge_cutoff(override["knowledge"], upstream.get("release_date")):
+                    upstream["knowledge"] = override["knowledge"]
+            if override.get("workload") in {"RERANK", "EMBEDDING"}:
+                # 重排与嵌入模型需要工作负载、上下文和网关别名均已接管。
+                has_all_facts = (
+                    upstream.get("workload") == override.get("workload")
+                    and upstream.get("contextTokens") == override.get("contextTokens")
+                    and set(override["exactAliases"]) <= set(upstream.get("exactAliases", []))
+                )
+                if not has_all_facts:
+                    records.append(override)
+    records.extend(openrouter_fallbacks)
     records.sort(key=lambda item: (item.get("providerScope", ""), item["canonicalModelId"], item["source"]))
     _validate_records(records)
 

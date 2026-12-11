@@ -27,6 +27,19 @@ class BundledModelCatalogTest {
     }
 
     @Test
+    fun `内置快照解析可选价格并拒绝无效数字`() {
+        val source = """[{"canonicalModelId":"vendor/demo","displayName":"Demo",
+            "pricing":{"inputPerMillion":0,"outputPerMillion":1,"cacheReadPerMillion":0.02}}]"""
+        val catalog = BundledModelCatalog.fromJson(source)
+        val record = catalog.findExact("demo")
+        assertThat(record?.pricing?.cacheReadPerMillion).isEqualTo(0.02)
+        assertThat(record?.pricing?.inputPerMillion).isEqualTo(0.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            BundledModelCatalog.fromJson(source.replace("0.02", "-0.02"))
+        }
+    }
+
+    @Test
     fun `规范化目录所有 canonical ID 唯一且精确可达`() {
         val records = catalog.records
 

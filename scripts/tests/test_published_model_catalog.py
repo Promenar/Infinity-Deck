@@ -91,6 +91,122 @@ class PublishedModelCatalogTest(unittest.TestCase):
             command.append("--no-official-overrides")
         return subprocess.run(command, text=True, capture_output=True, env=environment)
 
+    def test_pricing_keeps_offerings_and_prefers_first_party_for_canonical(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            documents = {
+                "models-dev-models": {
+                    f"google/{name}": {"id": f"google/{name}", "name": name, "cost": cost}
+                    for name, cost in {
+                        "direct": {"input": 7, "output": 8},
+                        "recent": {}, "invalid": {}, "lite": {},
+                        "free": {"input": 0, "output": 0},
+                    }.items()
+                },
+                "models-dev-api": {
+                    "google": {"models": {
+                        "google/direct": {"name": "Direct Alias Without Price"},
+                        "direct": {"cost": {"input": 1, "output": 2, "cache_read": 0}},
+                    }},
+                    "reseller": {"models": {"recent": {"cost": {"input": 9, "output": 10}}}},
+                },
+                "litellm": {"gemini/lite": {
+                    "litellm_provider": "gemini", "input_cost_per_token": 0.000001,
+                    "output_cost_per_token": 0.000003, "cache_read_input_token_cost": -1,
+                    "cache_creation_input_token_cost": 0.00000125,
+                    "cache_creation_input_token_cost_above_1hr": 0.0000025,
+                }},
+                "openrouter": {"data": [
+                    {"id": f"google/{name}", "name": name, "pricing": {
+                        "prompt": prompt, "completion": "0.00000062500000001", "input_cache_write": "-1",
+                    }} for name, prompt in (
+                        ("recent", "0.00000012345678"), ("invalid", "-1"),
+                        ("lite", "0.000004"), ("router-only", "0.000005"),
+                        ("subprecision", "0.0000000000001"),
+                    )
+                ]},
+            }
+            sources = {}
+            for name, value in documents.items():
+                sources[name] = root / f"{name}.json"
+                sources[name].write_text(json.dumps(value), encoding="utf-8")
+            result = self.run_builder(root / "public", sources=sources)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (root / "public/model-catalog/v1").glob("catalog-*.json")
+            catalog = json.loads(catalog_path.read_bytes())
+            self.assertEqual(catalog["schemaVersion"], 3)
+            records = {(r.get("providerScope"), r["canonicalModelId"]): r for r in catalog["records"]}
+            self.assertEqual(records[None, "google/direct"]["pricing"], {
+                "inputPerMillion": 1, "outputPerMillion": 2, "cacheReadPerMillion": 0,
+            })
+            self.assertEqual(records[None, "google/recent"]["pricing"], {
+                "inputPerMillion": 0.123457, "outputPerMillion": 0.625,
+            })
+            self.assertEqual(records["reseller", "recent"]["pricing"]["inputPerMillion"], 9)
+            self.assertEqual(records["openrouter", "google/lite"]["pricing"]["inputPerMillion"], 4)
+            self.assertEqual(records[None, "google/lite"]["pricing"], {
+                "inputPerMillion": 1, "outputPerMillion": 3,
+                "cacheWritePerMillion": 1.25, "cacheWriteLongTtlPerMillion": 2.5,
+            })
+            self.assertNotIn("pricing", records[None, "google/invalid"])
+            self.assertNotIn((None, "google/subprecision"), records)
+            self.assertNotIn("pricing", records["openrouter", "google/subprecision"])
+            self.assertEqual(records[None, "google/router-only"]["pricing"]["inputPerMillion"], 5)
+            self.assertEqual(records["openrouter", "google/router-only"]["source"], "OPENROUTER")
+            self.assertEqual(records[None, "google/free"]["pricing"], {
+                "inputPerMillion": 0, "outputPerMillion": 0,
+            })
+
+    def test_rejects_invalid_official_prices(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            overrides = json.loads(OFFICIAL_OVERRIDES.read_bytes())
+            path = root / "overrides.json"
+            for invalid in (True, "0.75", -1, 1e309, None):
+                with self.subTest(invalid=invalid):
+                    overrides["records"][0]["pricing"] = {"inputPerMillion": invalid, "outputPerMillion": 3.75}
+                    path.write_text(json.dumps(overrides).replace(": Infinity,", ": 1e999,"), encoding="utf-8")
+                    result = self.run_builder(root / "public", official_overrides=path)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("pricing.inputPerMillion", result.stderr)
+
+    def test_openrouter_only_price_does_not_replace_official_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "openrouter.json"
+            source.write_text(json.dumps({"data": [{
+                "id": "google/gemini-3.8-flash", "name": "OpenRouter Listing",
+                "pricing": {"prompt": "0.000001", "completion": "0.000004"},
+            }]}), encoding="utf-8")
+            sources = {
+                name: FIXTURES / f"{name}.json"
+                for name in ("models-dev-models", "models-dev-api", "litellm")
+            }
+            sources["openrouter"] = source
+            result = self.run_builder(root / "public", sources=sources, include_default_overrides=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (root / "public/model-catalog/v1").glob("catalog-*.json")
+            records = [r for r in json.loads(catalog_path.read_bytes())["records"]
+                       if r["canonicalModelId"] == "google/gemini-3.8-flash"]
+            canonical, = [r for r in records if "providerScope" not in r]
+            self.assertEqual(canonical["source"], "INFINITY_OVERRIDE")
+            self.assertEqual(canonical["exactAliases"], ["gemini-3.8-flash"])
+            self.assertEqual(canonical["pricing"]["inputPerMillion"], 0.75)
+            scoped, = [r for r in records if r.get("providerScope") == "openrouter"]
+            self.assertEqual(scoped["pricing"]["inputPerMillion"], 1.0)
+
+            overrides = json.loads(OFFICIAL_OVERRIDES.read_bytes())
+            del overrides["records"][0]["pricing"]
+            official_path = root / "official.json"
+            official_path.write_text(json.dumps(overrides), encoding="utf-8")
+            result = self.run_builder(root / "without-official-price", sources=sources, official_overrides=official_path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            catalog_path, = (root / "without-official-price/model-catalog/v1").glob("catalog-*.json")
+            canonical = {r["source"]: r for r in json.loads(catalog_path.read_bytes())["records"]
+                         if r["canonicalModelId"] == "google/gemini-3.8-flash" and "providerScope" not in r}
+            self.assertNotIn("pricing", canonical["INFINITY_OVERRIDE"])
+            self.assertEqual(canonical["MODELS_DEV"]["pricing"]["inputPerMillion"], 1.0)
+
     def test_litellm_aliases_preserve_target_identity_and_provider_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -392,6 +508,9 @@ class PublishedModelCatalogTest(unittest.TestCase):
             self.assertNotIn("contextTokens", gemini)
             self.assertEqual(gemini["inputTokens"], 1_048_576)
             self.assertEqual(gemini["outputTokens"], 65_536)
+            self.assertEqual(gemini["pricing"], {
+                "inputPerMillion": 0.75, "outputPerMillion": 3.75, "cacheReadPerMillion": 0.075,
+            })
             self.assertIs(gemini["reasoning"], True)
             self.assertIs(gemini["tool_call"], True)
             self.assertIs(gemini["structured_output"], True)

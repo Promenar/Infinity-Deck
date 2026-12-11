@@ -1595,6 +1595,8 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             .also { mediaGenerationModule = it; it.start() }
     }
 
+    val providerManager: ProviderManager get() = ProviderManager.getInstance()
+
     val tokenStatsRepository: ITokenStatsRepository by lazy {
         com.promenar.infinity.data.subagent.SubagentTokenStatsRepository(TokenStatsRepository(
             database.messageDao(), kgUsageStore,

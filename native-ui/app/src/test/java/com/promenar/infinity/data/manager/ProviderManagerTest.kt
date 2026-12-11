@@ -19,6 +19,7 @@ import com.promenar.infinity.data.security.SecretId
 import com.promenar.infinity.data.security.SecretCatalog
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.ModelPricing
 import com.promenar.infinity.ui.settings.persistVerifiedProviderConnection
 import com.promenar.infinity.ui.settings.requiresLegacyCredentialMigration
 import kotlinx.coroutines.CoroutineStart
@@ -71,6 +72,55 @@ class ProviderManagerTest {
             "remote-model",
             "同名提供商",
         )
+    }
+
+    @Test
+    fun `自定义单价跨重启同步并在模型恢复时从历史覆盖迁移`() {
+        val id = "default::remote-model"
+        val historical = "default::historical-model"
+        val prices = ModelPricing(0.0, 2.0, 0.0)
+        val settings = app.getSharedPreferences("infinity_settings", 0)
+        manager.setCustomModelPricing(id, prices)
+        val staleKey = "model_info_${historical}_custom_pricing"
+        settings.edit().putString(staleKey, """{"inputPerMillion":8,"outputPerMillion":9}""").commit()
+        manager.setCustomModelPricing(historical, prices)
+        assertThat(settings.contains(staleKey)).isFalse()
+        val restored = ProviderManager.createForTest(app, secrets)
+        assertThat(restored.allCustomModelPricings()).containsExactly(id, prices, historical, prices)
+        restored.syncModelMetadata("default", "同名提供商", "remote-model")
+        val previous = restored.providerModels.value.single()
+        assertThat(previous.customPricing).isEqualTo(prices)
+        assertThat(previous.userEditedFields).contains("pricing")
+        val updatedPrice = ModelPricing(1.0, 3.0)
+        restored.setCustomModelPricing(id, updatedPrice)
+        restored.applyUserModelUpdate(previous.copy(name = "已编辑名称", userEditedFields = previous.userEditedFields + "name"))
+        assertThat(restored.allCustomModelPricings()[id]).isEqualTo(updatedPrice)
+        assertThat(ProviderManager.createForTest(app, secrets).allCustomModelPricings()[id]).isEqualTo(updatedPrice)
+
+        restored.syncModelMetadata("default", "同名提供商", "historical-model")
+        assertThat(restored.providerModels.value.single { it.id == historical }.customPricing).isEqualTo(prices)
+        assertThat(settings.contains("custom_model_pricing_overrides")).isFalse()
+        restored.setCustomModelPricing(historical, null)
+        assertThat(restored.providerModels.value.single { it.id == historical }.userEditedFields).doesNotContain("pricing")
+        restored.deleteModel(id)
+        assertThat(restored.allCustomModelPricings()).isEmpty()
+        assertThat(settings.contains("model_info_default::remote-model_custom_pricing")).isFalse()
+    }
+
+    @Test
+    fun `恢复时同名历史单价先于残留模型单价并归并为一份`() {
+        val id = "default::remote-model"
+        manager.setCustomModelPricing(id, ModelPricing(6.0, 8.0))
+        val settings = app.getSharedPreferences("infinity_settings", 0)
+        settings.edit().putString(
+            "custom_model_pricing_overrides",
+            """{"$id":{"inputPerMillion":1,"outputPerMillion":2}}""",
+        ).commit()
+        val restored = ProviderManager.createForTest(app, secrets)
+        assertThat(restored.providerModels.value.single().customPricing).isEqualTo(ModelPricing(1.0, 2.0))
+        assertThat(settings.contains("custom_model_pricing_overrides")).isFalse()
+        assertThat(ProviderManager.createForTest(app, secrets).allCustomModelPricings())
+            .containsExactly(id, ModelPricing(1.0, 2.0))
     }
 
     @Test

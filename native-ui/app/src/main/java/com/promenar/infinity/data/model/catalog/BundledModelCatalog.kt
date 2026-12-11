@@ -6,6 +6,7 @@ import java.util.Collections
 import java.util.concurrent.locks.ReentrantLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 
 class BundledModelCatalog private constructor(records: Collection<ModelMetadataRecord>) {
     val records: List<ModelMetadataRecord> = Collections.unmodifiableList(
@@ -149,6 +150,7 @@ private data class BundledCatalogRecord(
     val deprecation_date: String? = null,
     val status: String? = null,
     val modalities: BundledModalities? = null,
+    val pricing: JsonElement? = null,
 ) {
     fun toRecord(): ModelMetadataRecord {
         val shortId = canonicalModelId.substringAfter('/', canonicalModelId)
@@ -189,6 +191,7 @@ private data class BundledCatalogRecord(
             lastUpdated = last_updated,
             deprecationDate = deprecation_date,
             status = status,
+            pricing = pricing.parseModelPricing(),
         )
     }
 }

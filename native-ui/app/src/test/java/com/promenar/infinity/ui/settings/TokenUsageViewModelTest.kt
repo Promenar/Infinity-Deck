@@ -2,16 +2,28 @@ package com.promenar.infinity.ui.settings
 
 import android.app.Application
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.ModelPricingSource
+import com.promenar.infinity.data.model.ProviderListItem
+import com.promenar.infinity.data.model.UnsupportedProviderListItem
+import com.promenar.infinity.data.model.catalog.ModelCatalogRuntime
+import com.promenar.infinity.data.model.catalog.ModelMetadataResolver
+import com.promenar.infinity.data.model.catalog.PublishedModelCatalog
+import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.domain.repository.CacheUsageAggregate
 import com.promenar.infinity.domain.repository.ITokenStatsRepository
 import com.promenar.infinity.domain.repository.ModelTokenStats
 import com.promenar.infinity.domain.repository.plus
 import com.promenar.infinity.domain.repository.TokenUsageAggregate
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -145,6 +157,83 @@ class TokenUsageViewModelTest {
         assertThat(deepSeek.cacheDiscountMissing).isTrue()
         assertThat(state.globalCacheDiscountMissing).isTrue()
         assertThat(state.globalCostUSD).isWithin(1e-9).of(gpt.costUSD + deepSeek.costUSD)
+    }
+
+    @Test
+    fun `提供商聚合保留历史归属并在筛选中即时重算自定义费用`() = runTest {
+        val repository = successfulRepository()
+        val providers = mockk<ProviderManager>()
+        val models = listOf(
+            ModelInfo("自定义名称", "active::gpt-4.1", "", true, providerId = "active", remoteModelId = "gpt-4.1"),
+            ModelInfo("甲", "active::shared", "", true, providerId = "active", remoteModelId = "shared"),
+            ModelInfo("乙", "other::shared", "", true, providerId = "other", remoteModelId = "shared"),
+        )
+        every { providers.providerModels } returns MutableStateFlow(models)
+        every { providers.providers } returns MutableStateFlow(listOf(ProviderListItem(
+            id = "active", name = "当前提供商", baseUrl = "https://openrouter.ai/api/v1",
+            protocolType = ProtocolType.OpenAI_ChatCompletions,
+        )))
+        every { providers.unsupportedProviders } returns MutableStateFlow(listOf(
+            UnsupportedProviderListItem("unknown", "旧协议提供商", "old-protocol", true, false, false),
+        ))
+        val custom = mutableMapOf<String, ModelPricing>()
+        every { providers.allCustomModelPricings() } answers { custom.toMap() }
+        every { providers.setCustomModelPricing(any(), any()) } answers {
+            val id = firstArg<String>()
+            val pricing = secondArg<ModelPricing?>()
+            if (pricing == null) custom.remove(id) else custom[id] = pricing
+        }
+        val cache = CacheUsageAggregate(requests = 1, cacheReadTokens = 500_000)
+        coEvery { repository.getUsageByModel() } returns listOf(
+            ModelTokenStats("gpt-4.1", TokenUsageAggregate(inputTokens = 1_000_000, cache = cache)),
+            ModelTokenStats("active::unknown-model", TokenUsageAggregate(outputTokens = 10)),
+            ModelTokenStats("deleted::unpriced-model", TokenUsageAggregate(inputTokens = 200)),
+            ModelTokenStats("unknown::gpt-4.1", TokenUsageAggregate(outputTokens = 100)),
+            ModelTokenStats("shared", TokenUsageAggregate(inputTokens = 50)),
+        )
+        val resolver = ModelMetadataResolver(PublishedModelCatalog.fromJson("""
+            {"schemaVersion":3,"generatedAt":"2026-12-11","sources":[],"records":[
+              {"canonicalModelId":"gpt-4.1","displayName":"目录名称","source":"OPENROUTER","providerScope":"openrouter",
+               "pricing":{"inputPerMillion":4,"outputPerMillion":9}}]}
+        """).records)
+        ModelCatalogRuntime.withTestResolver(resolver) {
+            val vm = TokenUsageViewModel(mockk<Application>(relaxed = true), repository, providerManager = providers)
+            val initial = vm.state.value
+            assertThat(initial.providerBreakdown.map { it.providerId })
+                .containsExactly("active", "deleted", "unknown", UNATTRIBUTED_PROVIDER_ID).inOrder()
+            val active = initial.providerBreakdown.first()
+            assertThat(active.providerName).isEqualTo("当前提供商")
+            assertThat(active.protocolType).isEqualTo(ProtocolType.OpenAI_ChatCompletions)
+            assertThat(active.totalTokens).isEqualTo(1_000_010L)
+            assertThat(active.cache).isEqualTo(cache)
+            assertThat(active.unpricedModelCount).isEqualTo(1)
+            assertThat(active.pricedModelCount).isEqualTo(1)
+            assertThat(active.cacheDiscountMissing).isTrue()
+            assertThat(initial.providerBreakdown[1].isDeletedProvider).isTrue()
+            assertThat(initial.providerBreakdown[2].providerName).isEqualTo("旧协议提供商")
+            assertThat(initial.providerBreakdown[2].protocolType).isNull()
+            assertThat(initial.providerBreakdown[2].isDeletedProvider).isFalse()
+            assertThat(initial.providerBreakdown[3].isUnattributed).isTrue()
+            assertThat(initial.modelBreakdown.first().name).isEqualTo("自定义名称")
+            assertThat(initial.modelBreakdown.first().pricingSource).isEqualTo(ModelPricingSource.CATALOG)
+            assertThat(initial.modelBreakdown[2].name).isEqualTo("unpriced-model")
+            assertThat(initial.modelBreakdown[3].pricingSource).isEqualTo(ModelPricingSource.STATIC_FALLBACK)
+
+            vm.selectProviderFilter("active")
+            assertThat(vm.state.value.modelBreakdown).hasSize(2)
+            vm.saveCustomModelPricing("gpt-4.1", ModelPricing(2.0, 0.0, 0.0))
+            val updated = vm.state.value
+            assertThat(updated.selectedProviderFilterId).isEqualTo("active")
+            assertThat(updated.modelBreakdown.first().pricingSource).isEqualTo(ModelPricingSource.USER_CUSTOM)
+            assertThat(updated.modelBreakdown.first().hasCustomPricing).isTrue()
+            assertThat(updated.providerBreakdown.first().costUSD).isEqualTo(1.0)
+            assertThat(updated.globalCostUSD).isWithin(1e-9).of(1.0008)
+            vm.saveCustomModelPricing("gpt-4.1", null)
+            assertThat(vm.state.value.providerBreakdown.first().costUSD).isEqualTo(4.0)
+            vm.selectProviderFilter("active")
+            assertThat(vm.state.value.selectedProviderFilterId).isNull()
+            assertThat(vm.state.value.modelBreakdown).hasSize(5)
+        }
     }
 
     @Test fun `媒体未知费用独立展示且清理token后保留账本`() = runTest {

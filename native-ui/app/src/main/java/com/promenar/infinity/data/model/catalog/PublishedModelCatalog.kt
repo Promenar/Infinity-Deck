@@ -128,6 +128,7 @@ class PublishedModelCatalog private constructor(records: List<ModelMetadataRecor
                 lastUpdated = lastUpdated,
                 deprecationDate = deprecationDate,
                 status = status,
+                pricing = record["pricing"].parseModelPricing(),
             )
         }
 

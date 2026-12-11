@@ -1,8 +1,11 @@
 package com.promenar.infinity.data.backup
 
+import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
+
 internal object BackupPreferencePolicy {
     const val VOICE_NAMESPACE = "recording_voiceprints"
     const val VOICE_ENTRY = "voiceprints.json"
+    private val modelCustomPricing = Regex("model_info_.+_custom_pricing")
 
     private val deniedFragments = listOf(
         "api_key", "apikey", "authorization", "cookie", "token", "password", "passwd", "secret",
@@ -137,11 +140,16 @@ internal object BackupPreferencePolicy {
         val normalizedNamespace = normalizeNamespace(namespace)
         val normalizedKey = normalize(key)
         if (sessionHeaderType(namespace, key) != null) return true
+        if (isCustomPricing(normalizedNamespace, normalizedKey)) return true
         if (normalizedNamespace == "settings" && Regex("model_info_.+_media_generation").matches(normalizedKey)) return true
         if (isDenied(normalizedKey)) return false
         return normalizedKey in exactAllowed[normalizedNamespace].orEmpty() ||
             dynamicAllowed[normalizedNamespace].orEmpty().any { it.matches(normalizedKey) }
     }
+
+    internal fun isCustomPricing(namespace: String, key: String): Boolean =
+        normalizeNamespace(namespace) == "settings" &&
+            (normalize(key) == CUSTOM_MODEL_PRICING_OVERRIDES_KEY || modelCustomPricing.matches(normalize(key)))
 
     /** 稳定 ID 可以包含标点或 token 等字样，仅按完整键形状识别这三类配置。 */
     fun sessionHeaderType(namespace: String, key: String): PreferenceValueType? {

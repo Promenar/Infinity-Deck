@@ -11,6 +11,8 @@ import com.promenar.infinity.data.model.ProviderSummary
 import com.promenar.infinity.data.model.UnsupportedProviderListItem
 import com.promenar.infinity.data.model.UnsupportedProviderSummary
 import com.promenar.infinity.data.model.ModelInfo
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
 import com.promenar.infinity.data.model.effectiveMediaSettings
 import com.promenar.infinity.data.model.USER_EDITABLE_MODEL_FIELDS
 import com.promenar.infinity.data.model.mergeResolvedMetadata
@@ -23,6 +25,7 @@ import com.promenar.infinity.data.model.catalog.MetadataSource
 import com.promenar.infinity.data.model.catalog.ModelCapability
 import com.promenar.infinity.data.model.catalog.ModelMetadataOverride
 import com.promenar.infinity.data.model.catalog.ModelWorkload
+import com.promenar.infinity.data.model.catalog.parseModelPricing
 import com.promenar.infinity.data.remote.protocol.RemoteModelDescriptor
 import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.stableModelId
@@ -41,6 +44,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.util.Collections
 
 enum class ModelSyncResult {
@@ -459,9 +465,7 @@ class ProviderManager private constructor(
             _providers.update { it.filter { p -> p.id != providerId } }
             _unsupportedProviders.update { it.filter { p -> p.id != providerId } }
             if (removedModelIds.isNotEmpty()) {
-                _providerModels.update { models -> models.filterNot { it.id in removedModelIds } }
-                removePersistedModelMetadata(removedModelIds)
-                persistModels()
+                persistModels(removedModelIds)
                 clearPresetReferences(removedModelIds)
             }
             persistExtraProviders(replacedUnsupportedProviderIds = setOf(providerId))
@@ -804,11 +808,12 @@ class ProviderManager private constructor(
 
     // ── 模型管理 ────────────────────────────────────────────────────
 
-    fun loadModels() {
+    fun loadModels() = synchronized(modelPersistenceLock) {
+        val previousModels = _providerModels.value
         val allIds = settingsPrefs.getStringSet("all_models", null)
         if (allIds == null) {
-            _providerModels.value = emptyList()
-            return
+            _providerModels.compareAndSet(previousModels, emptyList())
+            return@synchronized
         }
         // 优先从有序 ID 列表恢复顺序（跨 session 稳定排序）
         val orderedIds = settingsPrefs.getString("all_models_order", null)
@@ -821,6 +826,7 @@ class ProviderManager private constructor(
             allIds.toList()
         }
         val enabledSet = settingsPrefs.getStringSet("enabled_models", emptySet()) ?: emptySet()
+        val customPricingOverrides = readCustomPricingOverrides()
         var migrated = false
         // 稳定排序：enabled 降序 → 持久化顺序 → name 字母序
         val models = idOrder.map { id ->
@@ -865,6 +871,8 @@ class ProviderManager private constructor(
                 .getStringSet("${prefix}_user_edited_fields", emptySet())
                 ?.intersect(USER_EDITABLE_MODEL_FIELDS)
                 ?: emptySet()
+            val customPricing = customPricingOverrides[id] ?: readModelPricing("${prefix}_custom_pricing")
+            if (id in customPricingOverrides) migrated = true
 
             val storedMedia = settingsPrefs.getString("${prefix}_media_generation", null)
             val mediaSettings = com.promenar.infinity.data.model.MediaModelSettingsCodec.decode(storedMedia)
@@ -888,7 +896,7 @@ class ProviderManager private constructor(
                 canonicalModelId = canonicalModelId,
                 chatEndpointCompatible = chatEndpoint,
                 autoMetadataFingerprint = autoFingerprint,
-                userEditedFields = userEditedFields,
+                userEditedFields = userEditedFields.withPricingEdit(customPricing),
                 metadataSourceByField = metadataSourceByField,
                 metadataDiagnostics = metadataDiagnostics,
                 providerOwnedBy = providerOwnedBy,
@@ -896,6 +904,7 @@ class ProviderManager private constructor(
                 providerMetadata = providerMetadata,
                 mediaSettings = mediaSettings,
                 mediaSettingsInvalid = storedMedia != null && mediaSettings == null,
+                customPricing = customPricing,
             )
 
             val inferredScopes = inferredSourceProviderScopes(storedProviderId)
@@ -929,7 +938,8 @@ class ProviderManager private constructor(
             migratedModel
          }.sortedWith(compareByDescending<ModelInfo> { it.enabled }.thenBy { it.name.lowercase() })
 
-        _providerModels.value = models
+        // 读取偏好期间的并发写入会自行持久化，避免用旧快照覆盖新模型。
+        if (!_providerModels.compareAndSet(previousModels, models)) return@synchronized
 
         // 如果发生了迁移，自动保存以持久化修正后的数据
         if (migrated) {
@@ -946,7 +956,7 @@ class ProviderManager private constructor(
 
     fun addModel(model: ModelInfo) {
         val sanitized = model.copy(
-            userEditedFields = model.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS),
+            userEditedFields = model.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS).withPricingEdit(model.customPricing),
         )
         val normalized = sanitized.providerId?.let { providerId ->
             sanitized.copy(id = stableModelId(providerId, sanitized.remoteModelId))
@@ -957,6 +967,62 @@ class ProviderManager private constructor(
         }
         normalized.providerId?.let(::clearProviderModelSuppression)
         persistModels()
+    }
+
+    fun setCustomModelPricing(modelId: String, pricing: ModelPricing?) {
+        require(modelId.isNotBlank()) { "模型 ID 不能为空" }
+        synchronized(modelPersistenceLock) {
+            val model = _providerModels.updateAndGet { models ->
+                models.map { if (it.id == modelId) it.withCustomPricing(pricing) else it }
+            }.firstOrNull { it.id == modelId }
+            val overrides = readCustomPricingOverrides().toMutableMap()
+            if (model == null && pricing != null) overrides[modelId] = pricing else overrides.remove(modelId)
+            val editor = settingsPrefs.edit()
+            val prefix = "model_info_$modelId"
+            val activePricing = model?.customPricing
+            editor.putNullableString("${prefix}_custom_pricing", activePricing?.let { Json.encodeToString(it) })
+            if (model != null) {
+                editor.putStringSet("${prefix}_user_edited_fields", model.userEditedFields)
+            }
+            editor.putCustomPricingOverrides(overrides)
+            editor.apply()
+        }
+    }
+
+    fun allCustomModelPricings(): Map<String, ModelPricing> = synchronized(modelPersistenceLock) {
+        buildMap {
+            putAll(readCustomPricingOverrides())
+            _providerModels.value.forEach { model ->
+                model.customPricing?.let { price -> getOrPut(model.id) { price } }
+            }
+        }
+    }
+
+    private fun readModelPricing(key: String): ModelPricing? = runCatching {
+        settingsPrefs.getString(key, null)?.let { Json.parseToJsonElement(it).parseModelPricing() }
+    }.getOrNull()
+
+    private fun readCustomPricingOverrides(): Map<String, ModelPricing> {
+        val entries = runCatching {
+            settingsPrefs.getString(CUSTOM_MODEL_PRICING_OVERRIDES_KEY, null)?.let(Json::parseToJsonElement) as? JsonObject
+        }.getOrNull() ?: return emptyMap()
+        return buildMap {
+            entries.forEach { (id, value) ->
+                if (id.isNotBlank()) runCatching { value.parseModelPricing() }.getOrNull()?.let { put(id, it) }
+            }
+        }
+    }
+
+    private fun ModelInfo.withCustomPricing(pricing: ModelPricing?) = copy(
+        customPricing = pricing,
+        userEditedFields = userEditedFields.withPricingEdit(pricing),
+    )
+
+    private fun Set<String>.withPricingEdit(pricing: ModelPricing?): Set<String> =
+        if (pricing == null) this - "pricing" else this + "pricing"
+
+    private fun SharedPreferences.Editor.putCustomPricingOverrides(overrides: Map<String, ModelPricing>) {
+        putNullableString(CUSTOM_MODEL_PRICING_OVERRIDES_KEY, overrides.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) })
     }
 
     /** 向指定提供商添加自定义远端模型；失败时不改变现有列表。 */
@@ -1171,7 +1237,7 @@ class ProviderManager private constructor(
                         current.maxOutputTokens
                     },
                     userEditedFields = submittedFields,
-                ).withRecordedUserEdits(current)
+                ).withRecordedUserEdits(current).withCustomPricing(current.customPricing)
                 if (updated != current) changed = true
                 updated
             }
@@ -1184,7 +1250,7 @@ class ProviderManager private constructor(
             userEditedFields = updated.userEditedFields.intersect(USER_EDITABLE_MODEL_FIELDS),
         )
         _providerModels.update { models ->
-            models.map { if (it.id == sanitized.id) sanitized else it }
+            models.map { if (it.id == sanitized.id) sanitized.withCustomPricing(it.customPricing) else it }
         }
         persistModels()
     }
@@ -1199,9 +1265,7 @@ class ProviderManager private constructor(
     }
 
     fun deleteModel(id: String) {
-        _providerModels.update { it.filter { m -> m.id != id } }
-        removePersistedModelMetadata(setOf(id))
-        persistModels()
+        persistModels(setOf(id))
         clearPresetReferences(setOf(id))
     }
 
@@ -1218,9 +1282,7 @@ class ProviderManager private constructor(
         val removedModelIds = _providerModels.value
             .filter { model -> model.providerId == providerId }
             .mapTo(mutableSetOf()) { model -> model.id }
-        _providerModels.update { models -> models.filterNot { it.id in removedModelIds } }
-        removePersistedModelMetadata(removedModelIds)
-        persistModels()
+        persistModels(removedModelIds)
         clearPresetReferences(removedModelIds)
         val suppressed = settingsPrefs.getStringSet(suppressedProviderModelsKey, emptySet()).orEmpty()
         settingsPrefs.edit()
@@ -1228,26 +1290,28 @@ class ProviderManager private constructor(
             .apply()
     }
 
-    private fun removePersistedModelMetadata(modelIds: Set<String>) {
-        if (modelIds.isEmpty()) return
-        val prefixes = modelIds.map { id -> "model_info_${id}_" }
-        val staleKeys = settingsPrefs.all.keys.filter { key ->
-            prefixes.any(key::startsWith)
-        }
-        if (staleKeys.isEmpty()) return
-        settingsPrefs.edit().apply {
-            staleKeys.forEach(::remove)
-        }.apply()
-    }
-
-    private fun persistModels() {
+    private fun persistModels(removedModelIds: Set<String> = emptySet()) {
         beforeModelPersistenceLock()
         synchronized(modelPersistenceLock) {
-            val models = _providerModels.value
+            val storedOverrides = readCustomPricingOverrides()
+            val overrides = storedOverrides - removedModelIds
+            val models = if (overrides.isEmpty() && removedModelIds.isEmpty()) _providerModels.value else _providerModels.updateAndGet { current ->
+                current.filterNot { it.id in removedModelIds }.map { model ->
+                    val historicalPricing = overrides[model.id]
+                    if (historicalPricing != null) model.withCustomPricing(historicalPricing)
+                    else model
+                }
+            }
             val editor = settingsPrefs.edit()
                 .putStringSet("all_models", models.map { it.id }.toSet())
                 .putStringSet("enabled_models", models.filter { it.enabled }.map { it.id }.toSet())
                 .putString("all_models_order", models.joinToString(",") { it.id })
+            if (removedModelIds.isNotEmpty()) {
+                val prefixes = removedModelIds.map { id -> "model_info_${id}_" }
+                settingsPrefs.all.keys.filter { key -> prefixes.any(key::startsWith) }.forEach(editor::remove)
+            }
+            val remainingOverrides = overrides - models.map { it.id }.toSet()
+            if (remainingOverrides != storedOverrides) editor.putCustomPricingOverrides(remainingOverrides)
             models.forEach { model ->
                 val prefix = "model_info_${model.id}"
                 editor.apply {
@@ -1262,6 +1326,7 @@ class ProviderManager private constructor(
                     putString("${prefix}_provider", model.providerName)
                     putString("${prefix}_provider_id", model.providerId)
                     putString("${prefix}_remote_model_id", model.remoteModelId)
+                    putNullableString("${prefix}_custom_pricing", model.customPricing?.let { Json.encodeToString(it) })
                     putInt("${prefix}_maxoutput", model.maxOutputTokens)
                     putInt("${prefix}_input", model.inputTokens)
                     putString("${prefix}_chat_endpoint", model.chatEndpointCompatible.name)

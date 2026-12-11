@@ -76,6 +76,16 @@ class ModelSpecsTest {
     }
 
     @org.junit.Test
+    fun `新增静态单价按具体型号匹配且仅允许已核实的缓存价别名`() {
+        org.junit.Assert.assertEquals(ModelPricing(0.75, 3.75, 0.075), findModelPricing("vendor::google/gemini-3.8-flash"))
+        org.junit.Assert.assertEquals(ModelPricing(0.045, 0.25, 0.0025), findModelPricing("deepseek-v4.1-flash-1017"))
+        org.junit.Assert.assertEquals(ModelPricing(0.15, 0.60, 0.003), findModelPricing("deepseek-v4-flash-vision-exp"))
+        org.junit.Assert.assertEquals(ModelPricing(0.37, 1.25, 0.075), findModelPricing("glm-5.3-flashx-legal"))
+        org.junit.Assert.assertNull(findModelPricing("qwen3.8-flash-next")!!.cacheReadPerMillion)
+        org.junit.Assert.assertEquals(ModelPricingSource.USER_CUSTOM, resolveModelPricing("unknown", ModelPricing(0.0, 0.0))?.source)
+    }
+
+    @Test
     fun `未核实模型后缀不能继承家族缓存价`() {
         for (model in listOf("gpt-5.4-mini", "gpt-5.5-pro", "gemini-2.5-flash-lite")) {
             org.junit.Assert.assertNull(model, findModelPricing(model)!!.cacheReadPerMillion)

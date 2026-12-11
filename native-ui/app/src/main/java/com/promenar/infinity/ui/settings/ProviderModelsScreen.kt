@@ -179,6 +179,7 @@ internal data class ProviderModelsScreenActions(
     val onEditProvider: () -> Unit = {},
     val onOpenMediaModel: ((String) -> Unit)? = null,
     val onSetMediaSettings: ((String, com.promenar.infinity.data.model.MediaModelSettings?) -> Unit)? = null,
+    val onSetCustomPricing: ((String, com.promenar.infinity.data.model.ModelPricing?) -> Unit)? = null,
     val onPreviewCatalogMatch: (String) -> ResolvedModelMetadata? = { null },
 )
 
@@ -252,6 +253,7 @@ fun ProviderModelsScreen(
         onEditProvider = { onNavigateToSecondary(NavDestinations.providerForm(providerId)) },
         onOpenMediaModel = { onNavigateToSecondary(MediaSettingsRoutes.model(it)) },
         onSetMediaSettings = { modelId, settings -> viewModel.setMediaModelSettings(modelId, settings) },
+        onSetCustomPricing = { modelId, pricing -> viewModel.setCustomModelPricing(modelId, pricing) },
         onPreviewCatalogMatch = { remoteId -> viewModel.previewModelCatalogMatch(providerId, remoteId) },
     )
 
@@ -354,6 +356,7 @@ internal fun ProviderModelsScreenContent(
                     onToggle = { actions.onToggle(editing.id) },
                     onOpenMediaSettings = actions.onOpenMediaModel?.let { open -> { open(editing.id) } },
                     onSetMediaSettings = actions.onSetMediaSettings?.let { set -> { settings -> set(editing.id, settings) } },
+                    onSetCustomPricing = actions.onSetCustomPricing?.let { set -> { pricing -> set(editing.id, pricing) } },
                     onUpdate = actions.onUpdate,
                     onTest = { actions.onTest(editing.id) },
                     onCancel = { actions.onCancelTest(editing.id) },

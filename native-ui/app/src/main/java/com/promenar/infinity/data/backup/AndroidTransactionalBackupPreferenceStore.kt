@@ -3,6 +3,10 @@ package com.promenar.infinity.data.backup
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.AtomicFile
+import android.util.JsonReader
+import android.util.JsonToken
+import com.promenar.infinity.data.model.CUSTOM_MODEL_PRICING_OVERRIDES_KEY
+import com.promenar.infinity.data.model.catalog.parseModelPricing
 import com.promenar.infinity.recording.RecordingHotwordPolicy
 import com.promenar.infinity.recording.RecordingHotwordStore
 import com.promenar.infinity.recording.RecordingVoiceStore
@@ -13,7 +17,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import java.io.IOException
+import java.io.StringReader
 import java.security.MessageDigest
 
 @Serializable
@@ -252,6 +260,9 @@ internal class AndroidTransactionalBackupPreferenceStore(
             }
         }
         if (entry.type != expected) throw BackupValidationException("偏好值类型与策略不一致: ${entry.namespace}.${entry.key}")
+        if (BackupPreferencePolicy.isCustomPricing(entry.namespace, entry.key)) {
+            validateCustomPricing(entry)
+        }
         if (entry.namespace == "settings" && entry.key.startsWith("session_header_model_") &&
             com.promenar.infinity.data.model.SessionHeaderMode.entries.none { it.name == entry.value }) {
             throw BackupValidationException("会话请求头模型模式无效")
@@ -275,6 +286,45 @@ internal class AndroidTransactionalBackupPreferenceStore(
                 if (!value.isFinite()) throw BackupValidationException("Float 必须为有限值")
             }
         }
+    }
+
+    private fun validateCustomPricing(entry: BackupPreferenceEntry) {
+        val valid = try {
+            JsonReader(StringReader(entry.value)).use { reader ->
+                if (entry.key.equals(CUSTOM_MODEL_PRICING_OVERRIDES_KEY, ignoreCase = true)) {
+                    reader.beginObject()
+                    val ids = mutableSetOf<String>()
+                    while (reader.hasNext()) {
+                        val modelId = reader.nextName()
+                        require(modelId.isNotBlank() && ids.add(modelId))
+                        reader.readPricingObject()
+                    }
+                    reader.endObject()
+                } else {
+                    reader.readPricingObject()
+                }
+                reader.peek() == JsonToken.END_DOCUMENT
+            }
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: IOException) {
+            false
+        }
+        if (!valid) throw BackupValidationException("模型单价备份内容无效")
+    }
+
+    private fun JsonReader.readPricingObject() {
+        beginObject()
+        val fields = mutableMapOf<String, JsonPrimitive>()
+        while (hasNext()) {
+            val name = nextName()
+            require(name !in fields && peek() == JsonToken.NUMBER)
+            fields[name] = JsonPrimitive(nextDouble())
+        }
+        endObject()
+        JsonObject(fields).parseModelPricing(strictFields = true)
     }
 
     private fun expectedType(namespace: String, key: String): PreferenceValueType {

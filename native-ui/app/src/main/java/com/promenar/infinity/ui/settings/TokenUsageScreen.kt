@@ -1,6 +1,12 @@
 package com.promenar.infinity.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,10 +43,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.promenar.infinity.R
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.domain.repository.DailyTokenStats
 import com.promenar.infinity.domain.repository.SessionTokenUsage
 import com.promenar.infinity.ui.common.InfinityButton
@@ -44,12 +57,21 @@ import com.promenar.infinity.ui.common.InfinityButtonSize
 import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityCircularProgressIndicator
 import com.promenar.infinity.ui.common.InfinityConfirmDialog
+import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNoticeSeverity
+import com.promenar.infinity.ui.common.InfinitySettingsGroup
 import com.promenar.infinity.ui.common.InfinitySettingsPageLayout
 import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
+import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ModelBrandTile
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,6 +106,10 @@ fun TokenUsageScreen(
         )
     }
 
+    val noticeHost = LocalInfinityNoticeController.current
+    val pricingSavedMsg = stringResource(R.string.token_pricing_saved)
+    val pricingResetMsg = stringResource(R.string.token_pricing_reset_done)
+
     TokenUsageScreenContent(
         state = state,
         onNavigateBack = onNavigateBack,
@@ -96,6 +122,14 @@ fun TokenUsageScreen(
         },
         onClear = viewModel::showClearConfirm,
         onRetryMediaUsage = viewModel::retryMediaUsage,
+        onSelectProvider = viewModel::selectProviderFilter,
+        onSaveCustomPricing = { modelId, pricing ->
+            viewModel.saveCustomModelPricing(modelId, pricing)
+            noticeHost?.show(
+                InfinityNoticeSeverity.SUCCESS,
+                if (pricing != null) pricingSavedMsg else pricingResetMsg,
+            )
+        },
     )
 }
 
@@ -106,7 +140,30 @@ internal fun TokenUsageScreenContent(
     onRetry: () -> Unit = {},
     onClear: () -> Unit = {},
     onRetryMediaUsage: () -> Unit = {},
+    onSelectProvider: (String?) -> Unit = {},
+    onSaveCustomPricing: ((String, ModelPricing?) -> Unit)? = null,
 ) {
+    var editingPricingModelId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingModel = editingPricingModelId?.let { id ->
+        state.modelBreakdown.firstOrNull { it.modelId == id }
+    }
+    if (editingModel != null && onSaveCustomPricing != null) {
+        val providerLabel = localizedModelProviderLabel(editingModel)
+        ModelPricingEditorSheet(
+            modelName = editingModel.name,
+            brandModelId = editingModel.remoteModelId,
+            providerLabel = providerLabel,
+            currentPricing = editingModel.pricing,
+            pricingSource = editingModel.pricingSource,
+            hasCustomOverride = editingModel.hasCustomPricing,
+            onDismiss = { editingPricingModelId = null },
+            onSave = { pricing ->
+                onSaveCustomPricing(editingModel.modelId, pricing)
+                editingPricingModelId = null
+            },
+        )
+    }
+
     InfinitySettingsPageLayout(
         title = stringResource(R.string.token_title),
         onBack = onNavigateBack
@@ -206,11 +263,85 @@ internal fun TokenUsageScreenContent(
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
-            if (state.modelBreakdown.isNotEmpty()) {
-                // 按模型汇总：一行一个模型，费用或“无定价”写在副标题。
-                InfinitySettingsSection(title = stringResource(R.string.token_by_model)) {
-                    state.modelBreakdown.forEach { model -> ModelBreakdownRow(model) }
+            if (state.providerBreakdown.isNotEmpty()) {
+                InfinitySettingsSection(
+                    title = stringResource(R.string.token_by_provider),
+                    footer = stringResource(R.string.token_by_provider_footer),
+                    typographicFooter = true,
+                ) {
+                    state.providerBreakdown.forEachIndexed { index, provider ->
+                        ProviderBreakdownRow(
+                            provider = provider,
+                            selected = provider.providerId == state.selectedProviderFilterId,
+                            showDivider = index < state.providerBreakdown.lastIndex,
+                            onClick = { onSelectProvider(provider.providerId) },
+                        )
+                    }
                 }
+            }
+
+            if (state.modelBreakdown.isNotEmpty()) {
+                val activeProvider = state.selectedProviderFilterId?.let { filterId ->
+                    state.providerBreakdown.firstOrNull { it.providerId == filterId }
+                }
+                val activeProviderName = activeProvider?.let { localizedProviderDisplayName(it) }
+                val modelHeaderSegments = listOfNotNull(
+                    stringResource(R.string.token_by_model),
+                    activeProviderName,
+                )
+                val modelFooter = if (onSaveCustomPricing != null) {
+                    stringResource(R.string.token_by_model_footer)
+                } else {
+                    null
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    InfinityMetaLine(
+                        segments = modelHeaderSegments,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    AnimatedVisibility(
+                        visible = activeProvider != null,
+                        enter = fadeIn() + expandHorizontally(),
+                        exit = fadeOut() + shrinkHorizontally(),
+                    ) {
+                        InfinityButton(
+                            text = stringResource(R.string.token_filter_clear),
+                            onClick = { onSelectProvider(null) },
+                            variant = InfinityButtonVariant.Surface,
+                            size = InfinityButtonSize.Compact,
+                            icon = Icons.Rounded.Close,
+                        )
+                    }
+                }
+                InfinitySettingsGroup(
+                    footer = modelFooter,
+                    typographicFooter = true,
+                ) {
+                    state.modelBreakdown.forEachIndexed { index, model ->
+                        val editable = onSaveCustomPricing != null &&
+                            model.modelId != com.promenar.infinity.data.rag.KgUsageStore.OTHER_MODEL_ID
+                        ModelBreakdownRow(
+                            model = model,
+                            hideProviderLabel = activeProvider != null,
+                            showDivider = index < state.modelBreakdown.lastIndex,
+                            onClick = if (editable) {
+                                { editingPricingModelId = model.modelId }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             if (state.globalInput == 0L && state.globalOutput == 0L) {
@@ -233,7 +364,7 @@ internal fun TokenUsageScreenContent(
 
         if (state.operation != TokenStatsOperation.LOADING) {
             val precededBySection = !(state.globalInput == 0L && state.globalOutput == 0L) &&
-                (state.modelBreakdown.isNotEmpty() ||
+                (state.modelBreakdown.isNotEmpty() || state.providerBreakdown.isNotEmpty() ||
                     (state.dailyTrend.isEmpty() && (state.topSessions.isNotEmpty() || state.categoryBreakdown.isNotEmpty())))
             if (!precededBySection) {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -672,32 +803,266 @@ private fun TrendChart(dailyTrend: List<DailyTokenStats>) {
 }
 
 @Composable
-private fun ModelBreakdownRow(model: ModelCostInfo) {
-    val cost = when {
-        model.pricingAvailable && model.costUSD > 0.0 -> "$%.4f".format(model.costUSD)
-        !model.pricingAvailable -> stringResource(R.string.token_pricing_unavailable)
-        else -> null
-    }?.let { if (model.cacheDiscountMissing) it + " " + stringResource(R.string.token_cost_no_cache_discount) else it }
+private fun localizedProviderDisplayName(provider: ProviderUsageInfo): String = when {
+    provider.isUnattributed -> stringResource(R.string.token_provider_unattributed)
+    provider.isDeletedProvider -> stringResource(R.string.token_provider_deleted)
+    else -> provider.providerName
+}
+
+@Composable
+private fun localizedModelProviderLabel(model: ModelCostInfo): String? = when {
+    model.providerId == null || model.providerId == UNATTRIBUTED_PROVIDER_ID -> null
+    model.isDeletedProvider -> stringResource(R.string.token_provider_deleted)
+    else -> model.providerName?.takeIf { it.isNotBlank() }
+}
+
+private fun providerBrandHint(provider: ProviderUsageInfo): String? = when {
+    provider.isUnattributed -> null
+    provider.protocolType == ProtocolType.Google_Gemini || provider.protocolType == ProtocolType.Google_VertexAI -> "gemini"
+    provider.protocolType == ProtocolType.Anthropic_Messages -> "claude"
+    provider.protocolType == ProtocolType.OpenAI_Responses || provider.protocolType == ProtocolType.OpenAI_ChatCompletions -> "gpt"
+    provider.protocolType == ProtocolType.DeepSeek -> "deepseek"
+    provider.protocolType == ProtocolType.Zhipu_GLM -> "glm"
+    provider.protocolType == ProtocolType.Qwen_DashScope -> "qwen"
+    provider.protocolType == ProtocolType.Moonshot_Kimi -> "kimi"
+    provider.protocolType == ProtocolType.Doubao_ByteDance -> "doubao"
+    provider.protocolType == ProtocolType.Mistral_Chat -> "mistral"
+    provider.protocolType == ProtocolType.Cohere_Chat -> "cohere"
+    provider.protocolType == ProtocolType.Yi_ZeroOne -> "yi"
+    provider.protocolType == ProtocolType.Baichuan -> "baichuan"
+    else -> provider.providerName
+}
+
+@Composable
+private fun ProviderBreakdownRow(
+    provider: ProviderUsageInfo,
+    selected: Boolean,
+    showDivider: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
-    val cacheHit = model.cache.hitRate?.let { stringResource(R.string.token_cache_hit_short, formatCacheHitRate(it, locale)) }
-    InfinitySettingsRowLayout(
-        title = if (model.modelId == com.promenar.infinity.data.rag.KgUsageStore.OTHER_MODEL_ID) stringResource(R.string.kg_usage_other_models) else model.name,
-        subtitleSegments = listOfNotNull(
-            stringResource(R.string.token_in_out, formatTokenCount(model.inputTokens), formatTokenCount(model.outputTokens)),
-            cacheHit,
-            cost,
-        ),
-        subtitleMaxLines = 1,
-        trailingContent = {
-            Text(
-                text = formatTokenCount(model.inputTokens + model.outputTokens),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-            )
-        },
+    val displayName = localizedProviderDisplayName(provider)
+    val cacheHit = provider.cache.hitRate?.let {
+        stringResource(R.string.token_cache_hit_short, formatCacheHitRate(it, locale))
+    }
+    val subtitleSegments = listOfNotNull(
+        stringResource(R.string.token_provider_models_count, provider.modelCount),
+        if (provider.isUnattributed) stringResource(R.string.token_provider_legacy_note) else cacheHit,
     )
+    val costText = when {
+        provider.pricedModelCount == 0 -> stringResource(R.string.token_pricing_unavailable)
+        provider.costUSD > 0.0 -> formatUsdCostCompact(provider.costUSD)
+        provider.unpricedModelCount > 0 -> stringResource(R.string.token_provider_partial_pricing)
+        else -> formatUsdCostCompact(0.0)
+    }
+    val costMuted = provider.pricedModelCount == 0 || (provider.costUSD <= 0.0 && provider.unpricedModelCount > 0)
+    val rowBg = if (selected) scheme.primary.copy(alpha = 0.10f) else Color.Transparent
+
+    Column(modifier = Modifier.fillMaxWidth().background(rowBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModelBrandTile(
+                modelId = providerBrandHint(provider),
+                size = 34.dp,
+                shape = RoundedCornerShape(10.dp),
+                fallbackIcon = if (provider.isUnattributed) Icons.AutoMirrored.Rounded.HelpOutline else Icons.Rounded.Cloud,
+                withHairlineBorder = true,
+                secondarySource = displayName,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = if (selected) scheme.primary else scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (selected) {
+                        UsageMicroTag(
+                            text = stringResource(R.string.token_filter_active),
+                            containerColor = scheme.primary.copy(alpha = 0.16f),
+                            contentColor = scheme.primary,
+                        )
+                    }
+                }
+                InfinityMetaLine(
+                    segments = subtitleSegments,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = formatTokenCount(provider.totalTokens),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = costText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = if (costMuted) FontWeight.Normal else FontWeight.Medium,
+                    ),
+                    color = if (costMuted) scheme.onSurfaceVariant else scheme.tertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        if (showDivider) {
+            InfinityGroupDivider(startInset = 62.dp)
+        }
+    }
+}
+
+@Composable
+private fun ModelBreakdownRow(
+    model: ModelCostInfo,
+    hideProviderLabel: Boolean,
+    showDivider: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
+    val title = if (model.modelId == com.promenar.infinity.data.rag.KgUsageStore.OTHER_MODEL_ID) {
+        stringResource(R.string.kg_usage_other_models)
+    } else {
+        model.name
+    }
+    val providerLabel = if (hideProviderLabel) null else localizedModelProviderLabel(model)
+    val cacheHit = model.cache.hitRate?.let {
+        stringResource(R.string.token_cache_hit_short, formatCacheHitRate(it, locale))
+    }
+    val metaSegments = listOfNotNull(providerLabel, cacheHit)
+    val ioLine = stringResource(
+        R.string.token_in_out,
+        formatTokenCount(model.inputTokens),
+        formatTokenCount(model.outputTokens),
+    )
+    val costText = when {
+        model.pricingAvailable -> formatUsdCostCompact(model.costUSD)
+        onClick != null -> stringResource(R.string.token_pricing_set_action)
+        else -> stringResource(R.string.token_pricing_unavailable)
+    }
+    val costColor = when {
+        model.pricingAvailable -> scheme.tertiary
+        onClick != null -> scheme.primary
+        else -> scheme.onSurfaceVariant
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (model.hasCustomPricing) {
+                        UsageMicroTag(
+                            text = stringResource(R.string.token_pricing_custom_badge),
+                            containerColor = scheme.primary.copy(alpha = 0.14f),
+                            contentColor = scheme.primary,
+                        )
+                    }
+                }
+                if (metaSegments.isNotEmpty()) {
+                    InfinityMetaLine(
+                        segments = metaSegments,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = ioLine,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        fontSize = 11.5.sp,
+                    ),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = formatTokenCount(model.inputTokens + model.outputTokens),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = costText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = costColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        if (showDivider) {
+            InfinityGroupDivider(startInset = 16.dp)
+        }
+    }
 }
 
 internal const val TOKEN_USAGE_CACHE_CARD_TAG = "TOKEN_USAGE_CACHE_CARD"

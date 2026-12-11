@@ -5,15 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.promenar.infinity.InfinityApplication
-import com.promenar.infinity.data.model.estimateTokenCost
-import com.promenar.infinity.data.model.findModelPricing
-import com.promenar.infinity.data.model.findModelSpec
+import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.model.ModelPricing
+import com.promenar.infinity.data.model.ModelPricingSource
 import com.promenar.infinity.domain.repository.CacheUsageAggregate
 import com.promenar.infinity.domain.repository.DailyTokenStats
 import com.promenar.infinity.domain.repository.CategoryTokenStats
 import com.promenar.infinity.domain.repository.ITokenStatsRepository
+import com.promenar.infinity.domain.repository.ModelTokenStats
 import com.promenar.infinity.domain.repository.SessionTokenUsage
-import com.promenar.infinity.domain.repository.TokenUsageAggregate
 import com.promenar.infinity.utils.InfinityLogger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -32,6 +32,13 @@ data class ModelCostInfo(
     val cache: CacheUsageAggregate = CacheUsageAggregate(),
     /** 有缓存读写但缺缓存价，费用按普通输入价计。 */
     val cacheDiscountMissing: Boolean = false,
+    val remoteModelId: String = modelId,
+    val providerId: String? = null,
+    val providerName: String? = null,
+    val isDeletedProvider: Boolean = false,
+    val pricing: ModelPricing? = null,
+    val pricingSource: ModelPricingSource? = null,
+    val hasCustomPricing: Boolean = false,
 )
 
 enum class TokenStatsErrorCode { LOAD_FAILED, CLEAR_FAILED }
@@ -53,19 +60,24 @@ data class TokenStatsState(
     val categoryBreakdown: List<CategoryTokenStats> = emptyList(),
     val operation: TokenStatsOperation = TokenStatsOperation.READY,
     val error: TokenStatsErrorCode? = null,
-    val showClearConfirm: Boolean = false
+    val showClearConfirm: Boolean = false,
+    val providerBreakdown: List<ProviderUsageInfo> = emptyList(),
+    val selectedProviderFilterId: String? = null,
 )
 
 class TokenUsageViewModel(
     application: Application,
     private val tokenStatsRepository: ITokenStatsRepository,
     private val mediaUsageRepository: com.promenar.infinity.data.mediagen.queue.MediaUsageRepository? = null,
+    private val providerManager: ProviderManager? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TokenStatsState())
     val state: StateFlow<TokenStatsState> = _state.asStateFlow()
 
     private var mediaUsageObserver: Job? = null
+    private var lastUsageByModel: List<ModelTokenStats> = emptyList()
+    private var usageTotals = UsageMonitorTotals()
 
     init { loadStats() }
 
@@ -102,37 +114,16 @@ class TokenUsageViewModel(
                 val dailyTrend = tokenStatsRepository.getDailyTrend(7)
                 val categories = tokenStatsRepository.getUsageByCategory()
 
-                val modelBreakdown = byModel.map { stats ->
-                    val spec = findModelSpec(stats.modelId)
-                    val pricing = findModelPricing(stats.modelId)
-                    val estimate = pricing?.let { estimateTokenCost(it, stats.usage) }
-                    ModelCostInfo(
-                        name = spec?.note ?: stats.modelId,
-                        modelId = stats.modelId,
-                        inputTokens = stats.usage.inputTokens,
-                        outputTokens = stats.usage.outputTokens,
-                        costUSD = estimate?.total ?: 0.0,
-                        pricingAvailable = pricing != null,
-                        cache = stats.usage.cache,
-                        cacheDiscountMissing = estimate?.cacheDiscountMissing == true,
-                    )
-                }
-
-                _state.value = TokenStatsState(
-                    mediaUsage = _state.value.mediaUsage,
-                    mediaUsageUnavailable = _state.value.mediaUsageUnavailable,
+                _state.value = updatePricing(_state.value.copy(
                     globalInput = totalUsage.inputTokens,
                     globalOutput = totalUsage.outputTokens,
-                    globalCostUSD = modelBreakdown.sumOf { it.costUSD },
                     globalHasEstimated = totalUsage.estimated,
                     globalCache = totalUsage.cache,
-                    globalCacheDiscountMissing = modelBreakdown.any { it.cacheDiscountMissing },
-                    modelBreakdown = modelBreakdown,
                     topSessions = topSessions,
                     dailyTrend = dailyTrend,
                     categoryBreakdown = categories,
                     operation = TokenStatsOperation.READY,
-                )
+                ), byModel)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -143,6 +134,40 @@ class TokenUsageViewModel(
                 )
             }
         }
+    }
+
+    private fun updatePricing(current: TokenStatsState, byModel: List<ModelTokenStats>): TokenStatsState {
+        val manager = providerManager
+        val totals = UsageMonitorAggregator(
+            models = manager?.providerModels?.value.orEmpty(),
+            providers = manager?.providers?.value.orEmpty(),
+            unsupportedProviders = manager?.unsupportedProviders?.value.orEmpty(),
+            customPricings = manager?.allCustomModelPricings().orEmpty(),
+        ).aggregate(byModel)
+        lastUsageByModel = byModel
+        usageTotals = totals
+        val filter = current.selectedProviderFilterId?.takeIf { id -> totals.providers.any { it.providerId == id } }
+        return current.copy(
+            globalCostUSD = totals.providers.sumOf { it.costUSD },
+            globalCacheDiscountMissing = totals.providers.any { it.cacheDiscountMissing },
+            modelBreakdown = totals.modelsFor(filter),
+            providerBreakdown = totals.providers,
+            selectedProviderFilterId = filter,
+        )
+    }
+
+    fun selectProviderFilter(providerId: String?) {
+        val current = _state.value
+        val filter = providerId?.takeIf { id ->
+            id != current.selectedProviderFilterId && usageTotals.providers.any { it.providerId == id }
+        }
+        _state.value = current.copy(selectedProviderFilterId = filter, modelBreakdown = usageTotals.modelsFor(filter))
+    }
+
+    fun saveCustomModelPricing(modelId: String, pricing: ModelPricing?) {
+        val manager = providerManager ?: return
+        manager.setCustomModelPricing(modelId, pricing)
+        _state.value = updatePricing(_state.value, lastUsageByModel)
     }
 
     fun showClearConfirm() {
@@ -163,6 +188,8 @@ class TokenUsageViewModel(
             )
             try {
                 tokenStatsRepository.resetStats()
+                lastUsageByModel = emptyList()
+                usageTotals = UsageMonitorTotals()
                 _state.value = TokenStatsState(operation = TokenStatsOperation.READY, mediaUsage = _state.value.mediaUsage, mediaUsageUnavailable = _state.value.mediaUsageUnavailable)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -184,7 +211,7 @@ class TokenUsageViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val app = application as InfinityApplication
-                    return TokenUsageViewModel(application, app.tokenStatsRepository, app.mediaUsageRepository) as T
+                    return TokenUsageViewModel(application, app.tokenStatsRepository, app.mediaUsageRepository, app.providerManager) as T
                 }
             }
     }

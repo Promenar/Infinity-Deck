@@ -67,6 +67,9 @@ fun InfinityFieldRow(
     fieldModifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    labelStyle: TextStyle? = null,
+    placeholderStyle: TextStyle? = null,
+    textStyle: TextStyle? = null,
 ) {
     InfinityFieldRowTextField(
         value = value,
@@ -84,6 +87,9 @@ fun InfinityFieldRow(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         visualTransformation = visualTransformation,
+        textStyle = textStyle,
+        labelStyle = labelStyle,
+        placeholderStyle = placeholderStyle,
         leading = leading,
         trailing = trailing,
     )
@@ -112,6 +118,8 @@ fun InfinityFieldRowTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     textStyle: TextStyle? = null,
+    labelStyle: TextStyle? = null,
+    placeholderStyle: TextStyle? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -170,13 +178,13 @@ fun InfinityFieldRowTextField(
                     decorationBox = { inner ->
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             if (label != null) {
-                                Text(label, style = MaterialTheme.typography.labelMedium, color = labelColor)
+                                Text(label, style = labelStyle ?: MaterialTheme.typography.labelMedium, color = labelColor)
                             }
                             Box(Modifier.padding(vertical = 2.dp)) {
                                 if (value.isEmpty() && placeholder != null) {
                                     Text(
                                         text = placeholder,
-                                        style = inputStyle,
+                                        style = placeholderStyle ?: inputStyle,
                                         color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,

@@ -8,6 +8,8 @@ import com.promenar.infinity.data.model.catalog.MetadataSource
 import com.promenar.infinity.data.model.catalog.ModelMetadataOverride
 import com.promenar.infinity.data.remote.stableModelId
 
+internal const val CUSTOM_MODEL_PRICING_OVERRIDES_KEY = "custom_model_pricing_overrides"
+
 internal val USER_EDITABLE_MODEL_FIELDS = setOf(
     "remoteModelId",
     "name",
@@ -16,6 +18,7 @@ internal val USER_EDITABLE_MODEL_FIELDS = setOf(
     "contextLength",
     "maxOutputTokens",
     "mediaSettings",
+    "pricing",
 )
 
 data class ModelInfo(
@@ -48,6 +51,7 @@ data class ModelInfo(
     val sessionHeaderMode: SessionHeaderMode = SessionHeaderMode.INHERIT,
     val mediaSettings: MediaModelSettings? = null,
     val mediaSettingsInvalid: Boolean = false,
+    val customPricing: ModelPricing? = null,
 )
 
 internal fun ResolvedModelMetadata.toLegacyType(): String = mediaModelPreset(remoteModelId)?.group?.name?.lowercase() ?: when (workload) {
@@ -212,6 +216,7 @@ internal fun ModelInfo.mergeResolvedMetadata(resolved: ResolvedModelMetadata): M
         metadataSourceByField = resolved.sourceByField,
         metadataDiagnostics = resolved.diagnostics,
         userEditedFields = userFields,
+        customPricing = customPricing.takeIf { "pricing" in userFields },
         mediaSettings = mediaSettings?.withKnownPresetId(remoteModelId),
     )
 }

@@ -16,6 +16,16 @@ LiteLLM 的 `alias_of` 条目作为目标模型的精确别名发布，沿用目
 
 供应商实例 ID、规范模型 ID、目录作用域与请求模型 ID 分别保存。客户端根据供应商主机自动推断一手目录作用域链（`inferCatalogSourceProviderScopes`），优先匹配对应一手作用域并与全局规范条目合并补齐发布日期、废弃日期与能力位，中转站与自定义兼容网关保持全局视图。比如 `newapi/deepseek-v4-flash` 只有在列表明确返回对应网关 owned_by 时才允许用后缀查找；SiliconFlow 等网关的 `Pro/<org>/<model>` / `Free/<org>/<model>` 计费层级前缀在后接两段式 `<org>/<model>` 时按大小写不敏感剥离前缀查表，发送时仍保留完整字符串。未知路由前缀与冲突保持未匹配。来源声明的能力和额度不代表当前账号或聚合通道一定支持。
 
+## 定价与用量统计
+
+发布目录沿用 schema 3。`pricing` 是可选对象，内含必填的 `inputPerMillion` 和 `outputPerMillion`，以及可选的 `cacheReadPerMillion`、`cacheWritePerMillion` 和 `cacheWriteLongTtlPerMillion`。所有金额均为美元／百万 Token，最多保留六位小数。零价有效，负哨兵、非有限值和不完整报价会被忽略。人工官方补充使用严格校验。
+
+每个供应商条目保留自身报价。规范价格按一方作用域、models.dev 规范报价、受控官方补充、OpenRouter 的顺序取第一组完整报价。缓存价格随同一组报价选取。已加载的目录和静态表提供估算，实际账单仍由各供应商的地区、上下文档位和账号方案决定。
+
+用量统计按用户自定义价、目录价、静态兜底价的顺序估算。自定义价按配置模型 ID 或历史模型 ID 保存于设置偏好并随备份迁移。能归属到配置模型的旧版裸 ID 优先用自身保存的单价，缺少时沿用该配置模型的自定义价。供应商筛选只影响模型列表。当前和已删除的供应商按历史记录中的供应商 ID 聚合，唯一匹配的旧版裸 ID 归到对应供应商，其余归入未归属。
+
+2026-12-11 核价时，Gemini 3.8 Flash 的优惠适用至 2026-12-31。GLM-5.4 静态表沿用 WP1 指定的缓存读取参考价 0.28，Z.AI 当前美元价目列出 0.26。DeepSeek 当前以 `deepseek-flash` 提供 V4.1 Flash 1017，并公布峰谷费率。静态表保留 WP1 为两个 V4.1 模型 ID 指定的参考档。与当前模型匹配的目录报价自动优先。[Google Gemini API](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash) · [Google Cloud Gemini](https://cloud.google.com/vertex-ai/generative-ai/pricing) · [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) · [Z.AI](https://docs.z.ai/guides/overview/pricing) · [MiniMax](https://platform.minimax.io/docs/guides/pricing-paygo) · [阿里云](https://www.alibabacloud.com/help/en/model-studio/model-pricing)
+
 ## 信任与发布
 
 固定入口是 `https://promenar.github.io/Infinity-Deck/model-catalog/v1/manifest.json`。Base64 payload 使用独立 P-256 密钥签名，App 固定公钥验证 SHA256withECDSA DER 签名。客户端拒绝重定向、任意路径、签名/哈希错误、超限内容、无效 schema、旧版本回放和同版本内容替换。

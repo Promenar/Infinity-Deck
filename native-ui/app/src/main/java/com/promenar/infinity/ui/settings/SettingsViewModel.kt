@@ -934,6 +934,9 @@ class SettingsViewModel(
     fun setMediaModelSettings(modelId: String, settings: com.promenar.infinity.data.model.MediaModelSettings?) =
         pm.setMediaModelSettings(modelId, settings)
 
+    fun setCustomModelPricing(modelId: String, pricing: com.promenar.infinity.data.model.ModelPricing?) =
+        pm.setCustomModelPricing(modelId, pricing)
+
     fun setMediaCharacterReferences(modelId: String, mode: com.promenar.infinity.domain.mediagen.CharacterReferenceMode, order: List<String>) {
         val model = pm.providerModels.value.firstOrNull { it.id == modelId } ?: error("模型不存在")
         val settings = model.effectiveMediaSettings()

@@ -1,6 +1,7 @@
 package com.promenar.infinity.data.model.catalog
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.model.ModelPricing
 import org.junit.Test
 import org.junit.Assert.assertThrows
 
@@ -20,6 +21,7 @@ class PublishedModelCatalogTest {
               "contextTokens":128000,
               "inputTokens":120000,
               "outputTokens":8000,
+              "pricing":{"inputPerMillion":0,"outputPerMillion":0.75,"cacheWriteLongTtlPerMillion":0.2},
               "modalities":{"input":["text","image"],"output":["text"]},
               "futureField":{"kept":"ignored"}
             }
@@ -32,7 +34,45 @@ class PublishedModelCatalogTest {
         assertThat(record.contextTokens).isEqualTo(128000)
         assertThat(record.inputTokens).isEqualTo(120000)
         assertThat(record.outputTokens).isEqualTo(8000)
+        assertThat(record.pricing).isEqualTo(ModelPricing(0.0, 0.75, cacheWriteLongTtlPerMillion = 0.2))
         assertThat(record.capabilities[ModelCapability.VISION_INPUT]).isEqualTo(SupportState.SUPPORTED)
+    }
+
+    @Test
+    fun `定价只接受完整有限非负数且按报价作用域解析`() {
+        for (pricing in listOf(
+            """{"outputPerMillion":1}""",
+            """{"inputPerMillion":0,"outputPerMillion":-1}""",
+            """{"inputPerMillion":0,"outputPerMillion":1e999}""",
+            """{"inputPerMillion":0,"outputPerMillion":NaN}""",
+            """{"inputPerMillion":0,"outputPerMillion":"1"}""",
+            """{"inputPerMillion":0,"outputPerMillion":1,"cacheReadPerMillion":-1}""",
+        )) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PublishedModelCatalog.fromJson(catalogJson("""
+                    {"canonicalModelId":"m","displayName":"M","source":"MODELS_DEV","pricing":$pricing}
+                """))
+            }
+        }
+        val catalog = PublishedModelCatalog.fromJson(catalogJson("""
+            {"canonicalModelId":"vendor/m","displayName":"M","source":"MODELS_DEV","exactAliases":["m"],
+             "pricing":{"inputPerMillion":1,"outputPerMillion":2,"cacheReadPerMillion":0.1}},
+            {"canonicalModelId":"m","displayName":"M via vendor","source":"LITELLM","providerScope":"vendor",
+             "pricing":{"inputPerMillion":3,"outputPerMillion":4}}
+        """))
+        val resolver = ModelMetadataResolver(catalog.records)
+        val scoped = resolver.resolve("m", sourceProviderId = "vendor")
+        assertThat(scoped.pricing?.inputPerMillion).isEqualTo(3.0)
+        assertThat(scoped.pricing?.cacheReadPerMillion).isNull()
+        assertThat(scoped.sourceByField["pricing"]).isEqualTo(MetadataSource.LITELLM)
+        assertThat(resolver.resolve("m").pricing?.inputPerMillion).isEqualTo(1.0)
+        val overridden = resolver.resolve(
+            "m", sourceProviderId = "vendor",
+            providerMetadata = ModelMetadataOverride(pricing = ModelPricing(5.0, 6.0)),
+            userOverride = ModelMetadataOverride(pricing = ModelPricing(7.0, 8.0)),
+        )
+        assertThat(overridden.pricing).isEqualTo(ModelPricing(7.0, 8.0))
+        assertThat(overridden.sourceByField["pricing"]).isEqualTo(MetadataSource.USER)
     }
 
     @Test

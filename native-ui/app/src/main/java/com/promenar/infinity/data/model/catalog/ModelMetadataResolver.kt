@@ -92,6 +92,11 @@ class ModelMetadataResolver private constructor(
         val lastUpdated = exactField(exactRecords) { it.lastUpdated }
         val deprecationDate = exactField(exactRecords) { it.deprecationDate }
         val status = exactField(exactRecords) { it.status }
+        val pricing = resolveNullableField(
+            catalog = exactField(exactRecords) { it.pricing },
+            providerValue = providerMetadata?.pricing,
+            userValue = userOverride?.pricing,
+        )
 
         return ResolvedModelMetadata(
             remoteModelId = remoteId,
@@ -109,6 +114,7 @@ class ModelMetadataResolver private constructor(
             lastUpdated = lastUpdated.value,
             deprecationDate = deprecationDate.value,
             status = status.value,
+            pricing = pricing.value,
             sourceByField = immutableMap(buildMap {
                 put("canonicalModelId", canonical?.source ?: MetadataSource.FALLBACK)
                 put("offeringId", offering?.source ?: MetadataSource.FALLBACK)
@@ -129,6 +135,7 @@ class ModelMetadataResolver private constructor(
                 put("lastUpdated", lastUpdated.source)
                 put("deprecationDate", deprecationDate.source)
                 put("status", status.source)
+                put("pricing", pricing.source)
                 capabilityResolution.forEach { (capability, resolution) ->
                     put("capabilities.${capability.name}", resolution.source)
                 }
