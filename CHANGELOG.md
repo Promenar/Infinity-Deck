@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.114.1-beta] - 2026-12-11
+
+- **用量监控提供商图标优先识别显式品牌（[TokenUsageScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/settings/TokenUsageScreen.kt)、[ModelPricingEditorFormatTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/settings/ModelPricingEditorFormatTest.kt)）**：
+  - `providerBrandHint` 改为先按 `ModelBrandResolver.brandKey(provider.providerName)` 识别显式提供商品牌，再按协议类型兜底，修复使用 Anthropic 兼容协议配置的 MiniMax 等提供商在「用量监控 → 按提供商」被误展示为 Anthropic 图标的问题。
+
 ## [0.114.0-beta] - 2026-12-11
 
 - **独立模型目录自动定价管道、客户端三层计价与最新官方静态兜底（[build-published-catalog.py](scripts/model-catalog/build-published-catalog.py)、[official-model-overrides.json](scripts/model-catalog/official-model-overrides.json)、[ModelMetadata.kt](native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/ModelMetadata.kt)、[PublishedModelCatalog.kt](native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/PublishedModelCatalog.kt)、[BundledModelCatalog.kt](native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/BundledModelCatalog.kt)、[ModelMetadataResolver.kt](native-ui/app/src/main/java/com/promenar/infinity/data/model/catalog/ModelMetadataResolver.kt)、[ModelSpecs.kt](native-ui/app/src/main/java/com/promenar/infinity/data/model/ModelSpecs.kt)，Room 保持 v41 零迁移）**：

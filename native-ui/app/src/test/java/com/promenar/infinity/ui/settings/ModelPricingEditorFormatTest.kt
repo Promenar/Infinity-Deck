@@ -1,5 +1,7 @@
 package com.promenar.infinity.ui.settings
 
+import com.promenar.infinity.data.remote.protocol.ProtocolType
+import com.promenar.infinity.domain.repository.CacheUsageAggregate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,5 +51,31 @@ class ModelPricingEditorFormatTest {
         assertEquals(0.0024 to true, parseOptionalNonNegativePrice("0.0024"))
         assertFalse(parseOptionalNonNegativePrice("-1").second)
         assertFalse(parseOptionalNonNegativePrice("NaN").second)
+    }
+
+    @Test
+    fun `providerBrandHint prefers explicit provider brand over anthropic compatible protocol`() {
+        val miniMax = ProviderUsageInfo(
+            providerId = "p-mm",
+            providerName = "MiniMax",
+            protocolType = ProtocolType.Anthropic_Messages,
+            isDeletedProvider = false,
+            isUnattributed = false,
+            inputTokens = 100,
+            outputTokens = 50,
+            costUSD = 0.1,
+            modelCount = 1,
+            pricedModelCount = 1,
+            unpricedModelCount = 0,
+            cache = CacheUsageAggregate(),
+            cacheDiscountMissing = false,
+        )
+        assertEquals("MiniMax", providerBrandHint(miniMax))
+
+        val genericAnthropic = miniMax.copy(providerName = "我的代理")
+        assertEquals("claude", providerBrandHint(genericAnthropic))
+
+        val unattributed = miniMax.copy(providerId = UNATTRIBUTED_PROVIDER_ID, isUnattributed = true)
+        assertNull(providerBrandHint(unattributed))
     }
 }

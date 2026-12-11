@@ -66,6 +66,7 @@ import com.promenar.infinity.ui.common.InfinitySettingsRowLayout
 import com.promenar.infinity.ui.common.InfinitySettingsItem
 import com.promenar.infinity.ui.common.InfinitySettingsSection
 import com.promenar.infinity.ui.common.LocalInfinityNoticeController
+import com.promenar.infinity.ui.common.ModelBrandResolver
 import com.promenar.infinity.ui.common.ModelBrandTile
 import com.promenar.infinity.ui.common.SettingsSectionHeader
 import androidx.compose.material.icons.Icons
@@ -816,21 +817,26 @@ private fun localizedModelProviderLabel(model: ModelCostInfo): String? = when {
     else -> model.providerName?.takeIf { it.isNotBlank() }
 }
 
-private fun providerBrandHint(provider: ProviderUsageInfo): String? = when {
-    provider.isUnattributed -> null
-    provider.protocolType == ProtocolType.Google_Gemini || provider.protocolType == ProtocolType.Google_VertexAI -> "gemini"
-    provider.protocolType == ProtocolType.Anthropic_Messages -> "claude"
-    provider.protocolType == ProtocolType.OpenAI_Responses || provider.protocolType == ProtocolType.OpenAI_ChatCompletions -> "gpt"
-    provider.protocolType == ProtocolType.DeepSeek -> "deepseek"
-    provider.protocolType == ProtocolType.Zhipu_GLM -> "glm"
-    provider.protocolType == ProtocolType.Qwen_DashScope -> "qwen"
-    provider.protocolType == ProtocolType.Moonshot_Kimi -> "kimi"
-    provider.protocolType == ProtocolType.Doubao_ByteDance -> "doubao"
-    provider.protocolType == ProtocolType.Mistral_Chat -> "mistral"
-    provider.protocolType == ProtocolType.Cohere_Chat -> "cohere"
-    provider.protocolType == ProtocolType.Yi_ZeroOne -> "yi"
-    provider.protocolType == ProtocolType.Baichuan -> "baichuan"
-    else -> provider.providerName
+internal fun providerBrandHint(provider: ProviderUsageInfo): String? {
+    if (provider.isUnattributed) return null
+    if (!provider.isDeletedProvider && ModelBrandResolver.brandKey(provider.providerName) != null) {
+        return provider.providerName
+    }
+    return when (provider.protocolType) {
+        ProtocolType.Google_Gemini, ProtocolType.Google_VertexAI -> "gemini"
+        ProtocolType.Anthropic_Messages -> "claude"
+        ProtocolType.OpenAI_Responses, ProtocolType.OpenAI_ChatCompletions -> "gpt"
+        ProtocolType.DeepSeek -> "deepseek"
+        ProtocolType.Zhipu_GLM -> "glm"
+        ProtocolType.Qwen_DashScope -> "qwen"
+        ProtocolType.Moonshot_Kimi -> "kimi"
+        ProtocolType.Doubao_ByteDance -> "doubao"
+        ProtocolType.Mistral_Chat -> "mistral"
+        ProtocolType.Cohere_Chat -> "cohere"
+        ProtocolType.Yi_ZeroOne -> "yi"
+        ProtocolType.Baichuan -> "baichuan"
+        else -> provider.providerName
+    }
 }
 
 @Composable
