@@ -107,7 +107,10 @@ class BackupCrypto private constructor(
         private var used = 0
         private var index = 0L
         private var total = 0L
-        override fun write(value: Int) { write(byteArrayOf(value.toByte()), 0, 1) }
+        override fun write(value: Int) {
+            buffer[used++] = value.toByte()
+            if (used == CHUNK_BYTES) emit(false)
+        }
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
             var position = offset
             var remaining = length

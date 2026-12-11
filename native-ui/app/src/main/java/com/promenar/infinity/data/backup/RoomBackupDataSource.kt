@@ -124,6 +124,7 @@ class RoomBackupDataSource(
         val bytes = BackupLayer.entries.associateWith { 0L }.toMutableMap()
         val avatars = mutableSetOf<String>()
         val portraits = mutableSetOf<Path>()
+        val snapshotRoots = mutableMapOf<String, SnapshotRoot>()
         val managedPortraits = portraitRoot?.let { com.promenar.infinity.data.story.catalog.StoryPortraitPaths(it.toFile()) }
         val job = kotlin.coroutines.coroutineContext
         database.withTransaction {
@@ -140,18 +141,18 @@ class RoomBackupDataSource(
                         index.observe(table, row)
                         val layer = index.layer(table, row)
                         val fileBytes = if (table == FILE_TABLE && !row.requiredBoolean("is_directory")) {
-                            estimateWorkspaceFileBytes(row) ?: continue
+                            estimateWorkspaceFileBytes(row, snapshotRoots) ?: continue
                         } else 0L
                         AvatarBackupFiles.reference(table, row)?.let(avatars::add)
                         if (managedPortraits != null) PortraitBackupFiles.collectReferencedFiles(table, row, managedPortraits, portraits)
                         counts[layer] = counts.getValue(layer) + 1
-                        bytes[layer] = bytes.getValue(layer) + row.toString().encodeToByteArray().size + 1L + fileBytes
+                        bytes[layer] = bytes.getValue(layer) + utf8Size(row.toString()) + 1L + fileBytes
                     }
                 }
             }
         }
         val pref = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES))
-        bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + json.encodeToString(pref).encodeToByteArray().size
+        bytes[BackupLayer.CORE] = bytes.getValue(BackupLayer.CORE) + utf8Size(json.encodeToString(pref))
         avatars += AvatarBackupFiles.preferenceReferences(pref)
         avatars.filterNot { AvatarBackupFiles.isDangling(avatarRoot, it) }.forEach { raw ->
             try {
@@ -170,7 +171,7 @@ class RoomBackupDataSource(
         val secretValues = snapshotSecrets(pref.providerIds, BackupPackageLimits.MAX_ENTRY_BYTES)
         try {
             counts[BackupLayer.SECRETS] = secretValues.size
-            bytes[BackupLayer.SECRETS] = secretValues.entries.sumOf { (id, value) -> (value.size.toLong() + 2) / 3 * 4 + id.value.toByteArray().size + 64 }
+            bytes[BackupLayer.SECRETS] = secretValues.entries.sumOf { (id, value) -> (value.size.toLong() + 2) / 3 * 4 + utf8Size(id.value) + 64 }
         } finally { secretValues.values.forEach { it.fill(0) } }
         listOfNotNull(userSkillsDirectory).forEach { root ->
             if (Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) Files.walkFileTree(root, object : java.nio.file.SimpleFileVisitor<Path>() {
@@ -188,6 +189,26 @@ class RoomBackupDataSource(
             })
         }
         BackupLayer.entries.associateWith { BackupLayerStats(counts.getValue(it), bytes.getValue(it)) }
+    }
+
+    private fun utf8Size(text: String): Long {
+        var size = 0L
+        var index = 0
+        while (index < text.length) {
+            val char = text[index++]
+            size += when {
+                char.code < 0x80 -> 1
+                char.code < 0x800 -> 2
+                char.isHighSurrogate() && index < text.length && text[index].isLowSurrogate() -> {
+                    index++
+                    4
+                }
+                // 孤立代理项沿用本机 UTF-8 编码器的替换规则。
+                char.isSurrogate() -> return text.encodeToByteArray().size.toLong()
+                else -> 3
+            }
+        }
+        return size
     }
 
     override suspend fun snapshotTo(layers: Set<BackupLayer>, directory: Path): BackupSnapshot =
@@ -245,6 +266,9 @@ class RoomBackupDataSource(
             return if (BackupLayer.SESSIONS in layers) "" else " WHERE agent_id = '${BackupLayerPolicy.KNOWLEDGE_AGENT}'"
         }
         if (table in GRAPH_VECTOR_TABLES) {
+            val allowed = layers.filter { it in GRAPH_LAYERS }
+            if (allowed.isEmpty()) return " WHERE 0"
+            if (allowed.size == GRAPH_LAYERS.size) return ""
             val roots = "SELECT workspace_root_uuid FROM sessions WHERE agent_id='__system__' AND workspace_root_uuid IS NOT NULL"
             fun fileLayer(id: String) = "CASE WHEN EXISTS (SELECT 1 FROM workspace_files f WHERE f.uuid=$id AND f.workspace_root_uuid IN ($roots)) THEN 'KNOWLEDGE' ELSE 'WORKSPACE_FILES' END"
             fun sessionLayer(id: String) = "CASE WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.id=$id AND s.agent_id='__system__') THEN 'KNOWLEDGE' ELSE 'SESSIONS' END"
@@ -261,8 +285,7 @@ class RoomBackupDataSource(
                 "kg_evidence" -> "CASE WHEN source_type IN ('session','jit') AND session_id IS NOT NULL THEN (${sessionLayer("kg_evidence.session_id")}) WHEN doc_id IS NOT NULL THEN (${fileLayer("kg_evidence.doc_id")}) WHEN session_id IS NOT NULL THEN (${sessionLayer("kg_evidence.session_id")}) ELSE 'KNOWLEDGE' END"
                 else -> "CASE WHEN COALESCE(file_uuid,doc_id) IS NOT NULL THEN (${fileLayer("COALESCE(vectors.file_uuid,vectors.doc_id)")}) ELSE (${sessionLayer("vectors.session_id")}) END"
             }
-            val allowed = layers.filter { it in setOf(BackupLayer.KNOWLEDGE, BackupLayer.SESSIONS, BackupLayer.WORKSPACE_FILES) }
-            return if (allowed.isEmpty()) " WHERE 0" else " WHERE ($expression) IN (${allowed.joinToString(",") { "'${it.name}'" }})"
+            return " WHERE ($expression) IN (${allowed.joinToString(",") { "'${it.name}'" }})"
         }
         if (table == LONG_TERM_MEMORY_TABLE) {
             val terms = mutableListOf<String>()
@@ -311,11 +334,12 @@ class RoomBackupDataSource(
         layers: Set<BackupLayer>? = null,
         snapshotEntries: MutableMap<String, List<BackupSourceEntry>>? = null,
         knowledge: BackupLayerPolicy.KnowledgeScope = BackupLayerPolicy.KnowledgeScope(),
+        partitionGraph: Boolean = false,
     ): DatabaseBackupPayload {
         val exporting = snapshotEntries != null
         // 本机挂载由恢复事务按当前物理表处理，无须为分层合并暂存。
         val tables = if (exporting) backupTables() else roomBackupTables()
-        val sessionIndex = BackupLayerPolicy.Index(knowledge = knowledge)
+        val index = BackupLayerPolicy.Index(knowledge = knowledge)
         val job = kotlin.coroutines.coroutineContext
         return DatabaseBackupPayload(DATABASE_SCHEMA_VERSION, tables.associateWith { table ->
             val sql = "SELECT ${snapshotProjection(table)} FROM `${snapshotTable(table)}`" +
@@ -326,14 +350,15 @@ class RoomBackupDataSource(
                     while (cursor.moveToNext()) {
                         job.ensureActive()
                         val row = cursorRow(cursor, table, columns)
+                        if (partitionGraph && table == FILE_TABLE) index.observe(table, row)
                         yield(if (exporting) MediaQueueBackupPolicy.snapshotRow(table, row) else row)
                     }
                 }
-                if (layers != null && table in DIRECT_SESSION_TABLES) {
+                if (layers != null && (table in DIRECT_SESSION_TABLES || partitionGraph && table in GRAPH_VECTOR_TABLES)) {
                     val partitions = layers.filter { BackupLayerPolicy.tableLayer(table, it) == it }
                     BackupDatabaseRows.writePartitioned(rows, directory, table, partitions) { row ->
-                        sessionIndex.observe(table, row)
-                        sessionIndex.layer(table, row)
+                        index.observe(table, row)
+                        index.layer(table, row)
                     }
                 } else BackupDatabaseRows.write(
                     rows, directory, table, BackupLayerPolicy.tableLayer(table) ?: BackupLayer.CORE,
@@ -357,8 +382,10 @@ class RoomBackupDataSource(
             requireWorkspaceMutationJournalRecovered()
             val rawEntries = mutableMapOf<String, List<BackupSourceEntry>>()
             val knowledge = BackupLayerPolicy.KnowledgeScope()
+            // 两类文件全部参与时，游标索引拥有与最终分片相同的文件归属。
+            val partitionGraph = BackupLayer.KNOWLEDGE in layers && BackupLayer.WORKSPACE_FILES in layers
             val (rawPayload, portrait) = database.withTransaction {
-                val raw = readDiskPayload(root, layers, rawEntries, knowledge)
+                val raw = readDiskPayload(root, layers, rawEntries, knowledge, partitionGraph)
                 raw to PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
             }
             var payload = portrait.payload
@@ -372,6 +399,7 @@ class RoomBackupDataSource(
             }
             val fileRows = mutableListOf<JsonObject>()
             val skippedIds = mutableSetOf<String>()
+            val snapshotRoots = mutableMapOf<String, SnapshotRoot>()
             var totalBytes = entries.sumOf { it.blob.size }
             val job = kotlin.coroutines.coroutineContext
             payload.rows(FILE_TABLE).forEach { row ->
@@ -382,18 +410,18 @@ class RoomBackupDataSource(
                 if (row.requiredBoolean("is_directory")) { fileRows += row; return@forEach }
                 try {
                     val size = row.requiredLong("size_bytes")
-                    val path = resolveStreamedWorkspaceFile(row, size)
+                    val path = resolveStreamedWorkspaceFile(row, size, snapshotRoots)
                     val newTotal = addSnapshotBytes(totalBytes, size)
                     val target = Files.createTempFile(root, "file-", ".bin")
-                    val blob = BackupStreams.stableCopy(path, target, size, snapshotReadHook)
-                    val hash = BackupStreams.digest(blob)
-                    if (row.requiredString("hash").isNotBlank() && !row.requiredString("hash").equals(hash, true)) {
+                    val (blob, sha256) = BackupStreams.stableCopyWithDigest(path, target, size, snapshotReadHook)
+                    val registeredHash = row.requiredString("hash")
+                    if (registeredHash.isNotBlank() && !registeredHash.equals(sha256, ignoreCase = true)) {
                         Files.delete(target)
                         throw BackupValidationException("文件摘要与登记不一致", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
                     }
-                    entries += BackupSourceEntry("files/$id", layer, blob)
+                    entries += BackupSourceEntry("files/$id", layer, blob, expectedSha256 = sha256)
                     totalBytes = newTotal
-                    fileRows += JsonObject(row + ("hash" to JsonPrimitive(hash)))
+                    fileRows += JsonObject(row + ("hash" to JsonPrimitive(sha256)))
                 } catch (error: java.util.concurrent.CancellationException) { throw error }
                 catch (error: Exception) {
                     if ((error as? BackupValidationException)?.reason in setOf(BackupFailureReason.CAPACITY_EXCEEDED)) throw error
@@ -416,12 +444,19 @@ class RoomBackupDataSource(
             val messageOwners = if (payload.rows("knowledge_citations").isEmpty()) emptyMap() else payload.rows("messages")
                 .associate { it.requiredString("id") to it.requiredString("session_id") }
             payload = withoutSkippedGraphSources(payload, skippedIds)
+            val reuseGraph = partitionGraph && skippedIds.isEmpty() &&
+                GRAPH_VECTOR_TABLES.all { table -> payload.rows(table) === rawPayload.rows(table) }
             // 使用原始会话归属及实际入包的文件和图谱关系判层。
-            val policy = BackupLayerPolicy.Index(payload.tables - "messages" - "sessions", knowledge)
+            val ownershipTables = payload.tables - "messages" - "sessions"
+            val policy = BackupLayerPolicy.Index(
+                if (reuseGraph) ownershipTables - GRAPH_VECTOR_TABLES else ownershipTables,
+                knowledge,
+            )
             payload.tables.forEach { (table, rows) ->
                 val tableLayers = layers.filter { BackupLayerPolicy.tableLayer(table, it) == it }
                 val fixedLayer = BackupLayerPolicy.tableLayer(table)
-                val alreadyPartitioned = table in DIRECT_SESSION_TABLES || fixedLayer in tableLayers && table != "document_tags"
+                val alreadyPartitioned = table in DIRECT_SESSION_TABLES || reuseGraph && table in GRAPH_VECTOR_TABLES ||
+                    fixedLayer in tableLayers && table != "document_tags"
                 if (alreadyPartitioned && rows === rawPayload.rows(table)) {
                     rawEntries.getValue(table).forEach { entry ->
                         totalBytes = addSnapshotBytes(totalBytes, entry.blob.size)
@@ -1090,9 +1125,34 @@ class RoomBackupDataSource(
         )
     }
 
-    private fun resolveSnapshotPath(row: JsonObject): Path {
-        val root = requireTrustedSourceRoot(row.requiredString("physical_root_path"))
-        val rootReal = root.toRealPath()
+    private data class TrustedSourceRoot(
+        val supplied: Path,
+        val path: Path,
+        val fileKey: String,
+        val restoreContainer: Path?,
+    )
+
+    private data class SnapshotRoot(val trusted: TrustedSourceRoot, val real: Path)
+
+    private fun resolveSnapshotPath(row: JsonObject, snapshotRoots: MutableMap<String, SnapshotRoot>? = null): Path {
+        val value = row.requiredString("physical_root_path")
+        val cached = snapshotRoots?.get(value)
+        val (root, rootReal) = if (cached != null) {
+            val trusted = cached.trusted
+            // 复用受信父目录匹配，逐文件复核可替换祖先、已绑定根身份及恢复容器标记。
+            FileRestoreJournal.rejectSymlinkAncestors(trusted.path)
+            if (trusted.supplied != trusted.path) FileRestoreJournal.rejectSymlinkAncestors(trusted.supplied)
+            if (fileKey(trusted.path) != trusted.fileKey ||
+                trusted.supplied != trusted.path && fileKey(trusted.supplied) != trusted.fileKey ||
+                trusted.restoreContainer?.let { !isOwnedRestoreContainer(it) } == true
+            ) throw BackupValidationException("备份文件根目录身份已变化", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
+            trusted.path to cached.real
+        } else {
+            val trusted = requireTrustedSourceRoot(value)
+            val real = trusted.path.toRealPath()
+            snapshotRoots?.put(value, SnapshotRoot(trusted, real))
+            trusted.path to real
+        }
         val relative = normalizeMaterializedPath(row.requiredString("materialized_path"))
         var current = root
         relative.forEach { segment ->
@@ -1111,17 +1171,17 @@ class RoomBackupDataSource(
         return real
     }
 
-    private fun estimateWorkspaceFileBytes(row: JsonObject): Long? = try {
+    private fun estimateWorkspaceFileBytes(row: JsonObject, snapshotRoots: MutableMap<String, SnapshotRoot>): Long? = try {
         // 快照会跳过不可用文件，预估也只计入仍可定位且大小符合登记的文件。
-        row.requiredLong("size_bytes").also { size -> resolveStreamedWorkspaceFile(row, size) }
+        row.requiredLong("size_bytes").also { size -> resolveStreamedWorkspaceFile(row, size, snapshotRoots) }
     } catch (error: java.util.concurrent.CancellationException) {
         throw error
     } catch (_: Exception) {
         null
     }
 
-    private fun resolveStreamedWorkspaceFile(row: JsonObject, size: Long): Path {
-        val path = resolveSnapshotPath(row)
+    private fun resolveStreamedWorkspaceFile(row: JsonObject, size: Long, snapshotRoots: MutableMap<String, SnapshotRoot>): Path {
+        val path = resolveSnapshotPath(row, snapshotRoots)
         val attributes = Files.readAttributes(
             path, java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS,
         )
@@ -2341,7 +2401,7 @@ class RoomBackupDataSource(
         }
     }
 
-    private fun requireTrustedSourceRoot(value: String): Path {
+    private fun requireTrustedSourceRoot(value: String): TrustedSourceRoot {
         val root = Paths.get(value).toAbsolutePath().normalize()
         FileRestoreJournal.rejectSymlinkAncestors(root)
         val real = root.toRealPath(LinkOption.NOFOLLOW_LINKS)
@@ -2354,18 +2414,20 @@ class RoomBackupDataSource(
         val directBases = trustedSourceBases.filter { sameDirectory(real.parent, it) }
         if (directBases.size > 1) throw BackupValidationException("文件根目录匹配多个受信父目录")
         // 系统别名只在父目录身份相同后重拼；保留 base 顺序和拼法，兼容旧 journal 的 baseIndex。
+        var restoreContainer: Path? = null
         val rebound = directBases.singleOrNull()?.resolve(real.fileName) ?: run {
             val container = real.parent ?: throw BackupValidationException("文件根目录没有父目录")
             if (!sameDirectory(container.parent, restoreParent) ||
                 !RESTORE_ROOT.matches(container.fileName.toString()) || !isOwnedRestoreContainer(container)
             ) throw BackupValidationException("文件根目录不属于受信 app-private base 的直接子目录")
+            restoreContainer = container
             restoreParent.resolve(container.fileName).resolve(real.fileName)
         }
         FileRestoreJournal.rejectSymlinkAncestors(rebound)
         if (!Files.isDirectory(rebound, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(rebound) ||
             fileKey(rebound) != expectedKey || fileKey(real) != expectedKey
         ) throw BackupValidationException("文件根目录在系统别名核验期间发生变化")
-        return rebound
+        return TrustedSourceRoot(root, rebound, expectedKey, restoreContainer)
     }
 
     private fun fingerprint(payload: DatabaseBackupPayload): String {
@@ -2399,7 +2461,7 @@ class RoomBackupDataSource(
             (if (row.requiredString("workspace_root_uuid") in knowledgeRoots) BackupLayer.KNOWLEDGE else BackupLayer.WORKSPACE_FILES) in layers
         val retained = rows.filterNot(::selected)
         val groups = rows.filter(::selected).groupBy { row ->
-            managedContainer(requireTrustedSourceRoot(row.requiredString("physical_root_path")))
+            managedContainer(requireTrustedSourceRoot(row.requiredString("physical_root_path")).path)
         }
         return groups.entries.filter { (managed, _) -> retained.none { row ->
             Paths.get(row.requiredString("physical_root_path")).toAbsolutePath().normalize().startsWith(managed.path)
@@ -2649,7 +2711,7 @@ class RoomBackupDataSource(
     ): Set<RestoreTreeEntry> = buildSet {
         if (managed.baseIndex == RESTORE_BASE_INDEX) add(RestoreTreeEntry(OWNER_MARKER, false))
         rows.forEach { row ->
-            val physicalRoot = requireTrustedSourceRoot(row.requiredString("physical_root_path"))
+            val physicalRoot = requireTrustedSourceRoot(row.requiredString("physical_root_path")).path
             val prefix = if (physicalRoot == managed.path) emptyList() else listOf(physicalRoot.fileName.toString())
             val relative = prefix + normalizeMaterializedPath(row.requiredString("materialized_path"))
             val isDirectory = row.requiredBoolean("is_directory")
@@ -2926,6 +2988,7 @@ class RoomBackupDataSource(
         val KEYCHAIN_TABLES = setOf("ssh_hosts", "keychain_entries", "keychain_usage")
         val GRAPH_TABLES = setOf("kg_collections", "kg_nodes", "kg_edges", "kg_evidence", "kg_collection_members") + TIMELINE_TABLES
         val GRAPH_VECTOR_TABLES = GRAPH_TABLES + "vectors"
+        val GRAPH_LAYERS = setOf(BackupLayer.KNOWLEDGE, BackupLayer.WORKSPACE_FILES, BackupLayer.SESSIONS)
         val EMBEDDING_BLOB_TABLES = setOf("vectors", "story_lore_embeddings", "story_artifacts")
     }
 }

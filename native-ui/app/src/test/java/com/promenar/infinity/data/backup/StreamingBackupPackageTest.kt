@@ -1,10 +1,89 @@
 package com.promenar.infinity.data.backup
 
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
+import kotlin.random.Random
 
 class StreamingBackupPackageTest {
+    @Test fun `明文与加密编码均批量写入 ZIP 载荷且保留调用方输出流`() {
+        val root = Files.createTempDirectory("bulk-backup-test")
+        val password = "合成测试备份".toCharArray()
+        try {
+            val bytes = Random(42).nextBytes(2 * 1024 * 1024)
+            val snapshot = BackupSnapshot(
+                databaseSchemaVersion = DATABASE_BACKUP_SCHEMA_VERSION, appVersion = "test",
+                layers = setOf(BackupLayer.CORE),
+                streamEntries = listOf(
+                    BackupSourceEntry("preferences.json", BackupLayer.CORE, BackupBlob.Bytes("{}".encodeToByteArray())),
+                    BackupSourceEntry("skills/demo/random.bin", BackupLayer.CORE, BackupBlob.Bytes(bytes)),
+                ),
+                skills = SkillBackupPartition(emptyMap(), SkillBackupMetadata(directories = listOf("demo"))),
+            )
+            val crypto = BackupCrypto()
+            val observedCrypto = mockk<BackupCrypto>()
+            var encryptedZip: CountingOutput? = null
+            every { observedCrypto.encryptStream(any<OutputStream>(), any<CharArray>(), any()) } answers {
+                val writer = thirdArg<(OutputStream, BackupKdfMetadata?) -> Unit>()
+                crypto.encryptStream(firstArg(), secondArg<CharArray>()) { target, kdf ->
+                    val counted = CountingOutput(target)
+                    encryptedZip = counted
+                    writer(counted, kdf)
+                }
+            }
+            val codec = StreamingBackupCodec(observedCrypto)
+            for (encrypted in listOf(false, true)) {
+                val wire = ByteArrayOutputStream()
+                val target = CountingOutput(wire)
+                codec.encode(snapshot, BackupOptions(emptySet(), password = password, encryptPackage = encrypted), target)
+                // ZIP 头字段或加密帧标记可以单写，压缩载荷必须批量写入。
+                val zipTarget = if (encrypted) checkNotNull(encryptedZip) else target
+                assertTrue(zipTarget.bulkBytes >= bytes.size, "ZIP 批量字节数为 ${zipTarget.bulkBytes}")
+                assertTrue(zipTarget.singleWrites < 512, "ZIP 单字节写入次数为 ${zipTarget.singleWrites}")
+                assertTrue(target.bulkBytes >= bytes.size)
+                assertFalse(target.closed)
+                assertFalse(zipTarget.closed)
+                DefaultBackupPackageCodec().decodeFrom(wire.toByteArray().inputStream(), password.takeIf { encrypted }, root).use {
+                    assertEquals(encrypted, it.manifest.encrypted)
+                    assertArrayEquals(bytes, it.blobs.getValue("skills/demo/random.bin").open().use { input -> input.readBytes() })
+                }
+            }
+        } finally {
+            password.fill('\u0000')
+            BackupStreams.deleteTree(root)
+        }
+    }
+
+    private class CountingOutput(private val target: OutputStream) : OutputStream() {
+        var singleWrites = 0
+            private set
+        var bulkBytes = 0L
+            private set
+        var closed = false
+            private set
+
+        override fun write(value: Int) {
+            singleWrites++
+            target.write(value)
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            bulkBytes += length
+            target.write(bytes, offset, length)
+        }
+
+        override fun flush() = target.flush()
+
+        override fun close() {
+            closed = true
+            target.close()
+        }
+    }
+
     @Test fun `声纹条目只能经认证的加密备份往返`() {
         val root = Files.createTempDirectory("voiceprint-backup-test")
         try {
@@ -78,6 +157,25 @@ class StreamingBackupPackageTest {
         }
         assertEquals(30L * 1024 * 1024, BackupStreams.copy(source, BackupStreams.DISCARD, BackupPackageLimits.MAX_TOTAL_BYTES))
         assertEquals(64 * 1024, maximumRead)
+    }
+
+    @Test fun `稳定复制拒绝内容变化但大小与修改时间相同的源文件并删除副本`() {
+        val root = Files.createTempDirectory("stable-copy-test")
+        try {
+            val source = Files.write(root.resolve("source"), byteArrayOf(1, 2, 3))
+            val target = Files.createTempFile(root, "copy-", ".bin")
+            val modified = Files.getLastModifiedTime(source)
+            val failure = assertThrows(BackupValidationException::class.java) {
+                BackupStreams.stableCopy(source, target, 3) {
+                    Files.write(it, byteArrayOf(4, 5, 6))
+                    Files.setLastModifiedTime(it, modified)
+                }
+            }
+            assertEquals(BackupFailureReason.WORKSPACE_FILE_MISMATCH, failure.reason)
+            assertFalse(Files.exists(target))
+        } finally {
+            BackupStreams.deleteTree(root)
+        }
     }
 
     @Test fun `空间不足和容量上限有明确分类`() {

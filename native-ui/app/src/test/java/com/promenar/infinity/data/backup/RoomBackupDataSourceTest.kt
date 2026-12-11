@@ -547,8 +547,14 @@ class RoomBackupDataSourceTest {
         sqlite.execSQL("INSERT INTO kg_nodes(id,name,type,normalized_name,created_at,collection_id) VALUES('knowledge-node','资料','concept','资料',100,'work:knowledge-file'),('knowledge-node-2','索引','concept','索引',100,'work:knowledge-file')")
         sqlite.execSQL("INSERT INTO kg_edges(id,source_id,target_id,relation,weight,normalized_relation,created_at,collection_id) VALUES('knowledge-edge','knowledge-node','knowledge-node-2','关联',1.0,'关联',100,'work:knowledge-file')")
         sqlite.execSQL("INSERT INTO kg_evidence(id,node_id,source_type,doc_id,content_hash,task_id,created_at,workspace_document) VALUES('knowledge-proof','knowledge-node','document','knowledge-file','','doc-task',100,1)")
+        sqlite.execSQL("INSERT INTO kg_evidence(id,edge_id,source_type,doc_id,content_hash,task_id,created_at,workspace_document) VALUES('knowledge-edge-proof','knowledge-edge','document','knowledge-file','','doc-task',100,1)")
+        sqlite.execSQL("INSERT INTO kg_edge_mentions(id,edge_id,evidence_id,doc_id,window_index,char_start,char_end,kind,family,quote,task_id,content_hash,position_coarse,flashback) VALUES('knowledge-mention','knowledge-edge','knowledge-edge-proof','knowledge-file',0,1,3,'state','relationship','关联','doc-task','',0,0)")
         sqlite.execSQL("INSERT INTO vectors(id,doc_id,file_uuid,content,embedding,created_at,stale,version) VALUES('knowledge-vector','knowledge-file','knowledge-file','资料',X'00000001',100,0,1)")
         sqlite.execSQL("INSERT INTO vectors(id,session_id,content,embedding,created_at,stale,version) VALUES('knowledge-memory-vector',?,'记忆',X'00000001',100,0,1)", arrayOf(owner))
+        sqlite.execSQL("INSERT INTO kg_collections(id,kind,title,root_ref,created_at) VALUES('work:file-1','work','工作区','file-1',100)")
+        sqlite.execSQL("INSERT INTO kg_nodes(id,name,type,normalized_name,created_at,collection_id) VALUES('workspace-node','文档','concept','文档',100,'work:file-1')")
+        sqlite.execSQL("INSERT INTO vectors(id,doc_id,file_uuid,content,embedding,created_at,stale,version) VALUES('workspace-vector','file-1','file-1','工作区',X'00000001',100,0,1)")
+        sqlite.execSQL("INSERT INTO vectors(id,session_id,content,embedding,created_at,stale,version) VALUES('session-vector','session-1','é文😀',X'00000001',100,0,1)")
         db.knowledgeCitationDao().insertAll(listOf(com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
             "knowledge-citation", "knowledge-file", 1, "knowledge-vector", "ASK", null, null, "问题", "1", 100,
         )))
@@ -556,17 +562,56 @@ class RoomBackupDataSourceTest {
         val cache = Files.createTempDirectory(sourceBase, "knowledge-layer-isolation")
         val source = newDataSource(trustedBases = bases)
         val codec = DefaultBackupPackageCodec()
+        val graphTables = listOf("kg_collections", "kg_nodes", "kg_edges", "kg_evidence", "kg_collection_members",
+            "kg_edge_mentions", "kg_edge_validity", "kg_entity_links", "vectors")
+        fun graphPartitions(backup: ValidatedBackup, layers: Set<BackupLayer>) = backup.manifest.entries
+            .filter { it.layer in layers }
+            .filter { entry -> graphTables.any { entry.path.startsWith("database/$it/") } }
+            .associate { entry ->
+                entry.path to (entry.layer to BackupDatabaseRows.read(listOf(backup.blobs.getValue(entry.path))).toList())
+            }
+        suspend fun export(layers: Set<BackupLayer>, encrypted: Boolean = false): ValidatedBackup {
+            val file = cache.resolve("graph.iwb")
+            val password = if (encrypted) "合成图谱备份".toCharArray() else null
+            val snapshot = source.snapshotTo(layers, cache, encrypted)
+            try {
+                Files.newOutputStream(file).use {
+                    codec.encodeTo(snapshot, BackupOptions(
+                        CANONICAL_CONTENT, includeSecrets = BackupLayer.SECRETS in layers,
+                        password = password, encryptPackage = encrypted,
+                    ), it)
+                }
+                return codec.decodeFile(file, password, cache)
+            } finally {
+                snapshot.wipe()
+                password?.fill('\u0000')
+            }
+        }
         try {
-            for (includeSessions in listOf(false, true)) {
-                val layers = setOf(BackupLayer.CORE, BackupLayer.WORKSPACE_FILES) +
-                    if (includeSessions) setOf(BackupLayer.SESSIONS) else emptySet()
-                val file = cache.resolve("workspace-$includeSessions.iwb")
-                val snapshot = source.snapshotTo(layers, cache)
-                try {
-                    Files.newOutputStream(file).use { codec.encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT), it) }
-                } finally { snapshot.wipe() }
-                Files.newInputStream(file).use { input ->
-                    codec.decodeFrom(input, null, cache).use { backup ->
+            val allLayers = BackupLayer.entries.toSet()
+            export(allLayers, encrypted = true).use { full ->
+                source.validateStaged(full)
+                assertThat(full.fileBlobs().keys).containsExactly("knowledge-file", "file-1")
+                assertThat(source.estimate().getValue(BackupLayer.SESSIONS).sizeBytes)
+                    .isEqualTo(full.manifest.layers!!.getValue(BackupLayer.SESSIONS).sizeBytes)
+                val partitions = graphPartitions(full, allLayers)
+                fun ids(table: String) = partitions.filterKeys { it.startsWith("database/$table/") }
+                    .values.flatMap { it.second }.map { it.getValue("id").jsonPrimitive.content }
+                assertThat(ids("vectors")).containsExactly("knowledge-vector", "knowledge-memory-vector", "workspace-vector", "session-vector")
+                assertThat(ids("kg_nodes")).containsExactly("knowledge-node", "knowledge-node-2", "workspace-node")
+                assertThat(ids("kg_edge_mentions")).containsExactly("knowledge-mention")
+                assertThat(full.manifest.entries.single {
+                    it.path.startsWith("database/kg_edge_mentions/") && it.sizeBytes > 0
+                }.layer).isEqualTo(BackupLayer.KNOWLEDGE)
+                val filesAndKnowledge = setOf(BackupLayer.CORE, BackupLayer.KNOWLEDGE, BackupLayer.WORKSPACE_FILES)
+                export(filesAndKnowledge).use { backup ->
+                    source.validateStaged(backup)
+                    assertThat(graphPartitions(backup, filesAndKnowledge)).isEqualTo(graphPartitions(full, filesAndKnowledge))
+                }
+                for (includeSessions in listOf(false, true)) {
+                    val layers = setOf(BackupLayer.CORE, BackupLayer.WORKSPACE_FILES) +
+                        if (includeSessions) setOf(BackupLayer.SESSIONS) else emptySet()
+                    export(layers).use { backup ->
                         source.validateStaged(backup)
                         assertThat(backup.manifest.layers!!.keys).containsExactlyElementsIn(layers)
                         assertThat(backup.fileBlobs().keys).containsExactly("file-1")
@@ -577,12 +622,16 @@ class RoomBackupDataSourceTest {
                         assertThat(rows("sessions").map { it.getValue("id").jsonPrimitive.content })
                             .containsExactlyElementsIn(if (includeSessions) listOf("session-1") else emptyList())
                         val knowledgeTables = listOf(
-                            "kg_folder_settings", "kg_collections", "kg_nodes", "kg_edges", "kg_evidence",
-                            "vectors", "knowledge_citations", "long_term_memories",
+                            "kg_folder_settings", "kg_edges", "kg_evidence", "knowledge_citations", "long_term_memories",
                         )
                         for (table in knowledgeTables) {
                             assertWithMessage("$table 含未选择的知识库记录").that(rows(table)).isEmpty()
                         }
+                        assertThat(rows("vectors").map { it.getValue("id").jsonPrimitive.content })
+                            .containsExactlyElementsIn(if (includeSessions) listOf("workspace-vector", "session-vector") else listOf("workspace-vector"))
+                        assertThat(rows("kg_nodes").map { it.getValue("id").jsonPrimitive.content }).containsExactly("workspace-node")
+                        assertThat(rows("kg_collections").map { it.getValue("id").jsonPrimitive.content }).containsExactly("work:file-1")
+                        assertThat(graphPartitions(backup, layers)).isEqualTo(graphPartitions(full, layers))
                     }
                 }
             }
@@ -1182,6 +1231,7 @@ class RoomBackupDataSourceTest {
         sqlite.execSQL("INSERT INTO kg_nodes(id,name,type,normalized_name,created_at,collection_id) VALUES('doc-node','文档','concept','文档',100,'work:file-1')")
         sqlite.execSQL("INSERT INTO kg_evidence(id,node_id,source_type,doc_id,content_hash,task_id,created_at,workspace_document) VALUES('doc-proof','doc-node','document','file-1','','doc-task',100,1)")
         sqlite.execSQL("INSERT INTO vectors(id,doc_id,file_uuid,content,embedding,created_at,stale,version) VALUES('doc-vector','file-1','file-1','fixture',X'00000001',100,0,1)")
+        sqlite.execSQL("INSERT INTO vectors(id,session_id,content,embedding,created_at,stale,version) VALUES('retained-vector','session-1','fixture',X'00000001',100,0,1)")
         db.knowledgeCitationDao().insertAll(listOf(com.promenar.infinity.data.library.ask.KnowledgeCitationEntity(
             "invalid-ask", "root-1", null, null, "ASK", "session-1", null, "测试资料引用", "K1", 100,
         )))
@@ -1198,6 +1248,13 @@ class RoomBackupDataSourceTest {
             } finally { snapshot.wipe() }
             codec.decodeFile(file, null, cache).use {
                 source.validateStaged(it)
+                fun rows(table: String) = BackupDatabaseRows.read(it.blobs.filterKeys { path -> path.startsWith("database/$table/") }.values.toList())
+                assertThat(rows("vectors").map { row -> row.getValue("id").jsonPrimitive.content }).containsExactly("retained-vector")
+                val vectorEntries = it.manifest.entries.filter { entry -> entry.path.startsWith("database/vectors/") && entry.sizeBytes > 0 }
+                assertThat(vectorEntries.map { entry -> entry.layer }).containsExactly(BackupLayer.KNOWLEDGE)
+                assertThat(rows("kg_collections")).isEmpty()
+                assertThat(rows("kg_nodes")).isEmpty()
+                assertThat(rows("kg_evidence")).isEmpty()
                 db.clearAllTables()
                 source.restoreWithResult(it, "skipped-knowledge")
             }
@@ -1258,6 +1315,81 @@ class RoomBackupDataSourceTest {
                 assertThat(core.skipped).containsExactly(BackupSkippedItem(BackupLayer.CORE, "missing.img", BackupSkippedItem.REASON_AVATAR_DANGLING))
                 assertThat(core.streamEntries.none { it.path.startsWith("avatars/") }).isTrue()
             } finally { core.wipe() }
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `流式备份缓存可信根后仍拒绝下一文件的符号链接并独立重新估算`() = runBlocking {
+        val original = seedCompleteGraph().filePath
+        val bytes = Files.readAllBytes(original)
+        val second = original.resolveSibling("b.txt")
+        val outside = Files.write(sourceBase.resolve("outside.txt"), bytes)
+        Files.write(second, bytes)
+        val firstRow = checkNotNull(db.fileEntryDao().getByUuid("root-1", "file-1"))
+        db.fileEntryDao().update(firstRow.copy(hash = ""))
+        db.fileEntryDao().insert(firstRow.copy(uuid = "file-2", name = "b.txt", materializedPath = "/docs/b.txt"))
+        val cache = Files.createTempDirectory(sourceBase, "snapshot-root-cache")
+        val copied = mutableListOf<Path>()
+        val originalReal = original.toRealPath()
+        val source = newDataSource(snapshotReadHook = { path ->
+            if (copied.isEmpty()) {
+                val other = if (path == originalReal) second else original
+                Files.delete(other)
+                Files.createSymbolicLink(other, outside)
+            }
+            copied.add(path)
+        })
+        try {
+            val layers = setOf(BackupLayer.CORE, BackupLayer.WORKSPACE_FILES)
+            val before = source.estimate().getValue(BackupLayer.WORKSPACE_FILES)
+            assertThat(before.entryCount).isEqualTo(3)
+            val snapshot = source.snapshotTo(layers, cache)
+            try {
+                assertThat(copied).hasSize(1)
+                assertThat(snapshot.skipped).hasSize(1)
+                val rows = BackupDatabaseRows.read(snapshot.streamEntries
+                    .filter { it.path.startsWith("database/workspace_files/") }.map { it.blob })
+                val file = rows.single { it.getValue("uuid").jsonPrimitive.content != "root-1" }
+                assertThat(file.getValue("hash").jsonPrimitive.content).isEqualTo(sha256(bytes))
+                val copiedFile = snapshot.streamEntries.single { it.path.startsWith("files/") }.blob as BackupBlob.File
+                Files.write(copiedFile.path, ByteArray(bytes.size))
+                val error = assertFailsWith<BackupValidationException> {
+                    DefaultBackupPackageCodec().encodeTo(snapshot, BackupOptions(CANONICAL_CONTENT), BackupStreams.DISCARD)
+                }
+                assertThat(error.reason).isEqualTo(BackupFailureReason.WORKSPACE_FILE_MISMATCH)
+            } finally { snapshot.wipe() }
+            val after = source.estimate().getValue(BackupLayer.WORKSPACE_FILES)
+            assertThat(after.entryCount).isEqualTo(2)
+            assertThat(after.sizeBytes).isLessThan(before.sizeBytes)
+        } finally { BackupStreams.deleteTree(cache) }
+    }
+
+    @Test
+    fun `同一快照拒绝被替换的工作区根且新调用重新建立信任`() = runBlocking {
+        val original = seedCompleteGraph().filePath
+        val bytes = Files.readAllBytes(original)
+        Files.write(original.resolveSibling("b.txt"), bytes)
+        val firstRow = checkNotNull(db.fileEntryDao().getByUuid("root-1", "file-1"))
+        db.fileEntryDao().insert(firstRow.copy(uuid = "file-2", name = "b.txt", materializedPath = "/docs/b.txt"))
+        val cache = Files.createTempDirectory(sourceBase, "snapshot-root-replaced")
+        var reads = 0
+        val source = newDataSource(snapshotReadHook = {
+            if (++reads == 1) {
+                Files.move(sourceRoot, sourceBase.resolve("old-workspace"))
+                Files.createDirectories(original.parent)
+                Files.write(original, bytes)
+                Files.write(original.resolveSibling("b.txt"), bytes)
+            }
+        })
+        val layers = setOf(BackupLayer.CORE, BackupLayer.WORKSPACE_FILES)
+        try {
+            val snapshot = source.snapshotTo(layers, cache)
+            try {
+                assertThat(reads).isEqualTo(1)
+                assertThat(snapshot.skipped.map { it.name }).containsExactly("a.txt", "b.txt")
+                assertThat(snapshot.streamEntries.none { it.path.startsWith("files/") }).isTrue()
+            } finally { snapshot.wipe() }
+            assertThat(source.estimate().getValue(BackupLayer.WORKSPACE_FILES).entryCount).isEqualTo(3)
         } finally { BackupStreams.deleteTree(cache) }
     }
 

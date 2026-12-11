@@ -24,7 +24,12 @@ sealed class BackupBlob {
     }
 }
 
-data class BackupSourceEntry(val path: String, val layer: BackupLayer, val blob: BackupBlob)
+data class BackupSourceEntry(
+    val path: String,
+    val layer: BackupLayer,
+    val blob: BackupBlob,
+    val expectedSha256: String? = null,
+)
 
 internal object BackupStreams {
     const val BUFFER_BYTES = 64 * 1024
@@ -48,7 +53,12 @@ internal object BackupStreams {
             return total
         } finally { buffer.fill(0) }
     }
-    fun stableCopy(source: Path, target: Path, expectedSize: Long, hook: (Path) -> Unit = {}): BackupBlob.File {
+    data class CopiedBlob(val blob: BackupBlob.File, val sha256: String)
+
+    fun stableCopy(source: Path, target: Path, expectedSize: Long, hook: (Path) -> Unit = {}): BackupBlob.File =
+        stableCopyWithDigest(source, target, expectedSize, hook).blob
+
+    fun stableCopyWithDigest(source: Path, target: Path, expectedSize: Long, hook: (Path) -> Unit = {}): CopiedBlob {
         if (expectedSize < 0 || expectedSize > BackupPackageLimits.MAX_ENTRY_BYTES) throw BackupValidationException("文件超过128MiB单项上限", reason = BackupFailureReason.CAPACITY_EXCEEDED)
         FileRestoreJournal.rejectSymlinkAncestors(source)
         val before = Files.readAttributes(source, java.nio.file.attribute.BasicFileAttributes::class.java, NOFOLLOW_LINKS)
@@ -64,14 +74,15 @@ internal object BackupStreams {
             hook(source)
             FileRestoreJournal.rejectSymlinkAncestors(source)
             val after = Files.readAttributes(source, java.nio.file.attribute.BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            val sha256 = hex(hasher.digest())
             if (size != expectedSize || before.fileKey() != after.fileKey() || before.size() != after.size() ||
-                before.lastModifiedTime() != after.lastModifiedTime() || hex(hasher.digest()) != digest(BackupBlob.File(source))) {
+                before.lastModifiedTime() != after.lastModifiedTime() || sha256 != digest(BackupBlob.File(source))) {
                 throw BackupValidationException("源文件在读取期间发生变化", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
             }
             FileRestoreJournal.rejectSymlinkAncestors(source)
             val final = Files.readAttributes(source, java.nio.file.attribute.BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             if (after.fileKey() != final.fileKey() || after.size() != final.size() || after.lastModifiedTime() != final.lastModifiedTime()) throw BackupValidationException("文件复核期间发生变化", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
-            return BackupBlob.File(target)
+            return CopiedBlob(BackupBlob.File(target), sha256)
         } catch (error: Throwable) { Files.deleteIfExists(target); throw error }
     }
     fun digest(blob: BackupBlob): String {

@@ -21,6 +21,17 @@ class BackupChunkStreamTest {
             assertArrayEquals(plain, decrypt(encrypt(plain)))
         }
     }
+
+    @Test fun `单字节写入填满分块后可继续批量写入并正确认证`() {
+        val plain = ByteArray(1024 * 1024 + 5) { (it * 31).toByte() }
+        val wire = ByteArrayOutputStream()
+        BackupCrypto().encryptStream(wire, password) { output, _ ->
+            val boundary = plain.size - 5
+            for (index in 0 until boundary) output.write(plain[index].toInt())
+            output.write(plain, boundary, 5)
+        }
+        assertArrayEquals(plain, decrypt(wire.toByteArray()))
+    }
     @Test fun `截断和追加另一个包均被拒绝`() {
         val encrypted = encrypt(ByteArray(1024 * 1024 + 11))
         rejected(encrypted.copyOf(encrypted.size - 1))

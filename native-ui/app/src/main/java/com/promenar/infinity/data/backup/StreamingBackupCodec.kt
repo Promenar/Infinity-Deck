@@ -34,7 +34,12 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
             val entries = mutableListOf<BackupManifestEntry>()
             val paths = mutableSetOf<String>()
             var total = 0L
-            val zip = ZipOutputStream(object : java.io.FilterOutputStream(target) { override fun close() { flush() } })
+            val zip = ZipOutputStream(object : OutputStream() {
+                override fun write(value: Int) = target.write(value)
+                override fun write(bytes: ByteArray, offset: Int, length: Int) = target.write(bytes, offset, length)
+                override fun flush() = target.flush()
+                override fun close() = flush()
+            })
             zip.use {
                 zip.setLevel(Deflater.BEST_SPEED)
                 snapshot.streamEntries.forEach { source ->
@@ -55,9 +60,13 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                     zip.putNextEntry(ZipEntry(source.path).apply { time = 0 })
                     val copied = source.blob.open().use { input -> BackupStreams.copy(input, zip, size, digest) }
                     if (copied != size) throw BackupValidationException("暂存内容大小发生变化")
+                    val sha256 = BackupStreams.hex(digest.digest())
+                    if (source.expectedSha256 != null && sha256 != source.expectedSha256) {
+                        throw BackupValidationException("暂存文件摘要发生变化", reason = BackupFailureReason.WORKSPACE_FILE_MISMATCH)
+                    }
                     zip.closeEntry()
                     total += size
-                    entries += BackupManifestEntry(source.path, size, BackupStreams.hex(digest.digest()), source.layer)
+                    entries += BackupManifestEntry(source.path, size, sha256, source.layer)
                 }
                 val stats = layers.associateWith { layer ->
                     val subset = entries.filter { it.layer == layer }
@@ -114,9 +123,11 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                 val plain = root.resolve("content.zip")
                 BackupStreams.requireSpace(root, Files.size(wire))
                 try {
-                    Files.newInputStream(wire).use { encrypted -> Files.newOutputStream(plain).use { out ->
-                        kdf = crypto.decryptStream(encrypted, out, password!!)
-                    } }
+                    Files.newInputStream(wire).buffered(BackupStreams.BUFFER_BYTES).use { encrypted ->
+                        Files.newOutputStream(plain).buffered(BackupStreams.BUFFER_BYTES).use { out ->
+                            kdf = crypto.decryptStream(encrypted, out, password!!)
+                        }
+                    }
                 } catch (error: GeneralSecurityException) { throw BackupValidationException("密码错误或备份认证失败", error) }
                 plain
             } else wire
@@ -141,9 +152,9 @@ internal class StreamingBackupCodec(private val crypto: BackupCrypto) {
                     if (entry.isDirectory || entry.size != metadata.sizeBytes) throw BackupValidationException("备份内容大小不一致")
                     val path = root.resolve("entry-$index")
                     val digest = MessageDigest.getInstance("SHA-256")
-                    val size = Files.newOutputStream(path).use { out -> zip.getInputStream(entry).use {
-                        BackupStreams.copy(it, out, metadata.sizeBytes, digest)
-                    } }
+                    val size = Files.newOutputStream(path).buffered(BackupStreams.BUFFER_BYTES).use { out ->
+                        zip.getInputStream(entry).use { BackupStreams.copy(it, out, metadata.sizeBytes, digest) }
+                    }
                     if (size != metadata.sizeBytes || BackupStreams.hex(digest.digest()) != metadata.sha256) throw BackupValidationException("备份内容摘要不一致")
                     blobs[metadata.path] = BackupBlob.File(path)
                 }
