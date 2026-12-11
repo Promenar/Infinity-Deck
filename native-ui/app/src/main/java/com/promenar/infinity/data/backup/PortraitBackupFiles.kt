@@ -46,8 +46,8 @@ internal object PortraitBackupFiles {
 
     fun snapshotTo(
         payload: DatabaseBackupPayload, root: Path?, directory: Path,
-    ): Capture<BackupBlob> = capture(payload, root, BackupPackageLimits.MAX_TOTAL_BYTES, BackupPackageLimits.MAX_ENTRIES) { path, size, _ ->
-        BackupStreams.stableCopy(path, Files.createTempFile(directory, "portrait-", ".bin"), size)
+    ): Capture<BackupStreams.CopiedBlob> = capture(payload, root, BackupPackageLimits.MAX_TOTAL_BYTES, BackupPackageLimits.MAX_ENTRIES) { path, size, _ ->
+        BackupStreams.stableCopyWithDigest(path, Files.createTempFile(directory, "portrait-", ".bin"), size)
     }
 
     fun snapshot(

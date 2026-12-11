@@ -46,6 +46,7 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.TimeUnit.NANOSECONDS
 
 internal const val ROOM_SCHEMA_V1_IDENTITY_HASH = "1cec46d28d19744e8cb885fe6abdfcf1"
 internal const val ROOM_SCHEMA_V2_IDENTITY_HASH = "7777303c63145d5bbb9b161b38f94495"
@@ -384,19 +385,24 @@ class RoomBackupDataSource(
             val knowledge = BackupLayerPolicy.KnowledgeScope()
             // 两类文件全部参与时，游标索引拥有与最终分片相同的文件归属。
             val partitionGraph = BackupLayer.KNOWLEDGE in layers && BackupLayer.WORKSPACE_FILES in layers
-            val (rawPayload, portrait) = database.withTransaction {
+            val dbStart = System.nanoTime()
+            val (rawPayload, portrait, portraitNanos) = database.withTransaction {
                 val raw = readDiskPayload(root, layers, rawEntries, knowledge, partitionGraph)
-                raw to PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
+                val portraitStart = System.nanoTime()
+                val captured = PortraitBackupFiles.snapshotTo(raw, portraitRoot, root)
+                Triple(raw, captured, System.nanoTime() - portraitStart)
             }
+            val dbReadNanos = System.nanoTime() - dbStart - portraitNanos
             var payload = portrait.payload
             SftpMountBackupPolicy.validate(payload)
             var prefs = sanitizePreferences(preferences.snapshot(BackupPackageLimits.MAX_ENTRY_BYTES, includeVoiceprints = encrypted))
             val voiceprints = prefs.entries.firstOrNull { it.namespace == BackupPreferencePolicy.VOICE_NAMESPACE }
             prefs = prefs.withoutVoiceprints()
             val skipped = portrait.skipped.toMutableList()
-            val entries = portrait.files.mapTo(mutableListOf()) { (name, blob) ->
-                BackupSourceEntry("${PortraitBackupFiles.PREFIX}$name", BackupLayer.CORE, blob)
+            val entries = portrait.files.mapTo(mutableListOf()) { (name, copied) ->
+                BackupSourceEntry("${PortraitBackupFiles.PREFIX}$name", BackupLayer.CORE, copied.blob, copied.sha256)
             }
+            val filesStart = System.nanoTime()
             val fileRows = mutableListOf<JsonObject>()
             val skippedIds = mutableSetOf<String>()
             val snapshotRoots = mutableMapOf<String, SnapshotRoot>()
@@ -430,6 +436,8 @@ class RoomBackupDataSource(
                 }
             }
             payload = payload.copy(tables = payload.tables + (FILE_TABLE to fileRows))
+            val filesMs = NANOSECONDS.toMillis(System.nanoTime() - filesStart)
+            val avatarStart = System.nanoTime()
             val avatar = AvatarBackupFiles.snapshotTo(
                 payload, prefs, avatarRoot, root, BackupPackageLimits.MAX_TOTAL_BYTES - totalBytes,
             )
@@ -437,9 +445,11 @@ class RoomBackupDataSource(
             prefs = avatar.preferences
             skipped += avatar.skipped
             avatar.blobs.forEach { (id, blob) ->
-                entries += BackupSourceEntry("avatars/$id", BackupLayer.CORE, blob)
+                entries += BackupSourceEntry("avatars/$id", BackupLayer.CORE, blob, avatar.expectedSha256.getValue(id))
                 totalBytes = addSnapshotBytes(totalBytes, blob.size)
             }
+            val avatarMs = NANOSECONDS.toMillis(System.nanoTime() - avatarStart)
+            val dbRewriteStart = System.nanoTime()
             val fileIndex = fileRows.associateBy { it.requiredString("uuid") }
             val messageOwners = if (payload.rows("knowledge_citations").isEmpty()) emptyMap() else payload.rows("messages")
                 .associate { it.requiredString("id") to it.requiredString("session_id") }
@@ -493,6 +503,7 @@ class RoomBackupDataSource(
             rawEntries.values.flatten().forEach { entry ->
                 if (entry.blob !in keptSpools) Files.delete((entry.blob as BackupBlob.File).path)
             }
+            val dbMs = NANOSECONDS.toMillis(dbReadNanos + (System.nanoTime() - dbRewriteStart))
             val preferenceBytes = json.encodeToString(prefs).toByteArray()
             try {
                 totalBytes = addSnapshotBytes(totalBytes, preferenceBytes.size.toLong())
@@ -525,16 +536,24 @@ class RoomBackupDataSource(
                     } finally { bytes.fill(0) }
                 } finally { values.values.forEach { it.fill(0) } }
             }
+            val skillsStart = System.nanoTime()
             val skills = try { skillSnapshotter?.snapshot(BackupPackageLimits.MAX_TOTAL_BYTES - totalBytes, BackupPackageLimits.MAX_ENTRIES - entries.size, root) }
             catch (error: java.util.concurrent.CancellationException) { throw error }
             catch (error: Exception) { throw BackupValidationException("核心层用户技能无法读取", error, error.backupFailureReason() ?: BackupFailureReason.SKILL_CONTENT_UNSUPPORTED,
                 if (error.backupFailureReason() == BackupFailureReason.CAPACITY_EXCEEDED) (error as? BackupValidationException)?.detail else BackupFailureDetail.CORE_CONTENT_UNREADABLE) }
-            skills?.allBlobs()?.forEach { (path, blob) -> entries += BackupSourceEntry("skills/$path", BackupLayer.CORE, blob) }
+            skills?.blobs?.forEach { (path, blob) ->
+                entries += BackupSourceEntry("skills/$path", BackupLayer.CORE, blob, skills.expectedSha256.getValue(path))
+            }
+            val skillsMs = NANOSECONDS.toMillis(System.nanoTime() - skillsStart)
             addSnapshotBytes(0, entries.sumOf { it.blob.size })
             return BackupSnapshot(databaseSchemaVersion = DATABASE_SCHEMA_VERSION, appVersion = appVersion, layers = layers,
                 streamEntries = entries, skills = skills, skipped = skipped, ownedDirectory = root, embedding = embedding,
                 includesBuiltInProxy = includesBuiltInProxy,
                 portraitReferences = true.takeIf { portrait.files.isNotEmpty() || portrait.skipped.isNotEmpty() },
+                timing = BackupExportTiming(
+                    dbMs = dbMs, portraitMs = NANOSECONDS.toMillis(portraitNanos),
+                    filesMs = filesMs, avatarMs = avatarMs, skillsMs = skillsMs,
+                ),
             )
         } catch (error: Throwable) { BackupStreams.deleteTree(root); throw error }
     }

@@ -51,6 +51,7 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitStore
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import java.util.UUID
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -98,12 +99,15 @@ class BackupRepository internal constructor(
             summary
         }
 
-    internal suspend fun exportToFile(target: Path, options: BackupExportOptions): BackupResultSummary =
-        withSpool { root ->
+    internal suspend fun exportToFile(target: Path, options: BackupExportOptions): BackupResultSummary {
+        val start = System.nanoTime()
+        val summary = withSpool { root ->
             val path = target.toAbsolutePath().normalize()
             FileRestoreJournal.requireTrustedDirectory(path.parent)
             writePackage(root, path, options.copy(encryptPackage = true), MAX_SYNC_PACKAGE_BYTES, hashPackage = true)
         }
+        return summary.copy(timing = summary.timing?.copy(totalMs = NANOSECONDS.toMillis(System.nanoTime() - start)))
+    }
 
     private suspend fun createPackage(root: Path, options: BackupExportOptions): Pair<Path, BackupResultSummary> {
         val target = root.resolve("export.iwb")
@@ -113,6 +117,7 @@ class BackupRepository internal constructor(
     private suspend fun writePackage(
         root: Path, target: Path, options: BackupExportOptions, limit: Long, hashPackage: Boolean = false,
     ): BackupResultSummary {
+        val start = System.nanoTime()
         val password = validatedPassword(options)
         val layers = options.layers + BackupLayer.CORE + if (options.includeSecrets) setOf(BackupLayer.SECRETS) else emptySet()
         var snapshot: com.promenar.infinity.data.backup.BackupSnapshot? = null
@@ -120,7 +125,9 @@ class BackupRepository internal constructor(
         val job = kotlin.coroutines.coroutineContext
         try {
             if (BackupLayer.SECRETS in layers && !options.includeSecrets) throw BackupValidationException("密钥层需要加密密码确认")
+            val snapshotStart = System.nanoTime()
             snapshot = dataSource.snapshotTo(layers, root, encrypted = options.encryptPackage || options.includeSecrets)
+            val snapshotMs = NANOSECONDS.toMillis(System.nanoTime() - snapshotStart)
             if (snapshot.streamEntries.isNotEmpty()) {
                 val contentBytes = snapshot.streamEntries.sumOf { it.blob.size }
                 val wireOverhead = BackupStreams.MAX_WIRE_BYTES - BackupPackageLimits.MAX_TOTAL_BYTES
@@ -154,7 +161,11 @@ class BackupRepository internal constructor(
                     options.includeSecrets, password, options.encryptPackage || options.includeSecrets,
                 ), sink)
             }
-            return if (digest == null) summary else summary.copy(packageSha256 = BackupStreams.hex(digest.digest()))
+            val packageSha256 = digest?.let { BackupStreams.hex(it.digest()) } ?: summary.packageSha256
+            return summary.copy(
+                packageSha256 = packageSha256,
+                timing = summary.timing?.copy(totalMs = NANOSECONDS.toMillis(System.nanoTime() - start), snapshotMs = snapshotMs),
+            )
         } catch (error: Throwable) {
             if (created) Files.deleteIfExists(target)
             throw error

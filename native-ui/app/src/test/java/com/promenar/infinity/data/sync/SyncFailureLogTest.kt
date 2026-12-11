@@ -3,9 +3,12 @@ package com.promenar.infinity.data.sync
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.backup.BackupExportTiming
 import com.promenar.infinity.data.backup.BackupFailureDetail
 import com.promenar.infinity.data.backup.BackupFailureReason
 import com.promenar.infinity.data.backup.BackupLayer
+import com.promenar.infinity.data.backup.BackupResultSummary
+import com.promenar.infinity.data.backup.BackupSkippedItem
 import com.promenar.infinity.data.backup.BackupValidationException
 import com.promenar.infinity.data.sync.engine.RepositorySyncPackageStore
 import com.promenar.infinity.data.sync.engine.SyncPackageStore
@@ -28,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.nio.file.Path
+import java.nio.file.Files
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
@@ -83,6 +87,48 @@ class SyncFailureLogTest {
             "旧 managed root 包含未登记、缺失或异常内容；missing=[]；unexpected=[]",
             "偏好值类型无效: " + "x".repeat(4096),
         ).forEach { message -> assertThat(syncBackupRule(message)).isEqualTo("-") }
+    }
+
+    @Test
+    fun `导出成功只用信息级别记录固定数字字段`() = runBlocking {
+        val unused = RepositorySyncPackageStore(lazy { error("测试不访问备份仓库") })
+        val packages = object : SyncPackageStore by unused {
+            override suspend fun export(file: Path, layers: Set<BackupLayer>, password: CharArray): BackupResultSummary {
+                Files.write(file, byteArrayOf(1, 2, 3))
+                return BackupResultSummary(
+                    manifestDigest = "fixture-digest",
+                    skipped = listOf(BackupSkippedItem(BackupLayer.CORE, "/private/sample", "fixture-secret")),
+                    timing = BackupExportTiming(
+                        totalMs = 101, snapshotMs = 40, dbMs = 10, portraitMs = 9, filesMs = 8, avatarMs = 7, skillsMs = 6,
+                        encodeMs = 37, kdfMs = 20, entries = 240, skillEntries = 200, totalBytes = 3_000_000_001,
+                    ),
+                )
+            }
+        }
+        val lan = object : SyncLanProvider {
+            override fun snapshot() = SyncLanSnapshot(SyncNetworkSummary(), emptyList())
+            override val dialer = SyncNetworkDialer { _, _, _ -> error("测试不建立连接") }
+        }
+        val controller = SyncSessionController(
+            this, temporary.root.toPath(), packages, lan, SyncHotspotFactory { error("测试不建立热点") }, "私有设备名",
+        )
+
+        assertThat(controller.startSender()).isTrue()
+        val final = withTimeout(10_000) { controller.state.first { it.session is SyncSessionState.Failed } }
+        assertThat((final.session as SyncSessionState.Failed).code).isEqualTo(SyncError.BACKUP)
+
+        val logs = ShadowLog.getLogsForTag("CrossDeviceSync")
+        val log = logs.single { it.type == Log.INFO }
+        assertThat(log.msg).isEqualTo(
+            "stage=send_export_timing totalMs=101 snapshotMs=40 dbMs=10 portraitMs=9 filesMs=8 avatarMs=7" +
+                " skillsMs=6 encodeMs=37 kdfMs=20 entries=240 skillEntries=200 totalBytes=3000000001",
+        )
+        assertThat(log.throwable).isNull()
+        logs.forEach {
+            listOf("fixture-digest", "fixture-secret", "/private/sample", "私有设备名").forEach { marker ->
+                assertThat(it.msg).doesNotContain(marker)
+            }
+        }
     }
 
     @Test

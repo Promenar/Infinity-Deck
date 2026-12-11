@@ -50,6 +50,7 @@ internal object AvatarBackupFiles {
         val preferences: BackupPreferenceSnapshot,
         val blobs: Map<String, BackupBlob>,
         val skipped: List<BackupSkippedItem> = emptyList(),
+        val expectedSha256: Map<String, String> = emptyMap(),
     )
 
     /**
@@ -69,6 +70,7 @@ internal object AvatarBackupFiles {
         byteBudget: Long = MAX_TOTAL_BYTES,
     ): StreamSnapshot {
         val blobs = linkedMapOf<String, BackupBlob>()
+        val expectedSha256 = linkedMapOf<String, String>()
         val references = mutableMapOf<Path, String>()
         val skipped = linkedMapOf<String, BackupSkippedItem>()
         var remainingBytes = byteBudget
@@ -91,7 +93,9 @@ internal object AvatarBackupFiles {
                 }
                 val id = UUID.randomUUID().toString()
                 val target = Files.createTempFile(directory, "avatar-", ".bin")
-                blobs[id] = BackupStreams.stableCopy(path, target, size)
+                val (blob, sha256) = BackupStreams.stableCopyWithDigest(path, target, size)
+                blobs[id] = blob
+                expectedSha256[id] = sha256
                 remainingBytes -= size
                 return (REFERENCE_PREFIX + id).also { references[path] = it }
             } catch (error: CancellationException) { throw error }
@@ -101,7 +105,7 @@ internal object AvatarBackupFiles {
         databaseReferences(payload).forEach { (_, path) -> capture(path) }
         val rewrittenPreferences = mapPreferences(preferences, ::capture)
         val rewritten = mapPayload(payload, { raw -> raw?.takeIf { it.isNotBlank() }?.let { references[Paths.get(it).toAbsolutePath().normalize()] } }, lazy = true)
-        return StreamSnapshot(rewritten, rewrittenPreferences, blobs, skipped.values.toList())
+        return StreamSnapshot(rewritten, rewrittenPreferences, blobs, skipped.values.toList(), expectedSha256)
     }
 
     fun snapshot(

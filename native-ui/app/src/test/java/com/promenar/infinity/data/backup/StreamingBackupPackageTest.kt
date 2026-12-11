@@ -6,7 +6,13 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.io.EOFException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption.WRITE
+import java.security.MessageDigest
+import java.util.HexFormat
+import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
 class StreamingBackupPackageTest {
@@ -27,9 +33,9 @@ class StreamingBackupPackageTest {
             val crypto = BackupCrypto()
             val observedCrypto = mockk<BackupCrypto>()
             var encryptedZip: CountingOutput? = null
-            every { observedCrypto.encryptStream(any<OutputStream>(), any<CharArray>(), any()) } answers {
+            every { observedCrypto.encryptStreamWithTiming(any<OutputStream>(), any<CharArray>(), any()) } answers {
                 val writer = thirdArg<(OutputStream, BackupKdfMetadata?) -> Unit>()
-                crypto.encryptStream(firstArg(), secondArg<CharArray>()) { target, kdf ->
+                crypto.encryptStreamWithTiming(firstArg(), secondArg<CharArray>()) { target, kdf ->
                     val counted = CountingOutput(target)
                     encryptedZip = counted
                     writer(counted, kdf)
@@ -39,7 +45,13 @@ class StreamingBackupPackageTest {
             for (encrypted in listOf(false, true)) {
                 val wire = ByteArrayOutputStream()
                 val target = CountingOutput(wire)
-                codec.encode(snapshot, BackupOptions(emptySet(), password = password, encryptPackage = encrypted), target)
+                val summary = codec.encode(snapshot, BackupOptions(emptySet(), password = password, encryptPackage = encrypted), target)
+                val timing = checkNotNull(summary.timing)
+                assertEquals(2, timing.entries)
+                assertEquals(1, timing.skillEntries)
+                assertEquals(bytes.size.toLong() + 2, timing.totalBytes)
+                assertTrue(timing.encodeMs >= 0)
+                if (encrypted) assertTrue(timing.kdfMs > 0) else assertEquals(0L, timing.kdfMs)
                 // ZIP 头字段或加密帧标记可以单写，压缩载荷必须批量写入。
                 val zipTarget = if (encrypted) checkNotNull(encryptedZip) else target
                 assertTrue(zipTarget.bulkBytes >= bytes.size, "ZIP 批量字节数为 ${zipTarget.bulkBytes}")
@@ -141,6 +153,113 @@ class StreamingBackupPackageTest {
             } }
         } finally { BackupStreams.deleteTree(root) }
     }
+    @Test fun `小文件只分配容量所需的复制缓冲`() {
+        val source = object : java.io.ByteArrayInputStream(byteArrayOf(7, 8, 9)) {
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                assertEquals(3, bytes.size)
+                return super.read(bytes, offset, length)
+            }
+        }
+        val output = ByteArrayOutputStream()
+        assertEquals(3L, BackupStreams.copy(source, output, 3))
+        assertArrayEquals(byteArrayOf(7, 8, 9), output.toByteArray())
+    }
+
+    @Test fun `复用缓冲保留调用方数据且摘要只包含本次复制的字节`() {
+        val payload = byteArrayOf(3, 4, 5)
+        val buffer = ByteArray(8) { 77 }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val output = ByteArrayOutputStream()
+        assertEquals(3L, BackupStreams.copy(payload.inputStream(), output, 3, digest, buffer))
+        assertArrayEquals(payload, output.toByteArray())
+        assertArrayEquals(byteArrayOf(3, 4, 5, 77, 77, 77, 77, 77), buffer)
+        assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(payload), digest.digest())
+        assertThrows(BackupValidationException::class.java) {
+            BackupStreams.copy(byteArrayOf(1, 2).inputStream(), output, 1, buffer = buffer)
+        }
+        assertArrayEquals(byteArrayOf(1, 2, 5, 77, 77, 77, 77, 77), buffer)
+    }
+
+    @Test fun `十六进制对所有字节生成小写且保留前导零`() {
+        val bytes = ByteArray(256) { it.toByte() }
+        assertEquals(HexFormat.of().formatHex(bytes), BackupStreams.hex(bytes))
+        assertEquals("", BackupStreams.hex(ByteArray(0)))
+    }
+
+    @Test fun `磁盘切片拒绝越界与链接且打开后截断报错`() {
+        val root = Files.createTempDirectory("backup-slice-test")
+        try {
+            val path = Files.write(root.resolve("pool.bin"), byteArrayOf(1, 2, 3, 4))
+            assertThrows(IllegalArgumentException::class.java) { BackupBlob.Slice(path, -1, 1) }
+            assertThrows(IllegalArgumentException::class.java) { BackupBlob.Slice(path, 0, -1) }
+            listOf(3L to 2L, 5L to 0L, Long.MAX_VALUE to 1L, 1L to Long.MAX_VALUE).forEach { (offset, size) ->
+                assertThrows(BackupValidationException::class.java) { BackupBlob.Slice(path, offset, size).open().close() }
+            }
+            BackupBlob.Slice(path, 4, 0).open().use { assertEquals(-1, it.read()) }
+            BackupBlob.Slice(path, 1, 2).open().use {
+                assertTrue(it.available() in 0..2)
+                assertEquals(1L, it.skip(1))
+                assertEquals(3, it.read())
+                assertEquals(-1, it.read())
+            }
+            val symlink = Files.createSymbolicLink(root.resolve("link"), path)
+            assertThrows(BackupValidationException::class.java) { BackupBlob.Slice(symlink, 0, 1).open().close() }
+            val parentLink = Files.createSymbolicLink(root.resolve("linked-dir"), root)
+            assertThrows(BackupValidationException::class.java) { BackupBlob.Slice(parentLink.resolve("pool.bin"), 0, 1).open().close() }
+            BackupBlob.Slice(path, 1, 3).open().use { input ->
+                assertEquals(2, input.read())
+                FileChannel.open(path, WRITE).use { it.truncate(2) }
+                assertThrows(EOFException::class.java) { input.read(ByteArray(2)) }
+            }
+        } finally { BackupStreams.deleteTree(root) }
+    }
+
+    @Test fun `同池切片按独立偏移编码并拒绝等长内容篡改`() {
+        val root = Files.createTempDirectory("backup-slice-codec")
+        try {
+            val first = Random(42).nextBytes(BackupStreams.BUFFER_BYTES + 1)
+            val second = byteArrayOf(20, 21, 22)
+            val path = Files.write(root.resolve("pool.bin"), first + second)
+            val contents = listOf("second" to second, "first" to first, "empty" to ByteArray(0))
+            val slices = listOf(
+                BackupBlob.Slice(path, first.size.toLong(), second.size.toLong()),
+                BackupBlob.Slice(path, 0, first.size.toLong()),
+                BackupBlob.Slice(path, Files.size(path), 0),
+            )
+            val entries = listOf(BackupSourceEntry("preferences.json", BackupLayer.CORE, BackupBlob.Bytes("{}".encodeToByteArray()))) +
+                contents.zip(slices) { (name, bytes), slice ->
+                    val expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+                    BackupSourceEntry("skills/demo/$name", BackupLayer.CORE, slice, expected)
+                }
+            val snapshot = BackupSnapshot(
+                databaseSchemaVersion = DATABASE_BACKUP_SCHEMA_VERSION, appVersion = "test",
+                layers = setOf(BackupLayer.CORE), streamEntries = entries,
+                skills = SkillBackupPartition(emptyMap(), SkillBackupMetadata(directories = listOf("demo"))),
+            )
+            val codec = DefaultBackupPackageCodec()
+            val output = ByteArrayOutputStream()
+            codec.encodeTo(snapshot, BackupOptions(emptySet()), output)
+            codec.decodeFrom(output.toByteArray().inputStream(), null, root).use { decoded ->
+                contents.forEach { (name, bytes) ->
+                    assertArrayEquals(bytes, decoded.blobs.getValue("skills/demo/$name").open().use { it.readBytes() })
+                }
+            }
+            second[0] = 0
+            Files.write(path, first + second)
+            val error = assertThrows(BackupValidationException::class.java) {
+                codec.encodeTo(snapshot, BackupOptions(emptySet()), ByteArrayOutputStream())
+            }
+            assertEquals(BackupFailureReason.WORKSPACE_FILE_MISMATCH, error.reason)
+        } finally { BackupStreams.deleteTree(root) }
+    }
+
+    @Test fun `导出诊断不会序列化到备份摘要`() {
+        val summary = BackupResultSummary(manifestDigest = "fixture", timing = BackupExportTiming(totalMs = 123, entries = 4))
+        val encoded = Json.encodeToString(BackupResultSummary.serializer(), summary)
+        assertFalse("timing" in encoded)
+        assertEquals(summary.copy(timing = null), Json.decodeFromString(BackupResultSummary.serializer(), encoded))
+    }
+
     @Test fun `复制三十MiB时每次读取保持固定小缓冲`() {
         var remaining = 30L * 1024 * 1024
         var maximumRead = 0

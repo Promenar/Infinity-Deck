@@ -21,15 +21,25 @@ class BackupCrypto private constructor(
     fun encryptStream(
         input: java.io.InputStream, output: java.io.OutputStream, password: CharArray,
         onKdf: (BackupKdfMetadata) -> Unit = {},
-    ) = encryptStream(output, password) { plain, kdf ->
-        onKdf(kdf)
-        BackupStreams.copy(input, plain, BackupStreams.MAX_WIRE_BYTES)
+    ) {
+        encryptStream(output, password) { plain, kdf ->
+            onKdf(kdf)
+            BackupStreams.copy(input, plain, BackupStreams.MAX_WIRE_BYTES)
+        }
     }
 
     fun encryptStream(
         output: java.io.OutputStream, password: CharArray,
         writer: (java.io.OutputStream, BackupKdfMetadata) -> Unit,
     ) {
+        encryptStreamWithTiming(output, password, writer)
+    }
+
+    /** 返回密钥派生耗时，单位为纳秒。 */
+    internal fun encryptStreamWithTiming(
+        output: java.io.OutputStream, password: CharArray,
+        writer: (java.io.OutputStream, BackupKdfMetadata) -> Unit,
+    ): Long {
         val salt = ByteArray(SALT_SIZE_BYTES).also(secureRandom::nextBytes)
         val nonce = ByteArray(IV_SIZE_BYTES).also(secureRandom::nextBytes)
         val owned = password.copyOf()
@@ -37,13 +47,16 @@ class BackupCrypto private constructor(
         val header = ByteBuffer.allocate(STREAM_HEADER_BYTES).put(STREAM_MAGIC).put(1.toByte()).put(1.toByte())
             .putInt(PBKDF2_ITERATIONS).putInt(KEY_SIZE_BITS).put(salt).put(nonce).array()
         try {
+            val kdfStart = System.nanoTime()
             key = deriveKey(owned, salt)
+            val kdfNanos = System.nanoTime() - kdfStart
             output.write(header)
             val sink = ChunkOutput(output, SecretKeySpec(key, "AES"), nonce, header)
             try {
                 writer(sink, BackupKdfMetadata(KDF_ALGORITHM, Base64.getEncoder().encodeToString(salt), PBKDF2_ITERATIONS, KEY_SIZE_BITS))
                 sink.finish()
             } finally { sink.wipe() }
+            return kdfNanos
         } finally {
             key.fill(0); owned.fill('\u0000'); salt.fill(0); nonce.fill(0); header.fill(0)
         }

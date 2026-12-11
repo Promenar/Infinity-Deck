@@ -46,6 +46,23 @@ data class BackupResultSummary(
     val manifestDigest: String? = null,
     val includesBuiltInProxy: Boolean? = null,
     @Transient val packageSha256: String? = null,
+    @Transient val timing: BackupExportTiming? = null,
+)
+
+/** 进程内导出诊断，只保留整数毫秒、条目数和未压缩内容字节数。 */
+data class BackupExportTiming(
+    val totalMs: Long = 0,
+    val snapshotMs: Long = 0,
+    val dbMs: Long = 0,
+    val portraitMs: Long = 0,
+    val filesMs: Long = 0,
+    val avatarMs: Long = 0,
+    val skillsMs: Long = 0,
+    val encodeMs: Long = 0,
+    val kdfMs: Long = 0,
+    val entries: Int = 0,
+    val skillEntries: Int = 0,
+    val totalBytes: Long = 0,
 )
 
 data class BackupOptions(
@@ -82,6 +99,7 @@ data class BackupSnapshot(
     val portraits: Map<String, ByteArray> = emptyMap(),
     val portraitReferences: Boolean? = null,
     val includesBuiltInProxy: Boolean? = null,
+    internal val timing: BackupExportTiming? = null,
 )
 
 class ValidatedBackup(
@@ -151,6 +169,7 @@ data class SkillBackupPartition(
     val files: Map<String, ByteArray>,
     val metadata: SkillBackupMetadata,
     val blobs: Map<String, BackupBlob> = emptyMap(),
+    internal val expectedSha256: Map<String, String> = emptyMap(),
 ) {
     internal fun allBlobs(): Map<String, BackupBlob> = files.mapValues { BackupBlob.Bytes(it.value) } + blobs
     internal fun wipe() = files.values.forEach { it.fill(0) }

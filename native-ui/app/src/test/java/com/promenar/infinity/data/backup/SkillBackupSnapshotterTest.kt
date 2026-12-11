@@ -276,6 +276,105 @@ class SkillBackupSnapshotterTest {
     }
 
     @Test
+    fun `小文件 Git 配置与三十 MiB 文件共用一个磁盘暂存池`() = withRoot { root ->
+        repeat(256) { write(root, "alpha/small-$it.txt", "内容-$it") }
+        write(root, "alpha/SKILL.md", "技能")
+        write(root, "alpha/.git/config", "[remote \"origin\"]\n url=https://fixture:synthetic@example.invalid/demo.git\n")
+        val largePath = root.resolve("alpha/large.bin")
+        RandomAccessFile(largePath.toFile(), "rw").use {
+            it.setLength(30L * 1024 * 1024)
+            it.writeByte(42)
+        }
+        val spool = Files.createDirectory(root.parent.resolve("spool"))
+        val partition = SkillBackupSnapshotter(root).snapshot(BackupPackageLimits.MAX_TOTAL_BYTES, 1024, spool)
+        assertThat(partition.files).isEmpty()
+        assertThat(partition.blobs).hasSize(259)
+        assertThat(Files.list(spool).use { it.count() }).isEqualTo(1L)
+        val slices = partition.blobs.values.map { it as BackupBlob.Slice }
+        assertThat(slices.map { it.path }.distinct()).hasSize(1)
+        var offset = 0L
+        slices.forEach { slice ->
+            assertThat(slice.offset).isEqualTo(offset)
+            offset += slice.size
+        }
+        assertThat(Files.size(slices.first().path)).isEqualTo(offset)
+        assertThat(partition.expectedSha256.keys).isEqualTo(partition.blobs.keys)
+
+        val largeHash = BackupStreams.digest(BackupBlob.File(largePath))
+        assertThat(partition.expectedSha256.getValue("alpha/large.bin")).isEqualTo(largeHash)
+        writeUtf8(largePath, "修改后的源文件")
+        Files.delete(root.resolve("alpha/small-0.txt"))
+        val entries = listOf(BackupSourceEntry("preferences.json", BackupLayer.CORE, BackupBlob.Bytes("{}".encodeToByteArray()))) +
+            partition.blobs.map { (path, blob) ->
+                BackupSourceEntry("skills/$path", BackupLayer.CORE, blob, partition.expectedSha256.getValue(path))
+            }
+        val snapshot = BackupSnapshot(
+            databaseSchemaVersion = DATABASE_BACKUP_SCHEMA_VERSION, appVersion = "test",
+            layers = setOf(BackupLayer.CORE), skills = partition, streamEntries = entries,
+        )
+        val codec = DefaultBackupPackageCodec()
+        val wire = root.parent.resolve("backup.iwb")
+        Files.newOutputStream(wire).use { codec.encodeTo(snapshot, BackupOptions(emptySet()), it) }
+        val restoredRoot = root.parent.resolve("restored")
+        val preparing = Files.createDirectory(root.parent.resolve("preparing"))
+        codec.decodeFile(wire, null, spool).use { decoded ->
+            val restored = checkNotNull(decoded.skills)
+            assertThat(restored.blobs.keys).isEqualTo(partition.blobs.keys)
+            val transaction = SkillRestoreTransaction(restoredRoot, TestRestoreFileOperations(), RestoreCrashHook {})
+            val txId = "pooled-skills"
+            val record = transaction.stage(txId, restored, transaction.plan(txId), preparing)
+            transaction.commit(txId, record)
+            transaction.finish(txId, record)
+        }
+        repeat(256) { assertThat(readUtf8(restoredRoot.resolve("alpha/small-$it.txt"))).isEqualTo("内容-$it") }
+        assertThat(readUtf8(restoredRoot.resolve("alpha/SKILL.md"))).isEqualTo("技能")
+        val config = readUtf8(restoredRoot.resolve("alpha/.git/config"))
+        assertThat(config).contains("https://example.invalid/demo.git")
+        assertThat(config).doesNotContain("fixture:synthetic")
+        assertThat(Files.size(restoredRoot.resolve("alpha/large.bin"))).isEqualTo(30L * 1024 * 1024)
+        assertThat(BackupStreams.digest(BackupBlob.File(restoredRoot.resolve("alpha/large.bin")))).isEqualTo(largeHash)
+    }
+
+    @Test
+    fun `技能根上方的可替换目录变为链接时拒绝读取`() = withRoot { base ->
+        val parent = Files.createDirectory(base.resolve("original"))
+        val root = Files.createDirectory(parent.resolve("skills"))
+        write(root, "alpha/SKILL.md", "原始内容")
+        val before = Files.readAttributes(root, java.nio.file.attribute.BasicFileAttributes::class.java)
+        val path = root.resolve("alpha/SKILL.md")
+        val checkPath = SkillSnapshotPathCheck(root, before)
+        checkPath.check(path)
+
+        val other = Files.createDirectory(base.resolve("other"))
+        val replacement = Files.createDirectory(other.resolve("skills"))
+        write(replacement, "alpha/SKILL.md", "替代内容")
+        Files.setLastModifiedTime(replacement, before.lastModifiedTime())
+        val moved = Files.move(parent, base.resolve("moved"))
+        Files.createSymbolicLink(parent, other)
+        assertThrows<BackupValidationException> { checkPath.check(path) }
+
+        Files.delete(parent)
+        Files.createSymbolicLink(parent, moved)
+        assertThat(Files.isSameFile(root, moved.resolve("skills"))).isTrue()
+        assertThrows<BackupValidationException> { checkPath.check(path) }
+    }
+
+    @Test
+    fun `暂存中途遇到超限文件会清理暂存池`() = withRoot { root ->
+        write(root, "alpha/a.txt", "先写入")
+        RandomAccessFile(root.resolve("alpha/z.bin").toFile(), "rw").use {
+            it.setLength(BackupPackageLimits.MAX_ENTRY_BYTES + 1)
+        }
+        val spool = Files.createDirectory(root.parent.resolve("spool"))
+        val error = assertThrows<BackupValidationException> {
+            SkillBackupSnapshotter(root).snapshot(BackupPackageLimits.MAX_TOTAL_BYTES, 1024, spool)
+        }
+        assertThat(error.reason).isEqualTo(BackupFailureReason.CAPACITY_EXCEEDED)
+        assertThat(Files.list(spool).use { it.count() }).isEqualTo(0L)
+        assertThat(readUtf8(root.resolve("alpha/a.txt"))).isEqualTo("先写入")
+    }
+
+    @Test
     fun `技能失败按可处理原因分类`() = withRoot { root ->
         write(root, "alpha/SKILL.md", "1234")
         assertThat(assertThrows<BackupValidationException> { SkillBackupSnapshotter(root).snapshot(3, 100) }.reason)

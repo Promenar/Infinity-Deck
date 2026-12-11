@@ -216,6 +216,15 @@ class SyncSessionController internal constructor(
                 logSyncFailure("send_export", code, error)
                 throw SyncException(code, error)
             }
+            summary.timing?.let { timing ->
+                runCatching {
+                    android.util.Log.i("CrossDeviceSync", "stage=send_export_timing" +
+                        " totalMs=${timing.totalMs} snapshotMs=${timing.snapshotMs} dbMs=${timing.dbMs}" +
+                        " portraitMs=${timing.portraitMs} filesMs=${timing.filesMs} avatarMs=${timing.avatarMs}" +
+                        " skillsMs=${timing.skillsMs} encodeMs=${timing.encodeMs} kdfMs=${timing.kdfMs}" +
+                        " entries=${timing.entries} skillEntries=${timing.skillEntries} totalBytes=${timing.totalBytes}")
+                }
+            }
             val total = syncFileOperation { Files.size(file) }
             val required = SyncDefaults.requiredSpace(total)
             val offer = SyncOffer(
