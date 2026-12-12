@@ -14,9 +14,11 @@ import com.promenar.infinity.data.story.catalog.StoryContextBudgetPreset
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomManager
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
@@ -28,6 +30,7 @@ import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidat
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
+import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
 import com.promenar.infinity.data.story.orchestration.StorySyncActionChannel
 import com.promenar.infinity.data.story.orchestration.StorySyncActionInput
@@ -39,7 +42,9 @@ import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.relation.StoryRelationUpdate
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
+import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
@@ -1352,7 +1357,284 @@ internal class TheaterRoomViewModel(
                 ?: rawValue.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty)
             kotlinx.serialization.json.JsonArray(items.map(::JsonPrimitive))
         }
+        "inventory" -> {
+            val parsed = runCatching { Json.parseToJsonElement(rawValue) }.getOrNull()
+            if (parsed is kotlinx.serialization.json.JsonArray) {
+                parsed
+            } else {
+                val items = listItems
+                    ?.map(String::trim)
+                    ?.filter(String::isNotEmpty)
+                    ?.map { TheaterInventoryItemUi(name = it, qty = 1.0, note = null) }
+                    .orEmpty()
+                buildInventoryJson(items)
+            }
+        }
+        "clock" -> {
+            val parsed = runCatching { Json.parseToJsonElement(rawValue) }.getOrNull()
+            if (parsed is kotlinx.serialization.json.JsonObject) {
+                parsed
+            } else {
+                val cur = rawValue.trim().toDoubleOrNull() ?: 0.0
+                val max = (meterMax ?: maxOf(cur, 6.0)).coerceAtLeast(1.0)
+                buildClockJson(current = cur, max = max, deadline = null, onTrigger = null)
+            }
+        }
         else -> JsonPrimitive(rawValue.trim())
+    }
+
+    fun upsertStateRule(
+        rule: StoryStateRule,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.upsertStateRule(sessionId, rule, viewer)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun removeStateRule(
+        ruleId: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.removeStateRule(sessionId, ruleId, viewer)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun updateRelations(
+        update: StoryRelationUpdate,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val viewer = uiState.value.viewer
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.updateRelations(sessionId, update, viewer)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun createChapterBookmark(
+        anchorMessageId: String,
+        title: String,
+        note: String?,
+        onSuccess: (StoryChapterBookmarkItem) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.createChapterBookmark(
+                    sessionId = sessionId,
+                    anchorMessageId = anchorMessageId,
+                    title = title,
+                    note = note,
+                )
+            }.onSuccess { created ->
+                onSuccess(created)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun renameChapterBookmark(
+        bookmarkId: String,
+        title: String,
+        note: String?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.renameChapterBookmark(sessionId, bookmarkId, title, note)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun deleteChapterBookmark(
+        bookmarkId: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.deleteChapterBookmark(sessionId, bookmarkId)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun restoreChapterBookmark(
+        bookmarkId: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.restoreChapterBookmark(sessionId, bookmarkId)
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun setRoomPortraitOverride(
+        seatId: String,
+        mood: StoryMood?,
+        asset: StoryPortraitAsset,
+        label: String?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.setRoomPortraitOverride(
+                    sessionId = sessionId,
+                    seatId = seatId,
+                    mood = mood,
+                    asset = asset,
+                    label = label,
+                )
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun batchSetRoomPortraitOverrides(
+        seatId: String,
+        entries: List<Pair<StoryMood?, StoryPortraitAsset>>,
+        label: String?,
+        onSuccess: (Int) -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                entries.forEach { (mood, asset) ->
+                    orchestrator.setRoomPortraitOverride(
+                        sessionId = sessionId,
+                        seatId = seatId,
+                        mood = mood,
+                        asset = asset,
+                        label = label,
+                    )
+                }
+            }.onSuccess {
+                onSuccess(entries.size)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun clearRoomPortraitOverride(
+        seatId: String,
+        mood: StoryMood?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.clearRoomPortraitOverride(
+                    sessionId = sessionId,
+                    seatId = seatId,
+                    mood = mood,
+                )
+            }.onSuccess {
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun cloneRoomAsDraft(
+        newTitle: String,
+        includePortraitOverrides: Boolean,
+        onSuccess: (StoryRoomEntity) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val viewerIsDirector = uiState.value.isDirectorView
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.cloneRoomAsDraft(
+                    sourceSessionId = sessionId,
+                    newTitle = newTitle,
+                    includePortraitOverrides = includePortraitOverrides,
+                    viewerIsDirector = viewerIsDirector,
+                )
+            }.onSuccess { cloned ->
+                onSuccess(cloned)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun resetRoomToDraft(
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                orchestrator.resetRoomToDraft(
+                    sessionId = sessionId,
+                    allowWhenSpoilerLocked = false,
+                )
+            }.onSuccess {
+                queuedSyncActions.value = emptyList()
+                draftText.value = ""
+                cueParticipantId.value = null
+                syncComposerDraft(immediate = true)
+                onSuccess()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                onError(err.message ?: err.javaClass.simpleName)
+            }
+        }
     }
 
     fun moveSharedFieldsToPlayer(

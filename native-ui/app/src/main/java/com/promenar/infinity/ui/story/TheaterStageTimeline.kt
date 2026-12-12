@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -135,14 +136,6 @@ import com.promenar.infinity.ui.wallpaper.LocalChatWallpaperConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-
-private val stageDiceJson = Json { ignoreUnknownKeys = true }
 
 /** 静谧居中舞台空态：对齐 ChatScreen 留白呼吸感，不使用沉重边框卡片。 */
 @Composable
@@ -265,6 +258,7 @@ internal fun TheaterStageVisibleRow(
     onRequestDelete: () -> Unit,
     onSettleWorldEffects: () -> Unit,
     onSwitchBranch: (targetMessageId: String, direction: Int) -> Unit,
+    onCreateBookmark: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -278,6 +272,28 @@ internal fun TheaterStageVisibleRow(
         item.orderedBranchMessageIds.ifEmpty { listOf(item.messageId) + item.siblingMessageIds }
     }
     val totalBranches = maxOf(item.branchCount, branchIds.size)
+    val bookmarkMenuBlock: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (onCreateBookmark != null && !busy) {
+            { dismiss ->
+                InfinityMenuItem(
+                    text = { Text(stringResource(R.string.theater_bookmarks_menu_save_action)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.BookmarkAdd,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        dismiss()
+                        onCreateBookmark()
+                    },
+                )
+            }
+        } else {
+            null
+        }
     val settleMenuBlock: (@Composable (dismiss: () -> Unit) -> Unit)? =
         if (item.canSettleWorldEffects && !busy) {
             { dismiss ->
@@ -300,6 +316,15 @@ internal fun TheaterStageVisibleRow(
         } else {
             null
         }
+    val actorExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
+        if (bookmarkMenuBlock != null || settleMenuBlock != null) {
+            { dismiss ->
+                bookmarkMenuBlock?.invoke(dismiss)
+                settleMenuBlock?.invoke(dismiss)
+            }
+        } else {
+            null
+        }
 
     if (item.syncGroupId != null && item.syncSegments.size >= 2) {
         Column(
@@ -316,6 +341,7 @@ internal fun TheaterStageVisibleRow(
                 onEditSyncTurn = onEditSyncTurn,
                 onRegenerateSyncTurn = onRegeneratePlayer,
                 onRequestDelete = onRequestDelete,
+                extraMenuItems = bookmarkMenuBlock,
             )
             if (totalBranches > 1) {
                 TheaterInlineBranchStepper(
@@ -425,7 +451,7 @@ internal fun TheaterStageVisibleRow(
                                 null
                             }
                         val combinedExtraMenu: (@Composable (dismiss: () -> Unit) -> Unit)? =
-                            if ((hasSourceIntent && item.canEdit && !busy) || settleMenuBlock != null) {
+                            if ((hasSourceIntent && item.canEdit && !busy) || bookmarkMenuBlock != null || settleMenuBlock != null) {
                                 { dismiss ->
                                     if (hasSourceIntent && item.canEdit && !busy) {
                                         InfinityMenuItem(
@@ -443,6 +469,7 @@ internal fun TheaterStageVisibleRow(
                                             },
                                         )
                                     }
+                                    bookmarkMenuBlock?.invoke(dismiss)
                                     settleMenuBlock?.invoke(dismiss)
                                 }
                             } else null
@@ -573,6 +600,7 @@ internal fun TheaterStageVisibleRow(
                                 onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
                                 onRegenerate = if (item.canReroll && !busy) onReroll else null,
                                 onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                extraMenuItems = bookmarkMenuBlock,
                                 timestamp = timestampText,
                             )
                         }
@@ -595,6 +623,7 @@ internal fun TheaterStageVisibleRow(
                                         onSelectText = if (item.content.isNotBlank()) onSelectText else null,
                                         onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
                                         onDelete = if (item.canDelete && !busy) onRequestDelete else null,
+                                        extraMenuItems = bookmarkMenuBlock,
                                         animateVisibility = false,
                                     )
                                 }
@@ -836,7 +865,7 @@ internal fun TheaterStageVisibleRow(
                                             onSelectText = if (item.content.isNotBlank()) onSelectText else null,
                                             onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
                                             onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                            extraMenuItems = settleMenuBlock,
+                                            extraMenuItems = actorExtraMenu,
                                             animateVisibility = false,
                                         )
                                     }
@@ -862,7 +891,7 @@ internal fun TheaterStageVisibleRow(
                                 onEdit = if (item.canEdit && !busy) ({ isEditing = true }) else null,
                                 onRegenerate = if (item.canReroll && !busy) onReroll else null,
                                 onDelete = if (item.canDelete && !busy) onRequestDelete else null,
-                                extraMenuItems = settleMenuBlock,
+                                extraMenuItems = actorExtraMenu,
                                 timestamp = timestampText,
                             )
                         }
@@ -1340,57 +1369,33 @@ private fun TheaterStagePresenceCue(
     }
 }
 
-/** 极简 2dp 竖线检定微条：对齐 ChatScreen InlineToolRow 极简工业美学，替代臃肿边框卡片。 */
+/** 极简 2dp 竖线检定微条：对齐 ChatScreen InlineToolRow 极简工业美学，展示事由与 ≤ N 目标值。 */
 @Composable
-private fun TheaterStageDiceLine(roll: StoryDiceRollEntity) {
+internal fun TheaterStageDiceLine(roll: StoryDiceRollEntity) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
-    val parsed = remember(roll.resultJson) {
-        runCatching { stageDiceJson.parseToJsonElement(roll.resultJson).jsonObject }.getOrNull()
+    val info = remember(roll.id, roll.inputJson, roll.resultJson, roll.visibleToJson) {
+        parseTimelineDiceRoll(roll)
     }
-    val input = remember(roll.inputJson) {
-        runCatching { stageDiceJson.parseToJsonElement(roll.inputJson).jsonObject }.getOrNull()
-    }
-    val expression = parsed?.get("expression")?.jsonPrimitive?.contentOrNull
-        ?: input?.get("expression")?.jsonPrimitive?.contentOrNull
-        ?: "d20"
-    val total = parsed?.get("total")?.jsonPrimitive?.longOrNull
-        ?: parsed?.get("selected")?.jsonObject?.get("total")?.jsonPrimitive?.longOrNull
-    val dc = parsed?.get("dc")?.jsonPrimitive?.longOrNull ?: input?.get("dc")?.jsonPrimitive?.longOrNull
-    val skill = parsed?.get("skillValue")?.jsonPrimitive?.longOrNull
-        ?: parsed?.get("skill_value")?.jsonPrimitive?.longOrNull
-        ?: input?.get("skill_value")?.jsonPrimitive?.longOrNull
-    val success = parsed?.get("success")?.jsonPrimitive?.booleanOrNull
-    val critical = parsed?.get("critical")?.jsonPrimitive?.contentOrNull
-    val isSecret = roll.visibleToJson != null
 
     val tone = when {
-        critical == "SUCCESS" || success == true -> domain.success
-        critical == "FAILURE" || success == false -> scheme.error
-        isSecret -> domain.warning
+        info.critical == "SUCCESS" || info.success == true -> domain.success
+        info.critical == "FAILURE" || info.success == false -> scheme.error
+        info.isSecret -> domain.warning
         else -> scheme.primary
     }
-    val prefix = stringResource(if (isSecret) R.string.theater_dice_secret_prefix else R.string.theater_dice_public_prefix)
+    val prefix = stringResource(if (info.isSecret) R.string.theater_dice_secret_prefix else R.string.theater_dice_public_prefix)
     val outcomeText = when {
-        critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
-        critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
-        success == true -> stringResource(R.string.theater_dice_success)
-        success == false -> stringResource(R.string.theater_dice_failure)
+        info.critical == "SUCCESS" -> stringResource(R.string.theater_dice_crit_success)
+        info.critical == "FAILURE" -> stringResource(R.string.theater_dice_crit_failure)
+        info.success == true -> stringResource(R.string.theater_dice_success)
+        info.success == false -> stringResource(R.string.theater_dice_failure)
         else -> null
-    }
-    val thresholdText = when {
-        dc != null -> "DC $dc"
-        skill != null -> "/ $skill"
-        else -> null
-    }
-    val formula = buildString {
-        append(expression)
-        if (total != null) append(" = $total")
-        if (thresholdText != null) append(" $thresholdText")
     }
     val segments = buildList {
         add(prefix)
-        add(formula)
+        info.reason?.let { add(it) }
+        add(info.formulaText)
         if (outcomeText != null) add(outcomeText)
     }
 
@@ -1409,7 +1414,7 @@ private fun TheaterStageDiceLine(roll: StoryDiceRollEntity) {
                 .background(tone.copy(alpha = 0.72f)),
         )
         Icon(
-            imageVector = if (isSecret) Icons.Rounded.Lock else Icons.Rounded.Casino,
+            imageVector = if (info.isSecret) Icons.Rounded.Lock else Icons.Rounded.Casino,
             contentDescription = null,
             tint = tone,
             modifier = Modifier.size(14.dp),

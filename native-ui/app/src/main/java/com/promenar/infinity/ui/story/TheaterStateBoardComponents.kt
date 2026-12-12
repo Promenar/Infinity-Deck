@@ -90,12 +90,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.promenar.infinity.R
+import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.story.state.STORY_PLAYER_CARD_ID
 import com.promenar.infinity.data.story.state.STORY_PLAYER_OWNER_ID
 import com.promenar.infinity.data.story.state.StoryProjectedCard
 import com.promenar.infinity.data.story.state.StoryProjectedField
 import com.promenar.infinity.data.story.state.StoryProjectedStateBoard
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
+import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.state.StoryVisibility
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
@@ -218,6 +220,8 @@ internal fun formatStateFieldCompactSummary(field: StoryProjectedField): String 
         val items = (field.value as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
         items.joinToString("、")
     }
+    "inventory" -> formatInventoryCompactSummary(parseInventoryItems(field.value))
+    "clock" -> parseClockValue(field.value)?.let(::formatClockCompactSummary).orEmpty()
     else -> {
         val text = when (val v = field.value) {
             is JsonPrimitive -> v.contentOrNull.orEmpty()
@@ -258,6 +262,12 @@ private data class NarrowNpcPublicRequest(
     val cardId: String,
     val actorName: String,
     val publicFields: List<StoryProjectedField>,
+)
+
+private data class QuickInventoryEditRequest(
+    val sourceTarget: StoryStateTarget,
+    val field: StoryProjectedField,
+    val visibilityLabel: String,
 )
 
 @Composable
@@ -308,6 +318,9 @@ internal fun TheaterStateBoardTab(
         visibility: StoryStateFieldVisibility,
     ) -> Unit,
     onNarrowNpcPublicFields: (cardId: String, fieldIds: List<String>) -> Unit,
+    rules: List<StoryStateRule> = emptyList(),
+    onUpsertStateRule: (StoryStateRule) -> Unit = {},
+    onRemoveStateRule: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -338,6 +351,40 @@ internal fun TheaterStateBoardTab(
     var widenDropConfirm by remember { mutableStateOf<WidenDropConfirm?>(null) }
     var widenVisConfirm by remember { mutableStateOf<WidenVisibilityConfirm?>(null) }
     var narrowNpcRequest by remember { mutableStateOf<NarrowNpcPublicRequest?>(null) }
+    var quickInventoryEdit by remember { mutableStateOf<QuickInventoryEditRequest?>(null) }
+    var editingRuleSheetOpen by remember { mutableStateOf(false) }
+    var editingRuleTarget by remember { mutableStateOf<StoryStateRule?>(null) }
+    var deleteRuleConfirm by remember { mutableStateOf<StoryStateRule?>(null) }
+
+    val ruleFieldOptions = remember(stateBoard, nonGmSeats, sharedTitle, playerCardTitle, isDirectorView) {
+        collectRuleFieldOptions(stateBoard, nonGmSeats, sharedTitle, playerCardTitle, isDirectorView)
+    }
+
+    val quickAdjustInventory: (StoryStateTarget, StoryProjectedField, Int, Double) -> Unit =
+        { target, field, itemIdx, delta ->
+            val currentItems = parseInventoryItems(field.value).toMutableList()
+            if (itemIdx in currentItems.indices) {
+                val targetItem = currentItems[itemIdx]
+                val nextQty = targetItem.qty + delta
+                if (nextQty <= 0.0) {
+                    currentItems.removeAt(itemIdx)
+                } else {
+                    currentItems[itemIdx] = targetItem.copy(qty = nextQty)
+                }
+                onUpdateManualStateField(
+                    target,
+                    field.id,
+                    field.label,
+                    field.type,
+                    buildInventoryJson(currentItems).toString(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                )
+            }
+        }
 
     LaunchedEffect(isDirectorView) {
         if (!isDirectorView) {
@@ -346,6 +393,10 @@ internal fun TheaterStateBoardTab(
             deleteConfirm = null
             widenDropConfirm = null
             widenVisConfirm = null
+            quickInventoryEdit = null
+            editingRuleSheetOpen = false
+            editingRuleTarget = null
+            deleteRuleConfirm = null
         } else {
             narrowNpcRequest = null
         }
@@ -553,6 +604,12 @@ internal fun TheaterStateBoardTab(
                                     hiddenFieldCount = stateBoard.shared.hiddenFieldCount,
                                     isDirectorView = isDirectorView,
                                     palette = palette,
+                                    onQuickAdjustInventory = { field, idx, delta ->
+                                        quickAdjustInventory(StoryStateTarget.Shared, field, idx, delta)
+                                    },
+                                    onOpenInventoryEditor = { field, visLabel ->
+                                        quickInventoryEdit = QuickInventoryEditRequest(StoryStateTarget.Shared, field, visLabel)
+                                    },
                                 )
                             }
                         }
@@ -561,11 +618,18 @@ internal fun TheaterStateBoardTab(
                     if (showPlayer) {
                         item(key = "player-board") {
                             Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                                val playerTarget = StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
                                 PlayerPrivateStateCard(
                                     title = playerCardTitle,
                                     card = requireNotNull(playerCard),
                                     isDirectorView = isDirectorView,
                                     palette = palette,
+                                    onQuickAdjustInventory = { field, idx, delta ->
+                                        quickAdjustInventory(playerTarget, field, idx, delta)
+                                    },
+                                    onOpenInventoryEditor = { field, visLabel ->
+                                        quickInventoryEdit = QuickInventoryEditRequest(playerTarget, field, visLabel)
+                                    },
                                 )
                             }
                         }
@@ -575,6 +639,7 @@ internal fun TheaterStateBoardTab(
                         val seat = participantsById[card.ownerId]
                         val isGm = seat?.kind == "GM"
                         val cardTitle = seat?.displayName ?: card.partition.title
+                        val cardTarget = StoryStateTarget.Card(card.ownerId)
                         Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
                             ActorTieredStateCard(
                                 title = cardTitle,
@@ -594,7 +659,34 @@ internal fun TheaterStateBoardTab(
                                 } else {
                                     null
                                 },
+                                onQuickAdjustInventory = { field, idx, delta ->
+                                    quickAdjustInventory(cardTarget, field, idx, delta)
+                                },
+                                onOpenInventoryEditor = { field, visLabel ->
+                                    quickInventoryEdit = QuickInventoryEditRequest(cardTarget, field, visLabel)
+                                },
                             )
+                        }
+                    }
+
+                    if (selectedFilter == "ALL" && (rules.isNotEmpty() || isDirectorView)) {
+                        item(key = "micro-rules-card") {
+                            Box(modifier = Modifier.animateItem().then(cardMotionModifier)) {
+                                TheaterMicroRulesCard(
+                                    rules = rules,
+                                    fieldOptions = ruleFieldOptions,
+                                    isDirectorView = isDirectorView,
+                                    palette = palette,
+                                    onAddRule = {
+                                        editingRuleTarget = null
+                                        editingRuleSheetOpen = true
+                                    },
+                                    onEditRule = { rule ->
+                                        editingRuleTarget = rule
+                                        editingRuleSheetOpen = true
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -716,10 +808,75 @@ internal fun TheaterStateBoardTab(
             },
         )
     }
+
+    val activeQuickInventory = quickInventoryEdit
+    if (isDirectorView && activeQuickInventory != null) {
+        TheaterInventoryEditorSheet(
+            fieldLabel = activeQuickInventory.field.label,
+            visibilityLabel = activeQuickInventory.visibilityLabel,
+            initialItems = parseInventoryItems(activeQuickInventory.field.value),
+            palette = palette,
+            onDismiss = { quickInventoryEdit = null },
+            onSave = { updatedItems ->
+                quickInventoryEdit = null
+                onUpdateManualStateField(
+                    activeQuickInventory.sourceTarget,
+                    activeQuickInventory.field.id,
+                    activeQuickInventory.field.label,
+                    activeQuickInventory.field.type,
+                    buildInventoryJson(updatedItems).toString(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                )
+            },
+        )
+    }
+
+    if (isDirectorView && editingRuleSheetOpen) {
+        TheaterMicroRuleEditorSheet(
+            existingRule = editingRuleTarget,
+            fieldOptions = ruleFieldOptions,
+            palette = palette,
+            onDismiss = {
+                editingRuleSheetOpen = false
+                editingRuleTarget = null
+            },
+            onSave = { rule ->
+                editingRuleSheetOpen = false
+                editingRuleTarget = null
+                onUpsertStateRule(rule)
+            },
+            onRequestDelete = editingRuleTarget?.let { targetRule ->
+                {
+                    editingRuleSheetOpen = false
+                    editingRuleTarget = null
+                    deleteRuleConfirm = targetRule
+                }
+            },
+        )
+    }
+
+    val pendingDeleteRule = deleteRuleConfirm
+    if (isDirectorView && pendingDeleteRule != null) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_rules_delete_title),
+            message = stringResource(R.string.theater_rules_delete_message, pendingDeleteRule.name),
+            confirmText = stringResource(R.string.theater_action_delete),
+            isDestructive = true,
+            onConfirm = {
+                deleteRuleConfirm = null
+                onRemoveStateRule(pendingDeleteRule.id)
+            },
+            onCancel = { deleteRuleConfirm = null },
+        )
+    }
 }
 
 @Composable
-private fun DirectorPerspectiveSegmentedSwitch(
+internal fun DirectorPerspectiveSegmentedSwitch(
     isDirectorView: Boolean,
     locked: Boolean,
     onSelectDirector: (Boolean) -> Unit,
@@ -1411,6 +1568,28 @@ private fun StateEditCompactFieldRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    "inventory" -> {
+                        val items = parseInventoryItems(field.value)
+                        StateMicroTypeTag(stringResource(R.string.theater_state_inventory_count, items.size), palette)
+                        Text(
+                            text = formatInventoryCompactSummary(items).ifBlank { "—" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    "clock" -> {
+                        val clock = parseClockValue(field.value)
+                        StateMicroTypeTag(stringResource(R.string.theater_state_type_clock), palette)
+                        Text(
+                            text = clock?.let(::formatClockCompactSummary).orEmpty().ifBlank { "—" },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (clock?.isTriggered == true) scheme.error else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     else -> {
                         StateMicroTypeTag(stringResource(R.string.theater_state_type_text), palette)
                         Text(
@@ -1530,8 +1709,27 @@ private fun WorldPublicStateCard(
     hiddenFieldCount: Int,
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
+    onQuickAdjustInventory: (StoryProjectedField, Int, Double) -> Unit = { _, _, _ -> },
+    onOpenInventoryEditor: (StoryProjectedField, String) -> Unit = { _, _ -> },
 ) {
     val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val publicFields = remember(fields, isDirectorView) {
+        if (isDirectorView) {
+            fields.filter { classifyProjectedStateField(it, cardOwnerId = null, isDirectorView = true) == TheaterStateFieldBucket.PUBLIC }
+        } else {
+            fields
+        }
+    }
+    val gmOnlyFields = remember(fields, isDirectorView) {
+        if (isDirectorView) {
+            fields.filter { classifyProjectedStateField(it, cardOwnerId = null, isDirectorView = true) != TheaterStateFieldBucket.PUBLIC }
+        } else {
+            emptyList()
+        }
+    }
+    val publicVisLabel = stringResource(R.string.theater_state_perm_public)
+    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = InfinityShapeTokens.Large,
@@ -1592,15 +1790,48 @@ private fun WorldPublicStateCard(
                 }
             }
 
-            if (fields.isEmpty() && hiddenFieldCount == 0) {
+            if (publicFields.isEmpty() && gmOnlyFields.isEmpty() && hiddenFieldCount == 0) {
                 Text(
                     text = "—",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             } else {
-                fields.forEach { field ->
-                    ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                publicFields.forEach { field ->
+                    ProjectedStateFieldItem(
+                        field = field,
+                        palette = palette,
+                        accentColor = scheme.primary,
+                        isDirectorView = isDirectorView,
+                        isSecret = false,
+                        onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                        onOpenInventoryEditor = { onOpenInventoryEditor(field, publicVisLabel) },
+                    )
+                }
+                if (gmOnlyFields.isNotEmpty()) {
+                    if (publicFields.isNotEmpty()) {
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+                    }
+                    val allSecretClocks = gmOnlyFields.all { it.type == "clock" }
+                    StateTierSubsectionHeader(
+                        label = stringResource(
+                            if (allSecretClocks) R.string.theater_state_clock_gm_section
+                            else R.string.theater_state_group_gm_only,
+                        ),
+                        icon = Icons.Rounded.Shield,
+                        accent = scheme.error,
+                    )
+                    gmOnlyFields.forEach { field ->
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = if (field.type == "clock") domain.warning else scheme.error,
+                            isDirectorView = isDirectorView,
+                            isSecret = true,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, gmVisLabel) },
+                        )
+                    }
                 }
             }
 
@@ -1620,8 +1851,13 @@ private fun PlayerPrivateStateCard(
     card: StoryProjectedCard,
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
+    onQuickAdjustInventory: (StoryProjectedField, Int, Double) -> Unit = { _, _, _ -> },
+    onOpenInventoryEditor: (StoryProjectedField, String) -> Unit = { _, _ -> },
 ) {
     val scheme = MaterialTheme.colorScheme
+    val domain = MaterialTheme.infinityDomainColors
+    val playerVisLabel = stringResource(R.string.theater_state_perm_player)
+    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
     val privateFields = remember(card.partition.fields, isDirectorView) {
         card.partition.fields.filter {
             classifyProjectedStateField(it, STORY_PLAYER_OWNER_ID, isDirectorView) != TheaterStateFieldBucket.GM_ONLY
@@ -1705,7 +1941,15 @@ private fun PlayerPrivateStateCard(
                 )
             } else {
                 privateFields.forEach { field ->
-                    ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                    ProjectedStateFieldItem(
+                        field = field,
+                        palette = palette,
+                        accentColor = scheme.primary,
+                        isDirectorView = isDirectorView,
+                        isSecret = false,
+                        onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                        onOpenInventoryEditor = { onOpenInventoryEditor(field, playerVisLabel) },
+                    )
                 }
                 if (gmFields.isNotEmpty()) {
                     HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
@@ -1715,7 +1959,15 @@ private fun PlayerPrivateStateCard(
                         accent = scheme.error,
                     )
                     gmFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.error)
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = if (field.type == "clock") domain.warning else scheme.error,
+                            isDirectorView = isDirectorView,
+                            isSecret = true,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, gmVisLabel) },
+                        )
                     }
                 }
             }
@@ -1739,9 +1991,15 @@ private fun ActorTieredStateCard(
     isDirectorView: Boolean,
     palette: TheaterObsidianPalette,
     onRequestNarrowPublic: ((List<StoryProjectedField>) -> Unit)? = null,
+    onQuickAdjustInventory: (StoryProjectedField, Int, Double) -> Unit = { _, _, _ -> },
+    onOpenInventoryEditor: (StoryProjectedField, String) -> Unit = { _, _ -> },
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    val actorPlayerVisLabel = stringResource(R.string.theater_state_perm_actor_player, title)
+    val publicVisLabel = stringResource(R.string.theater_state_perm_public)
+    val actorSecretVisLabel = stringResource(R.string.theater_state_perm_actor, title)
+    val gmVisLabel = stringResource(R.string.theater_state_perm_gm)
     val actorPlayerFields = remember(card.partition.fields, card.ownerId, isDirectorView) {
         card.partition.fields.filter {
             classifyProjectedStateField(it, card.ownerId, isDirectorView) == TheaterStateFieldBucket.ACTOR_PLAYER
@@ -1854,7 +2112,15 @@ private fun ActorTieredStateCard(
                         accent = scheme.primary,
                     )
                     actorPlayerFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.primary)
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = scheme.primary,
+                            isDirectorView = isDirectorView,
+                            isSecret = false,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, actorPlayerVisLabel) },
+                        )
                     }
                     renderedSection = true
                 }
@@ -1901,7 +2167,15 @@ private fun ActorTieredStateCard(
                     }
                     val publicAccent = if (actorPlayerFields.isNotEmpty()) scheme.onSurfaceVariant else scheme.primary
                     publicFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = publicAccent)
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = publicAccent,
+                            isDirectorView = isDirectorView,
+                            isSecret = false,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, publicVisLabel) },
+                        )
                     }
                     renderedSection = true
                 }
@@ -1913,7 +2187,15 @@ private fun ActorTieredStateCard(
                         accent = domain.warning,
                     )
                     actorSecretFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = domain.warning)
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = domain.warning,
+                            isDirectorView = isDirectorView,
+                            isSecret = true,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, actorSecretVisLabel) },
+                        )
                     }
                     renderedSection = true
                 }
@@ -1925,7 +2207,15 @@ private fun ActorTieredStateCard(
                         accent = scheme.error,
                     )
                     gmOnlyFields.forEach { field ->
-                        ProjectedStateFieldItem(field = field, palette = palette, accentColor = scheme.error)
+                        ProjectedStateFieldItem(
+                            field = field,
+                            palette = palette,
+                            accentColor = if (field.type == "clock") domain.warning else scheme.error,
+                            isDirectorView = isDirectorView,
+                            isSecret = true,
+                            onQuickAdjustInventory = { idx, delta -> onQuickAdjustInventory(field, idx, delta) },
+                            onOpenInventoryEditor = { onOpenInventoryEditor(field, gmVisLabel) },
+                        )
                     }
                 }
             }
@@ -2007,9 +2297,42 @@ private fun ProjectedStateFieldItem(
     field: StoryProjectedField,
     palette: TheaterObsidianPalette,
     accentColor: Color,
+    isDirectorView: Boolean = false,
+    isSecret: Boolean = false,
+    onQuickAdjustInventory: ((Int, Double) -> Unit)? = null,
+    onOpenInventoryEditor: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     when (field.type) {
+        "inventory" -> {
+            TheaterInventoryFieldBlock(
+                field = field,
+                items = parseInventoryItems(field.value),
+                isDirectorView = isDirectorView,
+                accentColor = accentColor,
+                palette = palette,
+                onQuickAdjustItem = onQuickAdjustInventory,
+                onOpenEditor = onOpenInventoryEditor,
+            )
+        }
+        "clock" -> {
+            val clock = parseClockValue(field.value)
+            if (clock != null) {
+                TheaterClockFieldBlock(
+                    title = field.label,
+                    clock = clock,
+                    isSecret = isSecret,
+                    accentColor = accentColor,
+                    palette = palette,
+                )
+            } else {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
         "meter" -> {
             val obj = field.value as? JsonObject
             val cur = obj?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
@@ -2175,6 +2498,9 @@ private fun TheaterStateFieldEditorSheet(
     var selectedOwner by remember(request) { mutableStateOf(initialOwner) }
     var selectedVisibility by remember(request) { mutableStateOf(initialVisibility) }
     var label by remember(request) { mutableStateOf(existing?.label.orEmpty()) }
+    val existingClock = remember(request) {
+        if (existing?.type == "clock") parseClockValue(existing.value) else null
+    }
     var rawValue by remember(request) {
         mutableStateOf(
             when (existing?.type) {
@@ -2182,6 +2508,7 @@ private fun TheaterStateFieldEditorSheet(
                     val cur = (existing.value as? JsonObject)?.get("current")?.jsonPrimitive?.doubleOrNull ?: 0.0
                     formatStateNumber(cur)
                 }
+                "clock" -> formatEvolutionNumber(existingClock?.current ?: 0.0)
                 "number" -> (existing.value as? JsonPrimitive)?.contentOrNull.orEmpty()
                 "text" -> (existing.value as? JsonPrimitive)?.contentOrNull.orEmpty()
                 else -> ""
@@ -2195,10 +2522,14 @@ private fun TheaterStateFieldEditorSheet(
                     val max = (existing.value as? JsonObject)?.get("max")?.jsonPrimitive?.doubleOrNull ?: 100.0
                     formatStateNumber(max)
                 }
+                "clock" -> formatEvolutionNumber(existingClock?.max ?: 4.0)
                 else -> "100"
             },
         )
     }
+    var clockDeadline by remember(request) { mutableStateOf(existingClock?.deadline.orEmpty()) }
+    var clockOnTrigger by remember(request) { mutableStateOf(existingClock?.onTrigger.orEmpty()) }
+    var clockStatus by remember(request) { mutableStateOf(existingClock?.status ?: "ACTIVE") }
     var unit by remember(request) { mutableStateOf(existing?.unit.orEmpty()) }
     val listItems = remember(request) {
         mutableStateListOf<String>().apply {
@@ -2207,7 +2538,16 @@ private fun TheaterStateFieldEditorSheet(
             }
         }
     }
+    val inventoryItems = remember(request) {
+        mutableStateListOf<TheaterInventoryItemUi>().apply {
+            if (existing?.type == "inventory") {
+                addAll(parseInventoryItems(existing.value))
+            }
+        }
+    }
     var newListEntry by remember(request) { mutableStateOf("") }
+    var newInventoryName by remember(request) { mutableStateOf("") }
+    var newInventoryNote by remember(request) { mutableStateOf("") }
 
     val selectedActorName = (selectedOwner as? StoryStateTarget.Card)?.let { cardTarget ->
         participants.firstOrNull { it.id == cardTarget.participantId }?.displayName
@@ -2220,12 +2560,19 @@ private fun TheaterStateFieldEditorSheet(
         "number" -> R.string.theater_state_type_number
         "meter" -> R.string.theater_state_type_meter
         "list" -> R.string.theater_state_type_list
+        "inventory" -> R.string.theater_state_type_inventory
+        "clock" -> R.string.theater_state_type_clock
         else -> R.string.theater_state_type_text
     }
 
     val numericValid = when (selectedType) {
         "number" -> rawValue.trim().toDoubleOrNull() != null
         "meter" -> rawValue.trim().toDoubleOrNull() != null && (meterMax.trim().toDoubleOrNull() ?: 0.0) > 0.0
+        "clock" -> {
+            val cur = rawValue.trim().ifEmpty { "0" }.toDoubleOrNull()
+            val max = meterMax.trim().toDoubleOrNull()
+            cur != null && max != null && max > 0.0 && cur >= 0.0 && cur <= max
+        }
         else -> true
     }
     val canSave = label.trim().isNotEmpty() && numericValid
@@ -2304,10 +2651,18 @@ private fun TheaterStateFieldEditorSheet(
                                 "number" to R.string.theater_state_type_number,
                                 "meter" to R.string.theater_state_type_meter,
                                 "list" to R.string.theater_state_type_list,
+                                "inventory" to R.string.theater_state_type_inventory,
+                                "clock" to R.string.theater_state_type_clock,
                             ).forEach { (keyType, lblRes) ->
                                 InfinityFilterChip(
                                     selected = selectedType == keyType,
-                                    onClick = { selectedType = keyType },
+                                    onClick = {
+                                        selectedType = keyType
+                                        if (keyType == "clock") {
+                                            if (rawValue.isBlank()) rawValue = "0"
+                                            if (meterMax == "100" || meterMax.isBlank()) meterMax = "6"
+                                        }
+                                    },
                                     label = { Text(stringResource(lblRes), maxLines = 1, softWrap = false) },
                                 )
                             }
@@ -2456,6 +2811,129 @@ private fun TheaterStateFieldEditorSheet(
                                     icon = Icons.Rounded.Add,
                                 )
                             }
+                        }
+                    }
+                    "inventory" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.theater_state_inventory_count, inventoryItems.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            inventoryItems.forEachIndexed { idx, item ->
+                                TheaterInventoryEditableItemRow(
+                                    item = item,
+                                    palette = palette,
+                                    onDecrease = {
+                                        val nextQty = item.qty - 1.0
+                                        if (nextQty <= 0.0) inventoryItems.removeAt(idx)
+                                        else inventoryItems[idx] = item.copy(qty = nextQty)
+                                    },
+                                    onIncrease = { inventoryItems[idx] = item.copy(qty = item.qty + 1.0) },
+                                    onRemove = { inventoryItems.removeAt(idx) },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                InfinityTextField(
+                                    value = newInventoryName,
+                                    onValueChange = { newInventoryName = it.take(StateBoardEngine.MAX_INVENTORY_NAME) },
+                                    placeholder = { Text(stringResource(R.string.theater_state_inventory_name_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityButton(
+                                    text = stringResource(R.string.theater_state_list_add_item),
+                                    onClick = {
+                                        val trimmed = newInventoryName.trim()
+                                        if (trimmed.isNotEmpty() && inventoryItems.size < StateBoardEngine.MAX_INVENTORY_ITEMS) {
+                                            val existingIdx = inventoryItems.indexOfFirst { it.name == trimmed }
+                                            val note = newInventoryNote.trim().takeIf(String::isNotEmpty)
+                                            if (existingIdx >= 0) {
+                                                val prev = inventoryItems[existingIdx]
+                                                inventoryItems[existingIdx] = prev.copy(qty = prev.qty + 1.0, note = note ?: prev.note)
+                                            } else {
+                                                inventoryItems.add(TheaterInventoryItemUi(trimmed, 1.0, note))
+                                            }
+                                            newInventoryName = ""
+                                            newInventoryNote = ""
+                                        }
+                                    },
+                                    enabled = newInventoryName.isNotBlank() && inventoryItems.size < StateBoardEngine.MAX_INVENTORY_ITEMS,
+                                    variant = InfinityButtonVariant.AccentSurface,
+                                    size = InfinityButtonSize.Compact,
+                                    icon = Icons.Rounded.Add,
+                                )
+                            }
+                            if (newInventoryName.isNotBlank()) {
+                                InfinityTextField(
+                                    value = newInventoryNote,
+                                    onValueChange = { newInventoryNote = it.take(StateBoardEngine.MAX_INVENTORY_NOTE) },
+                                    placeholder = { Text(stringResource(R.string.theater_state_inventory_note_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                    "clock" -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                InfinityTextField(
+                                    value = rawValue,
+                                    onValueChange = { rawValue = it },
+                                    label = { Text(stringResource(R.string.theater_state_clock_current_label)) },
+                                    singleLine = true,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InfinityTextField(
+                                    value = meterMax,
+                                    onValueChange = { meterMax = it },
+                                    label = { Text(stringResource(R.string.theater_state_clock_max_label)) },
+                                    singleLine = true,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            InfinitySegmentedControl(
+                                segments = listOf(
+                                    InfinitySegment("ACTIVE", stringResource(R.string.state_clock_active)),
+                                    InfinitySegment("TRIGGERED", stringResource(R.string.state_clock_triggered)),
+                                    InfinitySegment("CANCELLED", stringResource(R.string.state_clock_cancelled)),
+                                ),
+                                selected = clockStatus,
+                                onSelect = { clockStatus = it },
+                                compact = true,
+                                fillWidth = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            InfinityTextField(
+                                value = clockDeadline,
+                                onValueChange = { clockDeadline = it.take(StateBoardEngine.MAX_CLOCK_DEADLINE) },
+                                label = { Text(stringResource(R.string.theater_state_clock_deadline_label)) },
+                                placeholder = { Text(stringResource(R.string.theater_state_clock_deadline_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            InfinityTextField(
+                                value = clockOnTrigger,
+                                onValueChange = { clockOnTrigger = it.take(StateBoardEngine.MAX_CLOCK_ON_TRIGGER) },
+                                label = { Text(stringResource(R.string.theater_state_clock_trigger_label)) },
+                                placeholder = { Text(stringResource(R.string.theater_state_clock_trigger_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     else -> {
@@ -2649,6 +3127,33 @@ private fun TheaterStateFieldEditorSheet(
                         } else {
                             null
                         }
+                        val effectiveRawValue = when (selectedType) {
+                            "inventory" -> {
+                                val pendingName = newInventoryName.trim()
+                                val combined = buildList {
+                                    addAll(inventoryItems)
+                                    if (pendingName.isNotEmpty() && size < StateBoardEngine.MAX_INVENTORY_ITEMS) {
+                                        val note = newInventoryNote.trim().takeIf(String::isNotEmpty)
+                                        val existingIdx = indexOfFirst { it.name == pendingName }
+                                        if (existingIdx >= 0) {
+                                            val prev = this[existingIdx]
+                                            this[existingIdx] = prev.copy(qty = prev.qty + 1.0, note = note ?: prev.note)
+                                        } else {
+                                            add(TheaterInventoryItemUi(pendingName, 1.0, note))
+                                        }
+                                    }
+                                }
+                                buildInventoryJson(combined).toString()
+                            }
+                            "clock" -> buildClockJson(
+                                current = rawValue.trim().ifEmpty { "0" }.toDoubleOrNull() ?: 0.0,
+                                max = meterMax.trim().toDoubleOrNull() ?: 4.0,
+                                status = clockStatus,
+                                deadline = clockDeadline,
+                                onTrigger = clockOnTrigger,
+                            ).toString()
+                            else -> rawValue.trim()
+                        }
                         val effectiveUnit = if (selectedType == "number" || selectedType == "meter") unit else null
                         if (request.isCreate) {
                             onSaveCreate(
@@ -2656,7 +3161,7 @@ private fun TheaterStateFieldEditorSheet(
                                 generateStateFieldKey(trimmedLabel),
                                 trimmedLabel,
                                 selectedType,
-                                rawValue.trim(),
+                                effectiveRawValue,
                                 meterMax.trim().toDoubleOrNull(),
                                 effectiveUnit,
                                 effectiveList,
@@ -2668,7 +3173,7 @@ private fun TheaterStateFieldEditorSheet(
                                 existing.id,
                                 trimmedLabel,
                                 existing.type,
-                                rawValue.trim(),
+                                effectiveRawValue,
                                 meterMax.trim().toDoubleOrNull(),
                                 effectiveUnit,
                                 effectiveList,

@@ -465,6 +465,10 @@ fun InfinityNavGraph(
                 onOpenDefaultModels = {
                     navController.navigate(NavDestinations.DEFAULT_MODELS) { launchSingleTop = true }
                 },
+                onOpenRoom = { newRoomId ->
+                    mainTabs.theaterRoomId = newRoomId
+                    navController.navigate(NavDestinations.theaterRoom(newRoomId)) { launchSingleTop = true }
+                },
             )
         }
 

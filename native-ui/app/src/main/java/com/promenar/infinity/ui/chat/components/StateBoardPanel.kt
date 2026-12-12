@@ -11,10 +11,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationImportant
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
@@ -44,8 +47,15 @@ import com.promenar.infinity.ui.common.InfinityLinearProgressIndicator
 import com.promenar.infinity.ui.common.InfinityPillButton
 import com.promenar.infinity.ui.common.InfinityTextField
 import com.promenar.infinity.data.state.*
+import com.promenar.infinity.ui.chat.StateInventoryItem
+import com.promenar.infinity.ui.chat.parseStateClock
+import com.promenar.infinity.ui.chat.parseStateInventory
 import com.promenar.infinity.ui.chat.progress
+import com.promenar.infinity.ui.chat.stateClockFieldEdit
+import com.promenar.infinity.ui.chat.stateInventoryFieldEdit
 import com.promenar.infinity.ui.chat.stateValueText
+import com.promenar.infinity.ui.common.InfinitySegment
+import com.promenar.infinity.ui.common.InfinitySegmentedControl
 import com.promenar.infinity.ui.common.rememberStreamAnimationsEnabled
 import com.promenar.infinity.ui.testing.UiTags
 import com.promenar.infinity.ui.theme.InfinitySpacing
@@ -279,8 +289,24 @@ private fun StateFieldCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(field.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (field.type == "list") {
-                        Text("· ${field.value.jsonArray.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)  // wrap-check: allow 紧跟字段名的单行计数
+                    if (field.type == "list" || field.type == "inventory") {
+                        val itemCount = (field.value as? JsonArray)?.size ?: 0
+                        Text("· $itemCount", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)  // wrap-check: allow 紧跟字段名的单行计数
+                    }
+                    if (field.type == "clock") {
+                        val clockInfo = parseStateClock(field.value)
+                        when {
+                            clockInfo?.isTriggered == true -> StateFieldTag(
+                                stringResource(R.string.state_clock_triggered),
+                                scheme.errorContainer,
+                                scheme.onErrorContainer,
+                            )
+                            clockInfo?.isCancelled == true -> StateFieldTag(
+                                stringResource(R.string.state_clock_cancelled),
+                                scheme.surfaceContainerHighest,
+                                scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     when {
                         manual -> StateFieldTag(stringResource(R.string.state_board_tag_manual), MaterialTheme.infinityDomainColors.warningContainer, MaterialTheme.infinityDomainColors.onWarningContainer)
@@ -338,6 +364,143 @@ private fun StateFieldValue(field: StateField) {
                 }
             }
         }
+        "inventory" -> {
+            val items = parseStateInventory(field.value)
+            if (items.isEmpty()) {
+                Text(
+                    stringResource(R.string.state_inventory_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.note.isNotEmpty()) {
+                                    Text(
+                                        text = item.note,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = InfinityShapeTokens.Small,
+                                color = scheme.primaryContainer.copy(alpha = 0.72f),
+                                contentColor = scheme.onPrimaryContainer,
+                            ) {
+                                Text(
+                                    text = "×${item.qty}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "clock" -> {
+            val clock = parseStateClock(field.value)
+            if (clock == null) {
+                Text(stringResource(R.string.state_board_empty_value), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            } else {
+                val accent = when {
+                    clock.isTriggered -> scheme.error
+                    clock.isCancelled -> scheme.onSurfaceVariant
+                    else -> scheme.primary
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (clock.isTriggered) Icons.Rounded.NotificationImportant else Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "${clock.currentText} / ${clock.maxText}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (!clock.deadline.isNullOrBlank()) {
+                            StateFieldTag(clock.deadline, scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
+                        }
+                    }
+                    val maxInt = clock.max.toInt()
+                    if (clock.max % 1.0 == 0.0 && maxInt in 1..12) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (idx in 0 until maxInt) {
+                                val filled = idx < clock.current
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (filled) accent else scheme.outlineVariant.copy(alpha = 0.45f)),
+                                )
+                            }
+                        }
+                    } else {
+                        InfinityLinearProgressIndicator(
+                            progress = { clock.ratio },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = accent,
+                            trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
+                        )
+                    }
+                    if (!clock.onTrigger.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = if (clock.isTriggered) scheme.error else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = clock.onTrigger,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (clock.isTriggered) scheme.error else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         else -> {
             val text = stateValueText(field.value, field.unit)
             Text(
@@ -351,9 +514,30 @@ private fun StateFieldValue(field: StateField) {
 
 @Composable
 private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, onDismiss: () -> Unit, onSave: suspend (Long, StateOperation) -> String?) {
-    var text by remember(field.key) { mutableStateOf(if (field.type == "meter") field.value.jsonObject.getValue("current").jsonPrimitive.content else stateValueText(field.value)) }
-    var max by remember(field.key) { mutableStateOf(if (field.type == "meter") field.value.jsonObject.getValue("max").jsonPrimitive.content else "") }
+    val initialClock = remember(field.key, field.value) { if (field.type == "clock") parseStateClock(field.value) else null }
+    var text by remember(field.key) {
+        mutableStateOf(
+            when (field.type) {
+                "meter" -> field.value.jsonObject.getValue("current").jsonPrimitive.content
+                "clock" -> initialClock?.currentText ?: "0"
+                else -> stateValueText(field.value)
+            },
+        )
+    }
+    var max by remember(field.key) {
+        mutableStateOf(
+            when (field.type) {
+                "meter" -> field.value.jsonObject.getValue("max").jsonPrimitive.content
+                "clock" -> initialClock?.maxText ?: "4"
+                else -> ""
+            },
+        )
+    }
+    var clockStatus by remember(field.key) { mutableStateOf(initialClock?.status ?: "ACTIVE") }
+    var clockDeadline by remember(field.key) { mutableStateOf(initialClock?.deadline.orEmpty()) }
+    var clockOnTrigger by remember(field.key) { mutableStateOf(initialClock?.onTrigger.orEmpty()) }
     var items by remember(field.key) { mutableStateOf<List<String>>(if (field.type == "list") field.value.jsonArray.map { it.jsonPrimitive.content } else emptyList()) }
+    var inventoryItems by remember(field.key) { mutableStateOf(if (field.type == "inventory") parseStateInventory(field.value) else emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -366,8 +550,16 @@ private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, on
         confirmText = stringResource(R.string.state_save),
         cancelText = stringResource(R.string.state_cancel),
         onConfirm = confirm@{
-            val operation = try { com.promenar.infinity.ui.chat.stateFieldEdit(field, text, max, items) }
-                catch (_: IllegalArgumentException) { error = invalidValue; return@confirm }
+            val operation = try {
+                when (field.type) {
+                    "inventory" -> stateInventoryFieldEdit(field, inventoryItems)
+                    "clock" -> stateClockFieldEdit(field, text, max, clockStatus, clockDeadline, clockOnTrigger)
+                    else -> com.promenar.infinity.ui.chat.stateFieldEdit(field, text, max, items)
+                }
+            } catch (_: IllegalArgumentException) {
+                error = invalidValue
+                return@confirm
+            }
             saving = true
             scope.launch {
                 try {
@@ -384,40 +576,157 @@ private fun StateFieldEditor(snapshot: StateBoardSnapshot, field: StateField, on
         cancelButtonModifier = Modifier.heightIn(min = 48.dp),
         content = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(InfinitySpacing.Small)) {
-                if (field.type == "list") {
-                    items.forEachIndexed { index, value ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            InfinityTextField(value, { new -> items = items.toMutableList().also { it[index] = new.take(StateBoardEngine.MAX_ITEM_TEXT) } },
-                                modifier = Modifier.weight(1f), label = { Text(stringResource(R.string.state_item, index + 1)) }, enabled = !saving,
-                                textStyle = LocalTextStyle.current.forInput())
-                            InfinityIconButton(
-                                onClick = { items = items.filterIndexed { i, _ -> i != index } },
-                                enabled = !saving,
-                                variant = InfinityIconButtonVariant.Ghost,
-                                size = InfinityIconButtonSize.Standard,
-                                contentDescription = stringResource(R.string.state_remove_item, index + 1),
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = null)
+                when (field.type) {
+                    "list" -> {
+                        items.forEachIndexed { index, value ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                InfinityTextField(value, { new -> items = items.toMutableList().also { it[index] = new.take(StateBoardEngine.MAX_ITEM_TEXT) } },
+                                    modifier = Modifier.weight(1f), label = { Text(stringResource(R.string.state_item, index + 1)) }, enabled = !saving,
+                                    textStyle = LocalTextStyle.current.forInput())
+                                InfinityIconButton(
+                                    onClick = { items = items.filterIndexed { i, _ -> i != index } },
+                                    enabled = !saving,
+                                    variant = InfinityIconButtonVariant.Ghost,
+                                    size = InfinityIconButtonSize.Standard,
+                                    contentDescription = stringResource(R.string.state_remove_item, index + 1),
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = null)
+                                }
                             }
                         }
+                        InfinityPillButton(
+                            text = stringResource(R.string.state_add_item),
+                            onClick = { items = items + "" },
+                            enabled = !saving && items.size < StateBoardEngine.MAX_ITEMS,
+                            icon = Icons.Rounded.Add,
+                        )
                     }
-                    InfinityPillButton(
-                        text = stringResource(R.string.state_add_item),
-                        onClick = { items = items + "" },
-                        enabled = !saving && items.size < StateBoardEngine.MAX_ITEMS,
-                        icon = Icons.Rounded.Add,
-                    )
-                } else {
-                    InfinityTextField(text, { text = it.take(StateBoardEngine.MAX_TEXT) }, modifier = Modifier.testTag(UiTags.CHAT_STATE_VALUE), enabled = !saving,
-                        label = { Text(stringResource(if (field.type == "meter") R.string.state_current else R.string.state_value)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = if (field.type == "text") KeyboardType.Text else KeyboardType.Decimal),
-                        singleLine = field.type != "text", minLines = if (field.type == "text") 3 else 1,
-                        textStyle = LocalTextStyle.current.forInput())
-                    if (field.type == "meter") InfinityTextField(max, { max = it.take(40) }, enabled = !saving,
-                        modifier = Modifier.testTag(UiTags.CHAT_STATE_MAX), label = { Text(stringResource(R.string.state_max)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
-                        textStyle = LocalTextStyle.current.forInput())
+                    "inventory" -> {
+                        inventoryItems.forEachIndexed { index, item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    InfinityTextField(
+                                        value = item.name,
+                                        onValueChange = { next ->
+                                            inventoryItems = inventoryItems.toMutableList().also {
+                                                it[index] = item.copy(name = next.take(StateBoardEngine.MAX_INVENTORY_NAME))
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        label = { Text(stringResource(R.string.state_inventory_name_label)) },
+                                        enabled = !saving,
+                                        singleLine = true,
+                                        textStyle = LocalTextStyle.current.forInput(),
+                                    )
+                                    InfinityTextField(
+                                        value = item.qty,
+                                        onValueChange = { next ->
+                                            inventoryItems = inventoryItems.toMutableList().also {
+                                                it[index] = item.copy(qty = next.take(16))
+                                            }
+                                        },
+                                        modifier = Modifier.width(84.dp),
+                                        label = { Text(stringResource(R.string.state_inventory_qty_label)) },
+                                        enabled = !saving,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        textStyle = LocalTextStyle.current.forInput(),
+                                    )
+                                    InfinityIconButton(
+                                        onClick = { inventoryItems = inventoryItems.filterIndexed { i, _ -> i != index } },
+                                        enabled = !saving,
+                                        variant = InfinityIconButtonVariant.Ghost,
+                                        size = InfinityIconButtonSize.Standard,
+                                        contentDescription = stringResource(R.string.state_remove_item, index + 1),
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = null)
+                                    }
+                                }
+                                InfinityTextField(
+                                    value = item.note,
+                                    onValueChange = { next ->
+                                        inventoryItems = inventoryItems.toMutableList().also {
+                                            it[index] = item.copy(note = next.take(StateBoardEngine.MAX_INVENTORY_NOTE))
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.state_inventory_note_label)) },
+                                    enabled = !saving,
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.forInput(),
+                                )
+                            }
+                        }
+                        InfinityPillButton(
+                            text = stringResource(R.string.state_inventory_add),
+                            onClick = { inventoryItems = inventoryItems + StateInventoryItem("", "1", "") },
+                            enabled = !saving && inventoryItems.size < StateBoardEngine.MAX_INVENTORY_ITEMS,
+                            icon = Icons.Rounded.Add,
+                        )
+                    }
+                    "clock" -> {
+                        InfinityTextField(
+                            value = text,
+                            onValueChange = { text = it.take(40) },
+                            modifier = Modifier.testTag(UiTags.CHAT_STATE_VALUE),
+                            enabled = !saving,
+                            label = { Text(stringResource(R.string.state_current)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.forInput(),
+                        )
+                        InfinityTextField(
+                            value = max,
+                            onValueChange = { max = it.take(40) },
+                            enabled = !saving,
+                            modifier = Modifier.testTag(UiTags.CHAT_STATE_MAX),
+                            label = { Text(stringResource(R.string.state_max)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.forInput(),
+                        )
+                        InfinitySegmentedControl(
+                            segments = listOf(
+                                InfinitySegment("ACTIVE", stringResource(R.string.state_clock_active)),
+                                InfinitySegment("TRIGGERED", stringResource(R.string.state_clock_triggered)),
+                                InfinitySegment("CANCELLED", stringResource(R.string.state_clock_cancelled)),
+                            ),
+                            selected = clockStatus,
+                            onSelect = { if (!saving) clockStatus = it },
+                            compact = true,
+                            fillWidth = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        InfinityTextField(
+                            value = clockDeadline,
+                            onValueChange = { clockDeadline = it.take(StateBoardEngine.MAX_CLOCK_DEADLINE) },
+                            enabled = !saving,
+                            label = { Text(stringResource(R.string.state_clock_deadline_label)) },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.forInput(),
+                        )
+                        InfinityTextField(
+                            value = clockOnTrigger,
+                            onValueChange = { clockOnTrigger = it.take(StateBoardEngine.MAX_CLOCK_ON_TRIGGER) },
+                            enabled = !saving,
+                            label = { Text(stringResource(R.string.state_clock_on_trigger_label)) },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.forInput(),
+                        )
+                    }
+                    else -> {
+                        InfinityTextField(text, { text = it.take(StateBoardEngine.MAX_TEXT) }, modifier = Modifier.testTag(UiTags.CHAT_STATE_VALUE), enabled = !saving,
+                            label = { Text(stringResource(if (field.type == "meter") R.string.state_current else R.string.state_value)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = if (field.type == "text") KeyboardType.Text else KeyboardType.Decimal),
+                            singleLine = field.type != "text", minLines = if (field.type == "text") 3 else 1,
+                            textStyle = LocalTextStyle.current.forInput())
+                        if (field.type == "meter") InfinityTextField(max, { max = it.take(40) }, enabled = !saving,
+                            modifier = Modifier.testTag(UiTags.CHAT_STATE_MAX), label = { Text(stringResource(R.string.state_max)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
+                            textStyle = LocalTextStyle.current.forInput())
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.rounded.Portrait
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Summarize
@@ -106,6 +108,7 @@ import com.promenar.infinity.data.story.catalog.StoryAvatarStore
 import com.promenar.infinity.data.story.catalog.StoryDefaultModels
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
 import com.promenar.infinity.data.story.catalog.StoryIntentPov
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
@@ -117,10 +120,10 @@ import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
+import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.playerProfile
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
-import com.promenar.infinity.data.story.catalog.roomPortraitOverride
 import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
 import com.promenar.infinity.ui.avatar.AvatarCropFiles
 import com.promenar.infinity.ui.avatar.rememberAvatarCropFromUriLauncher
@@ -134,10 +137,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.promenar.infinity.data.story.graph.StoryGraphProjection
 import com.promenar.infinity.data.story.orchestration.StoryBackgroundStageState
+import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.orchestration.StoryRoomBackgroundStatus
 import com.promenar.infinity.data.story.orchestration.StoryRoomLorebookInfo
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshot
+import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.relation.StoryRelationUpdate
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
+import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
@@ -172,8 +179,6 @@ import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.theme.InfinityMotion
 import com.promenar.infinity.ui.theme.InfinityPureWhite
 import com.promenar.infinity.ui.theme.InfinityShapeTokens
-import com.promenar.infinity.ui.theme.InfinityTypography
-import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.InfinityTypography
 import com.promenar.infinity.ui.theme.infinityDomainColors
@@ -256,6 +261,17 @@ internal fun TheaterInspectorTabContent(
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit,
     onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>>,
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem>,
+    onUpsertStateRule: (StoryStateRule) -> Unit = {},
+    onRemoveStateRule: (String) -> Unit = {},
+    onUpdateRelations: (StoryRelationUpdate) -> Unit = {},
+    onRequestCreateBookmark: () -> Unit = {},
+    onRequestEditBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onRequestRestoreBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onSetRoomPortraitOverride: (seatId: String, mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _, _ -> },
+    onBatchSetRoomPortraitOverrides: (seatId: String, entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _, _ -> },
+    onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
+    onRequestCloneRoom: () -> Unit = {},
+    onRequestResetRoom: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTheaterObsidianPalette()
@@ -305,14 +321,29 @@ internal fun TheaterInspectorTabContent(
                                 editingSeatId = null
                             }
                         },
+                        onSetRoomPortraitOverride = { mood, asset, label ->
+                            onSetRoomPortraitOverride(targetSeat.id, mood, asset, label)
+                        },
+                        onBatchSetRoomPortraitOverrides = { entries, label ->
+                            onBatchSetRoomPortraitOverrides(targetSeat.id, entries, label)
+                        },
+                        onClearRoomPortraitOverride = { mood ->
+                            onClearRoomPortraitOverride(targetSeat.id, mood)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
             TheaterInspectorPanePage.Tabs -> {
                 when (tab) {
-                    TheaterInspectorTab.STATE -> TheaterStateBoardTab(
+                    TheaterInspectorTab.STATE -> TheaterStateInspectorHub(
                         stateBoard = snapshot.stateBoard,
+                        rules = snapshot.stateBoard.rules,
+                        diceLog = snapshot.diceLog,
+                        hiddenDiceCount = snapshot.hiddenDiceCount,
+                        bookmarks = snapshot.bookmarks,
+                        canCreateBookmark = snapshot.room.activeHeadMessageId != null ||
+                            snapshot.timeline.any { it is StoryTimelineItem.Visible },
                         participants = activeCast,
                         playerDisplayName = snapshot.room.playerProfile().name,
                         isDirectorView = isDirectorView,
@@ -325,6 +356,11 @@ internal fun TheaterInspectorTabContent(
                         onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                         onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                         onNarrowNpcPublicFields = onNarrowNpcPublicFields,
+                        onUpsertStateRule = onUpsertStateRule,
+                        onRemoveStateRule = onRemoveStateRule,
+                        onRequestCreateBookmark = onRequestCreateBookmark,
+                        onRequestEditBookmark = onRequestEditBookmark,
+                        onRequestRestoreBookmark = onRequestRestoreBookmark,
                         modifier = Modifier.fillMaxSize(),
                     )
                     TheaterInspectorTab.CAST -> TheaterCastTab(
@@ -345,8 +381,10 @@ internal fun TheaterInspectorTabContent(
                     )
                     TheaterInspectorTab.GRAPH -> TheaterGraphTab(
                         snapshot = snapshot,
+                        isDirectorView = isDirectorView,
                         backgroundStatus = backgroundStatus,
                         palette = palette,
+                        onUpdateRelations = onUpdateRelations,
                         onOpenSettings = { onSelectTab(TheaterInspectorTab.SETTINGS) },
                         onRetryBackgroundTasks = onRetryBackgroundTasks,
                         modifier = Modifier.fillMaxSize(),
@@ -376,6 +414,8 @@ internal fun TheaterInspectorTabContent(
                         onUpdateExternalKnowledge = onUpdateExternalKnowledge,
                         onLoadExternalSources = onLoadExternalSources,
                         onLoadCollectionChapters = onLoadCollectionChapters,
+                        onRequestCloneRoom = onRequestCloneRoom,
+                        onRequestResetRoom = onRequestResetRoom,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -422,6 +462,17 @@ internal fun TheaterInspectorPanel(
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit = {},
     onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>> = { emptyList<StoryExternalCollectionCandidate>() to emptyList() },
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem> = { emptyList() },
+    onUpsertStateRule: (StoryStateRule) -> Unit = {},
+    onRemoveStateRule: (String) -> Unit = {},
+    onUpdateRelations: (StoryRelationUpdate) -> Unit = {},
+    onRequestCreateBookmark: () -> Unit = {},
+    onRequestEditBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onRequestRestoreBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onSetRoomPortraitOverride: (seatId: String, mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _, _ -> },
+    onBatchSetRoomPortraitOverrides: (seatId: String, entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _, _ -> },
+    onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
+    onRequestCloneRoom: () -> Unit = {},
+    onRequestResetRoom: () -> Unit = {},
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -469,6 +520,15 @@ internal fun TheaterInspectorPanel(
                                 editingSeatId = null
                             }
                         },
+                        onSetRoomPortraitOverride = { mood, asset, label ->
+                            onSetRoomPortraitOverride(targetSeat.id, mood, asset, label)
+                        },
+                        onBatchSetRoomPortraitOverrides = { entries, label ->
+                            onBatchSetRoomPortraitOverrides(targetSeat.id, entries, label)
+                        },
+                        onClearRoomPortraitOverride = { mood ->
+                            onClearRoomPortraitOverride(targetSeat.id, mood)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -514,8 +574,14 @@ internal fun TheaterInspectorPanel(
                         modifier = Modifier.weight(1f),
                     ) { currentTab ->
                         when (currentTab) {
-                            TheaterInspectorTab.STATE -> TheaterStateBoardTab(
+                            TheaterInspectorTab.STATE -> TheaterStateInspectorHub(
                                 stateBoard = snapshot.stateBoard,
+                                rules = snapshot.stateBoard.rules,
+                                diceLog = snapshot.diceLog,
+                                hiddenDiceCount = snapshot.hiddenDiceCount,
+                                bookmarks = snapshot.bookmarks,
+                                canCreateBookmark = snapshot.room.activeHeadMessageId != null ||
+                                    snapshot.timeline.any { it is StoryTimelineItem.Visible },
                                 participants = activeCast,
                                 playerDisplayName = snapshot.room.playerProfile().name,
                                 isDirectorView = isDirectorView,
@@ -528,6 +594,11 @@ internal fun TheaterInspectorPanel(
                                 onReorderOrMoveManualStateField = onReorderOrMoveManualStateField,
                                 onUpdateStateFieldVisibility = onUpdateStateFieldVisibility,
                                 onNarrowNpcPublicFields = onNarrowNpcPublicFields,
+                                onUpsertStateRule = onUpsertStateRule,
+                                onRemoveStateRule = onRemoveStateRule,
+                                onRequestCreateBookmark = onRequestCreateBookmark,
+                                onRequestEditBookmark = onRequestEditBookmark,
+                                onRequestRestoreBookmark = onRequestRestoreBookmark,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TheaterInspectorTab.CAST -> TheaterCastTab(
@@ -548,8 +619,10 @@ internal fun TheaterInspectorPanel(
                             )
                             TheaterInspectorTab.GRAPH -> TheaterGraphTab(
                                 snapshot = snapshot,
+                                isDirectorView = isDirectorView,
                                 backgroundStatus = backgroundStatus,
                                 palette = palette,
+                                onUpdateRelations = onUpdateRelations,
                                 onOpenSettings = { onSelectTab(TheaterInspectorTab.SETTINGS) },
                                 onRetryBackgroundTasks = onRetryBackgroundTasks,
                                 modifier = Modifier.fillMaxSize(),
@@ -577,6 +650,8 @@ internal fun TheaterInspectorPanel(
                                 onUpdateExternalKnowledge = onUpdateExternalKnowledge,
                                 onLoadExternalSources = onLoadExternalSources,
                                 onLoadCollectionChapters = onLoadCollectionChapters,
+                                onRequestCloneRoom = onRequestCloneRoom,
+                                onRequestResetRoom = onRequestResetRoom,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -988,6 +1063,9 @@ private fun TheaterInPaneSeatEditor(
     docked: Boolean,
     onBack: () -> Unit,
     onSave: (patch: StoryParticipantPatch, writeBackToLibrary: Boolean) -> Unit,
+    onSetRoomPortraitOverride: (mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _ -> },
+    onBatchSetRoomPortraitOverrides: (entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _ -> },
+    onClearRoomPortraitOverride: (mood: StoryMood?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1000,7 +1078,7 @@ private fun TheaterInPaneSeatEditor(
     val avatarStore = remember(app) { StoryAvatarStore(File(app.filesDir, "avatars")) }
     val profile = remember(seat.id, seat.characterSnapshotJson) { seat.profile() }
     val manifest = remember(seat.id, seat.characterSnapshotJson) { seat.effectivePortraitManifest() }
-    val initialOverride = remember(seat.id, seat.characterSnapshotJson) { seat.roomPortraitOverride() }
+    val overrideManifest = remember(seat.id, seat.characterSnapshotJson) { seat.effectivePortraitOverrideManifest() }
     val initialOverrideLabel = remember(seat.id, seat.characterSnapshotJson) { seat.roomPortraitOverrideLabel().orEmpty() }
     val isGm = seat.kind == "GM"
     val libraryAvatarPath by produceState<String?>(initialValue = null, seat.characterCardId) {
@@ -1017,12 +1095,11 @@ private fun TheaterInPaneSeatEditor(
     var avatarPath by remember(seat.id) { mutableStateOf(seat.avatarPath) }
     var avatarDirty by remember(seat.id) { mutableStateOf(false) }
     val stagedAvatars = remember(seat.id) { mutableStateListOf<String>() }
-    var portraitOverride by remember(seat.id) { mutableStateOf<StoryPortraitAsset?>(initialOverride) }
-    var portraitOverrideLabel by remember(seat.id) { mutableStateOf(initialOverrideLabel) }
-    var portraitOverrideDirty by remember(seat.id) { mutableStateOf(false) }
+    var portraitOverrideLabel by remember(seat.id, initialOverrideLabel) { mutableStateOf(initialOverrideLabel) }
+    var pendingOverrideSlot by remember(seat.id) { mutableStateOf<StoryMood?>(null) }
+    var pendingClearPackConfirm by remember(seat.id) { mutableStateOf(false) }
     var importingPortrait by remember(seat.id) { mutableStateOf(false) }
     var showPortraitLightbox by remember(seat.id) { mutableStateOf(false) }
-    val stagedPortraits = remember(seat.id) { mutableStateListOf<StoryPortraitAsset>() }
     var modelId by remember(seat.id) { mutableStateOf(seat.modelId) }
     var speechModelId by remember(seat.id) { mutableStateOf(seat.speechModelId) }
     var voiceId by remember(seat.id) { mutableStateOf(seat.voiceId.orEmpty()) }
@@ -1070,23 +1147,65 @@ private fun TheaterInPaneSeatEditor(
 
     val portraitCropLauncher = rememberTheaterPortraitCropLauncher(
         onImported = { imported ->
-            stagedPortraits += imported
-            portraitOverride = imported
-            portraitOverrideDirty = true
+            onSetRoomPortraitOverride(
+                pendingOverrideSlot,
+                imported,
+                portraitOverrideLabel.trim().takeIf(String::isNotBlank),
+            )
         },
         onError = { err ->
             notice?.show(InfinityNoticeSeverity.ERROR, err)
         },
     )
 
+    val batchPortraitPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            importingPortrait = true
+            try {
+                val occupiedMoods = overrideManifest?.expressions?.keys.orEmpty().toMutableSet()
+                var hasDefault = overrideManifest?.default != null
+                val importedEntries = mutableListOf<Pair<StoryMood?, StoryPortraitAsset>>()
+                for (uri in uris) {
+                    val fileName = queryDisplayName(context, uri)
+                    val matchedMood = matchMoodFromFileName(fileName)
+                    val targetSlot: StoryMood? = when {
+                        matchedMood != null -> matchedMood
+                        !hasDefault -> {
+                            hasDefault = true
+                            null
+                        }
+                        else -> StoryMood.entries.firstOrNull { it.key !in occupiedMoods }
+                    }
+                    if (targetSlot != null) {
+                        occupiedMoods += targetSlot.key
+                    } else {
+                        hasDefault = true
+                    }
+                    val asset = importPortraitFromUri(context, app.storyCatalogRepository, uri)
+                    importedEntries += (targetSlot to asset)
+                }
+                if (importedEntries.isNotEmpty()) {
+                    onBatchSetRoomPortraitOverrides(
+                        importedEntries,
+                        portraitOverrideLabel.trim().takeIf(String::isNotBlank),
+                    )
+                }
+            } catch (err: Exception) {
+                notice?.show(InfinityNoticeSeverity.ERROR, err.message ?: err.javaClass.simpleName)
+            } finally {
+                importingPortrait = false
+            }
+        }
+    }
+
     val discardStagedAndBack: () -> Unit = {
-        val toClean = stagedPortraits.toList()
-        stagedPortraits.clear()
         val avatarsToClean = stagedAvatars.toList()
         stagedAvatars.clear()
-        if (toClean.isNotEmpty() || avatarsToClean.isNotEmpty()) {
+        if (avatarsToClean.isNotEmpty()) {
             scope.launch {
-                toClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
                 avatarsToClean.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
             }
         }
@@ -1228,10 +1347,12 @@ private fun TheaterInPaneSeatEditor(
                 }
             }
 
-            // 角色头像与房内临时立绘（非主持人席位）
+            // 角色头像与房内多情绪立绘覆盖（非主持人席位）
             if (!isGm) {
-                val previewAsset = portraitOverride ?: manifest.default ?: manifest.expressions.values.firstOrNull()
-                val exprCount = manifest.configuredExpressionMoods().size
+                val previewAsset = overrideManifest?.default
+                    ?: overrideManifest?.expressions?.values?.firstOrNull()
+                    ?: manifest.default
+                    ?: manifest.expressions.values.firstOrNull()
                 val isRoomAvatarOverride = !avatarPath.isNullOrBlank() &&
                     !libraryAvatarPath.isNullOrBlank() &&
                     avatarPath != libraryAvatarPath
@@ -1362,137 +1483,28 @@ private fun TheaterInPaneSeatEditor(
                     color = scheme.primary,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = InfinityShapeTokens.Large,
-                    color = palette.card,
-                    border = BorderStroke(0.75.dp, palette.hairline),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val thumbShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(82.dp)
-                                    .clip(thumbShape)
-                                    .background(palette.chip)
-                                    .border(0.85.dp, palette.hairline, thumbShape)
-                                    .clickable(enabled = previewAsset != null, role = Role.Button) {
-                                        showPortraitLightbox = true
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (previewAsset != null) {
-                                    TheaterPortraitMediaSurface(
-                                        asset = previewAsset,
-                                        contentDescription = seat.displayName,
-                                        playMotion = false,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Portrait,
-                                        contentDescription = null,
-                                        tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                when {
-                                    portraitOverride != null -> {
-                                        TheaterTagBadge(
-                                            text = stringResource(
-                                                if (portraitOverride!!.isDynamicMotion()) {
-                                                    R.string.theater_seat_portrait_override_badge_dynamic
-                                                } else {
-                                                    R.string.theater_seat_portrait_override_badge
-                                                },
-                                            ),
-                                            accent = domain.warning,
-                                        )
-                                        if (portraitOverrideLabel.isNotBlank()) {
-                                            Text(
-                                                text = portraitOverrideLabel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = scheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    previewAsset != null -> {
-                                        TheaterTagBadge(
-                                            text = stringResource(R.string.theater_seat_portrait_default_badge),
-                                            accent = scheme.primary,
-                                        )
-                                    }
-                                    else -> {
-                                        Text(
-                                            text = stringResource(R.string.theater_seat_portrait_none),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                if (exprCount > 0) {
-                                    Text(
-                                        text = stringResource(R.string.theater_seat_portrait_inherit_expr, exprCount),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                TheaterRoomPortraitOverrideCard(
+                    overrideManifest = overrideManifest,
+                    overrideLabel = portraitOverrideLabel,
+                    hasAnyPreviewAsset = previewAsset != null,
+                    busy = importingPortrait,
+                    palette = palette,
+                    onLabelChange = { portraitOverrideLabel = it },
+                    onPickSlot = { mood ->
+                        pendingOverrideSlot = mood
+                        portraitCropLauncher.launch()
+                    },
+                    onClearSlot = { mood ->
+                        if (mood == null && overrideManifest?.expressions?.isNotEmpty() == true) {
+                            pendingClearPackConfirm = true
+                        } else {
+                            onClearRoomPortraitOverride(mood)
                         }
-                        if (portraitOverride != null) {
-                            InfinityTextField(
-                                value = portraitOverrideLabel,
-                                onValueChange = {
-                                    portraitOverrideLabel = it.take(40)
-                                    portraitOverrideDirty = true
-                                },
-                                label = { Text(stringResource(R.string.theater_seat_portrait_label_field)) },
-                                singleLine = true,
-                                compact = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            InfinityButton(
-                                text = stringResource(R.string.theater_seat_portrait_swap),
-                                onClick = { portraitCropLauncher.launch() },
-                                enabled = !importingPortrait,
-                                variant = InfinityButtonVariant.AccentSurface,
-                                size = InfinityButtonSize.Compact,
-                                icon = Icons.Rounded.Image,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (portraitOverride != null) {
-                                InfinityButton(
-                                    text = stringResource(R.string.theater_seat_portrait_restore),
-                                    onClick = {
-                                        portraitOverride = null
-                                        portraitOverrideLabel = ""
-                                        portraitOverrideDirty = true
-                                    },
-                                    variant = InfinityButtonVariant.Surface,
-                                    size = InfinityButtonSize.Compact,
-                                    icon = Icons.Rounded.Refresh,
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    onRestoreLibrary = { pendingClearPackConfirm = true },
+                    onBatchImport = { batchPortraitPickerLauncher.launch("image/*") },
+                    onOpenLightbox = { showPortraitLightbox = true },
+                )
             }
 
             Text(
@@ -1688,20 +1700,25 @@ private fun TheaterInPaneSeatEditor(
                             updateVoiceId = true,
                             present = if (presenceChanged) isPresent else null,
                             absenceNote = if (presenceChanged || noteChanged) absenceNote.trim() else null,
-                            roomPortraitOverride = portraitOverride,
-                            roomPortraitOverrideLabel = portraitOverrideLabel.trim().takeIf(String::isNotBlank),
-                            updateRoomPortraitOverride = portraitOverrideDirty,
+                            updateRoomPortraitOverride = false,
                             avatarPath = avatarPath,
                             updateAvatarPath = avatarDirty,
                         )
                     }
-                    val unusedStaged = stagedPortraits.filter { it != portraitOverride }
-                    stagedPortraits.clear()
+                    val trimmedLabel = portraitOverrideLabel.trim()
+                    if (!isGm && overrideManifest != null && trimmedLabel != initialOverrideLabel) {
+                        val anchorSlot = overrideManifest.default?.let { null to it }
+                            ?: overrideManifest.expressions.entries.firstOrNull()?.let { (key, asset) ->
+                                StoryMood.fromKey(key) to asset
+                            }
+                        if (anchorSlot != null) {
+                            onSetRoomPortraitOverride(anchorSlot.first, anchorSlot.second, trimmedLabel)
+                        }
+                    }
                     val unusedAvatars = stagedAvatars.filter { it != avatarPath }
                     stagedAvatars.clear()
-                    if (unusedStaged.isNotEmpty() || unusedAvatars.isNotEmpty()) {
+                    if (unusedAvatars.isNotEmpty()) {
                         scope.launch {
-                            unusedStaged.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedPortrait(it) } }
                             unusedAvatars.forEach { runCatching { app.storyCatalogRepository.discardUnreferencedAvatar(it) } }
                         }
                     }
@@ -1736,6 +1753,21 @@ private fun TheaterInPaneSeatEditor(
         onDismiss = { showSpeechModelPicker = false },
     )
 
+    if (pendingClearPackConfirm) {
+        InfinityConfirmDialog(
+            title = stringResource(R.string.theater_portrait_override_clear_default_title),
+            message = stringResource(R.string.theater_portrait_override_clear_default_msg),
+            confirmText = stringResource(R.string.theater_portrait_override_restore_btn),
+            cancelText = stringResource(R.string.common_cancel),
+            isDestructive = true,
+            onConfirm = {
+                pendingClearPackConfirm = false
+                onClearRoomPortraitOverride(null)
+            },
+            onCancel = { pendingClearPackConfirm = false },
+        )
+    }
+
     if (showPortraitLightbox && !isGm) {
         TheaterPortraitLightbox(
             actorName = displayName.ifBlank { seat.displayName },
@@ -1745,7 +1777,8 @@ private fun TheaterInPaneSeatEditor(
             actorColor = profile.avatarColor,
             isGm = isGm,
             manifest = manifest,
-            roomOverride = portraitOverride,
+            roomOverride = overrideManifest?.default,
+            roomOverrideManifest = overrideManifest,
             roomOverrideLabel = portraitOverrideLabel.trim().takeIf(String::isNotBlank),
             initialMood = null,
             onDismiss = { showPortraitLightbox = false },
@@ -1780,6 +1813,8 @@ private fun TheaterRoomSettingsTab(
     onUpdateExternalKnowledge: (StoryExternalKnowledgeConfig) -> Unit = {},
     onLoadExternalSources: suspend () -> Pair<List<StoryExternalCollectionCandidate>, List<StoryExternalFileCandidate>> = { emptyList<StoryExternalCollectionCandidate>() to emptyList() },
     onLoadCollectionChapters: suspend (String) -> List<StoryExternalChapterItem> = { emptyList() },
+    onRequestCloneRoom: () -> Unit = {},
+    onRequestResetRoom: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2444,6 +2479,63 @@ private fun TheaterRoomSettingsTab(
                 onCheckedChange = { onUpdateRoomSettings(null, null, null, it) },
             )
         }
+
+        // 5. 试演与草稿（#8 克隆为新草稿 & 重置回开场草稿）
+        Text(
+            text = stringResource(R.string.theater_rehearsal_section_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        val canCloneRoom = !(isSpoilerLocked && !isDirectorView)
+        val canResetRoom = !room.spoilerLocked
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InfinityShapeTokens.Large,
+            color = palette.card,
+            border = BorderStroke(0.75.dp, palette.hairline),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InfinityButton(
+                        text = stringResource(R.string.theater_menu_clone_draft),
+                        onClick = onRequestCloneRoom,
+                        enabled = canCloneRoom,
+                        variant = InfinityButtonVariant.AccentSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.ContentCopy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InfinityButton(
+                        text = stringResource(R.string.theater_menu_reset_draft),
+                        onClick = onRequestResetRoom,
+                        enabled = canResetRoom,
+                        variant = InfinityButtonVariant.DestructiveSurface,
+                        size = InfinityButtonSize.Compact,
+                        icon = Icons.Rounded.RestartAlt,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!canCloneRoom || !canResetRoom) {
+                    Text(
+                        text = stringResource(
+                            if (!canCloneRoom) R.string.theater_clone_locked_hint
+                            else R.string.theater_reset_locked_hint,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = domain.warning,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
     }
 
@@ -2981,8 +3073,10 @@ private fun BoundLorebookRow(
 @Composable
 private fun TheaterGraphTab(
     snapshot: StoryRoomSnapshot,
+    isDirectorView: Boolean,
     backgroundStatus: StoryRoomBackgroundStatus,
     palette: TheaterObsidianPalette,
+    onUpdateRelations: (StoryRelationUpdate) -> Unit,
     onOpenSettings: () -> Unit,
     onRetryBackgroundTasks: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2992,6 +3086,24 @@ private fun TheaterGraphTab(
     val config = snapshot.roomConfig
     val summary = snapshot.activeSummary
     var summaryExpanded by remember(summary?.text) { mutableStateOf(false) }
+    val playerProfile = remember(snapshot.room.playerSnapshotJson) { snapshot.room.playerProfile() }
+    val activeCast = remember(snapshot.participants) {
+        snapshot.participants.filterNot { it.profile().retired }
+    }
+    val playerSubtitle = stringResource(R.string.theater_state_filter_player)
+    val presentLabel = stringResource(R.string.theater_cast_present)
+    val absentLabel = stringResource(R.string.theater_cast_absent_short)
+    val relationActors = remember(playerProfile, activeCast, playerSubtitle, presentLabel, absentLabel) {
+        storyRelationActorOptions(
+            playerDisplayName = playerProfile.name,
+            playerAvatarPath = null,
+            participants = activeCast,
+            playerSubtitle = playerSubtitle,
+            presentLabel = presentLabel,
+            absentLabel = absentLabel,
+        )
+    }
+    var editingRelationPair by remember(snapshot.room.sessionId) { mutableStateOf<Pair<String, String>?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -2999,6 +3111,45 @@ private fun TheaterGraphTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "relations-section") {
+            TheaterRelationsSection(
+                actors = relationActors,
+                edges = snapshot.relations,
+                isDirectorView = isDirectorView,
+                isSpoilerLocked = snapshot.room.spoilerLocked,
+                palette = palette,
+                onRequestEditPair = { fromId, toId -> editingRelationPair = fromId to toId },
+            )
+        }
+
+        item(key = "world-graph-divider") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HorizontalDivider(color = palette.hairline)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Hub, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = stringResource(R.string.theater_graph_world_section),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (config.graphEnabled && (graph.nodes.isNotEmpty() || graph.edges.isNotEmpty())) {
+                        TheaterTagBadge(
+                            text = stringResource(R.string.theater_graph_sync_counts, graph.nodes.size, graph.edges.size),
+                            accent = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
         if (!config.graphEnabled) {
             item(key = "graph-disabled") {
                 Surface(
@@ -3197,5 +3348,21 @@ private fun TheaterGraphTab(
                 }
             }
         }
+    }
+
+    editingRelationPair?.let { (fromId, toId) ->
+        TheaterRelationEditorSheet(
+            actors = relationActors,
+            edges = snapshot.relations,
+            initialFromId = fromId,
+            initialToId = toId,
+            isDirectorView = isDirectorView,
+            palette = palette,
+            onDismiss = { editingRelationPair = null },
+            onSave = { update ->
+                editingRelationPair = null
+                onUpdateRelations(update)
+            },
+        )
     }
 }

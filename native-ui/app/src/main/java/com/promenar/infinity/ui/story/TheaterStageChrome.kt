@@ -68,8 +68,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -283,6 +285,8 @@ internal fun TheaterStageTopBar(
     onOpenRoomSettings: () -> Unit,
     onRequestUnlock: () -> Unit,
     onRequestDeleteRoom: () -> Unit,
+    onRequestCloneRoom: () -> Unit = {},
+    onRequestResetRoom: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
@@ -693,6 +697,35 @@ internal fun TheaterStageTopBar(
                                         onClick = {
                                             optionsMenuOpen = false
                                             onOpenRoomSettings()
+                                        },
+                                    )
+                                    val canCloneRoom = !(isSpoilerLocked && !isDirectorView) && !isGenerating
+                                    val canResetRoom = snapshot?.room?.spoilerLocked != true && !isGenerating
+                                    InfinityMenuDivider()
+                                    InfinityMenuHeader(stringResource(R.string.theater_rehearsal_section_title))
+                                    InfinityMenuItem(
+                                        text = { Text(stringResource(R.string.theater_menu_clone_draft)) },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        trailingIcon = {
+                                            TheaterTagBadge(
+                                                text = stringResource(R.string.theater_menu_clone_safe_badge),
+                                                accent = domain.success,
+                                            )
+                                        },
+                                        enabled = canCloneRoom,
+                                        onClick = {
+                                            optionsMenuOpen = false
+                                            onRequestCloneRoom()
+                                        },
+                                    )
+                                    InfinityMenuItem(
+                                        text = { Text(stringResource(R.string.theater_menu_reset_draft)) },
+                                        leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        enabled = canResetRoom,
+                                        destructive = true,
+                                        onClick = {
+                                            optionsMenuOpen = false
+                                            onRequestResetRoom()
                                         },
                                     )
                                     InfinityMenuDivider()

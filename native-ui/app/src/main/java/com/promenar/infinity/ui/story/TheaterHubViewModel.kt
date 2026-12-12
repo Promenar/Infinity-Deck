@@ -15,11 +15,14 @@ import com.promenar.infinity.data.story.interop.ImportedCharacterCard
 import com.promenar.infinity.data.story.interop.SillyTavernCardCodec
 import com.promenar.infinity.data.story.interop.SillyTavernPngCodec
 import com.promenar.infinity.data.story.lore.LorebookFormat
+import com.promenar.infinity.data.story.orchestration.StoryRoomOrchestrator
 import com.promenar.infinity.data.story.orchestration.StoryRoomOverviewItem
 import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.LorebookEntity
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
+import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,6 +76,7 @@ internal class TheaterHubViewModel(
     private val snapshotService: StoryRoomSnapshotService,
     private val defaultModelStore: StoryDefaultModelStore,
     private val loadAgents: suspend () -> List<AgentEntity>,
+    private val orchestrator: StoryRoomOrchestrator? = null,
 ) : ViewModel() {
 
     private val subTab = MutableStateFlow(TheaterHubSubTab.ROOMS)
@@ -359,6 +363,44 @@ internal class TheaterHubViewModel(
         }
     }
 
+    fun cloneRoomAsDraft(
+        sourceSessionId: String,
+        newTitle: String,
+        includePortraitOverrides: Boolean,
+        viewerIsDirector: Boolean,
+        onSuccess: (StoryRoomEntity) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val created = if (orchestrator != null) {
+                    orchestrator.cloneRoomAsDraft(
+                        sourceSessionId = sourceSessionId,
+                        newTitle = newTitle,
+                        includePortraitOverrides = includePortraitOverrides,
+                        viewerIsDirector = viewerIsDirector,
+                    )
+                } else {
+                    withContext(Dispatchers.IO) {
+                        roomManager.cloneRoomAsDraft(
+                            sourceSessionId = sourceSessionId,
+                            newTitle = newTitle,
+                            includePortraitOverrides = includePortraitOverrides,
+                            viewerIsDirector = viewerIsDirector,
+                        )
+                    }
+                }
+                onSuccess(created)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                onError(e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
     private data class HubRawData(
         val rooms: List<StoryRoomOverviewItem>,
         val characters: List<CharacterCardEntity>,
@@ -383,6 +425,7 @@ internal class TheaterHubViewModel(
             snapshotService = app.storyRoomSnapshotService,
             defaultModelStore = app.storyDefaultModelStore,
             loadAgents = { app.database.agentDao().getAll() },
+            orchestrator = app.storyRoomOrchestrator,
         ) as T
     }
 }

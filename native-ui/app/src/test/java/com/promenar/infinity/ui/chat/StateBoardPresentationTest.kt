@@ -38,4 +38,31 @@ class StateBoardPresentationTest {
         assertThat(stateToolSummary(invocation("state_update", "bad"))).isNull()
         assertThat(stateToolSummary(invocation("state_update", "{}", failed = true))).isNull()
     }
+
+    @Test fun `普通会话状态板支持结构化物品栏与事件时钟展示及编辑`() {
+        val invJson = Json.parseToJsonElement(
+            """[{"name":"黄铜钥匙","qty":1,"note":"地下室门"},{"name":"绷带","qty":3}]""",
+        )
+        assertThat(stateValueText(invJson)).isEqualTo("黄铜钥匙 ×1、绷带 ×3")
+        val invItems = parseStateInventory(invJson)
+        assertThat(invItems).hasSize(2)
+        assertThat(invItems[0].note).isEqualTo("地下室门")
+        val invEdit = stateInventoryFieldEdit(
+            StateField("bag", "背包", "inventory", invJson),
+            listOf(StateInventoryItem("煤油灯", "2", "半满")),
+        )
+        assertThat(stateValueText(invEdit.value)).isEqualTo("煤油灯 ×2")
+
+        val clockJson = Json.parseToJsonElement(
+            """{"current":4,"max":6,"status":"ACTIVE","deadline":"午夜钟响","on_trigger":"守卫封锁"}""",
+        )
+        val clockField = StateField("alarm", "守卫警戒", "clock", clockJson)
+        assertThat(stateValueText(clockField.value)).isEqualTo("4/6")
+        assertThat(clockField.progress()).isWithin(0.001f).of(4f / 6f)
+        val parsedClock = parseStateClock(clockJson)!!
+        assertThat(parsedClock.deadline).isEqualTo("午夜钟响")
+        assertThat(parsedClock.onTrigger).isEqualTo("守卫封锁")
+        val clockEdit = stateClockFieldEdit(clockField, "6", "6", "ACTIVE", "午夜钟响", "守卫封锁")
+        assertThat(parseStateClock(clockEdit.value)!!.status).isEqualTo("TRIGGERED")
+    }
 }
