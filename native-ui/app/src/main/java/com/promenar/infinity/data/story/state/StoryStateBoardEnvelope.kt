@@ -95,6 +95,7 @@ data class StoryStateBoardEnvelope(
     val revision: Long = 0,
     val commitMeta: StoryStateCommitMeta? = null,
     val fieldNarrowing: List<StoryFieldNarrowingRecord> = emptyList(),
+    val rules: List<StoryStateRule> = emptyList(),
 ) {
     companion object {
         const val VERSION = 2
@@ -145,6 +146,8 @@ data class StoryProjectedStateBoard internal constructor(
 internal val PublicStoryField = StoryFieldAcl()
 
 internal fun StoryActorStateCard.toPartition() = StoryBoardPartition(board, fieldAcl, fieldIds, fieldKeys)
+
+internal fun StoryActorStateCard.cardAcl() = normalizeStoryFieldAcl(StoryFieldAcl(visibility, visibleTo), null)
 
 internal fun StoryActorStateCard.withPartition(partition: StoryBoardPartition) =
     copy(board = partition.board, fieldAcl = partition.fieldAcl, fieldIds = partition.fieldIds, fieldKeys = partition.fieldKeys)

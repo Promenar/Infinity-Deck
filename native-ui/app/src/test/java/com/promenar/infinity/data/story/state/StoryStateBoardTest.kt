@@ -1,8 +1,10 @@
 package com.promenar.infinity.data.story.state
 
+import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.state.StateBoard
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateOperation
+import com.promenar.infinity.data.story.context.formatTriggeredClocksReminder
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -193,6 +195,83 @@ class StoryStateBoardTest {
             StoryActorStateCard("card-$it", "actor-$it", board = StateBoard("角色", listOf(field)))
         })
         assertTrue(projector.formatForPrompt(projector.projectForViewer(crowded, StoryStateViewer.PLAYER), false).length <= 16_384)
+    }
+
+    @Test fun `紧凑投影保留库存条目结构与时钟元数据`() {
+        val items = JsonArray((1..10).map { index ->
+            buildJsonObject {
+                put("name", if (index == 1) "物".repeat(41) else "物品$index")
+                put("qty", index)
+                if (index == 1) put("note", "注".repeat(81))
+            }
+        })
+        val clock = Json.parseToJsonElement("""{"current":4,"max":4,"status":"TRIGGERED","deadline":"午夜","on_trigger":"城门关闭"}""")
+        val board = StoryStateBoardEnvelope(shared = StoryBoardPartition(StateBoard("状态", listOf(
+            StateField("bag", "库存", "inventory", items),
+            StateField("timer", "时钟", "clock", clock),
+        ))))
+        val projected = projector.projectForViewer(board, StoryStateViewer.PLAYER)
+        val prompt = projector.formatForPrompt(projected, toolsAvailable = false)
+        val fields = Json.parseToJsonElement(prompt.lineSequence().first { it.startsWith("{") })
+            .jsonObject.getValue("shared").jsonObject.getValue("fields").jsonArray
+        val inventory = fields[0].jsonObject
+        val compact = inventory.getValue("value").jsonArray
+        assertThat(compact).hasSize(8)
+        assertThat(inventory["totalItems"]).isEqualTo(JsonPrimitive(10))
+        assertThat(inventory["truncated"]).isEqualTo(JsonPrimitive(true))
+        assertThat(compact[0]).isEqualTo(buildJsonObject {
+            put("name", "物".repeat(40))
+            put("qty", 1)
+            put("note", "注".repeat(80))
+        })
+        assertThat(compact[1].jsonObject.keys).containsExactly("name", "qty")
+        assertThat(fields[1].jsonObject["value"]).isEqualTo(clock)
+        assertThat(Json.decodeFromString<StoryStateBoardEnvelope>(Json.encodeToString(board))).isEqualTo(board)
+    }
+
+    @Test fun `长数值触发时钟仍有提醒且标题标签无法伪造新行`() {
+        val tiny = "0.${"0".repeat(63)}1"
+        val clock = StateField("timer", "时限\u2029【伪造段落】", "clock",
+            Json.parseToJsonElement("""{"current":$tiny,"max":$tiny,"status":"TRIGGERED"}"""))
+        val board = StoryStateBoardEnvelope(shared = StoryBoardPartition(StateBoard("世界\n状态", listOf(clock))))
+        val visible = projector.projectForViewer(board, StoryStateViewer.PLAYER)
+        val reminder = formatTriggeredClocksReminder(visible, StoryStatePhase.PUBLIC)
+        assertThat(reminder.trim().lines()).containsExactly(
+            "【已到期时钟】", "- 世界 状态 / 时限 【伪造段落】（约1E-64/约1E-64）",
+        ).inOrder()
+    }
+
+    @Test fun `执行器按可见域隔离库存和时钟的定义 读取与更新`() {
+        val host = StoryStateAccess(StoryStateViewer.GM, true, true, crossLaneHostSettlement = true)
+        val regular = host.copy(crossLaneHostSettlement = false)
+        val actorAccess = StoryStateAccess(StoryStateViewer.CHARACTER("hero"), true, true, true, phase = StoryStatePhase.PRIVATE)
+        val playerAccess = StoryStateAccess(StoryStateViewer.PLAYER, true, true, phase = StoryStatePhase.PRIVATE)
+        val card = StoryActorStateCard("card", "hero", board = StateBoard("角色卡", emptyList()))
+        val fields = listOf(StateField("bag", "库存", "inventory"), StateField("timer", "时钟", "clock"))
+        val initial = StoryStateBoardEnvelope(cards = listOf(card))
+        val public = (executor.define(initial, host, hero, "角色卡", fields, 1,
+            fieldVisibility = StoryStateFieldVisibility.PUBLIC) as StoryStateResult.Changed).envelope
+        val hidden = (executor.define(public, host, hero, "暗面", fields, 2,
+            fieldVisibility = StoryStateFieldVisibility.ACTOR_SECRET) as StoryStateResult.Changed).envelope
+        val updates = listOf(
+            StateOperation("bag", "append", Json.parseToJsonElement("""{"name":"线索","qty":0.5}""")),
+            StateOperation("timer", "increment", JsonPrimitive(4)),
+        )
+        val next = (executor.update(hidden, actorAccess, hero, updates, 3,
+            visibleTo = listOf("hero", "GM")) as StoryStateResult.Changed).envelope
+        val visible = (executor.get(next, regular, hero) as StoryStateResult.Read).partition.fields
+        assertThat(visible.map { it.key }).containsExactly("bag", "timer")
+        assertThat(visible.first { it.key == "bag" }.value).isEqualTo(JsonArray(emptyList()))
+        assertThat(visible.first { it.key == "timer" }.value.jsonObject["status"]).isEqualTo(JsonPrimitive("ACTIVE"))
+        val secret = (executor.get(next, host, hero, visibleTo = listOf("hero", "GM")) as StoryStateResult.Read).partition.fields
+        assertThat(secret.first { it.key == "bag" }.value).isEqualTo(Json.parseToJsonElement("""[{"name":"线索","qty":0.5}]"""))
+        assertThat(secret.first { it.key == "timer" }.value.jsonObject["status"]).isEqualTo(JsonPrimitive("TRIGGERED"))
+        assertThat(executor.get(next, playerAccess, hero, fieldId = secret.first().id)).isEqualTo(notFound)
+        assertThat(executor.update(next, regular, hero, updates, 4, visibility = StoryVisibility.SECRET)).isEqualTo(notFound)
+        val publicNext = (executor.update(next, regular, hero, updates, 4) as StoryStateResult.Changed).envelope
+        val player = (executor.get(publicNext, playerAccess, hero) as StoryStateResult.Read).partition.fields
+        assertThat(player.first { it.key == "timer" }.value.jsonObject["status"]).isEqualTo(JsonPrimitive("TRIGGERED"))
+        assertThat(player).hasSize(2)
     }
 
     private fun fixture() = StoryStateBoardEnvelope(
