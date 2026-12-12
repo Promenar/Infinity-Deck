@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.3-beta] - 2026-12-12
+
+- **同步统一「资源」管理器入口的设备测试无障碍词条断言（[LibraryAddMenuTest.kt](native-ui/app/src/androidTest/java/com/promenar/infinity/ui/library/LibraryAddMenuTest.kt)）**：
+  - 将 `LibraryAddMenuTest` 触发添加菜单的无障碍内容描述断言由旧词条 `R.string.library_add_action` 更新为当前统一「资源」管理器入口词条 `R.string.explorer_action_add_location`，修复 API 31 `minimum` 设备回归断言过时问题。
+
 ## [0.116.2-beta] - 2026-12-12
 
 - **修复模型选择器连续分组项的点击与选中语义节点分离缺陷（[ModelSelectionListItem.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/ModelSelectionListItem.kt)、[ModelPickerMaterialContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/ModelPickerMaterialContractTest.kt)）**：

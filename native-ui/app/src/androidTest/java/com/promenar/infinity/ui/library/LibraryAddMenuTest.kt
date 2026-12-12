@@ -22,7 +22,7 @@ class LibraryAddMenuTest {
         val record = R.string.recording_entry
         val importFiles = R.string.library_add_import
         val note = R.string.library_note_title
-        val add = rule.activity.getString(R.string.library_add_action)
+        val add = rule.activity.getString(R.string.explorer_action_add_location)
         rule.setContent {
             InfinityTheme {
                 LibraryAddMenu(
