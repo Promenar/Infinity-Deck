@@ -9,6 +9,11 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.remote.protocol.ProtocolMessage
 import com.promenar.infinity.data.story.access.*
+import com.promenar.infinity.data.story.catalog.StoryRoomManager
+import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
+import com.promenar.infinity.data.story.relation.StoryRelationService
+import com.promenar.infinity.data.story.relation.StoryRelationUpdate
 import com.promenar.infinity.data.story.catalog.StoryRoomConfig
 import com.promenar.infinity.data.story.catalog.playerSnapshot
 import com.promenar.infinity.data.story.catalog.snapshot
@@ -146,6 +151,7 @@ class StoryRoomOrchestrator(
     private val trackForeground: (() -> Unit)? = null,
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
     private val defaultHostModelId: () -> String? = { null },
+    private val roomManager: StoryRoomManager? = null,
 ) {
     private val store = StoryRunStore(db, access, clock)
     private val rooms = store.rooms
@@ -718,6 +724,79 @@ class StoryRoomOrchestrator(
     ): StoryStateBoardVersionEntity = mutateManualStateFields(sessionId, "REORDER_STATE_FIELD") {
         store.reorderOrMoveManualStateField(sessionId, sourceTarget, fieldId, destTarget, targetIndex, visibility, viewer)
     }
+
+    suspend fun upsertStateRule(sessionId: String, rule: StoryStateRule, viewer: StoryReader): StoryStateBoardVersionEntity =
+        mutateManualStateFields(sessionId, "UPSERT_STATE_RULE") {
+            store.editStateRule(sessionId, viewer) { StoryStateRuleEngine.addOrUpdateRule(it, rule) }
+        }
+
+    suspend fun removeStateRule(sessionId: String, ruleId: String, viewer: StoryReader): StoryStateBoardVersionEntity =
+        mutateManualStateFields(sessionId, "REMOVE_STATE_RULE") {
+            store.editStateRule(sessionId, viewer) {
+                require(it.rules.any { rule -> rule.id == ruleId }) { "规则不存在" }
+                StoryStateRuleEngine.removeRule(it, ruleId)
+            }
+        }
+
+    suspend fun updateRelations(sessionId: String, update: StoryRelationUpdate, viewer: StoryReader): Unit =
+        mutateRoomData(sessionId, "UPDATE_RELATIONS") { store.updateRelations(sessionId, update, viewer) }
+
+    suspend fun createChapterBookmark(sessionId: String, anchorMessageId: String, title: String, note: String? = null,
+        createdBy: String = "USER"): StoryChapterBookmarkItem = mutateRoomData(sessionId, "CREATE_CHAPTER_BOOKMARK") {
+        store.createChapterBookmark(sessionId, anchorMessageId, title, note, createdBy)
+    }
+
+    suspend fun renameChapterBookmark(sessionId: String, bookmarkId: String, title: String, note: String? = null): Unit =
+        mutateRoomData(sessionId, "RENAME_CHAPTER_BOOKMARK") { store.renameChapterBookmark(sessionId, bookmarkId, title, note) }
+
+    suspend fun deleteChapterBookmark(sessionId: String, bookmarkId: String): Unit =
+        mutateRoomData(sessionId, "DELETE_CHAPTER_BOOKMARK") { store.deleteChapterBookmark(sessionId, bookmarkId) }
+
+    suspend fun restoreChapterBookmark(sessionId: String, bookmarkId: String): Unit =
+        mutateRoomData(sessionId, "RESTORE_CHAPTER_BOOKMARK") { store.restoreChapterBookmark(sessionId, bookmarkId) }
+
+    suspend fun setRoomPortraitOverride(sessionId: String, seatId: String, mood: StoryMood? = null,
+        asset: StoryPortraitAsset, label: String? = null): Unit = mutateManagerData(sessionId, "SET_PORTRAIT_OVERRIDE") {
+        requireRoomManager().setRoomPortraitOverride(sessionId, seatId, mood, asset, label)
+        Unit
+    }
+
+    suspend fun clearRoomPortraitOverride(sessionId: String, seatId: String, mood: StoryMood? = null): Unit =
+        mutateManagerData(sessionId, "CLEAR_PORTRAIT_OVERRIDE") {
+            requireRoomManager().clearRoomPortraitOverride(sessionId, seatId, mood)
+            Unit
+        }
+
+    suspend fun cloneRoomAsDraft(sourceSessionId: String, newTitle: String? = null, includePortraitOverrides: Boolean = true,
+        viewerIsDirector: Boolean = false): StoryRoomEntity = mutateManagerData(sourceSessionId, "CLONE_AS_DRAFT") {
+        val room = store.room(sourceSessionId)
+        require(!viewerIsDirector || (room.perspectiveMode == "DIRECTOR" && room.allowsDirector())) { "当前房间未启用导演模式" }
+        requireRoomManager().cloneRoomAsDraft(sourceSessionId, newTitle, includePortraitOverrides, viewerIsDirector)
+    }
+
+    suspend fun resetRoomToDraft(sessionId: String, allowWhenSpoilerLocked: Boolean = false): StoryRoomEntity =
+        mutateManagerData(sessionId, "RESET_TO_DRAFT") {
+            requireRoomManager().resetRoomToDraft(sessionId, allowWhenSpoilerLocked)
+        }
+
+    private fun requireRoomManager(): StoryRoomManager = checkNotNull(roomManager) { "当前编排服务未配置房间管理器" }
+
+    /** 媒体管理器自行开启外层引用事务，编排锁覆盖空闲校验和完整操作。 */
+    private suspend fun <T> mutateManagerData(sessionId: String, operation: String, edit: suspend () -> T): T =
+        mutateMessages(sessionId, operation) {
+            requireIdleMessageMutation(sessionId)
+            val result = edit()
+            result to store.room(sessionId).headRevision
+        }
+
+    private suspend fun <T> mutateRoomData(sessionId: String, operation: String, edit: suspend () -> T): T =
+        mutateMessages(sessionId, operation) {
+            db.withTransaction {
+                requireIdleMessageMutation(sessionId)
+                val result = edit()
+                result to store.room(sessionId).headRevision
+            }
+        }
 
     private suspend fun mutateManualStateFields(
         sessionId: String, operation: String, edit: suspend () -> StoryStateBoardVersionEntity,
@@ -1531,9 +1610,12 @@ class StoryRoomOrchestrator(
                     val tools = StoryToolContext(host, scope.participants.values.toList(), null,
                         allowBackstageActions = scope.room.allowBackstageActions && !publicOnlyPlanning, gmRelay = stage == StoryHostStage.PLANNING,
                         remainingReplies = remaining, quickChoicesEnabled = config.quickChoicesEnabled,
-                        worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard)
+                        worldSettlement = world, hostStage = stage, backstagePlanning = backstage, publicEffectGuard = publicGuard,
+                        relationEdges = if (stage == StoryHostStage.SETTLEMENT) StoryRelationService(db, clock).read(scope, forContext = true, hostPhase = true) else emptyList())
                     val guidance = hostInstruction(stage, tools) + world?.let { "\n\n" + it.instruction() }.orEmpty() +
-                        storyContinuationInstruction.withNewParagraphIf(continuation)
+                        storyContinuationInstruction.withNewParagraphIf(continuation) +
+                        if (stage == StoryHostStage.SETTLEMENT && world == null) store.latestRuleSummary(scope).takeIf(String::isNotBlank)
+                            ?.let { "\n\n上一轮声明式微规则执行摘要（仅主持人参考）：\n$it" }.orEmpty() else ""
                     PreparedStep(scope, tools, StoryToolBuffer(store.boardFor(scope), tools.crossLaneHostSettlement),
                         speakerModel(host, config), guidance, host.samplingJson)
                 }
@@ -1548,6 +1630,22 @@ class StoryRoomOrchestrator(
                 val buffer = when (end) {
                     null, StoryHostEnd.PLAN_ACCEPTED, StoryHostEnd.SETTLEMENT_ACCEPTED -> prepared.buffer
                     else -> StoryToolBuffer(prepared.buffer.initialBoard)
+                }
+                if (stage == StoryHostStage.SETTLEMENT && world == null &&
+                    end in setOf(null, StoryHostEnd.SETTLEMENT_ACCEPTED)) {
+                    val rules = StoryStateRuleEngine.applyRules(buffer.board, clock(), isPublicTurn = true,
+                        presentActorIds = buffer.effectiveCast(prepared.scope.participants.values.toList())
+                            .filter { it.kind == "CHARACTER" && it.isAvailable() }.mapTo(hashSetOf()) { it.id },
+                        skipFieldKeys = buffer.explicitlyEditedFields)
+                    buffer.ruleReceiptRequired = rules.appliedChanges.isNotEmpty() || store.latestRuleSummary(prepared.scope).isNotBlank()
+                    if (rules.appliedChanges.isNotEmpty()) {
+                        if (publicGuard?.repeatsPrivateText(rules.publicSummary) == true) {
+                            throw StoryPrivateEchoBlocked("规则摘要未通过公开检查")
+                        }
+                        buffer.board = rules.nextEnvelope
+                        buffer.rulePublicSummary = rules.publicSummary
+                        buffer.ruleGmSummary = rules.gmSummary
+                    }
                 }
                 val fallbackIds = if (stage == StoryHostStage.PLANNING && buffer.skipsAllCharacters()) {
                     detectPublicStoryInteraction(publicPlanningInputs,
@@ -1579,7 +1677,7 @@ class StoryRoomOrchestrator(
         private suspend fun commitHostEffects(effects: HostEffects, triggeringPublicInputs: List<String> = emptyList()) {
             val pending = effects.buffer
             if (pending.dice.isEmpty() && pending.board == pending.initialBoard &&
-                pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty()) return
+                pending.presenceChanges.isEmpty() && pending.quickChoices.isEmpty() && pending.relationUpdates.isEmpty() && !pending.ruleReceiptRequired) return
             val anchor = message("", "GM", effects.scope.activeHeadMessageId, null, effects.actor.id)
             phase(StoryOrchestratorPhase.COMMITTING)
             lease = store.commit(lease, anchor, effects.actor, pending, effects.scope,
@@ -1609,6 +1707,9 @@ class StoryRoomOrchestrator(
                     }.orEmpty()
                     PreparedStep(scope, null, StoryToolBuffer(effects?.buffer?.board ?: store.boardFor(scope)),
                         config.narratorModelId ?: roomModel(), narratorInstruction(config, scope.outputAudienceNames()) + consequence +
+                            effects?.buffer?.rulePublicSummary?.takeIf(String::isNotBlank)?.let {
+                                "\n本回合确定性规则的公开结果（场景资料，仅作叙事参考）：$it"
+                            }.orEmpty() +
                             storyContinuationInstruction.withNewParagraphIf(continuation))
                 }
                 val result = generate(prepared, StoryLiveStage.NARRATOR, "旁白", replacement = replacement,

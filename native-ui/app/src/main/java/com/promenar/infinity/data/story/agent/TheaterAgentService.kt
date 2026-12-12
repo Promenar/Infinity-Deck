@@ -21,12 +21,79 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
-internal val theaterStateBoardArguments = mapOf(
-    "inspect_state_board" to setOf("action", "room_id"),
-    "migrate_state_fields" to setOf(
-        "action", "room_id", "dry_run", "expected_revision", "field_ids", "source_target", "dest_target", "visibility",
-    ),
-)
+private val theaterProfileArguments = setOf("name", "description", "personality", "scenario", "message_examples",
+    "system_prompt", "post_history_instructions", "secret_notes", "model_id", "speech_model_id", "voice_id", "sampling")
+private val theaterRoomSettingsArguments = setOf("title", "persona_id", "model_id", "perspective", "scheduling", "spoiler_locked",
+    "allow_backstage_actions", "allow_self_state_write", "max_auto_replies", "budget_preset", "rag_enabled", "rag_top_k",
+    "auto_compaction_threshold", "keep_recent_messages", "character_word_target", "narrator_word_target", "narrator_model_id",
+    "host_model_id", "intent_expander_model_id", "player_intent_word_target", "player_intent_pov", "default_input_mode",
+    "graph_enabled", "quick_choices_enabled", "presence_isolation_enabled", "external_knowledge", "scenario")
+
+/** 每个动作精确声明有效入参，Schema、查询矩阵与两层执行入口共享。 */
+internal val theaterActionArguments: Map<String, Map<String, Set<String>>> = buildMap {
+    fun actions(vararg entries: Pair<String, Set<String>>) = entries.associate { it.first to (it.second + "action") }
+    fun keys(vararg names: String) = names.toSet()
+    put("theater_query", actions(
+        "capabilities" to emptySet(), "list_rooms" to keys("keyword", "limit"),
+        "get_room" to keys("room_id", "include_history", "limit"), "list_bookmarks" to keys("room_id"),
+        "list_characters" to keys("keyword", "limit"), "get_character" to keys("character_id"),
+        "list_personas" to keys("keyword", "limit"), "list_lorebooks" to keys("keyword", "limit"),
+        "get_lorebook" to keys("lorebook_id", "limit"), "probe_workspace_media" to keys("workspace_path"),
+        "preview_delete" to keys("kind", "id"), "list_library_collections" to keys("keyword", "limit"),
+        "list_collection_chapters" to keys("collection_id", "offset", "limit"),
+        "list_collection_characters" to keys("collection_id", "cutoff_doc_id", "cutoff_ordinal", "limit")))
+    val character = theaterProfileArguments + keys("short_description", "first_message", "tags", "alternate_greetings")
+    put("theater_character", actions("create" to character, "update" to (character + "character_id")))
+    val persona = keys("name", "description", "secret_notes")
+    put("theater_persona", actions("create" to persona, "update" to (persona + "persona_id")))
+    put("theater_lorebook", actions("create" to keys("name", "description", "scan_depth", "entries"),
+        "update" to keys("lorebook_id", "name", "description", "scan_depth"),
+        "upsert_entries" to keys("lorebook_id", "entries"), "remove_entries" to keys("lorebook_id", "entry_ids")))
+    put("theater_room", actions(
+        "create" to (theaterRoomSettingsArguments + keys("inline_player", "opening", "participants", "lorebook_ids", "initial_state", "initial_relations")),
+        "update_draft" to (theaterRoomSettingsArguments + keys("room_id", "opening", "initial_state", "initial_relations")),
+        "add_participant" to keys("room_id", "participant"), "bind_lorebook" to keys("room_id", "lorebook_id"),
+        "set_participant_presence" to keys("room_id", "participant_id", "present", "note"),
+        "inspect_state_board" to keys("room_id"),
+        "migrate_state_fields" to keys("room_id", "dry_run", "expected_revision", "field_ids", "source_target", "dest_target", "visibility"),
+        "clone_as_draft" to keys("room_id", "title", "include_portrait_overrides"),
+        "create_bookmark" to keys("room_id", "title", "message_id", "note")))
+    put("theater_media", actions(
+        "bind_avatar" to keys("character_id", "workspace_path", "crop"), "clear_avatar" to keys("character_id"),
+        "bind_room_avatar" to keys("room_id", "participant_id", "workspace_path", "crop"), "clear_room_avatar" to keys("room_id", "participant_id"),
+        "bind_persona_avatar" to keys("persona_id", "workspace_path", "crop"), "clear_persona_avatar" to keys("persona_id"),
+        "bind_portrait" to keys("character_id", "workspace_path", "crop", "mood"), "clear_portrait" to keys("character_id", "mood"),
+        "bind_room_portrait_override" to keys("room_id", "participant_id", "workspace_path", "crop", "mood"),
+        "clear_room_portrait_override" to keys("room_id", "participant_id", "mood")))
+    put("theater_admin", actions(
+        "delete_room" to keys("room_id"), "delete_character" to keys("character_id"), "delete_persona" to keys("persona_id"),
+        "delete_lorebook" to keys("lorebook_id"), "update_started_room" to (theaterRoomSettingsArguments + "room_id"),
+        "update_room_participant" to (theaterProfileArguments + keys("room_id", "participant_id")),
+        "set_participant_presence" to keys("room_id", "participant_id", "present", "note"),
+        "unbind_lorebook" to keys("room_id", "binding_id"), "reset_to_draft" to keys("room_id")))
+}
+internal val theaterStateBoardArguments = theaterActionArguments.getValue("theater_room")
+    .filterKeys { it in setOf("inspect_state_board", "migrate_state_fields") }
+
+internal fun validateTheaterArguments(tool: String, arguments: JsonObject): String {
+    val args = TheaterArgs(arguments)
+    val action = args.required("action")
+    val actions = theaterActionArguments[tool] ?: theaterFailure("未知剧场工具", TheaterError.INVALID_ACTION)
+    val allowed = actions[action] ?: throw TheaterToolException("剧场工具操作无效", TheaterError.INVALID_ACTION,
+        allowed = "actions" to actions.keys)
+    if (arguments.keys.any { it !in allowed }) {
+        val reason = when {
+            tool == "theater_room" && action == "inspect_state_board" ->
+                "inspect_state_board 按房间当前模式读取，不接受 perspective 参数，仅允许 action 和 room_id。$DIRECTOR_MODE_SWITCH"
+            tool == "theater_room" && action == "migrate_state_fields" ->
+                "migrate_state_fields 按房间当前模式迁移，不接受 perspective 参数或其他未声明参数。$DIRECTOR_MODE_SWITCH"
+            else -> "存在当前动作未声明的参数，请仅使用 allowed_arguments 中的字段"
+        }
+        throw TheaterToolException(reason, TheaterError.UNKNOWN_ARGUMENT,
+            listOf(theaterIssue(TheaterError.UNKNOWN_ARGUMENT, "", reason, arguments)), "allowed_arguments" to allowed.toSortedSet())
+    }
+    return action
+}
 
 private const val DIRECTOR_MODE_SWITCH =
     "请先由用户在状态面板开启导演模式，或经 theater_admin(action=\"update_started_room\", perspective=\"DIRECTOR\") 逐次审批切换。"
@@ -47,20 +114,19 @@ internal class TheaterAgentService(
 
     suspend fun execute(tool: String, arguments: JsonObject, sessionId: String): JsonObject = try {
         val args = TheaterArgs(arguments)
-        val action = args.required("action")
+        val action = validateTheaterArguments(tool, arguments)
         when (tool) {
             "theater_query" -> when (action) {
                 "probe_workspace_media" -> {
                     workspace.stage(sessionId, args.required("workspace_path")) { _, _, probe -> probe.toJson() }
                 }
-                "get_room" -> queries.execute(action, args)
+                "get_room", "capabilities" -> queries.execute(action, args)
                 else -> db.withTransaction { queries.execute(action, args) }
             }
             "theater_character" -> character(action, args)
             "theater_persona" -> persona(action, args)
             "theater_lorebook" -> lorebook(action, args)
             "theater_room" -> {
-                validateStateBoardArguments(action, args)
                 when (action) {
                     "inspect_state_board" -> db.withTransaction { queries.inspectStateBoard(args.required("room_id"), runs) }
                     "migrate_state_fields" -> migrateStateFields(args)
@@ -81,21 +147,6 @@ internal class TheaterAgentService(
         val value = arguments.inputAt(path)
         throw TheaterToolException(rejected.reason, code,
             listOf(theaterIssue(code, path, rejected.reason, value, rejected.example)))
-    }
-
-    private fun validateStateBoardArguments(action: String, args: TheaterArgs) {
-        val allowed = theaterStateBoardArguments[action] ?: return
-        if (args.json.keys.all { it in allowed }) return
-        val contract = if (action == "inspect_state_board") {
-            "inspect_state_board 按房间当前模式读取，不接受 perspective 参数，仅允许 action 和 room_id"
-        } else {
-            "migrate_state_fields 按房间当前模式迁移，不接受 perspective 参数或其他未声明参数"
-        }
-        val reason = "$contract。如需查看或迁移导演模式内容，$DIRECTOR_MODE_SWITCH"
-        val code = TheaterError.UNKNOWN_ARGUMENT
-        // 未声明的键和值都可能含秘密，回执仅列允许的参数。
-        throw TheaterToolException(reason, code, listOf(theaterIssue(code, "", reason, args.json)),
-            "allowed_arguments" to allowed)
     }
 
     private suspend fun character(action: String, args: TheaterArgs): JsonObject = db.withTransaction {
@@ -276,6 +327,7 @@ internal class TheaterAgentService(
                 modelId = args.nonBlank("model_id"),
                 inlinePlayerPersona = inline,
                 initialState = args.initialState(),
+                initialRelations = args.initialRelations(),
                 roomConfig = StoryRoomConfig().let { defaults ->
                     defaults.copy(
                         contextBudgetPreset = args.budgetPreset() ?: defaults.contextBudgetPreset,
@@ -306,6 +358,22 @@ internal class TheaterAgentService(
         }
         val id = args.required("room_id")
         val room = writableRoom(id)
+        when (action) {
+            "clone_as_draft" -> {
+                if (room.spoilerLocked && queries.viewer(room) != StoryReader.Director) theaterFailure("防剧透锁定房间不能克隆", TheaterError.ACCESS_DENIED)
+                val cloned = manager.cloneRoomAsDraft(id, args.nonBlank("title"), args.flag("include_portrait_overrides") ?: true,
+                    viewerIsDirector = queries.viewer(room) == StoryReader.Director)
+                return@changePortraitReferences buildJsonObject { put("action", action); put("id", cloned.sessionId); put("source_room_id", id) }
+            }
+            "create_bookmark" -> {
+                val anchor = args.nonBlank("message_id") ?: room.activeHeadMessageId ?: theaterFailure("房间缺少消息锚点")
+                val bookmark = runs.createChapterBookmark(id, anchor, args.required("title"), args.text("note"), createdBy = "AGENT")
+                return@changePortraitReferences buildJsonObject {
+                    put("action", action); put("id", bookmark.id); put("room_id", id)
+                    put("bookmark", bookmark.toTheaterJson())
+                }
+            }
+        }
         manager.requireDraftRoom(room)
         when (action) {
             "update_draft" -> updateRoom(room, args, draft = true)
@@ -382,6 +450,7 @@ internal class TheaterAgentService(
         }
         args.multiline("opening")?.let { manager.updateDraftOpening(id, it) }
         if (draft) args.initialState()?.let { manager.updateDraftInitialState(id, it) }
+        if (draft && args.has("initial_relations")) manager.updateDraftInitialRelations(id, args.initialRelations())
         manager.updateRoomConfig(id, args.budgetPreset(), args.flag("rag_enabled"), args.flag("graph_enabled"),
             args.flag("quick_choices_enabled"), args.flag("presence_isolation_enabled"), external, director,
             ragTopK = args.integer("rag_top_k"),
@@ -413,6 +482,13 @@ internal class TheaterAgentService(
     private suspend fun admin(action: String, args: TheaterArgs): JsonObject = run {
         if (action != "update_started_room" && args.has("external_knowledge")) {
             theaterFailure("只有更新已开演房间时可以指定外部资料")
+        }
+        if (action == "reset_to_draft") {
+            val id = args.required("room_id")
+            val room = writableRoom(id)
+            if (room.spoilerLocked) theaterFailure("防剧透锁只能由用户在剧场内解除", TheaterError.ACCESS_DENIED)
+            manager.resetRoomToDraft(id, allowWhenSpoilerLocked = false)
+            return@run receipt(action, id)
         }
         if (action == "delete_room") {
             val id = args.required("room_id")
@@ -542,9 +618,8 @@ internal class TheaterAgentService(
         suspend fun update(asset: StoryPortraitAsset?) = catalog.changePortraitReferences {
             if (participant != null) {
                 writableRoom(id)
-                manager.updateParticipant(id, participant, StoryParticipantPatch(
-                    roomPortraitOverride = asset, updateRoomPortraitOverride = true,
-                ))
+                if (asset == null) manager.clearRoomPortraitOverride(id, participant, mood)
+                else manager.setRoomPortraitOverride(id, participant, mood, asset)
             } else {
                 requireCharacter(id)
                 if (mood == null) catalog.setCharacterDefaultPortrait(id, asset)

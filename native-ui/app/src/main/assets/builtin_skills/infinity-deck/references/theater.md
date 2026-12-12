@@ -66,3 +66,100 @@
 | `theater_lorebook` | 创建或更新世界书，按词条 ID 更新、删除条目。 |
 | `theater_media` | 用当前会话的工作区路径绑定媒体。库头像和库立绘同步至引用该库条目且沿用原头像或对应立绘槽的房间。房间头像与房间立绘覆盖只影响指定席位，主角头像可绑定玩家人设。 |
 | `theater_admin` | 逐次审批。更新已开演房间或席位、设置在场、解绑世界书、切换模式与删除房间或库条目。 |
+
+## 查询能力与精确参数
+
+说明、评估或排查剧场功能能力前，须先读取本文件 `references/theater.md` 或调用 `theater_query(action="capabilities")`。能力矩阵直接读取执行常量，包含类型、操作、上限、各阶段原生工具与每个动作的 `arguments_by_action`。未知参数或当前动作不生效的参数统一返回 `UNKNOWN_ARGUMENT` 及升序 `allowed_arguments`，不会回显非法参数的键值；按该清单修正后重试。
+
+`get_room` 按当前视角返回有效 `moods`、`has_portrait_override` 和 `override_moods`。未锁定时返回可见 `bookmarks`、`relations`、`rules`；导演可检查完整规则，玩家仅看到目标与所有源字段均对其可见的规则。防剧透锁定时不披露这三项。`list_bookmarks` 仅披露可见元数据，锁定时为空，从不返回 `scenarioSnapshot`。
+
+## 六种状态类型、操作与容量
+
+| 类型 | `value` 与操作 |
+|---|---|
+| `text` | 字符串；`set`、`clear`。 |
+| `number` | 有限数值；`set`、`increment`、`add`、`clear`。 |
+| `meter` | `{current,max}`，`max>0`；赋值、增减当前值、清零。 |
+| `list` | 字符串数组；`set`、`append`、`remove`、`clear`。 |
+| `inventory` | `[{name,qty,note?}]`；`set` 替换，`append` 同名累加数量，`remove` 扣数量或移除整项，`clear` 清空。 |
+| `clock` | `{current,max,status?,deadline?,on_trigger?}`；`set`、`increment`、`add`、`clear`；`current` 在 0 与 `max` 之间。 |
+
+剧场更新操作为 `set` / `add` / `increment` / `append` / `remove` / `clear`，其中 `add` 是 `increment` 别名。普通会话状态板同样支持六类型，增量使用 `increment`。时钟状态为 `ACTIVE`、`TRIGGERED`、`CANCELLED`；到达 `max` 标记 `TRIGGERED`，按可见域显示到期提醒和 `on_trigger`。取消时钟不再自动推进，`clear` 恢复零值和 `ACTIVE`。
+
+每个分区最多 20 个字段，每次最多 50 个更新操作；标题 80 字、标签 40 字、字段 key 40 字、单位 16 字；文本 2000 字，列表 50 项、每项 200 字；库存 50 种、物品名 40 字、备注 80 字；时钟期限 `deadline` 60 字、触发说明 `on_trigger` 120 字；数值绝对值不超过 10^12。类型与值不匹配时整批拒绝。
+
+角色公开发言可读取自己的 `ACTOR_SECRET` 与 `ACTOR_PLAYER`；与 `PLAYER` 私聊只投影 `ACTOR_PLAYER`，不能读取、定义、更新或删除 `ACTOR_SECRET`。主持人定向私聊也受本私聊受众约束。
+
+## 声明式微规则
+
+初始规则放入 `initial_state.rules`。常规主持人结算可用 `rule_upsert`、`rule_remove`；世界结算不开放规则管理。规则结构包含 `id`、`name`、`kind`、`target:{target,key,field_id?}`、可选 `enabled` 与模板参数。
+
+| `kind` | 参数与用途 |
+|---|---|
+| `PER_PUBLIC_TURN_DELTA` | `delta`、`only_when_actor_present`（默认 true）、可选 `min_value` / `max_value`；每次接受的常规公开结算后推进数值、进度条或时钟。缺席角色不触发在场限定规则。 |
+| `THRESHOLD_LABEL` | `source:{target,key,field_id?}`、`bands:[{max_inclusive,label}]`、可选 `fallback_label`；由数值区间更新文本标签。 |
+| `LINEAR_SUM` | `terms:[{source:{target,key,field_id?},weight?}]`、可选 `bias` / `min_value` / `max_value`；加权求和。 |
+
+最多 20 条规则；每条求和最多 4 项、阈值最多 20 段。目标受众必须是全部源受众的子集（目标受众 ⊆ 源受众），阻断从秘密数值推导公开值的侧信道。禁止循环与链式级联，每轮都从同一结算快照计算。用户手动保护的 `manualKeys` 和本回合 GM 显式定义、修改、删除过的字段均跳过。规则不是任意脚本引擎。
+
+规则在 GM 状态更新后、公开旁白前确定性执行。公开摘要只含 PUBLIC 变化并经公开效果检查；完整执行摘要以仅 GM 可见派生产物锚定提交消息，只进入下一轮常规主持结算上下文；无变化轮次保存必要的空回执边界，避免旧摘要重复回注。回执随分支回溯与删除清理。
+
+建房引用中的目标和源可写 `{target:"shared",key:"time"}`、`{target:"PLAYER",key:"hp"}`、`{actor_name:"向导",key:"hp"}` 或 `{participant_index:1,key:"hp"}`；建房后解析为真实席位。`update_draft` 的 `initial_state` 替换整份初始状态与规则。
+
+```json
+{"initial_state":{"shared_fields":[{"key":"time","label":"时间","type":"clock","value":{"current":0,"max":6}}],"rules":[{"id":"time_tick","name":"时光流逝","kind":"PER_PUBLIC_TURN_DELTA","target":{"target":"shared","key":"time"},"delta":1}]}}
+```
+
+## 立绘覆盖与判定日志
+
+立绘情绪七种：`neutral`、`happy`、`sad`、`angry`、`surprised`、`nervous`、`serious`。房间覆盖是独立多情绪换装包；`bind_room_portrait_override` 省略 `mood` 写默认槽，传 `mood` 写单一情绪；`clear_room_portrait_override` 省略 `mood` 清整套并回到库，传 `mood` 只清该槽。
+
+房间换装严格按 `mood -> neutral -> default -> first` 在覆盖包内解析，避免混用库中旧服装。`effectiveExpressionMoods` 决定 `set_expression` 的有效情绪，过滤无效键；仅 default 的单槽包不开放表情工具，有合法非 neutral 差分时仅开放当前包的实际情绪并补 `neutral`。
+
+骰子持久化到 `story_dice_rolls`。`roll_dice` 可传单行 `reason`，最多 60 个 Unicode 码点，空白视为省略，控制字符与分隔符拒绝。GM 幕后回注最近 12 条、最多 1500 字，含明暗骰；公开角色与旁白只回注最近 5 条目击明骰；玩家指令扩写不注入骰子记录。`dc` 与 `skill_value` 互斥，幕后规划只用暗骰。
+
+## 分支、章节存档点、双向关系与试演
+
+分支切换自动回滚状态板、在场与关系。当前头的手动关系合并先冻结已有后代的关系快照，保留原分支；开场基线供克隆与重置使用。`create_bookmark` 将命名章节存档点保存为 `CHAPTER_BOOKMARK`，`message_id` 缺省用活跃头；支持草稿与已开演房间。恢复是无损软回滚，保留原分支，静默还原剧本与关系快照；查询只返回名称、备注、消息锚点等可见元数据。
+
+双向关系使用 `RELATION_SNAPSHOT` 快照，每条有向边包含 `from_id`、`to_id`、`label`、`attitude`、可选 `note`、`visibility`；反向边独立。态度 -100..100，禁止自环，最多 512 条。关系与剧情知识图谱并行：关系用于显式人物态度，知识图谱用于剧情事实与证据检索。私有关系归属起点，`PLAYER_PRIVATE` 仅可归属 PLAYER，`ACTOR_PLAYER` / `ACTOR_SECRET` 归属角色，均按可见域隔离。
+
+`initial_relations` 使用 `{from,to,label,attitude,note?,visibility?}` 数组，`from` / `to` 可为 `"PLAYER"`、已有席位 ID 或 `{actor_name}` / `{participant_index}`；默认 PUBLIC。创建与 `update_draft` 均可设置，开场锚点保存初始快照。
+
+结算 `relation_update` 接受 `upsert` 与 `remove` 数组，至少一项非空，人物支持 PLAYER、席位 ID 或唯一显示名。常规结算可维护合法私有关系；世界结算仅允许 PUBLIC 且经私聊原文检查。关系与本回合消息在同一事务中落盘，批量结算失败时全部回滚。
+
+试演先 `clone_as_draft` 克隆开场草稿，`include_portrait_overrides` 默认 true；支持已开演源房间，保留原房间，重新映射席位。`reset_to_draft` 逐次一次性审批，清理试演历史并回到开场。两项均遵守防剧透锁，工具不替用户解锁。房内章节恢复、微规则与手动关系管理由编排服务提供空闲态与并发保护入口。
+
+## 七个戏外工具的完整动作清单
+
+| 工具 / 风险 | `action` |
+|---|---|
+| `theater_query` / SAFE_READ | `capabilities`, `list_bookmarks`, `list_rooms`, `get_room`, `list_characters`, `get_character`, `list_personas`, `list_lorebooks`, `get_lorebook`, `probe_workspace_media`, `preview_delete`, `list_library_collections`, `list_collection_chapters`, `list_collection_characters` |
+| `theater_character` / SESSION_STATE | `create`, `update` |
+| `theater_persona` / SESSION_STATE | `create`, `update` |
+| `theater_lorebook` / SESSION_STATE | `create`, `update`, `upsert_entries`, `remove_entries` |
+| `theater_room` / SESSION_STATE | `create`, `update_draft`, `add_participant`, `bind_lorebook`, `set_participant_presence`, `inspect_state_board`, `migrate_state_fields`, `clone_as_draft`, `create_bookmark` |
+| `theater_media` / SESSION_STATE | `bind_avatar`, `clear_avatar`, `bind_room_avatar`, `clear_room_avatar`, `bind_persona_avatar`, `clear_persona_avatar`, `bind_portrait`, `clear_portrait`, `bind_room_portrait_override`, `clear_room_portrait_override` |
+| `theater_admin` / AGENT_CONFIG | `delete_room`, `delete_character`, `delete_persona`, `delete_lorebook`, `update_started_room`, `update_room_participant`, `set_participant_presence`, `unbind_lorebook`, `reset_to_draft` |
+
+`theater_admin` 上列全部动作均逐次一次性审批，`oneShot=true`、`canRemember=false`，不可限时免批；普通模式与开发者模式均遵守该契约，子代理不能直接执行。
+
+## 房内各阶段原生工具清单
+
+下表列出阶段允许的全部候选工具，实际开放还受在场、情绪资源、状态自写开关、快捷行动开关与剩余步数约束。
+
+| 阶段 | 工具 |
+|---|---|
+| 幕后规划 | `roll_dice`, `set_actor_presence`, `propose_next_speakers` |
+| 常规幕后结算 | `state_get`, `state_define`, `state_update`, `state_remove`, `relation_update`, `rule_upsert`, `rule_remove`, `set_actor_presence`, `propose_player_choices`, `submit_host_settlement` |
+| 世界结算 | `state_define`, `state_update`, `state_remove`, `relation_update`, `set_actor_presence` |
+| 公开角色 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |
+| 角色私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `set_expression` |
+| 主持人定向私聊 | `roll_dice`, `state_get`, `state_define`, `state_update`, `state_remove`, `get_actor_presence` |
+| 公开旁白 | 无工具。 |
+
+`submit_host_settlement.actions[].tool` 为 `state_define`、`state_update`、`state_remove`、`relation_update`、`rule_upsert`、`rule_remove`、`set_actor_presence`、`propose_player_choices`。同批只选批量提交或直接单项调用一种方式；非法动作整批拒绝，受限的最终降级仅按明确回执处理。
+
+## 不支持的边界
+
+不支持任意脚本引擎、绕过防剧透锁、戏外主持人人设/立绘/头像、角色卡使用 `PLAYER_PRIVATE`、将旁白建为席位或让旁白私聊。剧情内需要人设与媒体的「GM」或「系统」应建为 CHARACTER。工具也不接受通过查询参数临时切换导演模式；须由用户操作或逐次审批的模式更新。

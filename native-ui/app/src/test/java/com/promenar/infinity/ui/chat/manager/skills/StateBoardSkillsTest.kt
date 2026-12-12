@@ -19,6 +19,34 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
 class StateBoardSkillsTest : StoryTestRoom() {
+    @Test fun `普通会话库存与时钟定义更新并由引擎标记触发`() = runBlocking<Unit> {
+        db.agentDao().insert(AgentEntity("new-state-agent", "状态助手", createdAt = 0))
+        db.sessionDao().insert(SessionEntity("new-state-session", "new-state-agent", createdAt = 0, updatedAt = 0))
+        db.messageDao().insert(MessageEntity("new-owner", "new-state-session", "assistant", "", createdAt = 0))
+        val repo = StateBoardRepository(db)
+        val ctx = object : SkillExecutionContext {
+            override val sessionId = "new-state-session"
+            override val agentId = "new-state-agent"
+            override val workspacePath: String? = null
+            override val workspaceRootUuid = "state-workspace"
+            override val assistantMessageId = "new-owner"
+        }
+        val define = StateDefineSkill(repo)
+        val update = StateUpdateSkill(repo)
+        val definition = Json.parseToJsonElement("""{"title":"探险","fields":[
+            {"key":"bag","label":"库存","type":"inventory","value":[{"name":"火把","qty":2}]},
+            {"key":"time","label":"时钟","type":"clock","value":{"current":0,"max":2,"on_trigger":"天亮"}}]}""").jsonObject
+        assertThat(ToolSchemaValidator().validate(define.parametersSchema, definition)).isInstanceOf(ToolSchemaValidation.Valid::class.java)
+        assertThat(define.execute(definition, ctx).status).isNotEqualTo("error")
+        val operations = Json.parseToJsonElement("""{"operations":[{"key":"bag","op":"append","value":{"name":"火把","qty":1}},
+            {"key":"time","op":"increment","value":2}]}""").jsonObject
+        assertThat(update.execute(operations, ctx).status).isNotEqualTo("error")
+        val fields = repo.get(ctx.sessionId)!!.board!!.fields.associateBy { it.key }
+        assertThat(fields.getValue("bag").value.jsonArray.single().jsonObject["qty"]).isEqualTo(JsonPrimitive(3))
+        assertThat(fields.getValue("time").value.jsonObject["status"]).isEqualTo(JsonPrimitive("TRIGGERED"))
+        assertThat(fields.getValue("time").value.jsonObject["on_trigger"]).isEqualTo(JsonPrimitive("天亮"))
+    }
+
     @Test fun `普通会话定义与更新持久化规范值且保留严格拒绝`() = runBlocking<Unit> {
         db.agentDao().insert(AgentEntity("state-agent", "状态助手", createdAt = 0))
         db.sessionDao().insert(SessionEntity("state-session", "state-agent", createdAt = 0, updatedAt = 0))

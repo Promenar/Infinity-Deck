@@ -13,7 +13,8 @@ import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
 import com.promenar.infinity.data.story.catalog.playerSnapshot
-import com.promenar.infinity.data.story.retrieval.StoryArtifactKind
+import com.promenar.infinity.data.story.retrieval.*
+import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyDisplayName
 import com.promenar.infinity.data.story.catalog.storyId
@@ -36,6 +37,101 @@ internal class StoryRunStore(
     val rooms = db.storyRoomDao()
     val artifacts = db.storyArtifactDao()
 
+    suspend fun editStateRule(sessionId: String, viewer: StoryReader, edit: (StoryStateBoardEnvelope) -> StoryStateBoardEnvelope): StoryStateBoardVersionEntity = db.withTransaction {
+        require(viewer == StoryReader.Director) { "微规则管理仅允许导演模式" }
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        val before = boardFor(scope)
+        val after = edit(before)
+        StoryStateRuleEngine.requireValidRules(after)
+        saveManualBoard(scope, after.copy(revision = Math.addExact(before.revision, 1),
+            commitMeta = StoryStateBoardHistory.commitMeta(before, after, StoryStateCommitType.HOST_SETTLEMENT)), independentAnchor = true)
+    }
+
+    suspend fun updateRelations(sessionId: String, update: StoryRelationUpdate, viewer: StoryReader) = db.withTransaction {
+        require(viewer == StoryReader.Director || viewer == StoryReader.Player) { "关系管理仅允许玩家或导演" }
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        require(!scope.room.spoilerLocked) { "防剧透锁定时不能手动修改关系" }
+        val legal = scope.participants.values.filter { it.kind == "CHARACTER" && !it.snapshot().retired }.mapTo(hashSetOf()) { it.id } + "PLAYER"
+        require(update.upsert.isNotEmpty() || update.remove.isNotEmpty()) { "关系变更不能为空" }
+        update.upsert.forEach { edge ->
+            require(edge.attitude in -100..100 && edge.fromId in legal && edge.toId in legal)
+            edge.normalized()
+        }
+        update.remove.forEach { require(it.fromId in legal && it.toId in legal && it.fromId != it.toId) }
+        val service = StoryRelationService(db, clock)
+        if (viewer != StoryReader.Director) {
+            require(update.upsert.none { it.visibility in setOf(StoryStateFieldVisibility.GM_ONLY, StoryStateFieldVisibility.ACTOR_SECRET) }) { "无权写入私密关系" }
+            // 根据原始快照核验方向，防止覆盖或删除玩家看不到的旧边。
+            val previous = artifacts.getArtifacts(sessionId, StoryArtifactKind.RELATION_SNAPSHOT.name)
+                .filter { it.anchorMessageId in scope.activeAncestorIds }
+                .maxByOrNull { scope.chainOrder.getValue(it.anchorMessageId) }
+                ?.let { storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(it.payloadJson).edges }.orEmpty()
+            val touched = update.upsert.map { it.fromId to it.toId } + update.remove.map { it.fromId to it.toId }
+            val visible = service.read(scope).mapTo(hashSetOf()) { it.fromId to it.toId }
+            require(previous.none { (it.fromId to it.toId) in touched && (it.fromId to it.toId) !in visible }) { "关系不可用或当前视角无权操作" }
+        }
+        access.requireCurrent(scope, verifyHistory = true)
+        preserveRelationBoundaries(scope)
+        service.merge(sessionId, requireNotNull(scope.activeHeadMessageId), update)
+    }
+
+    private suspend fun rawRelations(scope: StoryScope): StoryRelationSnapshotPayload =
+        artifacts.getArtifacts(scope.sessionId, StoryArtifactKind.RELATION_SNAPSHOT.name)
+            .filter { it.anchorMessageId in scope.activeAncestorIds }
+            .maxByOrNull { scope.chainOrder.getValue(it.anchorMessageId) }
+            ?.let { storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(it.payloadJson) }
+            ?: StoryRelationSnapshotPayload()
+
+    /** 当前头仍可直接合并；已有子分支先冻结继承值，避免追溯改写历史。 */
+    private suspend fun preserveRelationBoundaries(scope: StoryScope) {
+        val head = requireNotNull(scope.activeChain.lastOrNull()) { "房间缺少关系锚点" }
+        val before = rawRelations(scope)
+        if (head.parentMessageId == null && initialRelationBaseline(db, scope.sessionId, head.id) == null) {
+            val id = storyId()
+            artifacts.insertArtifact(StoryArtifactEntity(id, scope.sessionId, head.id, StoryArtifactKind.STATE.name,
+                "INITIAL_RELATION_BASELINE", "baseline", visibleToJson = "[\"GM\"]",
+                payloadJson = storySnapshotJson.encodeToString(before), createdAt = clock()),
+                listOf(StoryArtifactSourceEntity(id, scope.sessionId, head.id, 0)))
+        }
+        val snapshots = artifacts.getArtifacts(scope.sessionId, StoryArtifactKind.RELATION_SNAPSHOT.name)
+            .associateBy { it.anchorMessageId }
+        val children = rooms.getMessages(scope.sessionId).groupBy { it.parentMessageId }
+        val pending = ArrayDeque<Pair<MessageEntity, StoryRelationSnapshotPayload>>()
+        children[head.id].orEmpty().forEach { pending.addLast(it to before) }
+        val visited = hashSetOf(head.id)
+        while (pending.isNotEmpty()) {
+            val (message, inherited) = pending.removeFirst()
+            check(visited.add(message.id)) { "剧场关系分支存在循环" }
+            val existing = snapshots[message.id]
+            val frozen = existing?.let { storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(it.payloadJson) } ?: inherited
+            if (existing == null) artifacts.insertArtifact(StoryArtifactEntity(storyId(), scope.sessionId, message.id,
+                StoryArtifactKind.RELATION_SNAPSHOT.name, "RELATIONS", "snapshot",
+                payloadJson = storySnapshotJson.encodeToString(frozen), createdAt = clock()))
+            // 私聊锚点可能对某个读者不可见，后代也保留快照，避免越过边界读取被改写的祖先。
+            children[message.id].orEmpty().forEach { pending.addLast(it to frozen) }
+        }
+    }
+
+    suspend fun listChapterBookmarks(sessionId: String, viewer: StoryReader): List<StoryChapterBookmarkItem> = db.withTransaction {
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        if (scope.room.spoilerLocked) return@withTransaction emptyList()
+        artifacts.getArtifacts(sessionId, StoryArtifactKind.CHAPTER_BOOKMARK.name).mapNotNull { row ->
+            val anchor = rooms.getMessage(sessionId, row.anchorMessageId) ?: return@mapNotNull null
+            if (!isVisible(scope, anchor) || !scope.access.isVisibleToReader(row.visibleToJson, viewer)) return@mapNotNull null
+            val payload = runCatching { storySnapshotJson.decodeFromString<StoryChapterBookmarkPayload>(row.payloadJson) }.getOrNull()
+                ?: return@mapNotNull null
+            row.toChapterBookmark(payload, scope.activeAncestorIds, scope.activeHeadMessageId)
+        }
+    }
+
+    suspend fun latestRuleSummary(scope: StoryScope): String {
+        require(scope.speaker == StoryReader.Gm)
+        val backstage = access.withSpeaker(scope, StoryReader.Gm, listOf("GM"))
+        return StoryArtifactStore(db, clock).read<String>(backstage, StoryArtifactKind.STATE, "STATE_RULE_RECEIPT")
+            .maxWithOrNull(compareBy<ProjectedArtifact<String>> { scope.chainOrder[it.row.anchorMessageId] ?: -1 }
+                .thenBy { it.row.createdAt })?.payload.orEmpty()
+    }
+
     suspend fun createChapterBookmark(
         sessionId: String, anchorMessageId: String, title: String, note: String? = null, createdBy: String = "USER",
     ): StoryChapterBookmarkItem = db.withTransaction {
@@ -46,6 +142,7 @@ internal class StoryRunStore(
             bookmarkTitle(title), bookmarkNote(note), createdBy.trim().also {
                 require(it.length in 1..80) { "存档点创建者须为 1～80 字" }
             }, room.playerSnapshot().scenario, anchor.content.take(180),
+            relationSnapshot = rawRelations(scopeAtMessage(access.openScope(sessionId, viewer, StoryReader.Player), anchor)),
         )
         val id = storyId()
         val row = StoryArtifactEntity(id, sessionId, anchor.id, StoryArtifactKind.CHAPTER_BOOKMARK.name,
@@ -83,7 +180,17 @@ internal class StoryRunStore(
         val row = requireBookmark(sessionId, bookmarkId)
         val payload = storySnapshotJson.decodeFromString<StoryChapterBookmarkPayload>(row.payloadJson)
         // 切头沿用完整分支、同步回合和访问控制校验；剧本机密只在持久层恢复。
-        val switched = switchHead(sessionId, row.anchorMessageId)
+        switchHead(sessionId, row.anchorMessageId)
+        payload.relationSnapshot?.let { snapshot ->
+            val scope = access.openScope(sessionId, currentViewer(room(sessionId)), StoryReader.Player)
+            val before = rawRelations(scope)
+            if (before != snapshot) {
+                preserveRelationBoundaries(scope)
+                StoryRelationService(db, clock).merge(sessionId, row.anchorMessageId,
+                    StoryRelationUpdate(snapshot.edges, before.edges.map { StoryRelationKey(it.fromId, it.toId) }))
+            }
+        }
+        val switched = room(sessionId)
         val player = switched.playerSnapshot().copy(scenario = payload.scenarioSnapshot)
         check(rooms.updateRoom(switched.copy(
             playerSnapshotJson = storySnapshotJson.encodeToString(player),
@@ -318,8 +425,19 @@ internal class StoryRunStore(
             StoryMessageDeleteResult(visibleTip, next.headRevision)
         }
 
-    suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope =
-        StoryStateBoardHistory.restore(scope, artifacts.getStateVersions(scope.sessionId))
+    suspend fun boardFor(scope: StoryScope): StoryStateBoardEnvelope {
+        val versions = artifacts.getStateVersions(scope.sessionId)
+        return restoreBoardWithRules(scope, versions)
+    }
+
+    private fun restoreBoardWithRules(scope: StoryScope, versions: List<StoryStateBoardVersionEntity>): StoryStateBoardEnvelope {
+        val byAnchor = versions.associateBy { it.anchorMessageId }
+        val ruleVersion = scope.activeChain.asReversed().firstNotNullOfOrNull { message ->
+            if (message.visibleToJson != null || message.id in scope.excludedStageMessageIds) null
+            else byAnchor[message.id]?.decodeBoard()
+        }
+        return StoryStateBoardHistory.restore(scope, versions).copy(rules = ruleVersion?.rules.orEmpty())
+    }
 
     suspend fun requireFresh(
         lease: StoryRunEntity, scope: StoryScope, replacement: MessageEntity?,
@@ -443,7 +561,7 @@ internal class StoryRunStore(
             val before = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.initialBoard
                 else boardFor(access.excludingStageMessages(scope, emptySet()))
             val board = if (scope == null || scope.excludedStageMessageIds.isEmpty()) buffer.board
-                else StoryStateBoardHistory.mergeTrackChanges(before, buffer.initialBoard, buffer.board)
+                else StoryStateBoardHistory.mergeTrackChanges(before, buffer.initialBoard, buffer.board).copy(rules = buffer.board.rules)
             val type = when {
                 message.visibleToJson != null -> StoryStateCommitType.PRIVATE_TURN
                 buffer.crossLaneHostSettlement -> StoryStateCommitType.HOST_SETTLEMENT
@@ -465,7 +583,20 @@ internal class StoryRunStore(
             }
             room.copy(policyRevision = Math.addExact(room.policyRevision, 1))
         }
-        val next = moveHead(nextRoom, message)
+        var next = moveHead(nextRoom, message)
+        if (buffer != null && buffer.relationUpdates.isNotEmpty()) {
+            check(actor?.kind == "GM" && scope?.speaker == StoryReader.Gm && scope.outputAudience == null && message.visibleToJson == null)
+            for (update in buffer.relationUpdates) StoryRelationService(db, clock).merge(message.sessionId, message.id, update)
+            next = room(message.sessionId)
+        }
+        if (buffer?.ruleReceiptRequired == true) {
+            check(buffer!!.crossLaneHostSettlement && actor?.kind == "GM" && message.visibleToJson == null)
+            val id = storyId()
+            artifacts.insertArtifact(StoryArtifactEntity(id, message.sessionId, message.id, StoryArtifactKind.STATE.name,
+                "STATE_RULE_RECEIPT", "summary", visibleToJson = "[\"GM\"]",
+                payloadJson = Json.encodeToString(ArtifactEnvelope(listOf(message.stamp()), buffer.ruleGmSummary)), createdAt = message.createdAt),
+                listOf(StoryArtifactSourceEntity(id, message.sessionId, message.id, 0)))
+        }
         persisted.copy(
             expectedHeadRevision = next.headRevision, expectedPolicyRevision = next.policyRevision,
             committedSteps = persisted.committedSteps + 1,
@@ -791,7 +922,7 @@ internal class StoryRunStore(
         val scope = access.openScope(sessionId, viewer, StoryReader.Player)
         require(expectedRevision == null || expectedRevision == scope.room.stateBoardEditRevision()) { "状态板已变化，请重新检查和预览" }
         val versions = artifacts.getStateVersions(sessionId)
-        val before = StoryStateBoardHistory.restore(scope, versions)
+        val before = restoreBoardWithRules(scope, versions)
         val edited = when {
             playerMove -> StoryManualStateFields.moveToPlayer(before, fieldIds)
             npcNarrowing && (viewer == StoryReader.Player || narrowNpcPublicOnly) -> {
@@ -862,7 +993,7 @@ internal class StoryRunStore(
         checkManualFieldViewer(viewer, directorOnly = true)
         val scope = access.openScope(sessionId, viewer, StoryReader.Player)
         val versions = artifacts.getStateVersions(sessionId)
-        val before = StoryStateBoardHistory.restore(scope, versions)
+        val before = restoreBoardWithRules(scope, versions)
         saveManualFieldEdit(scope, before, edit(scope, before, versions), versions, source, listOfNotNull(id), destination)
     }
 
@@ -1043,6 +1174,7 @@ internal data class StoryChapterBookmarkPayload(
     val createdBy: String = "USER",
     val scenarioSnapshot: StoryRoomScenario = StoryRoomScenario(),
     val messagePreview: String = "",
+    val relationSnapshot: StoryRelationSnapshotPayload? = null,
 )
 
 /** 对外模型只携带展示元数据，禁止附带原始剧本快照。 */
@@ -1064,3 +1196,9 @@ internal fun StoryArtifactEntity.toChapterBookmark(
 ) = StoryChapterBookmarkItem(id, anchorMessageId, payload.title, payload.note, payload.createdBy,
     payload.messagePreview, payload.scenarioSnapshot.currentAct, createdAt,
     anchorMessageId in ancestorIds, anchorMessageId == headId)
+
+/** 开场关系基线仅供克隆与重置，独立命名空间不进入状态记忆和玩家投影。 */
+internal suspend fun initialRelationBaseline(db: InfinityDatabase, sessionId: String, openingId: String): StoryRelationSnapshotPayload? =
+    db.storyArtifactDao().getArtifacts(sessionId, StoryArtifactKind.STATE.name)
+        .singleOrNull { it.anchorMessageId == openingId && it.scopeKey == "INITIAL_RELATION_BASELINE" && it.visibleToJson == "[\"GM\"]" }
+        ?.let { storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(it.payloadJson) }

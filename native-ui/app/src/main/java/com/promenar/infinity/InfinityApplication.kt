@@ -2779,6 +2779,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
             applicationScope = generationScope,
             trackForeground = { generationForegroundController.trackTheater() },
             defaultHostModelId = { storyDefaultModelStore.current().hostModelId },
+            roomManager = storyRoomManager,
         )
     }
     val storyRoomBackgroundStatus get() = storyPostTurnProcessor.status

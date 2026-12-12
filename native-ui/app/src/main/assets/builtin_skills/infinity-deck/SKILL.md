@@ -1,6 +1,6 @@
 ---
 name: infinity-deck
-description: 管理或创建技能、编辑技能文件、管理智能体规则与会话提示词、说明自身能力、运行环境、路径或权限、处理审批被拒，以及需要让进程持续运行、使用后台任务或定时任务、命令结果难以判断时，先读取本指南。建房、调整剧场状态板或权限前读 references/theater.md。处理多镜头/分镜、视觉资产、剧本方案或需分步审片的视频创作与动作试验片时，须先通过制作工具（production_define / production_attach / production_update）装载制作面板，并按需读 references/production.md。
+description: 管理或创建技能、编辑技能文件、管理智能体规则与会话提示词、说明自身能力、运行环境、路径或权限、处理审批被拒，以及需要让进程持续运行、使用后台任务或定时任务、命令结果难以判断时，先读取本指南。建房、调整剧场状态板或权限前读 references/theater.md。说明、评估或排查剧场功能能力前，须先读取 references/theater.md 或调用 theater_query(action="capabilities")。处理多镜头/分镜、视觉资产、剧本方案或需分步审片的视频创作与动作试验片时，须先通过制作工具（production_define / production_attach / production_update）装载制作面板，并按需读 references/production.md。
 ---
 
 # Infinity Deck 运行环境指南
@@ -158,6 +158,8 @@ SSH 主机配置存在 `ssh_host_save`、`ssh_host_delete`、`ssh_host_install_k
 agents_write 被拒后不重试同一修改。审批被拒后不重试同一操作，也不改换参数、工具、运行环境或子代理绕过拒绝。说明该步骤未执行，并推进不依赖它的已授权工作。仅用户可操作的事项给出上面的界面入口和建议值；环境不可用时说明实际状态与入口，不假装执行成功。
 
 ## Agent 剧场
+
+说明、评估或排查剧场功能能力前，须先读取 `references/theater.md` 或调用 `theater_query(action="capabilities")`。
 
 建房、调整状态板字段或权限前，用 `read_skill_file(name="infinity-deck", path="references/theater.md")` 核对主持人、旁白与角色的分工，状态板三层受众及防剧透锁边界。迁移字段先检查再预览，使用预览返回的修订号提交。
 

@@ -11,6 +11,7 @@ import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.orchestration.initialRelationBaseline
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.orchestration.recordMessageOperation
 import com.promenar.infinity.data.story.orchestration.operationFailure
@@ -22,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.storage.*
 
 class StoryRoomManager(
@@ -99,7 +101,10 @@ class StoryRoomManager(
         artifacts.insertStateVersion(StoryStateBoardVersionEntity(
             storyId(), id, anchor.id, "INITIAL", storySnapshotJson.encodeToString(initial), now,
         ))
-        room.copy(activeHeadMessageId = anchor.id, headRevision = 1).also { rooms.updateRoom(it) }
+        rooms.updateRoom(room.copy(activeHeadMessageId = anchor.id, headRevision = 1))
+        if (draft.initialRelations.isNotEmpty()) StoryRelationService(db, clock).saveInitialRelations(id,
+            buildInitialRelations(draft.initialRelations, participants))
+        requireRoom(id)
     }.also { if (draft.lorebookIds.isNotEmpty()) catalog.loreIndex?.ensureIndexed(it.sessionId) }
 
     suspend fun cloneRoomAsDraft(
@@ -151,7 +156,8 @@ class StoryRoomManager(
         artifacts.insertArtifact(anchor.presenceSnapshot(clonedCast.filter { it.presence == "PRESENT" }))
         artifacts.getArtifacts(sourceSessionId, "RELATION_SNAPSHOT")
             .filter { it.anchorMessageId == opening.id }.forEach { relation ->
-                val payload = storySnapshotJson.decodeFromString<com.promenar.infinity.data.story.relation.StoryRelationSnapshotPayload>(relation.payloadJson)
+                val payload = initialRelationBaseline(db, sourceSessionId, opening.id)
+                    ?: storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(relation.payloadJson)
                 val copied = payload.copy(edges = payload.edges.filter {
                     (it.fromId == "PLAYER" || it.fromId in seatIds) && (it.toId == "PLAYER" || it.toId in seatIds)
                 })
@@ -170,6 +176,7 @@ class StoryRoomManager(
             val initial = requireInitialState(sessionId)
             val opening = requireNotNull(rooms.getMessage(sessionId, initial.anchorMessageId))
             val cast = openingCast(sessionId, opening.id)
+            val initialRelations = initialRelationBaseline(db, sessionId, opening.id)
             val now = clock()
             rooms.deleteMessagesExceptOpening(sessionId, opening.id)
             // 运行记录只依赖房间外键，不能依靠消息级联删除。
@@ -181,12 +188,13 @@ class StoryRoomManager(
             val snapshot = room.playerSnapshot().copy(stateFieldNarrowing = null)
             val draft = room.copy(activeHeadMessageId = opening.id,
                 playerSnapshotJson = storySnapshotJson.encodeToString(snapshot), concludedAt = null,
-                spoilerLocked = false, unlockedAt = null,
+                spoilerLocked = room.spoilerLocked, unlockedAt = null,
                 headRevision = Math.addExact(room.headRevision, 1), policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = now)
             check(rooms.updateRoom(draft) == 1)
             check(rooms.updateSessionSummary(sessionId, opening.content.takeIf(String::isNotBlank), now) == 1)
             rooms.updateSessionDraft(sessionId, null)
-            draft
+            if (initialRelations != null) StoryRelationService(db, clock).saveInitialRelations(sessionId, initialRelations.edges)
+            requireRoom(sessionId)
         }
         graph.evictSession(sessionId)
         return restored
@@ -615,7 +623,7 @@ class StoryRoomManager(
 
         val player = initialPartition(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), draft?.playerTitle ?: "主角状态",
             draft?.playerFields.orEmpty(), draft?.playerFieldVisibility.orEmpty())
-        return StoryStateBoardEnvelope(
+        val envelope = StoryStateBoardEnvelope(
             shared = StoryBoardPartition(define(sharedTitle, draft?.sharedFields.orEmpty())),
             cards = listOf(storyPlayerStateCard(player.board).withPartition(player)) +
                 participants.filter { it.kind == "CHARACTER" }.map { seat ->
@@ -626,6 +634,42 @@ class StoryRoomManager(
                     StoryActorStateCard(seat.id, seat.id, board = partition.board).withPartition(partition)
                 },
         )
+        val rules = draft?.rules.orEmpty().map { raw ->
+            try {
+                parseStoryStateRule(raw.definition) { ref ->
+                    val id = resolveInitialActor(ref, participants, allowShared = true)
+                    if (id == "shared") StoryStateTarget.Shared else StoryStateTarget.Card(id)
+                }
+            } catch (_: IllegalArgumentException) {
+                throw StoryRoomValidationException("/initial_state/rules", "规则目标、来源或模板参数无效")
+            }
+        }
+        val result = envelope.copy(rules = rules)
+        try { StoryStateRuleEngine.requireValidRules(result) } catch (_: IllegalArgumentException) {
+            throw StoryRoomValidationException("/initial_state/rules", "规则须满足字段类型、可见域、无环无级联及容量约束")
+        }
+        return result
+    }
+
+    private fun buildInitialRelations(draft: List<StoryInitialRelationDraft>, cast: List<SessionParticipantEntity>): List<StoryRelationEdge> = try {
+        require(draft.size <= 512)
+        draft.map {
+            require(it.attitude in -100..100)
+            StoryRelationEdge(resolveInitialActor(it.from, cast), resolveInitialActor(it.to, cast),
+                it.label, it.attitude, it.note, it.visibility).normalized()
+        }.also { require(it.distinctBy { edge -> edge.fromId to edge.toId }.size == it.size) }
+    } catch (_: IllegalArgumentException) {
+        throw StoryRoomValidationException("/initial_relations", "初始关系须使用有效唯一席位、合法可见域及 -100..100 的态度")
+    }
+
+    internal suspend fun updateDraftInitialRelations(sessionId: String, relations: List<StoryInitialRelationDraft>): StoryRoomEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        requireDraftRoom(room)
+        StoryRelationService(db, clock).saveInitialRelations(sessionId, buildInitialRelations(relations, getCast(sessionId)))
+        artifacts.getArtifacts(sessionId, "STATE").filter { it.scopeKey == "INITIAL_RELATION_BASELINE" }.forEach {
+            artifacts.deleteArtifact(sessionId, it.id)
+        }
+        requireRoom(sessionId)
     }
 
     suspend fun renameRoom(sessionId: String, title: String) {
