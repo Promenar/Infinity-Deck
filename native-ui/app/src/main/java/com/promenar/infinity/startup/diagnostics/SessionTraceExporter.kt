@@ -134,6 +134,15 @@ internal class SessionTraceExporter(
             add(header)
             val ordered = if (limitOutput) groups.asReversed() else groups
             ordered.forEach { addAll(it) }
+            for (row in snapshot.storySnapshots) {
+                val line = row.toString()
+                if (limitOutput && bytes + line.traceLineBytes() > budget) {
+                    truncated = "page_output_limit"
+                    break
+                }
+                bytes += line.traceLineBytes()
+                add(line)
+            }
             for (event in events) {
                 context.ensureActive()
                 val exported = when {
@@ -259,7 +268,9 @@ internal class SessionTraceExporter(
             }
             TraceTurn(message, entries, privacy)
         }
-        return TraceSnapshot(session, turns, nextBeforeMessageId = next, spoilerLocked = locked)
+        val storySnapshots = if (adb && session.isTheaterTrace() && page?.beforeMessageId == null && adbDeadline != null)
+            rich?.activeTheaterSnapshots(session.id, adbDeadline).orEmpty() else emptyList()
+        return TraceSnapshot(session, turns, nextBeforeMessageId = next, spoilerLocked = locked, storySnapshots = storySnapshots)
     }
 
     private suspend fun findMessageCursor(sessionId: String, reference: String): String? =
@@ -401,6 +412,7 @@ data class TraceSessionSummary(
 internal data class TraceSnapshot(
     val session: SessionEntity, val turns: List<TraceTurn>, val nextBeforeMessageId: String?,
     val spoilerLocked: Boolean = false,
+    val storySnapshots: List<JsonObject> = emptyList(),
 )
 
 internal data class TraceTurn(

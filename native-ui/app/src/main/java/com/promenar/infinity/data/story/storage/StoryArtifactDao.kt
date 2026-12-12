@@ -88,6 +88,16 @@ abstract class StoryArtifactDao {
     @Query("SELECT * FROM story_dice_rolls WHERE session_id = :sessionId ORDER BY created_at, id")
     abstract suspend fun getAllDiceRolls(sessionId: String): List<StoryDiceRollEntity>
 
+    @Query("DELETE FROM story_dice_rolls WHERE session_id = :sessionId")
+    internal abstract suspend fun deleteRoomDiceRolls(sessionId: String): Int
+
+    @Query("""DELETE FROM story_artifacts WHERE session_id = :sessionId
+        AND (anchor_message_id != :openingId OR kind NOT IN ('PRESENCE_SNAPSHOT', 'RELATION_SNAPSHOT'))""")
+    internal abstract suspend fun deleteTrialArtifacts(sessionId: String, openingId: String): Int
+
+    @Query("DELETE FROM story_state_board_versions WHERE session_id = :sessionId AND (anchor_message_id != :openingId OR source != 'INITIAL')")
+    internal abstract suspend fun deleteTrialStateVersions(sessionId: String, openingId: String): Int
+
     @Transaction
     open suspend fun insertDiceRoll(roll: StoryDiceRollEntity) {
         require(hasRoom(roll.sessionId))
@@ -113,6 +123,13 @@ abstract class StoryArtifactDao {
     @Query("""UPDATE story_artifacts SET payload_json = :payload
         WHERE session_id = :sessionId AND id = :artifactId AND kind = 'PRESENCE_SNAPSHOT' AND visible_to_json IS NULL""")
     internal abstract suspend fun updatePresenceSnapshot(sessionId: String, artifactId: String, payload: String): Int
+
+    @Query("SELECT * FROM story_artifacts WHERE session_id = :sessionId AND id = :artifactId")
+    internal abstract suspend fun getArtifact(sessionId: String, artifactId: String): StoryArtifactEntity?
+
+    @Query("""UPDATE story_artifacts SET payload_json = :payload WHERE session_id = :sessionId AND id = :artifactId
+        AND kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT')""")
+    internal abstract suspend fun updateUserArtifactPayload(sessionId: String, artifactId: String, payload: String): Int
 
     @Query("SELECT * FROM story_artifact_sources WHERE session_id = :sessionId AND artifact_id = :artifactId ORDER BY ordinal")
     abstract suspend fun getArtifactSources(sessionId: String, artifactId: String): List<StoryArtifactSourceEntity>

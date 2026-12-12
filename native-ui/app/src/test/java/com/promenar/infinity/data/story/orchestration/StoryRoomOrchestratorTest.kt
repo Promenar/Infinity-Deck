@@ -41,6 +41,204 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private val artifacts get() = db.storyArtifactDao()
     private val gateway = FakeGateway()
 
+    @Test fun `无变化结算形成摘要边界只回注紧邻上一轮`() = runBlocking<Unit> {
+        val rule = StoryInitialStateRuleDraft(Json.parseToJsonElement("""{"id":"tick","name":"推进","kind":"PER_PUBLIC_TURN_DELTA","target":{"target":"shared","key":"time"},"delta":1}""").jsonObject)
+        val room = manager.createRoom(StoryRoomDraft("摘要边界", listOf(actor("主持", true), actor("甲")),
+            initialState = StoryInitialStateDraft(sharedFields = listOf(StateField("time", "时钟", "clock",
+                Json.parseToJsonElement("""{"current":0,"max":1}"""))), rules = listOf(rule))))
+        val engine = StoryRoomOrchestrator(db, gateway)
+        val contexts = mutableListOf<Boolean>()
+        gateway.reply = { _, request ->
+            if (request.tools.any { it.function.name == SETTLEMENT_TOOL }) {
+                contexts += request.messages.any { it.content.contains("上一轮声明式微规则执行摘要") }
+                tools(ProtocolToolCall("settle", SETTLEMENT_TOOL, """{"actions":[]}"""))
+            } else finish("晨光洒下")
+        }
+        repeat(3) { assertEquals("COMPLETED", engine.triggerNarratorAdvance(room.sessionId).status) }
+        assertEquals(listOf(false, true, false), contexts)
+    }
+
+    @Test fun `当前头手动关系合并保留既有分支书签及开场基线`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("关系历史", listOf(actor("甲")), perspective = StoryPerspective.DIRECTOR,
+            initialRelations = listOf(StoryInitialRelationDraft(JsonPrimitive("PLAYER"), buildJsonObject { put("participant_index", 0) }, "信赖", 10))))
+        val id = room.sessionId
+        val seat = manager.getCast(id).single().id
+        val engine = StoryRoomOrchestrator(db, gateway, roomManager = manager)
+        val access = StoryAccessPolicy(db)
+        val relation = com.promenar.infinity.data.story.relation.StoryRelationService(db)
+        suspend fun attitude(sessionId: String = id) = relation.read(access.openScope(sessionId, StoryReader.Director, StoryReader.Player)).single().attitude
+        val bookmark = engine.createChapterBookmark(id, room.activeHeadMessageId!!, "开场关系")
+        val privateAnchor = message(id, "原分支暗线", room.activeHeadMessageId, author = "CHARACTER", seat = seat, audience = listOf(seat, "GM"))
+        val later = message(id, "保留的原分支", privateAnchor.id)
+        engine.restoreChapterBookmark(id, bookmark.id)
+        engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(upsert = listOf(
+            com.promenar.infinity.data.story.relation.StoryRelationEdge("PLAYER", seat, "信赖", 50))), StoryReader.Director)
+        assertEquals(room.activeHeadMessageId, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertEquals(50, attitude())
+        val clone = engine.cloneRoomAsDraft(id, viewerIsDirector = true)
+        assertEquals(10, attitude(clone.sessionId))
+        engine.switchToBranch(id, later.id)
+        assertEquals(10, attitude())
+        assertEquals(10, relation.read(access.openScope(id, StoryReader.Player, StoryReader.Player)).single().attitude)
+        engine.restoreChapterBookmark(id, bookmark.id)
+        assertEquals(10, attitude())
+        engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(upsert = listOf(
+            com.promenar.infinity.data.story.relation.StoryRelationEdge("PLAYER", seat, "信赖", 70))), StoryReader.Director)
+        engine.resetRoomToDraft(id)
+        assertEquals(10, attitude())
+    }
+
+    @Test fun `全部新编排入口在运行中拒绝写入且保留房间`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("并发围栏", listOf(actor("甲")), perspective = StoryPerspective.DIRECTOR))
+        val id = room.sessionId
+        val seat = manager.getCast(id).single().id
+        val engine = StoryRoomOrchestrator(db, gateway, roomManager = manager)
+        val runs = StoryRunStore(db, StoryAccessPolicy(db), System::currentTimeMillis)
+        runs.acquire(id, "busy", "PLAYER", null)
+        val before = rooms.getRoom(id)
+        val rule = StoryStateRule.PerPublicTurnDelta("tick", "推进", StoryStateFieldRef(StoryStateTarget.Shared, "time"), 1.0)
+        val actions = listOf<suspend () -> Unit>(
+            { engine.upsertStateRule(id, rule, StoryReader.Director) },
+            { engine.removeStateRule(id, "tick", StoryReader.Director) },
+            { engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(), StoryReader.Director) },
+            { engine.createChapterBookmark(id, room.activeHeadMessageId!!, "标记") },
+            { engine.renameChapterBookmark(id, "bookmark", "标题") },
+            { engine.deleteChapterBookmark(id, "bookmark") },
+            { engine.restoreChapterBookmark(id, "bookmark") },
+            { engine.setRoomPortraitOverride(id, seat, asset = StoryPortraitAsset("missing")) },
+            { engine.clearRoomPortraitOverride(id, seat) },
+            { engine.cloneRoomAsDraft(id) },
+            { engine.resetRoomToDraft(id) },
+        )
+        for (action in actions) {
+            assertTrue(runCatching { action() }.exceptionOrNull() is StoryRunBusyException)
+            assertEquals(before, rooms.getRoom(id))
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun `立绘编排入口独立引用事务且按情绪清理`() = runBlocking<Unit> {
+        val room = room()
+        val seat = manager.getCast(room.sessionId).single()
+        val engine = StoryRoomOrchestrator(db, gateway, roomManager = manager)
+        val portrait = catalog.importPortraitAsset(portraitPng())
+        engine.setRoomPortraitOverride(room.sessionId, seat.id, StoryMood.HAPPY, portrait, "试装")
+        assertEquals(setOf("happy"), manager.getCast(room.sessionId).single().effectiveExpressionMoods())
+        engine.clearRoomPortraitOverride(room.sessionId, seat.id, StoryMood.HAPPY)
+        assertNull(manager.getCast(room.sessionId).single().effectivePortraitOverrideManifest())
+    }
+
+    @Test fun `规则在常规结算后执行并按可见域回注及分支回溯`() = runBlocking<Unit> {
+        fun rule(id: String, target: String, key: String, name: String = id) = StoryInitialStateRuleDraft(
+            Json.parseToJsonElement("""{"id":"$id","name":"$name","kind":"PER_PUBLIC_TURN_DELTA","target":{$target,"key":"$key"},"delta":1}""").jsonObject)
+        val room = manager.createRoom(StoryRoomDraft("规则集成", listOf(actor("主持", true), actor("甲"), actor("缺席").copy(present = false)),
+            perspective = StoryPerspective.DIRECTOR, initialState = StoryInitialStateDraft(
+                sharedFields = listOf(StateField("time", "时间", "number", JsonPrimitive(0)), StateField("touched", "手改", "number", JsonPrimitive(0)),
+                    StateField("manual", "手动保护", "number", JsonPrimitive(4))),
+                cards = listOf(StoryInitialStateCardDraft(participantIndex = 1,
+                    fields = listOf(StateField("secret", "隐秘计数", "number", JsonPrimitive(2))),
+                    fieldVisibility = mapOf("secret" to StoryStateFieldVisibility.GM_ONLY)),
+                    StoryInitialStateCardDraft(participantIndex = 2, fields = listOf(StateField("off", "缺席计数", "number", JsonPrimitive(0))))),
+                rules = listOf(rule("time_tick", "\"target\":\"shared\"", "time"), rule("touched_tick", "\"target\":\"shared\"", "touched"),
+                    rule("manual_tick", "\"target\":\"shared\"", "manual"), rule("secret_tick", "\"participant_index\":1", "secret", "规则绝密名称"),
+                    rule("offline_tick", "\"participant_index\":2", "off")))))
+        val id = room.sessionId
+        val access = StoryAccessPolicy(db)
+        val runs = StoryRunStore(db, access, System::currentTimeMillis)
+        val opening = room.activeHeadMessageId!!
+        val engine = StoryRoomOrchestrator(db, gateway, roomManager = manager)
+        val openingBookmark = engine.createChapterBookmark(id, opening, "规则前")
+        engine.updateManualStateField(id, StoryStateTarget.Shared, "manual", "手动保护", JsonPrimitive(4), null, viewer = StoryReader.Director)
+        var settlements = 0
+        gateway.reply = { _, request ->
+            val prompt = request.messages.joinToString("\n") { it.content }
+            if (request.tools.any { it.function.name == SETTLEMENT_TOOL }) {
+                if (settlements++ == 0) {
+                    assertFalse(prompt.contains("上一轮声明式微规则执行摘要"))
+                    tools(ProtocolToolCall("settle", SETTLEMENT_TOOL, """{"actions":[
+                        {"tool":"state_update","arguments":{"target":"shared","operations":[{"key":"touched","op":"set","value":9}]}},
+                        {"tool":"relation_update","arguments":{"upsert":[{"from_id":"PLAYER","to_id":"甲","label":"信赖","attitude":10}]}}
+                    ]}"""))
+                } else {
+                    assertTrue(prompt, prompt.contains("上一轮声明式微规则执行摘要"))
+                    assertTrue(prompt.contains("规则绝密名称"))
+                    tools(ProtocolToolCall("settle", SETTLEMENT_TOOL, """{"actions":[]}"""))
+                }
+            } else {
+                assertTrue(prompt, prompt.contains("本回合确定性规则的公开结果"))
+                assertFalse(prompt.contains("规则绝密名称"))
+                assertFalse(prompt.contains("隐秘计数"))
+                finish("时间悄然流逝")
+            }
+        }
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        val firstHead = rooms.getRoom(id)!!.activeHeadMessageId!!
+        suspend fun board() = runs.boardFor(access.openScope(id, StoryReader.Director, StoryReader.Player))
+        val first = board()
+        assertEquals(listOf(1, 9, 4), first.shared.board.fields.map { it.value.jsonPrimitive.int })
+        assertEquals(3, first.cards.single { it.ownerId == rooms.getParticipants(id).single { it.displayName == "甲" }.id }.board.fields.single().value.jsonPrimitive.int)
+        assertEquals(0, first.cards.single { it.ownerId == rooms.getParticipants(id).single { it.displayName == "缺席" }.id }.board.fields.single().value.jsonPrimitive.int)
+        val receipt = artifacts.getArtifacts(id, "STATE").single { it.scopeKey == "STATE_RULE_RECEIPT" }
+        assertEquals("[\"GM\"]", receipt.visibleToJson)
+        assertEquals(firstHead, receipt.anchorMessageId)
+        assertEquals(firstHead, artifacts.getArtifacts(id, "RELATION_SNAPSHOT").single().anchorMessageId)
+        assertTrue(receipt.payloadJson.contains("规则绝密名称"))
+        assertEquals("COMPLETED", engine.triggerNarratorAdvance(id).status)
+        assertEquals(2, board().shared.board.fields.first().value.jsonPrimitive.int)
+        val secondHead = rooms.getRoom(id)!!.activeHeadMessageId!!
+        engine.restoreChapterBookmark(id, openingBookmark.id)
+        val gmScope = access.openScope(id, StoryReader.Gm, StoryReader.Gm)
+        assertEquals("", runs.latestRuleSummary(gmScope))
+        assertEquals(0, board().shared.board.fields.first().value.jsonPrimitive.int)
+        assertEquals(5, board().rules.size)
+        engine.deleteMessage(id, secondHead, StoryReader.Director)
+        assertEquals(1, artifacts.getArtifacts(id, "STATE").count { it.scopeKey == "STATE_RULE_RECEIPT" })
+        engine.resetRoomToDraft(id)
+        assertTrue(artifacts.getArtifacts(id, "STATE").none { it.scopeKey == "STATE_RULE_RECEIPT" })
+        assertTrue(artifacts.getArtifacts(id, "RELATION_SNAPSHOT").isEmpty())
+    }
+
+    @Test fun `并发安全入口管理规则关系存档立绘与试演`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft("入口", listOf(actor("甲")), perspective = StoryPerspective.DIRECTOR,
+            opening = "开场", initialState = StoryInitialStateDraft(sharedFields = listOf(StateField("time", "时间", "number", JsonPrimitive(0))))))
+        val id = room.sessionId
+        val engine = StoryRoomOrchestrator(db, gateway, roomManager = manager)
+        val access = StoryAccessPolicy(db)
+        val runs = StoryRunStore(db, access, System::currentTimeMillis)
+        val director = StoryReader.Director
+        val rule = StoryStateRule.PerPublicTurnDelta("tick", "时光", StoryStateFieldRef(StoryStateTarget.Shared, "time"), 1.0)
+        assertTrue(runCatching { engine.upsertStateRule(id, rule, StoryReader.Player) }.isFailure)
+        engine.upsertStateRule(id, rule, director)
+        assertEquals(listOf(rule), runs.boardFor(access.openScope(id, director, StoryReader.Player)).rules)
+        engine.removeStateRule(id, "tick", director)
+        assertTrue(runs.boardFor(access.openScope(id, director, StoryReader.Player)).rules.isEmpty())
+        for (type in listOf("inventory", "clock")) engine.addManualStateField(id, StoryStateTarget.Shared,
+            StateField(type, type, type), StoryStateFieldVisibility.PUBLIC, director)
+        val seat = rooms.getParticipants(id).single()
+        val hidden = com.promenar.infinity.data.story.relation.StoryRelationEdge(seat.id, "PLAYER", "秘密", 4,
+            visibility = StoryStateFieldVisibility.ACTOR_SECRET)
+        engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(upsert = listOf(hidden)), director)
+        assertTrue(runCatching { engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(
+            upsert = listOf(hidden.copy(label = "覆盖", visibility = StoryStateFieldVisibility.PUBLIC))), StoryReader.Player) }.isFailure)
+        assertTrue(runCatching { engine.updateRelations(id, com.promenar.infinity.data.story.relation.StoryRelationUpdate(
+            remove = listOf(com.promenar.infinity.data.story.relation.StoryRelationKey(seat.id, "PLAYER"))), StoryReader.Player) }.isFailure)
+        val anchor = rooms.getRoom(id)!!.activeHeadMessageId!!
+        val bookmark = engine.createChapterBookmark(id, anchor, "第一幕", "检查")
+        engine.renameChapterBookmark(id, bookmark.id, "新标题", "新备注")
+        assertEquals("新标题", runs.listChapterBookmarks(id, director).single().title)
+        val later = message(id, "新分支", anchor)
+        engine.restoreChapterBookmark(id, bookmark.id)
+        assertEquals(anchor, rooms.getRoom(id)!!.activeHeadMessageId)
+        assertNotNull(rooms.getMessage(id, later.id))
+        engine.deleteChapterBookmark(id, bookmark.id)
+        assertTrue(runs.listChapterBookmarks(id, director).isEmpty())
+        val cloned = engine.cloneRoomAsDraft(id, viewerIsDirector = true)
+        assertNotEquals(id, cloned.sessionId)
+        assertEquals(1, rooms.getMessages(cloned.sessionId).size)
+        engine.resetRoomToDraft(id)
+        assertEquals(1, rooms.getMessages(id).size)
+    }
+
     @Test fun `限流重试清除半截流并尊重退避上限`() = runBlocking<Unit> {
         val id = room().sessionId
         val waits = mutableListOf<Long>()
@@ -352,7 +550,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val other = StoryReader.Character(b.id)
         assertTrue("甲私密物品内容" in prompt(StoryReader.Gm, null, settlement = true))
         assertTrue("甲私密物品内容" in prompt(owner, listOf("PLAYER", a.id)))
-        assertTrue("只有甲知道的约定" in prompt(owner, listOf("PLAYER", a.id)))
+        assertFalse("只有甲知道的约定" in prompt(owner, listOf("PLAYER", a.id)))
+        assertTrue("只有甲知道的约定" in prompt(owner, null))
         assertFalse("甲私密物品内容" in prompt(other, listOf("PLAYER", b.id)))
         assertFalse("甲私密物品内容" in prompt(owner, listOf("PLAYER", a.id, b.id)))
         assertFalse("甲私密物品内容" in prompt(other, listOf("PLAYER", a.id, b.id)))

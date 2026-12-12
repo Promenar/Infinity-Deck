@@ -15,6 +15,12 @@ import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.orchestration.projectStoryStateBoard
 import com.promenar.infinity.data.story.orchestration.stateBoardEditRevision
 import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.story.relation.StoryRelationService
+import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
+import com.promenar.infinity.data.story.orchestration.storyNativeStageTools
+import com.promenar.infinity.data.story.orchestration.storyStateUpdateOps
+import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
 import kotlinx.serialization.json.*
@@ -32,6 +38,12 @@ internal class TheaterAgentQueries(
         val keyword = args.text("keyword").orEmpty()
         val limit = args.integer("limit")?.coerceIn(1, 100) ?: 30
         return when (action) {
+            "capabilities" -> theaterCapabilities()
+            "list_bookmarks" -> {
+                val id = args.required("room_id")
+                val room = rooms.getRoom(id) ?: theaterFailure("剧场房间不存在", TheaterError.NOT_FOUND)
+                results(StoryRunStore(db, access, System::currentTimeMillis).listChapterBookmarks(id, viewer(room)).map { it.toTheaterJson() })
+            }
             "list_rooms" -> results(rooms.listTheaterSessions().filter { it.title.contains(keyword, true) }
                 .take(limit).mapNotNull { session -> rooms.getRoom(session.id)?.let { roomSummary(session, it) } })
             "list_library_collections" -> results(externalKnowledgeService.listAvailableCollections()
@@ -188,8 +200,13 @@ internal class TheaterAgentQueries(
                 put("has_avatar", seat.avatarPath != null)
                 put("has_portrait", seat.kind != "GM" && seat.resolvePortrait() != null)
                 val moods = if (seat.kind == "GM") emptyList()
-                else seat.effectivePortraitManifest().configuredExpressionMoods().sorted()
+                else seat.effectiveExpressionMoods().filter { it != StoryMood.NEUTRAL.key && StoryMood.fromKey(it) != null }.sorted()
                 put("moods", JsonArray(moods.map(::JsonPrimitive)))
+                if (seat.kind != "GM") {
+                    val override = seat.effectivePortraitOverrideManifest()
+                    put("has_portrait_override", override != null)
+                    put("override_moods", JsonArray(override?.expressions?.keys.orEmpty().filter { StoryMood.fromKey(it) != null }.sorted().map(::JsonPrimitive)))
+                }
                 put("present", seat.presence == "PRESENT")
                 put("description", profile.description)
                 if (director) {
@@ -203,7 +220,31 @@ internal class TheaterAgentQueries(
             buildJsonObject { put("binding_id", binding.id); put("lorebook_id", binding.sourceLorebookId) }
         }
         val visibleHistory = if (history && !room.spoilerLocked) projectHistory(id, viewer, limit) else null
+        val extra = if (room.spoilerLocked) emptyMap() else {
+            val runs = StoryRunStore(db, access, System::currentTimeMillis)
+            val scope = access.openScope(id, viewer, StoryReader.Player)
+            val board = runs.boardFor(scope)
+            val projection = projectStoryStateBoard(scope, board)
+            fun visible(ref: StoryStateFieldRef): Boolean {
+                val partition = when (val target = ref.target) {
+                    StoryStateTarget.Shared -> projection.shared
+                    is StoryStateTarget.Card -> projection.cards.singleOrNull { it.id == target.participantId || it.ownerId == target.participantId }?.partition
+                } ?: return false
+                return partition.fields.any { field ->
+                    if (ref.fieldId != null) field.id == ref.fieldId else field.key == ref.key || field.id == ref.key
+                }
+            }
+            val rules = board.rules.filter { rule -> director || (visible(rule.target) && when (rule) {
+                is StoryStateRule.PerPublicTurnDelta -> true
+                is StoryStateRule.ThresholdLabel -> visible(rule.source)
+                is StoryStateRule.LinearSum -> rule.terms.all { visible(it.source) }
+            }) }
+            mapOf("bookmarks" to JsonArray(runs.listChapterBookmarks(id, viewer).map { it.toTheaterJson() }),
+                "relations" to storySnapshotJson.encodeToJsonElement(StoryRelationService(db).read(scope)),
+                "rules" to storySnapshotJson.encodeToJsonElement(rules))
+        }
         return buildJsonObject {
+            extra.forEach { (key, value) -> put(key, value) }
             roomSummary(session, room).forEach { (key, value) -> put(key, value) }
             val external = room.playerSnapshot().roomConfig.externalKnowledge
             putJsonObject("external_knowledge") {
@@ -310,4 +351,73 @@ internal class TheaterAgentQueries(
     }
 
     private fun results(items: List<JsonObject>) = buildJsonObject { put("items", JsonArray(items)) }
+}
+
+internal fun StoryChapterBookmarkItem.toTheaterJson() = buildJsonObject {
+    put("id", id); put("anchor_message_id", anchorMessageId); put("title", title); put("note", note)
+    put("created_by", createdBy); put("message_preview", messagePreview); put("act_label", actLabel)
+    put("created_at", createdAt); put("is_on_active_branch", isOnActiveBranch); put("is_current_head", isCurrentHead)
+}
+
+/** 从执行常量构建能力矩阵，不依赖文档副本或模型记忆。 */
+internal fun theaterCapabilities(): JsonObject = buildJsonObject {
+    fun strings(values: Iterable<String>) = JsonArray(values.map(::JsonPrimitive))
+    putJsonObject("state_board") {
+        put("types", strings(StateBoardEngine.SUPPORTED_TYPES)); put("ops", strings(storyStateUpdateOps))
+        put("clock_statuses", strings(StateBoardEngine.CLOCK_STATUSES))
+        put("visibilities", strings(StoryStateFieldVisibility.entries.map { it.name }))
+        putJsonObject("partitions") {
+            put("shared", strings(listOf("PUBLIC"))); put("PLAYER", strings(listOf("PLAYER_PRIVATE", "GM_ONLY")))
+            put("CHARACTER", strings(listOf("PUBLIC", "ACTOR_PLAYER", "ACTOR_SECRET", "GM_ONLY")))
+        }
+        putJsonObject("limits") {
+            put("max_fields", StateBoardEngine.MAX_FIELDS); put("max_operations", StateBoardEngine.MAX_OPERATIONS)
+            put("max_title", StateBoardEngine.MAX_TITLE); put("max_label", StateBoardEngine.MAX_LABEL)
+            put("max_text", StateBoardEngine.MAX_TEXT); put("max_list_items", StateBoardEngine.MAX_ITEMS)
+            put("max_item_text", StateBoardEngine.MAX_ITEM_TEXT); put("max_unit", StateBoardEngine.MAX_UNIT)
+            put("max_inventory_items", StateBoardEngine.MAX_INVENTORY_ITEMS); put("max_inventory_name", StateBoardEngine.MAX_INVENTORY_NAME)
+            put("max_inventory_note", StateBoardEngine.MAX_INVENTORY_NOTE); put("max_clock_deadline", StateBoardEngine.MAX_CLOCK_DEADLINE)
+            put("max_clock_on_trigger", StateBoardEngine.MAX_CLOCK_ON_TRIGGER)
+        }
+        put("clock_reminders", "clock 达到 max 后标记 TRIGGERED，按可见域提供到期提醒与 on_trigger；CANCELLED 不继续推进")
+    }
+    putJsonObject("rules") {
+        put("templates", strings(StoryStateRuleKind.entries.map { it.name }))
+        put("max_rules", StoryStateRuleEngine.MAX_RULES); put("max_linear_sum_terms", StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS)
+        put("max_threshold_bands", StoryStateRuleEngine.MAX_THRESHOLD_BANDS)
+        put("constraints", "目标受众 ⊆ 所有源受众；无环、无链式级联；manualKeys 手动保护；本回合 GM 显式修改字段跳过；只在常规公开结算执行；非任意脚本")
+    }
+    putJsonObject("portraits") {
+        put("moods", strings(StoryMood.entries.map { it.key }))
+        put("resolution", "房间多情绪覆盖包内 mood -> neutral -> default -> first，整套覆盖隔离角色库；单 default 槽不开放 set_expression")
+        put("expression_tools", "effectiveExpressionMoods 决定 set_expression 的合法非 neutral 情绪，存在有效差分时补 neutral")
+    }
+    putJsonObject("dice") {
+        put("storage", "story_dice_rolls"); put("max_reason_code_points", 60)
+        put("gm_context", "幕后最近 12 条 / 1500 字，包含明暗骰")
+        put("public_context", "公开角色和旁白最近 5 条目击明骰；扩写不注入")
+    }
+    putJsonObject("branching_and_bookmarks") {
+        put("bookmark_kind", "CHAPTER_BOOKMARK")
+        put("behavior", "分支自动回滚状态板、在场与关系；命名章节存档点无损软回滚，保留原分支并静默还原剧本快照，查询仅元数据")
+    }
+    putJsonObject("relations_and_graph") {
+        put("snapshot_kind", "RELATION_SNAPSHOT"); put("min_attitude", -100); put("max_attitude", 100)
+        put("max_relations", 512); put("tool", "relation_update")
+        put("visibility", "有向边归属起点，反向边独立，按可见域隔离；关系快照与剧情知识图谱并行")
+    }
+    putJsonObject("draft_and_rehearsal") {
+        put("clone_as_draft", "克隆开场草稿，重新映射席位，可选复制覆盖包；防剧透锁定非导演拒绝")
+        put("reset_to_draft", "逐次一次性审批，清理试演，恢复开场；防剧透锁只能由用户在剧场内解除")
+    }
+    putJsonObject("tools") {
+        for ((tool, actions) in theaterActionArguments) putJsonObject(tool) {
+            put("risk", when (tool) { "theater_query" -> "SAFE_READ"; "theater_admin" -> "AGENT_CONFIG"; else -> "SESSION_STATE" })
+            put("actions", strings(actions.keys))
+            put("arguments_by_action", JsonObject(actions.mapValues { strings(it.value.sorted()) }))
+        }
+        put("theater_admin_once", strings(ToolExecutionTargets.theaterAdminActions))
+        put("native_stages", JsonObject(storyNativeStageTools.mapValues { strings(it.value) }))
+    }
+    put("unsupported_non_goals", strings(listOf("任意脚本引擎", "绕过防剧透锁", "戏外主持人人设、立绘、头像", "角色卡使用 PLAYER_PRIVATE", "旁白席位或私聊旁白")))
 }

@@ -232,13 +232,14 @@ object StoryStateBoardExecutor {
         when (target) {
             StoryStateTarget.Shared -> TargetState(envelope.shared)
             is StoryStateTarget.Card -> envelope.cards.withIndex().filter { (_, card) ->
+                val cardAcl = card.cardAcl()
                 card.ownerId == target.participantId &&
                     when {
                         card.isPlayerCard() -> card.hasPlayerCardLock() &&
                             (access.isCrossLaneHost() || access.viewer == StoryStateViewer.PLAYER)
-                        access.isCrossLaneHost() -> StoryFieldAcl(card.visibility, card.visibleTo).isHostReadable()
-                        access.phase == StoryStatePhase.PRIVATE -> access.viewer.canSee(card.visibility, card.visibleTo)
-                        else -> card.visibility == StoryVisibility.PUBLIC
+                        access.isCrossLaneHost() -> cardAcl.isHostReadable()
+                        access.phase == StoryStatePhase.PRIVATE -> access.viewer.canSee(cardAcl.visibility, cardAcl.visibleTo)
+                        else -> cardAcl == PublicStoryField
                     }
             }.singleOrNull()?.let { (index, card) -> TargetState(card.toPartition(), card, index) }
         }
@@ -303,7 +304,7 @@ object StoryStateBoardExecutor {
         val card: StoryActorStateCard? = null,
         val cardIndex: Int = -1,
     ) {
-        val cardAcl: StoryFieldAcl get() = card?.let { StoryFieldAcl(it.visibility, it.visibleTo) } ?: PublicStoryField
+        val cardAcl: StoryFieldAcl get() = card?.cardAcl() ?: PublicStoryField
 
         fun effectiveAcl(key: String): StoryFieldAcl = partition.acl(key).within(cardAcl)
 

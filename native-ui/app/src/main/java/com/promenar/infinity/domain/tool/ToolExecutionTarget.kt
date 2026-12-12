@@ -251,6 +251,7 @@ object ToolExecutionTargets {
     private data class TheaterAction(val label: String, val idKey: String = "room_id", val childKey: String? = null)
 
     private val theaterActions = mapOf(
+        "reset_to_draft" to TheaterAction("重置房间为开场草稿"),
         "delete_room" to TheaterAction("删除剧场房间"),
         "delete_character" to TheaterAction("删除角色卡", "character_id"),
         "delete_persona" to TheaterAction("删除玩家人设", "persona_id"),

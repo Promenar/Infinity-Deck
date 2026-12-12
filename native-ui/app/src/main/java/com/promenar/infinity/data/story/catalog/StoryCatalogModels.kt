@@ -3,6 +3,8 @@ package com.promenar.infinity.data.story.catalog
 import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.state.StateField
+import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.state.StoryFieldNarrowingRecord
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
 import com.promenar.infinity.data.story.interop.ImportDiagnostics
@@ -79,6 +81,7 @@ data class StoryInitialStateDraft(
     @SerialName("player_title") val playerTitle: String? = null,
     @SerialName("player_fields") val playerFields: List<StateField> = emptyList(),
     val playerFieldVisibility: Map<String, StoryStateFieldVisibility> = emptyMap(),
+    val rules: List<StoryInitialStateRuleDraft> = emptyList(),
 )
 
 @Serializable
@@ -157,6 +160,7 @@ data class StoryRoomDraft(
     val initialState: StoryInitialStateDraft? = null,
     val roomConfig: StoryRoomConfig? = null,
     val scenario: StoryRoomScenario? = null,
+    val initialRelations: List<StoryInitialRelationDraft> = emptyList(),
 ) {
     init {
         require(inlinePlayerPersona == null || (playerPersonaId == null && inlinePlayerPersona.name.isNotBlank())) {
@@ -219,6 +223,7 @@ internal data class StoryActorSnapshot(
     val portraitManifest: StoryPortraitManifest? = null,
     val roomPortraitOverride: StoryPortraitAsset? = null,
     val roomPortraitOverrideLabel: String? = null,
+    val roomPortraitOverrideManifest: StoryPortraitManifest? = null,
 )
 
 @Serializable
@@ -324,3 +329,85 @@ internal fun StoryParticipantDraft.toCharacterCard(now: Long) = CharacterCardEnt
     modelId = modelId, samplingJson = samplingJson, speechModelId = speechModelId, voiceId = voiceId,
     createdAt = now, updatedAt = now,
 )
+
+/** 建房引用在席位生成后解析，保留规则的声明式参数。 */
+@Serializable
+data class StoryInitialStateRuleDraft(val definition: JsonObject)
+
+@Serializable
+data class StoryInitialRelationDraft(
+    val from: JsonElement,
+    val to: JsonElement,
+    val label: String,
+    val attitude: Int = 0,
+    val note: String? = null,
+    val visibility: StoryStateFieldVisibility = StoryStateFieldVisibility.PUBLIC,
+)
+
+/** 规则工具与建房共用同一严格解析器，校验错误不回显参数内容。 */
+internal fun parseStoryStateRule(
+    value: JsonObject, resolveTarget: (JsonObject) -> StoryStateTarget,
+): StoryStateRule {
+    fun JsonObject.only(vararg keys: String) = require(this.keys.all { it in keys }) { "规则包含未声明参数" }
+    fun JsonObject.text(key: String): String = (get(key) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+        ?: throw IllegalArgumentException("规则缺少有效的字符串参数")
+    fun JsonObject.number(key: String, default: Double? = null): Double =
+        get(key)?.let { (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.doubleOrNull?.takeIf(Double::isFinite)
+            ?: throw IllegalArgumentException("规则数值须为有限数字") } ?: requireNotNull(default) { "规则缺少数值参数" }
+    fun JsonObject.optionalNumber(key: String): Double? = if (key in this && get(key) != JsonNull) number(key) else null
+    fun JsonObject.flag(key: String, default: Boolean): Boolean = get(key)?.let {
+        (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull
+            ?: throw IllegalArgumentException("规则开关须为布尔值") } ?: default
+    fun ref(raw: JsonElement?): StoryStateFieldRef {
+        val obj = raw as? JsonObject ?: throw IllegalArgumentException("规则字段引用须为对象")
+        obj.only("target", "actor_name", "participant_index", "key", "field_id")
+        return StoryStateFieldRef(resolveTarget(obj), obj.text("key"), obj["field_id"]?.takeUnless { it == JsonNull }?.let { obj.text("field_id") })
+    }
+    val kind = StoryStateRuleKind.valueOf(value.text("kind"))
+    val common = arrayOf("id", "name", "kind", "target", "enabled")
+    val id = value.text("id")
+    val name = value.text("name")
+    val target = ref(value["target"])
+    val enabled = value.flag("enabled", true)
+    return when (kind) {
+        StoryStateRuleKind.PER_PUBLIC_TURN_DELTA -> {
+            value.only(*common, "delta", "only_when_actor_present", "min_value", "max_value")
+            StoryStateRule.PerPublicTurnDelta(id, name, target, value.number("delta"),
+                value.flag("only_when_actor_present", true), value.optionalNumber("min_value"), value.optionalNumber("max_value"), enabled)
+        }
+        StoryStateRuleKind.THRESHOLD_LABEL -> {
+            value.only(*common, "source", "bands", "fallback_label")
+            val bands = (value["bands"] as? JsonArray ?: throw IllegalArgumentException("阈值区间须为数组")).map {
+                val band = it as? JsonObject ?: throw IllegalArgumentException("阈值区间须为对象")
+                band.only("max_inclusive", "label")
+                StoryRuleThresholdBand(band.number("max_inclusive"), band.text("label"))
+            }
+            StoryStateRule.ThresholdLabel(id, name, target, ref(value["source"]), bands,
+                value["fallback_label"]?.takeUnless { it == JsonNull }?.let { value.text("fallback_label") }, enabled)
+        }
+        StoryStateRuleKind.LINEAR_SUM -> {
+            value.only(*common, "terms", "bias", "min_value", "max_value")
+            val terms = (value["terms"] as? JsonArray ?: throw IllegalArgumentException("加权项须为数组")).map {
+                val term = it as? JsonObject ?: throw IllegalArgumentException("加权项须为对象")
+                term.only("source", "weight")
+                StoryRuleWeightedTerm(ref(term["source"]), term.number("weight", 1.0))
+            }
+            StoryStateRule.LinearSum(id, name, target, terms, value.number("bias", 0.0),
+                value.optionalNumber("min_value"), value.optionalNumber("max_value"), enabled)
+        }
+    }
+}
+
+internal fun resolveInitialActor(ref: JsonElement, participants: List<SessionParticipantEntity>, allowShared: Boolean = false): String {
+    val obj = ref as? JsonObject
+    val raw = (ref as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+        ?: (obj?.get("target") as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+    val name = (obj?.get("actor_name") as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+    val index = (obj?.get("participant_index") as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
+    require(listOfNotNull(raw, name, index).size == 1) { "目标须指定 target、actor_name 或 participant_index 之一" }
+    if (raw == "PLAYER" || (allowShared && raw == "shared")) return raw
+    val actor = if (index != null) participants.getOrNull(index) else if (name != null)
+        participants.singleOrNull { it.displayName == name } else participants.singleOrNull { it.id == raw }
+    require(actor != null && actor.kind == "CHARACTER" && !actor.snapshot().retired) { "目标须匹配唯一有效角色席位" }
+    return actor.id
+}

@@ -8,6 +8,10 @@ import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.data.story.access.*
 import com.promenar.infinity.data.story.catalog.*
+import com.promenar.infinity.data.story.context.StoryDiceLogItem
+import com.promenar.infinity.data.story.context.StoryDiceProjection
+import com.promenar.infinity.data.story.relation.StoryRelationEdge
+import com.promenar.infinity.data.story.relation.StoryRelationService
 import com.promenar.infinity.data.story.context.StoryContextBudgetResolver
 import com.promenar.infinity.data.story.context.StoryContextBudgetSummary
 import com.promenar.infinity.data.story.context.StoryContextUsageEstimator
@@ -136,6 +140,10 @@ data class StoryRoomSnapshot(
         0, contextBudget.modelContextLength, roomConfig.autoCompactionThreshold,
         roomConfig.keepRecentMessages, roomConfig.ragTopK, false, emptyList(),
     ),
+    val diceLog: List<StoryDiceLogItem> = emptyList(),
+    val hiddenDiceCount: Int = 0,
+    val bookmarks: List<StoryChapterBookmarkItem> = emptyList(),
+    val relations: List<StoryRelationEdge> = emptyList(),
 )
 
 internal data class StoryRoomSnapshotWindow(val limit: Int, val snapshot: StoryRoomSnapshot?)
@@ -158,6 +166,8 @@ class StoryRoomSnapshotService(
     private val artifacts = db.storyArtifactDao()
     private val store = StoryRunStore(db, access, System::currentTimeMillis)
     private val retrieval = StoryRetrievalService(db)
+    private val diceProjection = StoryDiceProjection(db)
+    private val relationService = StoryRelationService(db)
     private val contextUsage = StoryContextUsageEstimator(db, access)
     private val fingerprint = StoryRoomSnapshotFingerprint(db)
     private val indexStatus = loreIndex?.status ?: flowOf(emptyMap())
@@ -510,6 +520,15 @@ class StoryRoomSnapshotService(
         } else emptyList()
         val activeSummary = runCatching { retrieval.findSummary(scope) }.getOrNull()
         val bindings = rooms.getLorebookBindings(sessionId).mapNotNull { it.forViewer(scope) }
+        val diceLog = diceProjection.project(scope)
+        val bookmarks = artifacts.getArtifacts(sessionId, StoryArtifactKind.CHAPTER_BOOKMARK.name).mapNotNull { row ->
+            val anchor = rooms.getMessage(sessionId, row.anchorMessageId) ?: return@mapNotNull null
+            val branch = store.scopeAtMessage(scope, anchor)
+            if (!canRead(branch, anchor) || !scope.access.isVisibleToReader(row.visibleToJson, viewer)) return@mapNotNull null
+            val payload = runCatching { storySnapshotJson.decodeFromString<StoryChapterBookmarkPayload>(row.payloadJson) }.getOrNull()
+                ?: return@mapNotNull null
+            row.toChapterBookmark(payload, scope.activeAncestorIds, scope.activeHeadMessageId)
+        }
         val snapshot = StoryRoomSnapshot(presentedRoom, session.copy(lastMessage = visiblePreview(scope)),
             scope.participants.values.map { it.forViewer(viewer) }, bindings,
             timeline, projectBoard(scope), if (config.graphEnabled) projectGraph(scope) else emptyGraph,
@@ -532,6 +551,10 @@ class StoryRoomSnapshotService(
             }.orEmpty(),
             totalTimelineCount = candidates.size,
             hasOlderTimeline = candidates.size > window.size,
+            diceLog = diceLog.items,
+            hiddenDiceCount = diceLog.hiddenDiceCount,
+            bookmarks = bookmarks,
+            relations = relationService.read(scope),
             contextUsage = cachedUsage ?: contextUsage.estimate(
                 access.withSpeaker(scope, StoryReader.Player, null), session.modelId, gateway,
             ),

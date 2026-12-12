@@ -40,8 +40,13 @@ internal class StoryRoomSnapshotFingerprint(private val db: InfinityDatabase) {
             rows(
                 """SELECT id, anchor_message_id, kind, scope_key, item_key, visible_to_json, payload_json, created_at
                     FROM story_artifacts WHERE session_id = ?
-                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT')
+                    AND kind IN ('SUMMARY', 'MEMORY', 'SUBJECTIVE_MEMORY', 'STATE', 'GRAPH', 'QUICK_CHOICES', 'PRESENCE_EVENT', 'PRESENCE_SNAPSHOT', 'EXPRESSION_EVENT', 'CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT')
                     ORDER BY id""",
+                listOf(sessionId),
+            )
+            rows(
+                """SELECT id, anchor_message_id, call_key, actor_kind, participant_id, input_json, result_json, visible_to_json, created_at
+                    FROM story_dice_rolls WHERE session_id = ? ORDER BY id""",
                 listOf(sessionId),
             )
             // 摘要和图谱会拒绝错误挂接的跨房间来源，因此按所属产物而非来源行的房间过滤。

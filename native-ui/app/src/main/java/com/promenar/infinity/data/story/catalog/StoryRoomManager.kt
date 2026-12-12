@@ -11,15 +11,19 @@ import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.story.access.allowsDirector
 import com.promenar.infinity.data.story.external.StoryExternalKnowledgeService
+import com.promenar.infinity.data.story.orchestration.initialRelationBaseline
 import com.promenar.infinity.data.story.orchestration.presenceSnapshot
 import com.promenar.infinity.data.story.orchestration.recordMessageOperation
 import com.promenar.infinity.data.story.orchestration.operationFailure
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
+import com.promenar.infinity.data.story.access.StoryPresenceWitnesses
+import com.promenar.infinity.data.story.graph.StoryGraphService
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.promenar.infinity.data.story.state.*
+import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.storage.*
 
 class StoryRoomManager(
@@ -29,6 +33,7 @@ class StoryRoomManager(
     private val onRoomDeleted: suspend (String) -> Unit = {},
     private val onRoomDeletionFinished: (String) -> Unit = {},
     private val externalKnowledgeService: StoryExternalKnowledgeService = StoryExternalKnowledgeService(db),
+    private val graph: StoryGraphService = StoryGraphService(db),
 ) {
     private val rooms = db.storyRoomDao()
     private val artifacts = db.storyArtifactDao()
@@ -96,8 +101,125 @@ class StoryRoomManager(
         artifacts.insertStateVersion(StoryStateBoardVersionEntity(
             storyId(), id, anchor.id, "INITIAL", storySnapshotJson.encodeToString(initial), now,
         ))
-        room.copy(activeHeadMessageId = anchor.id, headRevision = 1).also { rooms.updateRoom(it) }
+        rooms.updateRoom(room.copy(activeHeadMessageId = anchor.id, headRevision = 1))
+        if (draft.initialRelations.isNotEmpty()) StoryRelationService(db, clock).saveInitialRelations(id,
+            buildInitialRelations(draft.initialRelations, participants))
+        requireRoom(id)
     }.also { if (draft.lorebookIds.isNotEmpty()) catalog.loreIndex?.ensureIndexed(it.sessionId) }
+
+    suspend fun cloneRoomAsDraft(
+        sourceSessionId: String, newTitle: String? = null, includePortraitOverrides: Boolean = true,
+        viewerIsDirector: Boolean = false,
+    ): StoryRoomEntity = catalog.changePortraitReferences {
+        val source = requireRoom(sourceSessionId)
+        require(!source.spoilerLocked || viewerIsDirector) { "防剧透锁定房间仅导演可克隆为草稿" }
+        val sourceSession = requireNotNull(rooms.getSession(sourceSessionId)) { "剧场会话不存在" }
+        val initial = requireInitialState(sourceSessionId)
+        val opening = requireNotNull(rooms.getMessage(sourceSessionId, initial.anchorMessageId))
+        val title = newTitle?.trim() ?: sourceSession.title.take(116) + "（副本）"
+        require(title.codePointCount(0, title.length) in 1..120) { "房间名称须为 1～120 字" }
+        val now = clock()
+        val id = storyId()
+        val cast = openingCast(sourceSessionId, opening.id).filterNot { it.snapshot().retired }
+        val seatIds = cast.associate { it.id to storyId() }
+        val anchorId = storyId()
+        val player = source.playerSnapshot().copy(stateFieldNarrowing = null)
+        val draft = source.copy(
+            sessionId = id, playerSnapshotJson = storySnapshotJson.encodeToString(player),
+            spoilerLocked = false, concludedAt = null, unlockedAt = null,
+            activeHeadMessageId = null, headRevision = 0, policyRevision = 0, createdAt = now, updatedAt = now,
+        )
+        rooms.createRoom(SessionEntity(id, THEATER_SENTINEL_AGENT_ID, title, lastMessage = opening.content,
+            modelId = sourceSession.modelId, createdAt = now, updatedAt = now, sessionMode = THEATER_SESSION_MODE), draft)
+        cast.forEach { seat ->
+            val snapshot = seat.snapshot().let { if (includePortraitOverrides) it else it.copy(
+                roomPortraitOverride = null, roomPortraitOverrideManifest = null, roomPortraitOverrideLabel = null,
+            ) }
+            rooms.saveParticipant(seat.copy(id = seatIds.getValue(seat.id), sessionId = id,
+                characterSnapshotJson = storySnapshotJson.encodeToString(snapshot), createdAt = now, updatedAt = now))
+        }
+        rooms.getLorebookBindings(sourceSessionId).forEach { binding ->
+            rooms.saveLorebookBinding(binding.copy(id = storyId(), sessionId = id,
+                entryAclMapJson = remapSeatReferences(storySnapshotJson.parseToJsonElement(binding.entryAclMapJson), seatIds).toString(),
+                createdAt = now, updatedAt = now))
+        }
+        val anchor = MessageEntity(anchorId, id, opening.role, opening.content, status = "completed",
+            images = opening.images, userImages = opening.userImages, createdAt = now, storyAuthorKind = "NARRATOR")
+        rooms.insertMessage(anchor)
+        if (opening.content.isNotBlank()) artifacts.insertTurnCommit(StoryTurnCommitEntity(anchorId, id, createdAt = now))
+        val board = storySnapshotJson.decodeFromString<StoryStateBoardEnvelope>(initial.snapshotJson)
+        val includedBoard = board.copy(cards = board.cards.filter { it.ownerId == STORY_PLAYER_OWNER_ID || it.ownerId in seatIds },
+            fieldNarrowing = emptyList())
+        artifacts.insertStateVersion(initial.copy(id = storyId(), sessionId = id, anchorMessageId = anchorId,
+            snapshotJson = remapSeatReferences(storySnapshotJson.encodeToJsonElement(includedBoard), seatIds).toString(), createdAt = now))
+        val clonedCast = rooms.getParticipants(id)
+        artifacts.insertArtifact(anchor.presenceSnapshot(clonedCast.filter { it.presence == "PRESENT" }))
+        artifacts.getArtifacts(sourceSessionId, "RELATION_SNAPSHOT")
+            .filter { it.anchorMessageId == opening.id }.forEach { relation ->
+                val payload = initialRelationBaseline(db, sourceSessionId, opening.id)
+                    ?: storySnapshotJson.decodeFromString<StoryRelationSnapshotPayload>(relation.payloadJson)
+                val copied = payload.copy(edges = payload.edges.filter {
+                    (it.fromId == "PLAYER" || it.fromId in seatIds) && (it.toId == "PLAYER" || it.toId in seatIds)
+                })
+                artifacts.insertArtifact(relation.copy(id = storyId(), sessionId = id, anchorMessageId = anchorId,
+                    visibleToJson = relation.visibleToJson?.let { remapSeatReferences(storySnapshotJson.parseToJsonElement(it), seatIds).toString() },
+                    payloadJson = remapSeatReferences(storySnapshotJson.encodeToJsonElement(copied), seatIds).toString(), createdAt = now))
+            }
+        draft.copy(activeHeadMessageId = anchorId, headRevision = 1).also { check(rooms.updateRoom(it) == 1) }
+    }.also { if (rooms.getLorebookBindings(it.sessionId).isNotEmpty()) catalog.loreIndex?.ensureIndexed(it.sessionId) }
+
+    suspend fun resetRoomToDraft(sessionId: String, allowWhenSpoilerLocked: Boolean = false): StoryRoomEntity {
+        val restored = db.withTransaction {
+            val room = requireRoom(sessionId)
+            require(rooms.getActiveRuns().none { it.sessionId == sessionId }) { "剧场运行中，不能重置为草稿" }
+            require(!room.spoilerLocked || allowWhenSpoilerLocked) { "防剧透锁定房间不能重置为草稿" }
+            val initial = requireInitialState(sessionId)
+            val opening = requireNotNull(rooms.getMessage(sessionId, initial.anchorMessageId))
+            val cast = openingCast(sessionId, opening.id)
+            val initialRelations = initialRelationBaseline(db, sessionId, opening.id)
+            val now = clock()
+            rooms.deleteMessagesExceptOpening(sessionId, opening.id)
+            // 运行记录只依赖房间外键，不能依靠消息级联删除。
+            rooms.deleteRoomRuns(sessionId)
+            artifacts.deleteRoomDiceRolls(sessionId)
+            artifacts.deleteTrialArtifacts(sessionId, opening.id)
+            artifacts.deleteTrialStateVersions(sessionId, opening.id)
+            cast.forEach { rooms.saveParticipant(it.copy(updatedAt = now)) }
+            val snapshot = room.playerSnapshot().copy(stateFieldNarrowing = null)
+            val draft = room.copy(activeHeadMessageId = opening.id,
+                playerSnapshotJson = storySnapshotJson.encodeToString(snapshot), concludedAt = null,
+                spoilerLocked = room.spoilerLocked, unlockedAt = null,
+                headRevision = Math.addExact(room.headRevision, 1), policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = now)
+            check(rooms.updateRoom(draft) == 1)
+            check(rooms.updateSessionSummary(sessionId, opening.content.takeIf(String::isNotBlank), now) == 1)
+            rooms.updateSessionDraft(sessionId, null)
+            if (initialRelations != null) StoryRelationService(db, clock).saveInitialRelations(sessionId, initialRelations.edges)
+            requireRoom(sessionId)
+        }
+        graph.evictSession(sessionId)
+        return restored
+    }
+
+    private suspend fun requireInitialState(sessionId: String): StoryStateBoardVersionEntity =
+        requireNotNull(artifacts.getStateVersions(sessionId).firstOrNull { it.source == "INITIAL" &&
+            rooms.getMessage(sessionId, it.anchorMessageId)?.parentMessageId == null }) { "剧场开场状态快照不存在" }
+
+    private suspend fun openingCast(sessionId: String, openingId: String): List<SessionParticipantEntity> {
+        val witnesses = artifacts.getArtifacts(sessionId, "PRESENCE_SNAPSHOT")
+            .firstOrNull { it.anchorMessageId == openingId && it.visibleToJson == null }
+            ?.let { StoryPresenceWitnesses.decode(it.payloadJson).present }
+        return rooms.getParticipants(sessionId).map { seat ->
+            val old = seat.snapshot()
+            val baseline = old.presenceBaseline
+            val present = !old.retired && (seat.kind == "GM" || (baseline?.present ?: witnesses?.contains(seat.id) ?: (seat.presence == "PRESENT")))
+            val next = old.copy(
+                presenceBaseline = null, presenceRevision = 0, presenceNoteArtifactId = null,
+                absenceNote = if (present) "" else baseline?.note ?: old.absenceNote,
+                absenceUpdatedBy = if (present) null else baseline?.updatedBy ?: old.absenceUpdatedBy,
+            )
+            seat.copy(presence = if (present) "PRESENT" else "ABSENT", characterSnapshotJson = storySnapshotJson.encodeToString(next))
+        }
+    }
 
     suspend fun getCast(sessionId: String): List<SessionParticipantEntity> =
         rooms.getParticipants(sessionId).filterNot { it.snapshot().retired }
@@ -145,6 +267,7 @@ class StoryRoomManager(
                     portraitManifest = oldSnapshot.portraitManifest,
                     roomPortraitOverride = oldSnapshot.roomPortraitOverride,
                     roomPortraitOverrideLabel = oldSnapshot.roomPortraitOverrideLabel,
+                    roomPortraitOverrideManifest = oldSnapshot.roomPortraitOverrideManifest,
                 )),
                 secretNotes = actor.secretNotes, promptOverride = actor.prompt,
                 modelId = actor.modelId, samplingJson = actor.samplingJson, speechModelId = actor.speechModelId, voiceId = actor.voiceId,
@@ -199,14 +322,15 @@ class StoryRoomManager(
                 val next = if (writeBackPortrait != null) {
                     editedProfile.copy(
                         portraitManifest = previous.effectivePortraitManifest().copy(default = asset),
-                        roomPortraitOverride = null, roomPortraitOverrideLabel = null,
+                        roomPortraitOverride = null, roomPortraitOverrideLabel = null, roomPortraitOverrideManifest = null,
                     )
                 } else {
                     editedProfile.copy(roomPortraitOverride = asset,
+                        roomPortraitOverrideManifest = asset?.let { (old.effectivePortraitOverrideManifest() ?: StoryPortraitManifest()).copy(default = it) },
                         roomPortraitOverrideLabel = patch.roomPortraitOverrideLabel.takeIf { asset != null })
                 }
                 val oldPaths = previous.portraitPaths()
-                val newPaths = next.portraitManifest?.allPaths().orEmpty() + next.roomPortraitOverride?.paths().orEmpty()
+                val newPaths = next.portraitPaths()
                 catalog.validatePortraitPaths(newPaths - oldPaths)
                 removed += oldPaths - newPaths
                 next
@@ -284,6 +408,41 @@ class StoryRoomManager(
             }
         }
         updated
+    }
+
+    suspend fun setRoomPortraitOverride(
+        sessionId: String, seatId: String, mood: StoryMood? = null,
+        asset: StoryPortraitAsset, label: String? = null,
+    ): SessionParticipantEntity = editRoomPortraitOverride(sessionId, seatId, mood, asset, label)
+
+    suspend fun clearRoomPortraitOverride(
+        sessionId: String, seatId: String, mood: StoryMood? = null,
+    ): SessionParticipantEntity = editRoomPortraitOverride(sessionId, seatId, mood, null, null)
+
+    private suspend fun editRoomPortraitOverride(
+        sessionId: String, seatId: String, mood: StoryMood?, asset: StoryPortraitAsset?, label: String?,
+    ): SessionParticipantEntity = catalog.changePortraitReferences { removed ->
+        changeParticipant(sessionId, seatId) { _, seat ->
+            require(seat.kind != "GM") { "主持人席位不支持房间立绘覆盖" }
+            require(label == null || label.length <= 120) { "立绘标签最多 120 字" }
+            val old = seat.snapshot()
+            val pack = old.effectivePortraitOverrideManifest() ?: StoryPortraitManifest()
+            val edited = when {
+                mood == null && asset == null -> null
+                mood == null -> pack.copy(default = asset)
+                asset == null -> pack.copy(expressions = pack.expressions - mood.key)
+                else -> pack.copy(expressions = pack.expressions + (mood.key to asset))
+            }?.takeIf { it.default != null || it.expressions.isNotEmpty() }
+            val next = old.copy(
+                roomPortraitOverrideManifest = edited, roomPortraitOverride = edited?.default,
+                roomPortraitOverrideLabel = if (edited == null) null else label?.trim() ?: old.roomPortraitOverrideLabel,
+            )
+            val oldPaths = seat.portraitPaths()
+            val nextPaths = next.portraitPaths()
+            catalog.validatePortraitPaths(nextPaths - oldPaths)
+            removed += oldPaths - nextPaths
+            seat.copy(characterSnapshotJson = storySnapshotJson.encodeToString(next))
+        }
     }
 
     suspend fun setParticipantPresence(
@@ -464,7 +623,7 @@ class StoryRoomManager(
 
         val player = initialPartition(StoryStateTarget.Card(STORY_PLAYER_CARD_ID), draft?.playerTitle ?: "主角状态",
             draft?.playerFields.orEmpty(), draft?.playerFieldVisibility.orEmpty())
-        return StoryStateBoardEnvelope(
+        val envelope = StoryStateBoardEnvelope(
             shared = StoryBoardPartition(define(sharedTitle, draft?.sharedFields.orEmpty())),
             cards = listOf(storyPlayerStateCard(player.board).withPartition(player)) +
                 participants.filter { it.kind == "CHARACTER" }.map { seat ->
@@ -475,6 +634,42 @@ class StoryRoomManager(
                     StoryActorStateCard(seat.id, seat.id, board = partition.board).withPartition(partition)
                 },
         )
+        val rules = draft?.rules.orEmpty().map { raw ->
+            try {
+                parseStoryStateRule(raw.definition) { ref ->
+                    val id = resolveInitialActor(ref, participants, allowShared = true)
+                    if (id == "shared") StoryStateTarget.Shared else StoryStateTarget.Card(id)
+                }
+            } catch (_: IllegalArgumentException) {
+                throw StoryRoomValidationException("/initial_state/rules", "规则目标、来源或模板参数无效")
+            }
+        }
+        val result = envelope.copy(rules = rules)
+        try { StoryStateRuleEngine.requireValidRules(result) } catch (_: IllegalArgumentException) {
+            throw StoryRoomValidationException("/initial_state/rules", "规则须满足字段类型、可见域、无环无级联及容量约束")
+        }
+        return result
+    }
+
+    private fun buildInitialRelations(draft: List<StoryInitialRelationDraft>, cast: List<SessionParticipantEntity>): List<StoryRelationEdge> = try {
+        require(draft.size <= 512)
+        draft.map {
+            require(it.attitude in -100..100)
+            StoryRelationEdge(resolveInitialActor(it.from, cast), resolveInitialActor(it.to, cast),
+                it.label, it.attitude, it.note, it.visibility).normalized()
+        }.also { require(it.distinctBy { edge -> edge.fromId to edge.toId }.size == it.size) }
+    } catch (_: IllegalArgumentException) {
+        throw StoryRoomValidationException("/initial_relations", "初始关系须使用有效唯一席位、合法可见域及 -100..100 的态度")
+    }
+
+    internal suspend fun updateDraftInitialRelations(sessionId: String, relations: List<StoryInitialRelationDraft>): StoryRoomEntity = db.withTransaction {
+        val room = requireRoom(sessionId)
+        requireDraftRoom(room)
+        StoryRelationService(db, clock).saveInitialRelations(sessionId, buildInitialRelations(relations, getCast(sessionId)))
+        artifacts.getArtifacts(sessionId, "STATE").filter { it.scopeKey == "INITIAL_RELATION_BASELINE" }.forEach {
+            artifacts.deleteArtifact(sessionId, it.id)
+        }
+        requireRoom(sessionId)
     }
 
     suspend fun renameRoom(sessionId: String, title: String) {
@@ -802,3 +997,10 @@ internal class StoryRoomValidationException(
     val example: kotlinx.serialization.json.JsonElement? = null,
     val phaseConflict: Boolean = false,
 ) : IllegalArgumentException(reason)
+
+/** 仅替换完整标识及对象键，保留包含旧标识的普通正文。 */
+internal fun remapSeatReferences(value: JsonElement, ids: Map<String, String>): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.map { (key, child) -> (ids[key] ?: key) to remapSeatReferences(child, ids) }.toMap())
+    is JsonArray -> JsonArray(value.map { remapSeatReferences(it, ids) })
+    is JsonPrimitive -> if (value.isString && value.content in ids) JsonPrimitive(ids.getValue(value.content)) else value
+}

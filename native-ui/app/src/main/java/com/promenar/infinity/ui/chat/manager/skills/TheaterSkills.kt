@@ -5,7 +5,10 @@ import com.promenar.infinity.data.story.agent.TheaterAgentService
 import com.promenar.infinity.data.story.agent.TheaterToolException
 import com.promenar.infinity.data.story.agent.TheaterError
 import com.promenar.infinity.data.story.agent.theaterIssue
-import com.promenar.infinity.data.story.agent.theaterStateBoardArguments
+import com.promenar.infinity.data.story.agent.theaterActionArguments
+import com.promenar.infinity.data.story.agent.validateTheaterArguments
+import com.promenar.infinity.data.state.StateBoardEngine
+import com.promenar.infinity.data.story.orchestration.storyRuleProperties
 import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.domain.tool.ToolExecutionTargets
 import com.promenar.infinity.domain.tool.ToolRisk
@@ -22,8 +25,8 @@ private const val theaterOpeningGuide = "opening 只写开场叙事，正文严�
 
 internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> = listOf(
     TheaterSkill(service, "theater_query", ToolRisk.SAFE_READ,
-        "查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
-        listOf("list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
+        "capabilities 从执行常量返回全部剧场能力与动作参数；list_bookmarks 仅返回当前视角可见存档点元数据。查询剧场房间、角色、人设、世界书、只读资料库合集、章节、切入点可见人物及当前会话媒体。房间按当前模式披露，房间锁定时只给安全摘要。删除前用 preview_delete，传 kind 和 id。",
+        listOf("capabilities", "list_bookmarks", "list_rooms", "get_room", "list_characters", "get_character", "list_personas", "list_lorebooks",
             "get_lorebook", "probe_workspace_media", "preview_delete",
             "list_library_collections", "list_collection_chapters", "list_collection_characters"),
         fields("room_id", "character_id", "lorebook_id", "workspace_path", "keyword", "id", "collection_id", "cutoff_doc_id") + mapOf(
@@ -43,14 +46,14 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
         listOf("create", "update", "upsert_entries", "remove_entries"), fields("lorebook_id", "name", "description") +
             mapOf("scan_depth" to integer, "entries" to array(loreEntry), "entry_ids" to array(string))),
     TheaterSkill(service, "theater_room", ToolRisk.SESSION_STATE,
-        "创建剧场或编辑未开演且未锁定的房间。" + initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide +
+        "创建剧场或编辑未开演且未锁定的房间。初始微规则写入 initial_state.rules，初始双向关系写入 initial_relations。clone_as_draft 克隆为开场草稿（可选 include_portrait_overrides），create_bookmark 创建命名章节存档点（可省 message_id 使用活跃头），两者支持已开演房间。" + initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide +
             "创建提供 title 和 participants，可选 persona_id 或 inline_player。演员可用 character_id 或内联资料，新建和添加时用 present、absence_note 设置初始缺席。草稿可用 set_participant_presence 传 room_id、participant_id、present 和可选 note。update_draft 提供 initial_state 时替换整份初始状态。add_participant 传 participant，bind_lorebook 传 lorebook_id。scenario 保存当前幕次、公开设定与导演幕后设定，可独立调整上下文预算、检索、图谱和快捷行动开关。" +
             "inspect_state_board 按房间当前持久化模式列字段 ID、可见域和 revision，不接受 perspective 参数。切换导演模式须由用户操作或经 theater_admin(update_started_room) 逐次审批。" +
             "migrate_state_fields 默认预览，提交须传 dry_run=false、预览的 expected_revision 和 field_ids。玩家模式允许 shared 公开字段移入 PLAYER（PLAYER_PRIVATE），也允许同一角色卡内 PUBLIC -> ACTOR_PLAYER。防剧透锁开启时仍可收窄。其他迁移须未锁定的导演模式。" +
             "完整剧场搭建与状态板分层规范见 infinity-deck 技能的 references/theater.md。" +
             "kind=\"GM\" 表示无角色人设的戏外主持人，名称可省略，技术字段为 model_id、sampling、speech_model_id 和 voice_id。剧中的“系统”或“GM”使用 kind=\"CHARACTER\"。" +
             "主持人的原生工具按阶段开放。幕后规划可用 roll_dice 暗骰、set_actor_presence 调整在场、propose_next_speakers 安排出场。" +
-            "常规幕后结算用 submit_host_settlement 提交动作。状态动作包括 state_define、state_update、state_remove，也可用 set_actor_presence 和 propose_player_choices。可选意图为 choices 数组，含 2～4 项 {label, intent}，label 是最长 24 个字符的标题，intent 是最长 120 个字符的一句具体主角行动。可附带 narration_cue（最多 240 字的公开外在描写提示），供紧随其后的旁白使用。禁止在提示中写入原始数值、私聊原文、随身空间和未公开秘密。" +
+            "常规幕后结算用 submit_host_settlement 提交动作。状态动作包括 state_define、state_update、state_remove（text、number、meter、list、inventory、clock），支持 set/add/increment/append/remove/clear，clock 状态 ACTIVE/TRIGGERED/CANCELLED。可用 relation_update 更新关系、rule_upsert/rule_remove 管理 PER_PUBLIC_TURN_DELTA、THRESHOLD_LABEL、LINEAR_SUM 三种声明式微规则（最多 20 条，防侧信道、无环无级联，手动字段及当回合 GM 修改跳过）。也可用 set_actor_presence 和 propose_player_choices。roll_dice 可传 reason，单行最多 60 字。可选意图为 choices 数组，含 2～4 项 {label, intent}，label 是最长 24 个字符的标题，intent 是最长 120 个字符的一句具体主角行动。可附带 narration_cue（最多 240 字的公开外在描写提示），供紧随其后的旁白使用。禁止在提示中写入原始数值、私聊原文、随身空间和未公开秘密。" +
             "主持人只在定向私聊简短回应，可用 state_get 查询、写入本私聊授权的状态并用 get_actor_presence 查看在场。" +
             "角色只扮演自身台词、神态和动作。NARRATOR 是公开旁白步骤，专写环境与外在因果，不占席位及受众。" +
             "rag_top_k=0 关闭动态召回，常驻与关键词世界书仍生效。预算跟随实际模型窗口，budget_preset 仅用于旧数据兼容。" +
@@ -59,13 +62,19 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "host_model_id 覆盖主持规划、结算和戏外私聊，并与主持席位模型同步。intent_expander_model_id 指定扩写模型，缺省跟随房间模型。" +
             "模型覆盖字段传 null 或空白可清除。player_intent_word_target 范围 0～1000（默认 120），0 表示不设目标。" +
             "player_intent_pov 可选 AUTO、FIRST_PERSON、SECOND_PERSON、THIRD_PERSON。default_input_mode 可选 INTENT、PROSE，默认 INTENT。",
-        listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields"),
-        roomFields + roomContextFields + fields("lorebook_id", "participant_id", "note") + mapOf(
+        listOf("create", "update_draft", "add_participant", "bind_lorebook", "set_participant_presence", "inspect_state_board", "migrate_state_fields", "clone_as_draft", "create_bookmark"),
+        roomFields + roomContextFields + fields("lorebook_id", "participant_id", "note", "message_id") + mapOf(
             "opening" to described(string, theaterOpeningGuide),
             "present" to boolean,
             "inline_player" to objectSchema(fields("name", "description", "secret_notes") + ("save_to_library" to boolean), "name"),
             "participant" to participant, "participants" to array(participant), "lorebook_ids" to array(string),
             "initial_state" to initialStateSchema(),
+            "include_portrait_overrides" to boolean,
+            "initial_relations" to array(objectSchema(mapOf(
+                "from" to initialActorRefSchema, "to" to initialActorRefSchema,
+                "label" to string, "attitude" to integer, "note" to string,
+                "visibility" to enumSchema("PUBLIC", "PLAYER_PRIVATE", "ACTOR_PLAYER", "ACTOR_SECRET", "GM_ONLY"),
+            ), "from", "to", "label")),
             "dry_run" to boolean,
             "expected_revision" to integer,
             "field_ids" to array(string),
@@ -82,7 +91,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
             "绑定使用当前会话的 workspace_path，头像仅接受静态图片，可传归一化 crop。" +
             "bind_portrait 和 clear_portrait 修改角色库主立绘或七种情绪立绘之一，并同步至引用该卡且仍沿用对应库槽的房间席位。" +
             "省略 mood 时操作主立绘。房间直接使用同步后的库立绘和情绪差分。" +
-            "bind_room_portrait_override 和 clear_room_portrait_override 只修改指定房间席位的单槽临时换装。" +
+            "bind_room_portrait_override 和 clear_room_portrait_override 只修改指定房间席位的多情绪临时换装包。省略 mood 绑定默认槽或清除整包；指定 mood 仅操作该情绪槽。解析仅限覆盖包内 mood -> neutral -> default -> first，set_expression 由 effectiveExpressionMoods 控制。" +
             "crop 用于静态图裁切或动图封面。戏外主持人不可配置媒体。",
         listOf("bind_avatar", "clear_avatar", "bind_room_avatar", "clear_room_avatar", "bind_persona_avatar",
             "clear_persona_avatar", "bind_portrait", "clear_portrait", "bind_room_portrait_override", "clear_room_portrait_override"),
@@ -92,7 +101,7 @@ internal fun theaterTools(service: TheaterAgentService): List<SkillDefinition> =
                 "left", "top", "right", "bottom"),
         )),
     TheaterSkill(service, "theater_admin", ToolRisk.AGENT_CONFIG,
-        "逐次审批的剧场管理。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
+        "逐次一次性审批的剧场管理，不能限时免批。reset_to_draft 重置到开场草稿，清理试演历史，防剧透锁定时拒绝。支持删除房间及库条目、更新已开演房间或演员、设置在场状态与解绑世界书。先用 theater_query 核对目标。房间防剧透锁只能由用户在剧场内解除。更新主持人仅接受 model_id、sampling、speech_model_id 和 voice_id。房间标题须为 1～120 字。narrator_model_id、host_model_id、intent_expander_model_id 传 null 或空白可清除各阶段的模型覆盖。",
         ToolExecutionTargets.theaterAdminActions.toList(),
         roomFields + roomContextFields + characterFields + fields("character_id", "lorebook_id", "participant_id", "binding_id", "note") +
             ("present" to boolean)),
@@ -104,28 +113,21 @@ private class TheaterSkill(
     override val risk: ToolRisk,
     override val description: String,
     private val actions: List<String>,
-    private val fields: Map<String, JsonElement>,
+    fields: Map<String, JsonElement>,
 ) : SkillDefinition {
+    private val fields = fields.filterKeys { key -> theaterActionArguments.getValue(name).values.any { key in it } }
+    init {
+        require(actions.toSet() == theaterActionArguments.getValue(name).keys)
+        require(this.fields.keys == theaterActionArguments.getValue(name).values.flatten().toSet() - "action")
+    }
     override val id get() = name
     override val mcpServerId: String? = null
     override val parametersSchema = objectSchema(fields + ("action" to enumSchema(*actions.toTypedArray())), "action").toString()
 
     override suspend fun execute(args: JsonObject, context: SkillExecutionContext): ToolResult {
+        try { validateTheaterArguments(name, args) } catch (rejected: TheaterToolException) { return error(rejected) }
         if (name == "theater_admin" && (context.sourceSubagentId != null || !context.isApprovalBoundExecution)) {
             return error(TheaterToolException("此操作需要用户逐次批准", TheaterError.ACCESS_DENIED))
-        }
-        val action = (args["action"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
-        if (action !in actions) {
-            val code = TheaterError.INVALID_ACTION
-            val issue = theaterIssue(code, "/action", "请选择当前工具允许的操作", args["action"], JsonPrimitive(actions.first()))
-            return error(TheaterToolException("剧场工具操作无效", code, listOf(issue), "actions" to actions.toSet()))
-        }
-        if (!(name == "theater_room" && action in theaterStateBoardArguments) &&
-            args.keys.any { it != "action" && it !in fields }) {
-            val code = TheaterError.UNKNOWN_ARGUMENT
-            val issue = theaterIssue(code, "", "仅使用当前工具声明的字段", args)
-            return error(TheaterToolException("存在当前工具未声明的参数", code, listOf(issue),
-                "allowed_arguments" to (fields.keys + "action").toSortedSet()))
         }
         return try {
             ToolResult(id = name, content = service.execute(name, args, context.sessionId).toString())
@@ -223,9 +225,9 @@ private val participant = objectSchema(characterFields + fields("character_id", 
 private fun initialStateSchema(): JsonObject {
     val stateField = fields("label", "unit") + mapOf(
         "key" to described(string, "以小写字母开头，使用小写字母、数字和下划线。"),
-        "type" to enumSchema("text", "number", "meter", "list"),
+        "type" to enumSchema(*StateBoardEngine.SUPPORTED_TYPES.toTypedArray()),
         "value" to described(JsonObject(emptyMap()),
-            "text 为字符串，number 为数值，meter 为 {current: 当前值, max: 上限}，list 为字符串数组。"),
+            "text 为字符串，number 为数值，meter 为 {current: 当前值, max: 上限}，list 为字符串数组，inventory 为物品对象数组，clock 为 {current,max,status,deadline?,on_trigger?}，status 支持 ${StateBoardEngine.CLOCK_STATUSES.joinToString("/")}。"),
     )
     fun field(visibility: JsonObject? = null) = objectSchema(
         stateField + if (visibility == null) emptyMap() else mapOf("visibility" to visibility), "key", "label", "type",
@@ -243,6 +245,7 @@ private fun initialStateSchema(): JsonObject {
         "player_title" to string,
         "shared_title" to string,
         "cards" to array(card),
+        "rules" to array(initialRuleSchema()),
     )), initialPlayerFieldsGuide + initialSharedFieldsGuide + theaterOpeningGuide)
 }
 
@@ -253,3 +256,27 @@ private val loreEntry = objectSchema(fields("id", "name", "content", "position",
     "keys" to array(string), "secondary_keys" to array(string), "visible_roles" to array(string),
     "enabled" to boolean, "constant" to boolean, "selective" to boolean, "priority" to integer,
 ), "content")
+
+private val initialActorRefSchema: JsonObject get() = buildJsonObject {
+    put("description", "PLAYER、已有席位 ID，或 {actor_name} / {participant_index} 对象；participant_index 按 participants 从 0 开始。")
+    put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("object"))))
+    put("properties", JsonObject(fields("target", "actor_name") + ("participant_index" to integer)))
+    put("additionalProperties", false)
+}
+
+private fun initialRuleSchema(): JsonObject {
+    fun expand(node: JsonElement): JsonElement = when (node) {
+        is JsonArray -> JsonArray(node.map(::expand))
+        is JsonObject -> {
+            val expanded = node.mapValues { expand(it.value) }.toMutableMap()
+            val properties = node["properties"] as? JsonObject
+            if (properties != null && "target" in properties && "key" in properties) {
+                expanded["properties"] = JsonObject(properties + fields("actor_name") + ("participant_index" to integer))
+                expanded["required"] = JsonArray(listOf(JsonPrimitive("key")))
+            }
+            JsonObject(expanded)
+        }
+        else -> node
+    }
+    return expand(objectSchema(storyRuleProperties, "id", "name", "kind", "target")).jsonObject
+}

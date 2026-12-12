@@ -113,6 +113,19 @@ class AdbSessionTraceTest(TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([json.loads(line) for line in output.splitlines()[1:-1]], [partial])
 
+    def test_story_snapshots_are_rendered_with_safe_metadata(self):
+        rows = wrapped(
+            {"event": "trace.header", "sessionId": "room"},
+            {"event": "trace.story_dice", "isSecret": True, "reason": "脱敏事由", "expression": "1d20", "total": 18},
+            {"event": "trace.chapter_bookmark", "title": "第一章", "note": "章节备注"},
+            {"event": "trace.relation_snapshot", "relations": [{"label": "互信", "attitude": 20}]},
+            {"event": "trace.end"},
+        )
+        code, output, _, _ = self.invoke(["timeline", "room", "--format", "text"], rows)
+        self.assertEqual(code, 0)
+        for expected in ["暗骰", "脱敏事由", "1d20", "18", "第一章", "章节备注", "互信"]:
+            self.assertIn(expected, output)
+
     def test_call_selects_attempt_and_shell_quotes_identifiers(self):
         code, output, _, commands = self.invoke(
             ["call", "latest", "call;literal", "--attempt", "2", "--format", "rich-jsonl"],

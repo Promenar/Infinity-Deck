@@ -105,7 +105,7 @@ class StoryPortraitCatalogTest : StoryTestRoom() {
             updateRoomPortraitOverride = true)
         val changed = manager.updateParticipant(first.sessionId, seat1.id, patch)
         assertThat(changed.resolvePortrait()).isEqualTo(override)
-        assertThat(changed.resolvePortrait("happy")).isEqualTo(expression)
+        assertThat(changed.resolvePortrait("happy")).isEqualTo(override)
         assertThat(changed.roomPortraitOverrideLabel()).isEqualTo("雨衣")
         assertThat(catalog.getCharacter(card.id)?.portraitManifest()?.default).isEqualTo(original)
         val clear = patch.copy(roomPortraitOverride = null, roomPortraitOverrideLabel = null)

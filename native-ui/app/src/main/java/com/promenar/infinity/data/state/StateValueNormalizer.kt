@@ -56,19 +56,19 @@ internal object StateValueNormalizer {
     fun operation(type: String, operation: StateOperation): StateOperation {
         val valueType = when (operation.op) {
             "set" -> type
-            "increment" -> if (type == "meter" || type == "number") "number" else return operation
-            "append", "remove" -> if (type == "list") "list" else return operation
+            "increment" -> if (type in setOf("meter", "number", "clock")) "number" else return operation
+            "append", "remove" -> if (type == "list" || type == "inventory") type else return operation
             else -> return operation
         }
-        return operation.copy(value = normalize(valueType, operation.value))
+        return operation.copy(value = normalize(valueType, operation.value, op = operation.op))
     }
 
-    private fun normalize(type: String, input: JsonElement, defining: Boolean = false): JsonElement {
+    private fun normalize(type: String, input: JsonElement, defining: Boolean = false, op: String = "set"): JsonElement {
         val value = when (type) {
             "number" -> jsonNumber(input)
-            "meter" -> if (input is JsonObject && input.keys == setOf("current", "max")) {
-                JsonObject(input.mapValues { (_, value) -> jsonNumber(value) })
-            } else input
+            "meter", "clock" -> convertObjectNumbers(input, setOf("current", "max"))
+            "inventory" -> if (input is JsonArray) JsonArray(input.map { convertObjectNumbers(it, setOf("qty")) })
+                else convertObjectNumbers(input, setOf("qty"))
             "list" -> when {
                 defining && input == JsonPrimitive("") -> JsonArray(emptyList())
                 input is JsonObject && input.keys == setOf("item") && input["item"] is JsonArray ->
@@ -78,7 +78,11 @@ internal object StateValueNormalizer {
             else -> input
         }
         try {
-            StateBoardEngine.validateValue(type, value)
+            when {
+                type == "inventory" && op != "set" -> StateBoardEngine.validateInventoryOperation(op, value)
+                type == "inventory" || type == "clock" -> return StateBoardEngine.normalizedValue(type, value)
+                else -> StateBoardEngine.validateValue(type, value)
+            }
         } catch (rejected: StateInputException) {
             val path = if (type == "list" && input is JsonObject && value is JsonArray) {
                 "/item" + rejected.path
@@ -87,6 +91,10 @@ internal object StateValueNormalizer {
         }
         return value
     }
+
+    private fun convertObjectNumbers(value: JsonElement, keys: Set<String>): JsonElement =
+        if (value is JsonObject) JsonObject(value.mapValues { (key, item) -> if (key in keys) jsonNumber(item) else item })
+        else value
 
     private fun jsonNumber(value: JsonElement): JsonElement =
         if (value is JsonPrimitive && value.isString && jsonNumberPattern.matches(value.content)) {

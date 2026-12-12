@@ -10,15 +10,15 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 
-private const val STATE_VALUE_SCHEMA = """{"description":"text 为字符串；number 为数值；meter 为 {current:数值,max:正数}；list 为字符串数组，也接受非空字符串并作为单项列表，每项最多200字、总计最多50项"}"""
+private val STATE_VALUE_SCHEMA = """{"description":"text 为字符串；number 为数值；meter 为 {current:数值,max:正数}；inventory 为物品对象数组 {name,qty,note?}，最多50种；clock 为 {current,max,status,deadline?,on_trigger?}，status 支持 ${StateBoardEngine.CLOCK_STATUSES.joinToString("/")}；list 为字符串数组，也接受非空字符串并作为单项列表，每项最多200字、总计最多50项"}"""
 
 class StateDefineSkill(repo: StateBoardRepository) : StateBoardSkill(repo, "state_define",
-    "定义状态面板，跟踪游戏状态或写作进度。title 最多80字，fields 1～20项，key 以字母开头、最多40字且唯一；label 最多40字。重定义保留同 key 现值，可增删、改名、排序；同 key 不可改类型。新字段省略 value 时使用空值，meter 默认0/100。有初值的 meter 字段写作 {\"type\":\"meter\",\"value\":{\"current\":1,\"max\":100}}，并提供 key 和 label。text 最多2000字，list 最多50项且每项200字；数值有限且绝对值不超过10^12。",
-    """{"type":"object","properties":{"title":{"type":"string"},"fields":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":["text","number","meter","list"]},"value":$STATE_VALUE_SCHEMA,"unit":{"type":"string","description":"number/meter 可选单位，最多16字"}},"required":["key","label","type"],"additionalProperties":false}}},"required":["title","fields"],"additionalProperties":false}""")
+    "定义状态面板，支持 text、number、meter、list、inventory 和 clock，跟踪游戏状态或写作进度。title 最多80字，fields 1～20项，key 以字母开头、最多40字且唯一；label 最多40字。重定义保留同 key 现值，可增删、改名、排序；同 key 不可改类型。新字段省略 value 时使用空值，meter 默认0/100。有初值的 meter 字段写作 {\"type\":\"meter\",\"value\":{\"current\":1,\"max\":100}}，并提供 key 和 label。text 最多2000字，list 最多50项且每项200字；数值有限且绝对值不超过10^12。",
+    """{"type":"object","properties":{"title":{"type":"string"},"fields":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":${JsonArray(StateBoardEngine.SUPPORTED_TYPES.map(::JsonPrimitive))}},"value":$STATE_VALUE_SCHEMA,"unit":{"type":"string","description":"number/meter 可选单位，最多16字"}},"required":["key","label","type"],"additionalProperties":false}}},"required":["title","fields"],"additionalProperties":false}""")
 
 class StateUpdateSkill(repo: StateBoardRepository) : StateBoardSkill(repo, "state_update",
-    "原子批量更新状态面板，一次1～50项。set 设置完整 value；meter 的 set 把 {current,max} 放入 value；increment 对 number 或 meter.current 加上数值 value（负数为减少）；list 的 set/append/remove 接受字符串数组或作为单项列表的非空字符串，每项最多200字、总计最多50项；append/remove 追加/移除列表项；clear 清空（meter 保留 max）。所有操作合法才写入，返回前后值。剧情或进度改变字段时先更新再回复。",
-    """{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"op":{"type":"string","enum":["set","increment","append","remove","clear"]},"value":$STATE_VALUE_SCHEMA},"required":["key","op"],"additionalProperties":false}}},"required":["operations"],"additionalProperties":false}""")
+    "原子批量更新状态面板，一次1～50项。set 设置完整 value；meter 的 set 把 {current,max} 放入 value；increment 对 number 或 meter.current 加上数值 value（负数为减少）；list 的 set/append/remove 接受字符串数组或作为单项列表的非空字符串，每项最多200字、总计最多50项；append/remove 追加/移除列表项；inventory 的 append/remove 增删物品数量；clock 的 increment 推进当前值，到 max 标记 TRIGGERED 并提供到期提醒；clear 清空（meter/clock 保留 max）。所有操作合法才写入，返回前后值。剧情或进度改变字段时先更新再回复。",
+    """{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"op":{"type":"string","enum":${JsonArray(StateBoardEngine.SUPPORTED_OPS.map(::JsonPrimitive))}},"value":$STATE_VALUE_SCHEMA},"required":["key","op"],"additionalProperties":false}}},"required":["operations"],"additionalProperties":false}""")
 
 class StateGetSkill(repo: StateBoardRepository) : StateBoardSkill(repo, "state_get", "读取当前会话完整状态面板及字段 key、类型、现值、单位和更新时间。", """{"type":"object","properties":{},"additionalProperties":false}""")
 class StateRemoveSkill(repo: StateBoardRepository) : StateBoardSkill(repo, "state_remove", "移除当前会话的状态面板；撤销所属回复时面板可随消息回滚。", """{"type":"object","properties":{},"additionalProperties":false}""")

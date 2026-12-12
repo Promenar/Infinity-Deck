@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.orchestration
 import com.promenar.infinity.data.remote.protocol.ProtocolTool
 import com.promenar.infinity.data.remote.protocol.ProtocolToolCall
 import com.promenar.infinity.data.remote.protocol.ProtocolToolFunction
+import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateOperation
 import com.promenar.infinity.data.state.StateInputException
@@ -10,6 +11,9 @@ import com.promenar.infinity.data.state.StateValueNormalizer
 import com.promenar.infinity.data.story.access.StoryAccessPolicy
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.catalog.StoryMood
+import com.promenar.infinity.data.story.catalog.effectiveExpressionMoods
+import com.promenar.infinity.data.story.catalog.parseStoryStateRule
+import com.promenar.infinity.data.story.relation.*
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.catalog.storyDisplayName
@@ -38,9 +42,10 @@ internal data class StoryToolContext(
     val hostStage: StoryHostStage? = null,
     val backstagePlanning: Boolean = false,
     val publicEffectGuard: StoryWorldSettlement? = worldSettlement,
+    val relationEdges: List<StoryRelationEdge> = emptyList(),
 ) {
     val availableExpressionMoods: Set<String> = if (actor.kind == "GM") emptySet()
-        else actor.effectivePortraitManifest().configuredExpressionMoods()
+        else actor.effectiveExpressionMoods().filterTo(linkedSetOf()) { it != StoryMood.NEUTRAL.key && StoryMood.fromKey(it) != null }
     val speaker = actor.reader()
     val present = cast.any { it.id == actor.id && it.kind == actor.kind && it.isAvailable() }
     val hasGm = presentGm(cast) != null
@@ -91,6 +96,11 @@ internal class StoryToolBuffer(
     var planSkipPresentReason: String? = null
     var unsafeSettlementOutput = false
     var narrationCue = ""
+    var ruleReceiptRequired = false
+    var rulePublicSummary = ""
+    var ruleGmSummary = ""
+    val relationUpdates = mutableListOf<StoryRelationUpdate>()
+    val explicitlyEditedFields = mutableSetOf<String>()
     var expressionMood: String? = null
     var quickChoices: List<StoryQuickChoice> = emptyList()
     val presenceChanges: MutableList<StoryPendingPresenceChange> = mutableListOf()
@@ -101,6 +111,13 @@ internal class StoryToolBuffer(
         board = snapshot.board
         quickChoices = snapshot.quickChoices
         narrationCue = snapshot.narrationCue
+        ruleReceiptRequired = snapshot.ruleReceiptRequired
+        rulePublicSummary = snapshot.rulePublicSummary
+        ruleGmSummary = snapshot.ruleGmSummary
+        relationUpdates.clear()
+        relationUpdates.addAll(snapshot.relationUpdates)
+        explicitlyEditedFields.clear()
+        explicitlyEditedFields.addAll(snapshot.explicitlyEditedFields)
         presenceChanges.clear()
         presenceChanges.addAll(snapshot.presenceChanges)
     }
@@ -177,6 +194,9 @@ class StoryToolBridge(
         if (!context.present) emptyList() else (listOf(
             if (context.hostStage == StoryHostStage.PLANNING) planningDiceTool else diceTool,
         ) + stateTools + listOfNotNull(
+            relationTool.takeIf { context.crossLaneHostSettlement || context.worldSettlement != null },
+            ruleUpsertTool.takeIf { context.crossLaneHostSettlement },
+            ruleRemoveTool.takeIf { context.crossLaneHostSettlement },
             choicesTool.takeIf { context.isGm && context.audience == null && context.quickChoicesEnabled &&
                 context.hostStage != StoryHostStage.PLANNING },
             context.remainingReplies.takeIf { context.canPropose && it > 0 }?.let { planTool(it, context.cast.activeCharacterSeats()) },
@@ -330,6 +350,9 @@ class StoryToolBridge(
             "set_actor_presence" -> presence(ctx, buffer, args, allowPartial)
             "get_actor_presence" -> readPresence(ctx, args)
             "set_expression" -> expression(ctx, buffer, args)
+            "relation_update" -> relations(ctx, buffer, args)
+            "rule_upsert" -> upsertRule(ctx, buffer, args)
+            "rule_remove" -> removeRule(ctx, buffer, args)
             else -> state(ctx, buffer, name, args, allowPartial)
         }
     } catch (invalid: StateInputException) {
@@ -438,6 +461,75 @@ class StoryToolBridge(
         }.toString())
     }
 
+    private fun relationActor(ctx: StoryToolContext, raw: String): String {
+        if (raw == "PLAYER") return raw
+        val cast = ctx.cast.filter { it.kind == "CHARACTER" && !it.snapshot().retired }
+        return cast.singleOrNull { it.id == raw }?.id ?: cast.singleOrNull { it.displayName == raw }?.id
+            ?: invalidAt("", "关系参与者须为 PLAYER、有效席位 ID 或唯一角色名。")
+    }
+
+    private fun relations(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.onlyFields("", "upsert", "remove")
+        fun items(key: String) = if (key !in args) emptyList() else args.objectListAt(key) { item, _ -> item }
+        val upsert = items("upsert").map { item ->
+            item.onlyFields("", "from_id", "to_id", "label", "attitude", "note", "visibility")
+            val attitude = item.integer("attitude") ?: invalidAt("/upsert", "关系须提供态度数值。")
+            if (attitude !in -100L..100L) invalidAt("/upsert", "态度须在 -100..100。")
+            val edge = StoryRelationEdge(relationActor(ctx, item.stringAt("from_id")), relationActor(ctx, item.stringAt("to_id")),
+                item.stringAt("label"), attitude.toInt(), item.optionalStringAt("note"),
+                item.optionalStringAt("visibility")?.let(StoryStateFieldVisibility::valueOf) ?: StoryStateFieldVisibility.PUBLIC).normalized()
+            if (ctx.worldSettlement != null && edge.visibility != StoryStateFieldVisibility.PUBLIC) {
+                throw StoryToolValidation(StoryToolCode.STATE_UNAVAILABLE, "/upsert", "世界结算仅允许 PUBLIC 关系。")
+            }
+            edge
+        }
+        val remove = items("remove").map { item ->
+            item.onlyFields("", "from_id", "to_id")
+            StoryRelationKey(relationActor(ctx, item.stringAt("from_id")), relationActor(ctx, item.stringAt("to_id"))).also {
+                require(it.fromId != it.toId)
+            }
+        }
+        require(upsert.isNotEmpty() || remove.isNotEmpty())
+        if (ctx.worldSettlement != null) {
+            val previous = ctx.relationEdges.associateBy { it.fromId to it.toId }.toMutableMap()
+            for (update in buffer.relationUpdates) {
+                update.remove.forEach { previous.remove(it.fromId to it.toId) }
+                update.upsert.forEach { previous[it.fromId to it.toId] = it }
+            }
+            val touched = upsert.map { it.fromId to it.toId } + remove.map { it.fromId to it.toId }
+            if (touched.any { key -> previous[key]?.visibility?.let { it != StoryStateFieldVisibility.PUBLIC } == true }) {
+                return stateUnavailable("/remove")
+            }
+        }
+        buffer.relationUpdates += StoryRelationUpdate(upsert, remove)
+        return success(buildJsonObject { put("upserted", upsert.size); put("removed", remove.size) })
+    }
+
+    private fun upsertRule(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        if (!ctx.crossLaneHostSettlement) return stateUnavailable("/target")
+        val rule = parseStoryStateRule(args) { ref ->
+            ref.onlyFields("", "target", "key", "field_id")
+            val raw = ref.stringAt("target")
+            when (raw) {
+                "shared" -> StoryStateTarget.Shared
+                "PLAYER" -> StoryStateTarget.Card(STORY_PLAYER_CARD_ID)
+                else -> StoryStateTarget.Card(buffer.board.cards.singleOrNull { it.id == raw }?.ownerId ?: relationActor(ctx, raw))
+            }
+        }
+        buffer.board = try { StoryStateRuleEngine.addOrUpdateRule(buffer.board, rule) } catch (_: IllegalArgumentException) {
+            invalidAt("/target", "规则须满足目标与源字段类型、目标受众包含于源受众、无环无级联和容量限制。")
+        }
+        return success(buildJsonObject { put("rule_id", rule.id) })
+    }
+
+    private fun removeRule(ctx: StoryToolContext, buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
+        args.onlyFields("", "rule_id")
+        val id = args.stringAt("rule_id")
+        if (!ctx.crossLaneHostSettlement || buffer.board.rules.none { it.id == id }) return stateUnavailable("/rule_id")
+        buffer.board = StoryStateRuleEngine.removeRule(buffer.board, id)
+        return success(buildJsonObject { put("rule_id", id) })
+    }
+
     private fun choices(buffer: StoryToolBuffer, args: JsonObject): StoryToolReceipt {
         args.onlyFields("", "choices")
         val choices = args.arrayAt("choices").mapIndexed { index, value ->
@@ -474,7 +566,16 @@ class StoryToolBridge(
     }
 
     private fun roll(ctx: StoryToolContext, buffer: StoryToolBuffer, key: String, args: JsonObject): StoryToolReceipt {
-        args.allowOnly("expression", "mode", "dc", "skill_value", "secret")
+        args.allowOnly("expression", "mode", "dc", "skill_value", "secret", "reason")
+        val rawReason = args["reason"]?.let {
+            (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+                ?: invalidAt("/reason", "判定理由须为字符串或省略。")
+        }
+        val reason = rawReason?.trim()?.takeIf(String::isNotEmpty)
+        if (rawReason?.any { it.isISOControl() || it == '\u2028' || it == '\u2029' } == true ||
+            (reason?.codePointCount(0, reason.length) ?: 0) > 60) {
+            invalidAt("/reason", "判定理由须为不超过 60 字的单行文本。")
+        }
         val planning = ctx.hostStage == StoryHostStage.PLANNING
         val original = args.requiredString("expression")
         val expression = if (planning) normalizePlanningDice(original) else original
@@ -516,7 +617,8 @@ class StoryToolBridge(
                 }) }
             })
         }
-        buffer.dice += StoryPendingDice(key, args.toString(), result.toString(), ctx.access.encode(roll.audience ?: ctx.audience))
+        buffer.dice += StoryPendingDice(key, JsonObject((args - "reason") +
+            if (reason == null) emptyMap() else mapOf("reason" to JsonPrimitive(reason))).toString(), result.toString(), ctx.access.encode(roll.audience ?: ctx.audience))
         return success(result).also { if (fingerprint != null) buffer.planningDiceReceipts[fingerprint] = it.body }
     }
 
@@ -707,8 +809,8 @@ class StoryToolBridge(
                     field.stringAt("key", path)
                     field.stringAt("label", path)
                     field.stringAt("type", path).also {
-                        if (it !in setOf("text", "number", "meter", "list")) {
-                            invalidAt("$path/type", "请填写 text、number、meter 或 list。")
+                        if (it !in StateBoardEngine.SUPPORTED_TYPES) {
+                            invalidAt("$path/type", "请填写 ${StateBoardEngine.SUPPORTED_TYPES.joinToString("、")}。")
                         }
                     }
                     field.optionalStringAt("unit", path)
@@ -749,6 +851,26 @@ class StoryToolBridge(
             }
             is StoryStateResult.Read -> result.partition
             is StoryStateResult.Changed -> {
+                if (ctx.crossLaneHostSettlement) {
+                    fun partition(envelope: StoryStateBoardEnvelope) = when (target) {
+                        StoryStateTarget.Shared -> envelope.shared
+                        is StoryStateTarget.Card -> envelope.cards.singleOrNull { it.ownerId == target.participantId || it.id == target.participantId }?.toPartition()
+                    }
+                    val before = partition(buffer.board)
+                    val after = partition(result.envelope)
+                    val inputKeys = when (name) {
+                        "state_define" -> (args["fields"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("key")?.jsonPrimitive?.content }
+                        "state_update" -> (args["operations"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("key")?.jsonPrimitive?.content }
+                        else -> listOf(args.stringAt("key"))
+                    }
+                    for (part in listOfNotNull(before, after)) for (field in part.board.fields) {
+                        val keys = listOf(field.key, part.displayKey(field.key), part.stableId(field.key))
+                        if (keys.any { it in inputKeys } || before?.board?.fields?.find { it.key == field.key } != after?.board?.fields?.find { it.key == field.key }) {
+                            keys.forEach { buffer.explicitlyEditedFields += StoryStateRuleEngine.skipKey(target, it) }
+                        }
+                    }
+                    inputKeys.forEach { buffer.explicitlyEditedFields += StoryStateRuleEngine.skipKey(target, it) }
+                }
                 buffer.board = result.envelope
                 // 复用读取执行器中的状态板投影，只返回同一阶段可读取的字段。
                 (StoryStateBoardExecutor.get(stateBoardForTools(ctx, buffer.board), access, target)
@@ -874,6 +996,7 @@ class StoryToolBridge(
         else "执行骰式检定。dc 和 skill_value 互斥。暗骰只在 GM 独立判定时可用。",
             """{
                 "expression":{"type":"string","description":"骰式，可含加减，如 1d20+3 或 1d100。"},
+                "reason":{"type":"string","maxLength":60,"description":"可选的单行判定理由，按 Unicode 码点最多 60 字，空白视为省略。"},
                 "mode":{"type":"string","enum":["normal","advantage","disadvantage"],"description":"通常、优势或劣势，默认通常。"},
                 "dc":{"type":"integer","description":"D20 风格难度值。total >= dc 时成功，与 skill_value 互斥。"},
                 "skill_value":{"type":"integer","description":"CoC／1d100 风格技能值。total <= skill_value 时成功，与 dc 互斥。"},
@@ -891,8 +1014,8 @@ class StoryToolBridge(
                 "fields":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string","description":"以小写字母开头，使用小写字母、数字和下划线标识字段。"},
                     "label":{"type":"string"},
-                    "type":{"type":"string","enum":["text","number","meter","list"]},
-                    "value":{"description":"text 为字符串，number 为数值，meter 为含数值 current 和 max 的对象，list 为字符串数组。"},
+                    "type":{"type":"string","enum":${JsonArray(StateBoardEngine.SUPPORTED_TYPES.map(::JsonPrimitive))}},
+                    "value":{"description":"text 为字符串，number 为数值，meter 为含数值 current 和 max 的对象，list 为字符串数组，inventory 为物品数组，clock 为 {current,max,status,deadline?,on_trigger?}，status 支持 ${StateBoardEngine.CLOCK_STATUSES.joinToString("/")}。"},
                     "unit":{"type":["string","null"]}
                 },"required":["key","label","type"],"additionalProperties":false}}
             }""", "target", "title", "fields"),
@@ -901,13 +1024,23 @@ class StoryToolBridge(
                 "target":{"type":"string","description":"公共状态板填写 shared，主角卡填写 PLAYER，角色卡填写席位 participant_id 或当前状态卡 ID。"},
                 "operations":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string","description":"已有字段的 ID 或键。"},
-                    "op":{"type":"string","enum":["set","add","append","remove"],
-                        "description":"set 赋值，add 用数值增减 number 或进度条当前值，append／remove 增删清单项。"},
+                    "op":{"type":"string","enum":${JsonArray(storyStateUpdateOps.map(::JsonPrimitive))},
+                        "description":"set 赋值，add 为 increment 别名，可增减 number、meter 或 clock；append／remove 增删 list 或 inventory 项；clear 清空。"},
                     "value":{"description":"按字段类型和操作填写新值、数值增量或清单项。"}
                 },"required":["key","op"],"additionalProperties":false}}
             }""", "target", "operations"),
         tool("state_remove", "删除指定状态字段。", """{"target":{"type":"string"},"key":{"type":"string"}}""", "target", "key"),
     )
+    private val relationTool = tool("relation_update", "更新有向双向关系快照，反向边独立；态度 -100..100。世界结算仅允许 PUBLIC。",
+        """{"upsert":{"type":"array","items":{"type":"object","properties":{
+            "from_id":{"type":"string"},"to_id":{"type":"string"},"label":{"type":"string"},"attitude":{"type":"integer","minimum":-100,"maximum":100},
+            "note":{"type":"string"},"visibility":{"type":"string","enum":${JsonArray(StoryStateFieldVisibility.entries.map { JsonPrimitive(it.name) })}}
+        },"required":["from_id","to_id","label","attitude"],"additionalProperties":false}},
+        "remove":{"type":"array","items":{"type":"object","properties":{"from_id":{"type":"string"},"to_id":{"type":"string"}},"required":["from_id","to_id"],"additionalProperties":false}}}""")
+    private val ruleUpsertTool = tool("rule_upsert", "常规幕后结算增改声明式微规则；受众不可扩张，无环无级联，最多 20 条。",
+        storyRuleProperties.toString(), "id", "name", "kind", "target")
+    private val ruleRemoveTool = tool("rule_remove", "常规幕后结算删除已有微规则。", """{"rule_id":{"type":"string"}}""", "rule_id")
+
     private val choicesTool = tool("propose_player_choices", "为玩家提供两到四条可选行动。使用短标题和贴合剧情的一句主角行动意图。",
         """{"choices":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","properties":{
             "label":{"type":"string","maxLength":24,"description":"单行短标题"},
@@ -948,18 +1081,26 @@ class StoryToolBridge(
     )
 
     private fun settlementActionTools(choicesEnabled: Boolean): List<ProtocolTool> =
-        stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(presenceTool, choicesTool.takeIf { choicesEnabled })
+        stateTools.filter { it.function.name in stateWriteTools } + listOfNotNull(presenceTool, relationTool, ruleUpsertTool, ruleRemoveTool, choicesTool.takeIf { choicesEnabled })
 
     private fun settlementTool(choicesEnabled: Boolean): ProtocolTool {
         val actions = settlementActionTools(choicesEnabled)
+        val target = buildJsonObject {
+            storyRuleProperties.getValue("target").jsonObject.forEach { (key, value) -> put(key, value) }
+            put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("object"))))
+            put("description", "state_define、state_update、state_remove 填字符串 shared、PLAYER、席位 ID 或状态卡 ID。rule_upsert 填字段引用对象 {target, key, field_id?}。")
+        }
         val argumentProperties = actions.flatMap {
             Json.parseToJsonElement(it.function.parameters).jsonObject.getValue("properties").jsonObject.entries
-        }.associate { it.key to it.value }
+        }.filterNot { it.key == "target" }.associate { it.key to it.value } + ("target" to target)
         val required = buildList {
             add("state_define：target、title、fields，可选 visibility")
             add("state_update: target、operations")
             add("state_remove: target、key")
             add("set_actor_presence: participant_id、presence，note 可省略")
+            add("relation_update: upsert 或 remove（至少一项非空）")
+            add("rule_upsert: id、name、kind、target 及对应模板参数")
+            add("rule_remove: rule_id")
             if (choicesEnabled) add("propose_player_choices: choices")
         }.joinToString("；")
         return tool(SETTLEMENT_TOOL, "按顺序提交幕后结算并结束阶段。空 actions 表示无变更，可附带 narration_cue 供公开旁白描写。", buildJsonObject {
@@ -1099,8 +1240,9 @@ internal fun filterBoardForStatePrompt(
             acl == PublicStoryField -> true
             canSettle -> acl.isHostReadable()
             publicOnly -> false
-            actorId != null && card?.ownerId == actorId && acl.isActorOwnedSecret(actorId) &&
-                ((ownActorSecrets && audience == null) || audience.isPlayerWhisperWith(actorId)) -> true
+            actorId != null && card?.ownerId == actorId && ownActorSecrets && audience == null &&
+                acl.isActorOwnedSecret(actorId) -> true
+            actorId != null && card?.ownerId == actorId && audience.isPlayerWhisperWith(actorId) -> acl.isActorPlayer(actorId)
             actorId != null && card != null && card.ownerId != actorId && acl.isActorPlayer(card.ownerId) -> false
             else -> permits(acl)
         }
@@ -1122,9 +1264,9 @@ private fun filterStateBoard(
     )
 }
 
-private val stateWriteTools = setOf("state_define", "state_update", "state_remove")
-private const val PLAN_TOOL = "propose_next_speakers"
-private const val SETTLEMENT_TOOL = "submit_host_settlement"
+internal val stateWriteTools = setOf("state_define", "state_update", "state_remove")
+internal const val PLAN_TOOL = "propose_next_speakers"
+internal const val SETTLEMENT_TOOL = "submit_host_settlement"
 private val nullableStringType = JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null")))
 private const val MAX_NARRATION_CUE_CODE_POINTS = 240
 private const val MAX_SKIP_PRESENT_REASON = 160
@@ -1132,9 +1274,19 @@ private const val MAX_SKIP_PRESENT_REASON = 160
 private val emptySkipPresentReasons = setOf(
     "", "无", "暂无", "无理由", "不适用", "待填写", "待补充", "占位", "na", "none", "null", "tbd",
 )
-private val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
-private val worldSettlementTools = stateWriteTools + "set_actor_presence"
-private val settlementActions = worldSettlementTools + "propose_player_choices"
+internal val planningTools = setOf("roll_dice", "set_actor_presence", PLAN_TOOL)
+internal val worldSettlementTools = stateWriteTools + setOf("set_actor_presence", "relation_update")
+internal val settlementActions = worldSettlementTools + setOf("propose_player_choices", "rule_upsert", "rule_remove")
+internal val storyStateUpdateOps = StateBoardEngine.SUPPORTED_OPS + "add"
+internal val stateUpdateOps = storyStateUpdateOps
+internal val hostSettlementTools = settlementActions + setOf(SETTLEMENT_TOOL, "state_get")
+internal val publicCharacterTools = setOf("roll_dice", "state_get", "set_expression") + stateWriteTools
+internal val privateHostTools = setOf("roll_dice", "state_get", "get_actor_presence") + stateWriteTools
+internal val storyNativeStageTools = linkedMapOf(
+    "planning" to planningTools, "settlement" to hostSettlementTools,
+    "world_settlement" to worldSettlementTools, "public_character" to publicCharacterTools,
+    "private_character" to publicCharacterTools, "private_host" to privateHostTools, "narrator" to emptySet(),
+)
 private val recoverableSettlementCodes = setOf(
     StoryToolCode.INVALID_ARGUMENT, StoryToolCode.INVALID_STATE_VALUE,
     StoryToolCode.TOOL_NOT_AVAILABLE, StoryToolCode.STATE_UNAVAILABLE,
@@ -1156,4 +1308,28 @@ private fun JsonElement.containsPrivateText(settlement: StoryWorldSettlement): B
     is JsonObject -> any { (key, value) -> settlement.repeatsPrivateText(key) || value.containsPrivateText(settlement) }
     is JsonArray -> any { it.containsPrivateText(settlement) }
     is JsonPrimitive -> this != JsonNull && settlement.repeatsPrivateText(content)
+}
+
+internal val storyRuleProperties: JsonObject get() = buildJsonObject {
+    fun type(name: String) = buildJsonObject { put("type", name) }
+    fun obj(props: JsonObject, vararg required: String) = buildJsonObject {
+        put("type", "object"); put("properties", props); put("additionalProperties", false)
+        put("required", JsonArray(required.map(::JsonPrimitive)))
+    }
+    val ref = obj(buildJsonObject {
+        put("target", type("string")); put("key", type("string")); put("field_id", type("string"))
+    }, "target", "key")
+    for (key in listOf("id", "name", "fallback_label")) put(key, type("string"))
+    put("kind", buildJsonObject { put("type", "string"); put("enum", JsonArray(StoryStateRuleKind.entries.map { JsonPrimitive(it.name) })) })
+    put("target", ref); put("source", ref)
+    for (key in listOf("delta", "bias", "min_value", "max_value")) put(key, type("number"))
+    for (key in listOf("enabled", "only_when_actor_present")) put(key, type("boolean"))
+    put("bands", buildJsonObject {
+        put("type", "array"); put("description", "最多 ${StoryStateRuleEngine.MAX_THRESHOLD_BANDS} 段")
+        put("items", obj(buildJsonObject { put("max_inclusive", type("number")); put("label", type("string")) }, "max_inclusive", "label"))
+    })
+    put("terms", buildJsonObject {
+        put("type", "array"); put("description", "最多 ${StoryStateRuleEngine.MAX_LINEAR_SUM_TERMS} 项")
+        put("items", obj(buildJsonObject { put("source", ref); put("weight", type("number")) }, "source"))
+    })
 }
