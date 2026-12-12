@@ -1,6 +1,5 @@
 package com.promenar.infinity.data.sync
 
-import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.data.backup.BackupExportTiming
@@ -29,9 +28,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLog
-import java.nio.file.Path
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
 import java.nio.file.Files
+import java.nio.file.Path
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [33])
@@ -90,7 +90,7 @@ class SyncFailureLogTest {
     }
 
     @Test
-    fun `导出成功只用信息级别记录固定数字字段`() = runBlocking {
+    fun `导出成功通过统一日志记录固定数字字段`() = runBlocking {
         val unused = RepositorySyncPackageStore(lazy { error("测试不访问备份仓库") })
         val packages = object : SyncPackageStore by unused {
             override suspend fun export(file: Path, layers: Set<BackupLayer>, password: CharArray): BackupResultSummary {
@@ -114,20 +114,20 @@ class SyncFailureLogTest {
             this, temporary.root.toPath(), packages, lan, SyncHotspotFactory { error("测试不建立热点") }, "私有设备名",
         )
 
-        assertThat(controller.startSender()).isTrue()
-        val final = withTimeout(10_000) { controller.state.first { it.session is SyncSessionState.Failed } }
-        assertThat((final.session as SyncSessionState.Failed).code).isEqualTo(SyncError.BACKUP)
+        val logs = captureSyncLogs {
+            assertThat(controller.startSender()).isTrue()
+            val final = withTimeout(10_000) { controller.state.first { it.session is SyncSessionState.Failed } }
+            assertThat((final.session as SyncSessionState.Failed).code).isEqualTo(SyncError.BACKUP)
+        }
 
-        val logs = ShadowLog.getLogsForTag("CrossDeviceSync")
-        val log = logs.single { it.type == Log.INFO }
-        assertThat(log.msg).isEqualTo(
+        val log = logs.single { it.startsWith("stage=send_export_timing") }
+        assertThat(log).isEqualTo(
             "stage=send_export_timing totalMs=101 snapshotMs=40 dbMs=10 portraitMs=9 filesMs=8 avatarMs=7" +
                 " skillsMs=6 encodeMs=37 kdfMs=20 entries=240 skillEntries=200 totalBytes=3000000001 prefsMs=51 secretsMs=13",
         )
-        assertThat(log.throwable).isNull()
         logs.forEach {
             listOf("fixture-digest", "fixture-secret", "/private/sample", "私有设备名").forEach { marker ->
-                assertThat(it.msg).doesNotContain(marker)
+                assertThat(it).doesNotContain(marker)
             }
         }
     }
@@ -153,24 +153,41 @@ class SyncFailureLogTest {
             this, temporary.root.toPath(), packages, lan, SyncHotspotFactory { error("测试不建立热点") }, "测试设备",
         )
 
-        controller.refreshEstimate()
-        withTimeout(10_000) { controller.state.first { it.estimateError == SyncError.SPACE } }
-        assertThat(controller.startSender()).isTrue()
-        val final = withTimeout(10_000) { controller.state.first { it.session is SyncSessionState.Failed } }
-        assertThat((final.session as SyncSessionState.Failed).code).isEqualTo(SyncError.SPACE)
+        val logs = captureSyncLogs {
+            controller.refreshEstimate()
+            withTimeout(10_000) { controller.state.first { it.estimateError == SyncError.SPACE } }
+            assertThat(controller.startSender()).isTrue()
+            val final = withTimeout(10_000) { controller.state.first { it.session is SyncSessionState.Failed } }
+            assertThat((final.session as SyncSessionState.Failed).code).isEqualTo(SyncError.SPACE)
+        }
 
-        val logs = ShadowLog.getLogsForTag("CrossDeviceSync")
-        assertThat(logs.map { it.msg }).containsExactly(
+        assertThat(logs).containsExactly(
             "stage=estimate code=SPACE backupReason=CAPACITY_EXCEEDED backupDetail=INSUFFICIENT_STORAGE exception=BackupValidationException rule=状态面板字段值无效 cause=IllegalStateException",
             "stage=send_export code=SPACE backupReason=CAPACITY_EXCEEDED backupDetail=INSUFFICIENT_STORAGE exception=BackupValidationException rule=状态面板字段值无效 cause=IllegalStateException",
             "stage=operation_sender code=SPACE backupReason=CAPACITY_EXCEEDED backupDetail=INSUFFICIENT_STORAGE exception=SyncException rule=状态面板字段值无效 cause=BackupValidationException",
         )
         logs.forEach {
-            assertThat(it.type).isEqualTo(Log.WARN)
-            assertThat(it.throwable).isNull()
             listOf("私有字段", "/private/", "00000000-", "fixture-key", "fixture-password", "私有原因").forEach { value ->
-                assertThat(it.msg).doesNotContain(value)
+                assertThat(it).doesNotContain(value)
             }
         }
+    }
+
+    private suspend fun captureSyncLogs(block: suspend () -> Unit): List<String> {
+        val originalOut = System.out
+        val output = ByteArrayOutputStream()
+        PrintStream(output, true, Charsets.UTF_8.name()).use { capturedOut ->
+            System.setOut(capturedOut)
+            try {
+                block()
+            } finally {
+                System.setOut(originalOut)
+            }
+        }
+        val prefix = "[InfinityLogger] [CrossDeviceSync] "
+        return output.toString(Charsets.UTF_8.name()).lineSequence()
+            .filter { it.startsWith(prefix) }
+            .map { it.removePrefix(prefix) }
+            .toList()
     }
 }

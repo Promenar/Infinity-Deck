@@ -218,12 +218,14 @@ class SyncSessionController internal constructor(
             }
             summary.timing?.let { timing ->
                 runCatching {
-                    android.util.Log.i("CrossDeviceSync", "stage=send_export_timing" +
-                        " totalMs=${timing.totalMs} snapshotMs=${timing.snapshotMs} dbMs=${timing.dbMs}" +
-                        " portraitMs=${timing.portraitMs} filesMs=${timing.filesMs} avatarMs=${timing.avatarMs}" +
-                        " skillsMs=${timing.skillsMs} encodeMs=${timing.encodeMs} kdfMs=${timing.kdfMs}" +
-                        " entries=${timing.entries} skillEntries=${timing.skillEntries} totalBytes=${timing.totalBytes}" +
-                        " prefsMs=${timing.prefsMs} secretsMs=${timing.secretsMs}")
+                    com.promenar.infinity.utils.InfinityLogger.log(
+                        "[CrossDeviceSync] stage=send_export_timing" +
+                            " totalMs=${timing.totalMs} snapshotMs=${timing.snapshotMs} dbMs=${timing.dbMs}" +
+                            " portraitMs=${timing.portraitMs} filesMs=${timing.filesMs} avatarMs=${timing.avatarMs}" +
+                            " skillsMs=${timing.skillsMs} encodeMs=${timing.encodeMs} kdfMs=${timing.kdfMs}" +
+                            " entries=${timing.entries} skillEntries=${timing.skillEntries} totalBytes=${timing.totalBytes}" +
+                            " prefsMs=${timing.prefsMs} secretsMs=${timing.secretsMs}",
+                    )
                 }
             }
             val total = syncFileOperation { Files.size(file) }
@@ -398,6 +400,10 @@ internal fun syncFailureFields(stage: String, code: SyncError, failure: Exceptio
 
 private fun logSyncFailure(stage: String, code: SyncError, failure: Exception) {
     val fields = syncFailureFields(stage, code, failure)
-    runCatching { android.util.Log.w("CrossDeviceSync", fields.entries.joinToString(" ") { "${it.key}=${it.value}" }) }
+    runCatching {
+        com.promenar.infinity.utils.InfinityLogger.log(
+            fields.entries.joinToString(" ", prefix = "[CrossDeviceSync] ") { "${it.key}=${it.value}" },
+        )
+    }
     runCatching { com.promenar.infinity.utils.InfinityLogger.diagnostic(SYNC_FAILURE_EVENT, fields) }
 }
