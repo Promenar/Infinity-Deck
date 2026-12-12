@@ -251,6 +251,19 @@ def text_lines(rows):
             call_ref = f" · {row['callId']}" if row.get("toolName") and row.get("callId") else ""
             status = row.get("status") or row.get("ledgerStatus") or "未知"
             yield f"工具 {row.get('toolName') or row.get('callId', '')}{call_ref} · {status}{elapsed}{attempt}"
+        elif event == "trace.story_dice":
+            marker = "暗骰" if row.get("isSecret") else "公开"
+            yield f"判定日志 [{marker}] · {row.get('expression', '')} = {row.get('total', '')}"
+            if row.get("reason"):
+                yield f"  事由  {row['reason']}"
+            if row.get("outcome"):
+                yield f"  结论  {row['outcome']}"
+        elif event == "trace.chapter_bookmark":
+            yield f"章节存档点 · {row.get('title', '')}"
+            if row.get("note"):
+                yield f"  备注  {row['note']}"
+        elif event == "trace.relation_snapshot":
+            yield "双向关系快照 · " + json.dumps(row.get("relations", []), ensure_ascii=False)
         elif event == "trace.end":
             yield f"消息 {row.get('turnCount', 0)} 条 · 游标 {row.get('nextBeforeMessageId') or '无'}"
         elif event == "theater.message_operation" and row.get("operation") in MESSAGE_OPERATIONS:

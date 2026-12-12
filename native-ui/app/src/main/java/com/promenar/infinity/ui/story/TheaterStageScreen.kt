@@ -96,13 +96,16 @@ import com.promenar.infinity.data.manager.ProviderManager
 import com.promenar.infinity.data.mediagen.cloud.ProviderCloudMediaModelSource
 import com.promenar.infinity.data.story.access.key
 import com.promenar.infinity.data.story.catalog.StoryExternalKnowledgeConfig
+import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryParticipantPatch
 import com.promenar.infinity.data.story.catalog.StoryPerspective
 import com.promenar.infinity.data.story.catalog.StoryPlayerInputMode
+import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitDisplayMode
 import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryScheduling
 import com.promenar.infinity.data.story.catalog.effectivePortraitManifest
+import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.portraitDisplayModeOverride
 import com.promenar.infinity.data.story.catalog.profile
 import com.promenar.infinity.data.story.catalog.resolvePortrait
@@ -111,13 +114,16 @@ import com.promenar.infinity.data.story.catalog.roomPortraitOverrideLabel
 import com.promenar.infinity.data.story.external.StoryExternalChapterItem
 import com.promenar.infinity.data.story.external.StoryExternalCollectionCandidate
 import com.promenar.infinity.data.story.external.StoryExternalFileCandidate
+import com.promenar.infinity.data.story.orchestration.StoryChapterBookmarkItem
 import com.promenar.infinity.data.story.orchestration.StoryLiveStage
 import com.promenar.infinity.data.story.orchestration.MAX_SYNC_SEGMENTS
 import com.promenar.infinity.data.story.orchestration.StoryOrchestratorPhase
 import com.promenar.infinity.data.story.orchestration.StoryQuickChoice
 import com.promenar.infinity.data.story.orchestration.StoryRecoverableFailure
 import com.promenar.infinity.data.story.orchestration.StoryTimelineItem
+import com.promenar.infinity.data.story.relation.StoryRelationUpdate
 import com.promenar.infinity.data.story.state.StoryStateFieldVisibility
+import com.promenar.infinity.data.story.state.StoryStateRule
 import com.promenar.infinity.data.story.state.StoryStateTarget
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.domain.generation.GenerationFailureCode
@@ -223,6 +229,7 @@ internal fun TheaterRoomRoute(
     embeddedInWidePane: Boolean = false,
     listPaneExpanded: Boolean? = null,
     onToggleListPane: (() -> Unit)? = null,
+    onOpenRoom: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -562,6 +569,113 @@ internal fun TheaterRoomRoute(
             onRetryBackgroundTasks = vm::retryBackgroundTasks,
             onLoadOlderHistory = vm::loadOlderHistory,
             onAcknowledgePendingCommit = vm::acknowledgePendingCommit,
+            onUpsertStateRule = { rule ->
+                vm.upsertStateRule(
+                    rule = rule,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_rules_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onRemoveStateRule = { ruleId ->
+                vm.removeStateRule(
+                    ruleId = ruleId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_rules_deleted_notice)) },
+                    onError = showError,
+                )
+            },
+            onUpdateRelations = { update ->
+                vm.updateRelations(
+                    update = update,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_relations_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onCreateChapterBookmark = { anchorId, title, note ->
+                vm.createChapterBookmark(
+                    anchorMessageId = anchorId,
+                    title = title,
+                    note = note,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_created_notice)) },
+                    onError = showError,
+                )
+            },
+            onRenameChapterBookmark = { bookmarkId, title, note ->
+                vm.renameChapterBookmark(
+                    bookmarkId = bookmarkId,
+                    title = title,
+                    note = note,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_updated_notice)) },
+                    onError = showError,
+                )
+            },
+            onDeleteChapterBookmark = { bookmarkId ->
+                vm.deleteChapterBookmark(
+                    bookmarkId = bookmarkId,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_bookmarks_deleted_notice)) },
+                    onError = showError,
+                )
+            },
+            onRestoreChapterBookmark = { bookmark ->
+                vm.restoreChapterBookmark(
+                    bookmarkId = bookmark.id,
+                    onSuccess = {
+                        showSuccess(resources.getString(R.string.theater_bookmarks_restored_notice, bookmark.title))
+                    },
+                    onError = showError,
+                )
+            },
+            onSetRoomPortraitOverride = { seatId, mood, asset, label ->
+                vm.setRoomPortraitOverride(
+                    seatId = seatId,
+                    mood = mood,
+                    asset = asset,
+                    label = label,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onBatchSetRoomPortraitOverrides = { seatId, entries, label ->
+                vm.batchSetRoomPortraitOverrides(
+                    seatId = seatId,
+                    entries = entries,
+                    label = label,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_saved_notice)) },
+                    onError = showError,
+                )
+            },
+            onClearRoomPortraitOverride = { seatId, mood ->
+                vm.clearRoomPortraitOverride(
+                    seatId = seatId,
+                    mood = mood,
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_portrait_override_cleared_notice)) },
+                    onError = showError,
+                )
+            },
+            onCloneRoomAsDraft = { newTitle, keepPortraits ->
+                vm.cloneRoomAsDraft(
+                    newTitle = newTitle,
+                    includePortraitOverrides = keepPortraits,
+                    onSuccess = { cloned ->
+                        notice?.show(
+                            severity = InfinityNoticeSeverity.SUCCESS,
+                            message = resources.getString(R.string.theater_clone_success_notice, newTitle),
+                            action = onOpenRoom?.let { open ->
+                                InfinityNoticeAction(
+                                    label = resources.getString(R.string.theater_clone_open_action),
+                                    onClick = { open(cloned.sessionId) },
+                                )
+                            },
+                        )
+                    },
+                    onError = showError,
+                )
+            },
+            onResetRoomToDraft = {
+                vm.resetRoomToDraft(
+                    onSuccess = { showSuccess(resources.getString(R.string.theater_reset_success_notice)) },
+                    onError = showError,
+                )
+            },
             onDeleteRoom = { vm.deleteRoom(onNavigateBack) },
         )
     }
@@ -645,6 +759,18 @@ private fun TheaterStageScreen(
     onRetryBackgroundTasks: () -> Unit,
     onLoadOlderHistory: () -> Unit,
     onAcknowledgePendingCommit: (Set<String>) -> Unit = {},
+    onUpsertStateRule: (StoryStateRule) -> Unit = {},
+    onRemoveStateRule: (String) -> Unit = {},
+    onUpdateRelations: (StoryRelationUpdate) -> Unit = {},
+    onCreateChapterBookmark: (anchorMessageId: String, title: String, note: String?) -> Unit = { _, _, _ -> },
+    onRenameChapterBookmark: (bookmarkId: String, title: String, note: String?) -> Unit = { _, _, _ -> },
+    onDeleteChapterBookmark: (bookmarkId: String) -> Unit = {},
+    onRestoreChapterBookmark: (StoryChapterBookmarkItem) -> Unit = {},
+    onSetRoomPortraitOverride: (seatId: String, mood: StoryMood?, asset: StoryPortraitAsset, label: String?) -> Unit = { _, _, _, _ -> },
+    onBatchSetRoomPortraitOverrides: (seatId: String, entries: List<Pair<StoryMood?, StoryPortraitAsset>>, label: String?) -> Unit = { _, _, _ -> },
+    onClearRoomPortraitOverride: (seatId: String, mood: StoryMood?) -> Unit = { _, _ -> },
+    onCloneRoomAsDraft: (newTitle: String, includePortraitOverrides: Boolean) -> Unit = { _, _ -> },
+    onResetRoomToDraft: () -> Unit = {},
     onDeleteRoom: () -> Unit,
 ) {
     val snapshot = state.snapshot
@@ -661,6 +787,7 @@ private fun TheaterStageScreen(
     val animationsEnabled = rememberAnimationsEnabled()
     val density = LocalDensity.current
     val inInspection = LocalInspectionMode.current
+    val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
 
     val effectivePortraitMode = snapshot?.effectivePortraitDisplayMode ?: state.theaterDefaultModels.portraitDisplayMode
@@ -702,6 +829,11 @@ private fun TheaterStageScreen(
     var selectTextTarget by remember { mutableStateOf<StoryTimelineItem.Visible?>(null) }
     var syncQueueManageOpen by remember(sessionId) { mutableStateOf(false) }
     var editingSyncTurnTarget by remember(sessionId) { mutableStateOf<StoryTimelineItem.Visible?>(null) }
+    var creatingBookmarkAnchor by remember(sessionId) { mutableStateOf<Pair<String, String>?>(null) }
+    var editingBookmarkTarget by remember(sessionId) { mutableStateOf<StoryChapterBookmarkItem?>(null) }
+    var restoringBookmarkTarget by remember(sessionId) { mutableStateOf<StoryChapterBookmarkItem?>(null) }
+    var cloneRoomDialogOpen by remember(sessionId) { mutableStateOf(false) }
+    var resetRoomConfirmOpen by remember(sessionId) { mutableStateOf(false) }
     var touchLocked by remember(sessionId) { mutableStateOf(false) }
 
     // 统一三形态检视器状态（宽屏固定/覆盖卡 + 竖屏 93% 熏黑毛玻璃上滑抽屉共用）
@@ -1267,6 +1399,26 @@ private fun TheaterStageScreen(
                             onUpdateExternalKnowledge = onUpdateExternalKnowledge,
                             onLoadExternalSources = onLoadExternalSources,
                             onLoadCollectionChapters = onLoadCollectionChapters,
+                            onUpsertStateRule = onUpsertStateRule,
+                            onRemoveStateRule = onRemoveStateRule,
+                            onUpdateRelations = onUpdateRelations,
+                            onRequestCreateBookmark = {
+                                val anchorId = snapshot.room.activeHeadMessageId
+                                    ?: snapshot.timeline.filterIsInstance<StoryTimelineItem.Visible>().lastOrNull()?.messageId
+                                if (anchorId != null) {
+                                    val nextIdx = snapshot.bookmarks.size + 1
+                                    val defaultTitle = snapshot.scenario.currentAct.trim().takeIf(String::isNotEmpty)
+                                        ?: "${resources.getString(R.string.theater_bookmarks_default_act)} #$nextIdx"
+                                    creatingBookmarkAnchor = anchorId to defaultTitle
+                                }
+                            },
+                            onRequestEditBookmark = { editingBookmarkTarget = it },
+                            onRequestRestoreBookmark = { restoringBookmarkTarget = it },
+                            onSetRoomPortraitOverride = onSetRoomPortraitOverride,
+                            onBatchSetRoomPortraitOverrides = onBatchSetRoomPortraitOverrides,
+                            onClearRoomPortraitOverride = onClearRoomPortraitOverride,
+                            onRequestCloneRoom = { cloneRoomDialogOpen = true },
+                            onRequestResetRoom = { resetRoomConfirmOpen = true },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1319,6 +1471,8 @@ private fun TheaterStageScreen(
                             onOpenRoomSettings = { openSettingsSection(TheaterSettingsSectionTarget.NONE) },
                             onRequestUnlock = { unlockConfirmOpen = true },
                             onRequestDeleteRoom = { deleteRoomConfirmOpen = true },
+                            onRequestCloneRoom = { cloneRoomDialogOpen = true },
+                            onRequestResetRoom = { resetRoomConfirmOpen = true },
                         )
                     }
                 },
@@ -1584,6 +1738,12 @@ private fun TheaterStageScreen(
                                                     },
                                                     onSwitchBranch = { targetId, direction ->
                                                         handleSwitchBranchWithTransition(item.messageId, targetId, direction)
+                                                    },
+                                                    onCreateBookmark = {
+                                                        val nextIdx = (snapshot?.bookmarks?.size ?: 0) + 1
+                                                        val defaultTitle = snapshot?.scenario?.currentAct?.trim()?.takeIf(String::isNotEmpty)
+                                                            ?: "${resources.getString(R.string.theater_bookmarks_default_act)} #$nextIdx"
+                                                        creatingBookmarkAnchor = item.messageId to defaultTitle
                                                     },
                                                 )
                                             }
@@ -2063,9 +2223,74 @@ private fun TheaterStageScreen(
             isGm = seat.kind == "GM",
             manifest = seat.effectivePortraitManifest(),
             roomOverride = seat.roomPortraitOverride(),
+            roomOverrideManifest = seat.effectivePortraitOverrideManifest(),
             roomOverrideLabel = seat.roomPortraitOverrideLabel(),
             initialMood = moodKey ?: actorMoods[seat.id],
             onDismiss = { lightboxTarget = null },
+        )
+    }
+
+    creatingBookmarkAnchor?.let { (anchorId, defaultTitle) ->
+        TheaterCreateOrEditBookmarkDialog(
+            existing = null,
+            defaultTitle = defaultTitle,
+            onDismiss = { creatingBookmarkAnchor = null },
+            onSave = { title, note ->
+                creatingBookmarkAnchor = null
+                onCreateChapterBookmark(anchorId, title, note)
+            },
+        )
+    }
+
+    editingBookmarkTarget?.let { bookmark ->
+        TheaterCreateOrEditBookmarkDialog(
+            existing = bookmark,
+            defaultTitle = bookmark.title,
+            onDismiss = { editingBookmarkTarget = null },
+            onSave = { title, note ->
+                editingBookmarkTarget = null
+                onRenameChapterBookmark(bookmark.id, title, note)
+            },
+            onDelete = {
+                editingBookmarkTarget = null
+                onDeleteChapterBookmark(bookmark.id)
+            },
+        )
+    }
+
+    restoringBookmarkTarget?.let { bookmark ->
+        TheaterRestoreBookmarkConfirmDialog(
+            bookmark = bookmark,
+            palette = palette,
+            onDismiss = { restoringBookmarkTarget = null },
+            onConfirm = {
+                restoringBookmarkTarget = null
+                onRestoreChapterBookmark(bookmark)
+            },
+        )
+    }
+
+    if (cloneRoomDialogOpen) {
+        TheaterCloneRoomDialog(
+            sourceTitle = snapshot?.session?.title.orEmpty(),
+            palette = palette,
+            onDismiss = { cloneRoomDialogOpen = false },
+            onConfirm = { title, keepPortraits ->
+                cloneRoomDialogOpen = false
+                onCloneRoomAsDraft(title, keepPortraits)
+            },
+        )
+    }
+
+    if (resetRoomConfirmOpen) {
+        TheaterResetRoomConfirmDialog(
+            turnCount = snapshot?.totalTimelineCount ?: timelineItems.size,
+            palette = palette,
+            onDismiss = { resetRoomConfirmOpen = false },
+            onConfirm = {
+                resetRoomConfirmOpen = false
+                onResetRoomToDraft()
+            },
         )
     }
 

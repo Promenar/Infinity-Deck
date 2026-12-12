@@ -186,7 +186,7 @@ class TheaterSkillsTest : StoryTestRoom() {
         val roomTool = definitions.getValue("theater_room")
         val roomProperties = Json.parseToJsonElement(roomTool.parametersSchema).jsonObject.getValue("properties").jsonObject
         assertThat(roomProperties.getValue("initial_state").jsonObject.getValue("properties").jsonObject.keys)
-            .containsExactly("shared_title", "shared_fields", "player_title", "player_fields", "cards")
+            .containsExactly("shared_title", "shared_fields", "player_title", "player_fields", "cards", "rules")
         val media = Json.parseToJsonElement(definitions.getValue("theater_media").parametersSchema).jsonObject
         val moods = media.getValue("properties").jsonObject.getValue("mood").jsonObject.getValue("enum").jsonArray
         assertThat(moods.map { it.jsonPrimitive.content }).containsExactlyElementsIn(StoryMood.entries.map { it.key }).inOrder()
@@ -327,7 +327,7 @@ class TheaterSkillsTest : StoryTestRoom() {
         assertThat(action.toString()).doesNotContain("fake-action")
         val unknown = run("query", """{"action":"list_rooms","token":"/private/example"}""")
         assertThat(unknown["code"]).isEqualTo(JsonPrimitive("UNKNOWN_ARGUMENT"))
-        assertThat(unknown.getValue("allowed_arguments").jsonArray).contains(JsonPrimitive("workspace_path"))
+        assertThat(unknown.getValue("allowed_arguments").jsonArray).containsExactly(JsonPrimitive("action"), JsonPrimitive("keyword"), JsonPrimitive("limit")).inOrder()
         assertThat(unknown.toString()).doesNotContain("/private/example")
         val missing = run("query", """{"action":"probe_workspace_media"}""")
         assertThat(missing["code"]).isEqualTo(JsonPrimitive("MISSING_REQUIRED_ARGUMENT"))

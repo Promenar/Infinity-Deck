@@ -456,6 +456,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
     onEditSyncTurn: () -> Unit,
     onRegenerateSyncTurn: () -> Unit,
     onRequestDelete: () -> Unit,
+    extraMenuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -736,6 +737,7 @@ internal fun TheaterSyncTurnAggregatedBubble(
                     showMenu = false
                     onRequestDelete()
                 }) else null,
+                extraMenuItems = extraMenuItems,
                 isUser = true,
                 timestamp = timestampText,
             )

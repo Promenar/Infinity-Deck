@@ -21,6 +21,7 @@ import com.promenar.infinity.data.story.graph.StoryGraphService
 import com.promenar.infinity.data.story.interop.StoryMacroExpander
 import com.promenar.infinity.data.story.lore.*
 import com.promenar.infinity.data.story.retrieval.*
+import com.promenar.infinity.data.story.relation.StoryRelationService
 import kotlinx.serialization.json.*
 
 data class StoryContextOptions(
@@ -84,6 +85,8 @@ class StoryTurnContextBuilder(
     private val access = StoryAccessPolicy(db)
     private val state = StoryStateProjection(db)
     private val projector = StoryMessageProjector(db)
+    private val dice = StoryDiceProjection(db)
+    private val relationSnapshots = StoryRelationService(db)
 
     internal suspend fun summaryCoverage(scope: StoryScope): Int = retrieval.findSummary(scope)?.coveredMessageIds.orEmpty().size
 
@@ -189,7 +192,13 @@ class StoryTurnContextBuilder(
                     path.joinToString(" / ") { "${it.source} → ${it.relation} → ${it.target}" }
                 }
             val summaryText = summary?.let { "## 前情摘要\n${it.text}" }.orEmpty()
-            val fixedParts = usageParts(base, character + actorAfter, stateParts, summaryText, graphText, dialogue)
+            // 主持人规划使用真实授权作用域，公开历史裁剪不改变幕后判定权限。
+            val diceText = if (playerIntent == null) dice.format(if (scope.speaker == StoryReader.Gm) scope else historyScope,
+                hostPhase = options.publicPlanningHistory || options.hostSettlementBoard) else ""
+            val relationText = if (playerIntent == null) relationSnapshots.format(if (scope.speaker == StoryReader.Gm) scope else historyScope,
+                hostPhase = options.publicPlanningHistory || options.hostSettlementBoard) else ""
+            val fixedParts = usageParts(base, character + actorAfter, stateParts, summaryText, graphText, dialogue) +
+                ContextPromptSection("dice_log", diceText) + ContextPromptSection("relations", relationText)
             val fixedTokens = fixedParts.filter { it.content.isNotBlank() }.sumOf {
                 effective.estimateTokens(it.content + "\n\n").toLong()
             } + (dialogue.size + 3) * 4L + estimateStoryTools(options.tools).toLong()
@@ -236,7 +245,7 @@ class StoryTurnContextBuilder(
             )
             val system = (listOf(loreText(LoreInsertionPosition.BEFORE_CHAR)) + character +
                 listOf(loreText(LoreInsertionPosition.AFTER_CHAR), castText) + stateParts +
-                listOf(memoryText, graphText, summaryText, loreText(LoreInsertionPosition.BEFORE_HISTORY)) + externalText)
+                listOf(memoryText, graphText, diceText, relationText, summaryText, loreText(LoreInsertionPosition.BEFORE_HISTORY)) + externalText)
                 .filter(String::isNotBlank).joinToString("\n\n")
             val afterHistory = listOf(loreText(LoreInsertionPosition.AFTER_HISTORY), actorAfter)
                 .filter(String::isNotBlank).joinToString("\n\n")

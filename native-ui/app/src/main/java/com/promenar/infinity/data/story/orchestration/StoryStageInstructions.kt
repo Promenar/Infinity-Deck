@@ -75,12 +75,12 @@ internal fun hostInstruction(stage: StoryHostStage, tools: StoryToolContext): St
             append("仅在场上没有在场角色，或主角独处、移动、探索环境且未与在场角色互动时，才可只安排旁白。场上存在在场角色却全部跳过时，必须填写 skip_present_reason 说明具体剧情理由，例如角色昏迷、已离开听力范围或主角仅有内心活动。")
         }
         StoryHostStage.SETTLEMENT -> {
-            append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。")
+            append("当前为主持人幕后结算。只结算已发生行动的规则、状态和在场变化。状态字段支持 text、number、meter、list、inventory、clock；操作 set、add（increment 别名）、increment、append、remove、clear。roll_dice 可附 reason，单行最多 60 字。")
             if (tools.worldSettlement == null) {
                 append("根据公开历史和当前状态，用 submit_host_settlement 按顺序一次提交全部动作，每个动作填写 tool 和 arguments。无变更时提交空 actions。")
                 append("可附带可选 narration_cue，用最多 240 字提供 1～2 句可公开的外在神态、语气、体态或氛围，供紧随其后的旁白描写。禁止写入原始数值、私聊原文、随身空间和未公开秘密。")
                 append("时间、地点、天气与公共危机写入 shared。主角属性、库存、随身空间和系统数值写入 PLAYER。角色状态写入对应席位。默认 ACTOR_PLAYER，主角、该角色与主持人可见，其他角色与旁白不可见。ACTOR_SECRET 仅该角色与主持可见，PUBLIC 是全员可见的外在状态，GM_ONLY 仅主持可见。")
-                append("无需 narration_cue 时，也可以在同一个响应中直接调用所需的单项工具：state_define、state_update、state_remove、set_actor_presence")
+                append("无需 narration_cue 时，也可以在同一个响应中直接调用所需的单项工具：state_define、state_update、state_remove、relation_update、rule_upsert、rule_remove、set_actor_presence")
                 if (tools.quickChoicesEnabled) append("、propose_player_choices")
                 append("。每批使用一种提交方式。结算成功即结束，公开外在变化由旁白描写。")
             } else {

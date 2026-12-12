@@ -40,7 +40,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Psychology
@@ -109,10 +111,14 @@ import com.promenar.infinity.ui.common.InfinityButtonVariant
 import com.promenar.infinity.ui.common.InfinityDropdownMenu
 import com.promenar.infinity.ui.common.InfinityFilterChip
 import com.promenar.infinity.ui.common.InfinityGroupDivider
+import com.promenar.infinity.ui.common.InfinityIconButton
+import com.promenar.infinity.ui.common.InfinityIconButtonSize
+import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMenuDivider
 import com.promenar.infinity.ui.common.InfinityMenuHeader
 import com.promenar.infinity.ui.common.InfinityMenuItem
 import com.promenar.infinity.ui.common.InfinityMetaLine
+import com.promenar.infinity.ui.common.InfinityNoticeAction
 import com.promenar.infinity.ui.common.InfinityNoticeSeverity
 import com.promenar.infinity.ui.common.InfinitySegment
 import com.promenar.infinity.ui.common.InfinitySegmentedControl
@@ -160,6 +166,7 @@ internal fun TheaterHubScreen(
     var showGlobalPortraitModePicker by remember { mutableStateOf(false) }
     var showPersonaEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingPersonaId by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloningRoomTarget by remember { mutableStateOf<StoryRoomOverviewItem?>(null) }
     var listPaneExpanded by rememberSaveable { mutableStateOf(true) }
     val animationsEnabled = rememberAnimationsEnabled()
     val subTabs = TheaterHubSubTab.entries
@@ -371,6 +378,7 @@ internal fun TheaterHubScreen(
                         onSelectLorebookFilter = vm::selectLorebookFilter,
                         selectedRoomId = if (widePaneMode && detailTarget == null) selectedRoomId else null,
                         onOpenRoom = openRoom,
+                        onCloneRoom = { cloningRoomTarget = it },
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -480,6 +488,7 @@ internal fun TheaterHubScreen(
                                 embeddedInWidePane = true,
                                 listPaneExpanded = showListPane,
                                 onToggleListPane = { listPaneExpanded = !showListPane },
+                                onOpenRoom = openRoom,
                             )
                         }
                         is TheaterWidePanePage.Room -> TheaterRoomRoute(
@@ -490,6 +499,7 @@ internal fun TheaterHubScreen(
                             embeddedInWidePane = true,
                             listPaneExpanded = showListPane,
                             onToggleListPane = { listPaneExpanded = !showListPane },
+                            onOpenRoom = openRoom,
                         )
                         TheaterWidePanePage.Empty -> Box(
                             modifier = Modifier
@@ -704,6 +714,37 @@ internal fun TheaterHubScreen(
         onSelect = { mode -> mode?.let(vm::setDefaultPortraitDisplayMode) },
         onDismiss = { showGlobalPortraitModePicker = false },
     )
+
+    cloningRoomTarget?.let { target ->
+        val hubPalette = rememberTheaterObsidianPalette()
+        TheaterCloneRoomDialog(
+            sourceTitle = target.title,
+            palette = hubPalette,
+            onDismiss = { cloningRoomTarget = null },
+            onConfirm = { newTitle, keepPortraits ->
+                cloningRoomTarget = null
+                vm.cloneRoomAsDraft(
+                    sourceSessionId = target.sessionId,
+                    newTitle = newTitle,
+                    includePortraitOverrides = keepPortraits,
+                    viewerIsDirector = target.perspectiveMode == "DIRECTOR",
+                    onSuccess = { cloned ->
+                        notice?.show(
+                            severity = InfinityNoticeSeverity.SUCCESS,
+                            message = resources.getString(R.string.theater_clone_success_notice, newTitle),
+                            action = InfinityNoticeAction(
+                                label = resources.getString(R.string.theater_clone_open_action),
+                                onClick = { openRoom(cloned.sessionId) },
+                            ),
+                        )
+                    },
+                    onError = { err ->
+                        notice?.show(InfinityNoticeSeverity.ERROR, err)
+                    },
+                )
+            },
+        )
+    }
 }
 
 private sealed interface TheaterWidePanePage {
@@ -720,6 +761,7 @@ private fun TheaterRoomsListPane(
     onSelectLorebookFilter: (String?) -> Unit,
     selectedRoomId: String?,
     onOpenRoom: (String) -> Unit,
+    onCloneRoom: (StoryRoomOverviewItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -799,6 +841,7 @@ private fun TheaterRoomsListPane(
                     room = room,
                     selected = room.sessionId == selectedRoomId,
                     onClick = { onOpenRoom(room.sessionId) },
+                    onCloneDraft = { onCloneRoom(room) },
                 )
             }
         }
@@ -820,10 +863,13 @@ private fun TheaterRoomRow(
     room: StoryRoomOverviewItem,
     selected: Boolean,
     onClick: () -> Unit,
+    onCloneDraft: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val domain = MaterialTheme.infinityDomainColors
+    var menuOpen by remember(room.sessionId) { mutableStateOf(false) }
     val isDirector = room.perspectiveMode == "DIRECTOR"
+    val canCloneDraft = !(room.spoilerLocked && !isDirector) && !room.isGenerating
     val modeBadge = when {
         isDirector -> stringResource(R.string.theater_badge_director)
         room.spoilerLocked -> stringResource(R.string.theater_badge_player_locked)
@@ -965,6 +1011,49 @@ private fun TheaterRoomRow(
                                     color = if (hasBackdrop) scheme.onSurface.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
+                                )
+                            }
+                        }
+                        Box {
+                            InfinityIconButton(
+                                onClick = { menuOpen = true },
+                                variant = InfinityIconButtonVariant.Ghost,
+                                size = InfinityIconButtonSize.Compact,
+                                contentDescription = stringResource(R.string.theater_room_more_cd),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            InfinityDropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                alignToAnchorEnd = true,
+                                minWidth = 196.dp,
+                            ) {
+                                InfinityMenuItem(
+                                    text = { Text(stringResource(R.string.theater_menu_clone_draft)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        TheaterTagBadge(
+                                            text = stringResource(R.string.theater_menu_clone_safe_badge),
+                                            accent = domain.success,
+                                        )
+                                    },
+                                    enabled = canCloneDraft,
+                                    onClick = {
+                                        menuOpen = false
+                                        onCloneDraft()
+                                    },
                                 )
                             }
                         }

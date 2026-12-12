@@ -4,6 +4,8 @@ import com.promenar.infinity.data.state.StateBoardEngine
 import com.promenar.infinity.data.state.StateField
 import com.promenar.infinity.data.state.StateInputException
 import com.promenar.infinity.data.state.StateValueNormalizer
+import com.promenar.infinity.data.story.catalog.StoryInitialStateRuleDraft
+import com.promenar.infinity.data.story.catalog.StoryInitialRelationDraft
 import com.promenar.infinity.data.story.catalog.StoryInitialStateCardDraft
 import com.promenar.infinity.data.story.catalog.StoryCanonSpoilerPolicy
 import com.promenar.infinity.data.story.catalog.StoryExternalCollectionMount
@@ -37,7 +39,7 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
 
     fun initialState(): StoryInitialStateDraft? = obj("initial_state")?.let { initial ->
         val issues = TheaterIssues()
-        issues.read { initial.allowOnly("shared_title", "shared_fields", "player_title", "player_fields", "cards") }
+        issues.read { initial.allowOnly("shared_title", "shared_fields", "player_title", "player_fields", "cards", "rules") }
         val title = issues.read { initial.text("shared_title")?.also {
             if (it.isBlank() || it.length > StateBoardEngine.MAX_TITLE) {
                 initial.invalid("shared_title", "公共状态板标题须为 1～80 字", JsonPrimitive("公共状态"))
@@ -68,7 +70,24 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
             StoryInitialStateCardDraft(name, index, fields, visibility)
         }
         issues.check()
-        StoryInitialStateDraft(title, shared, cards, playerTitle, playerFields, playerVisibility)
+        StoryInitialStateDraft(title, shared, cards, playerTitle, playerFields, playerVisibility,
+            initial.objects("rules", required = false).map { StoryInitialStateRuleDraft(it.json) })
+    }
+
+    fun initialRelations(): List<StoryInitialRelationDraft> = objects("initial_relations", required = false).map { item ->
+        item.allowOnly("from", "to", "label", "attitude", "note", "visibility")
+        fun reference(key: String): JsonElement {
+            val ref = item.json[key] ?: item.missing(key)
+            if (ref is JsonObject) {
+                val nested = item.requiredObject(key)
+                nested.allowOnly("target", "actor_name", "participant_index")
+                nested.text("target"); nested.text("actor_name"); nested.integer("participant_index")
+            } else if (ref !is JsonPrimitive || !ref.isString || ref.content.isBlank()) item.invalid(key, "关系目标须为字符串或席位引用对象")
+            return ref
+        }
+        StoryInitialRelationDraft(reference("from"), reference("to"), item.required("label"),
+            item.integer("attitude") ?: 0, item.text("note"),
+            item.enum("visibility", StoryStateFieldVisibility.entries) ?: StoryStateFieldVisibility.PUBLIC)
     }
 
     private fun stateFields(
@@ -105,8 +124,8 @@ internal class TheaterArgs(val json: JsonObject, private val path: String = "") 
                 text
             }
             val type = issues.read { field.required("type").also {
-                if (it !in setOf("text", "number", "meter", "list") || it != field.text("type")) {
-                    field.invalid("type", "字段类型须为 text、number、meter 或 list", JsonPrimitive("meter"))
+                if (it !in StateBoardEngine.SUPPORTED_TYPES || it != field.text("type")) {
+                    field.invalid("type", "字段类型须为 ${StateBoardEngine.SUPPORTED_TYPES.joinToString("、")}", JsonPrimitive("meter"))
                 }
             } }
             val unit = issues.read { field.text("unit")?.takeUnless(String::isBlank)?.also {

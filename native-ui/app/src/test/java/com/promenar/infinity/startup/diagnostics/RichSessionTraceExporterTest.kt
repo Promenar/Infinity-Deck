@@ -665,6 +665,47 @@ class RichSessionTraceExporterTest {
         assertThat(tool.getValue("arguments").toString().toByteArray().size).isAtMost(48 * 1024)
     }
 
+    @Test fun `活跃分支导出判定章节关系并清洗机密且发行限制省略`() = runBlocking<Unit> {
+        val rooms = db.storyRoomDao()
+        val session = SessionEntity("snapshots", THEATER_SENTINEL_AGENT_ID, sessionMode = THEATER_SESSION_MODE,
+            createdAt = 1, updatedAt = 2)
+        val room = StoryRoomEntity(session.id, playerSnapshotJson = "{}", perspectiveMode = "PLAYER",
+            schedulingMode = "MANUAL", spoilerLocked = true, createdAt = 1, updatedAt = 2)
+        rooms.createRoom(session, room)
+        db.messageDao().insert(MessageEntity("anchor", session.id, "user", "开场", createdAt = 1))
+        db.messageDao().insert(MessageEntity("off-branch", session.id, "user", "另一分支", parentMessageId = "anchor", createdAt = 2))
+        rooms.updateRoom(room.copy(activeHeadMessageId = "anchor"))
+        val dao = db.storyArtifactDao()
+        dao.insertDiceRoll(com.promenar.infinity.data.story.storage.StoryDiceRollEntity(
+            "roll", session.id, "anchor", "call", "PLAYER", inputJson = """{"reason":"调查 API Key: fixture-dice-key","secret":true}""",
+            resultJson = """{"expression":"1d20","total":18,"success":true}""", createdAt = 1))
+        for ((id, anchor, kind, payload) in listOf(
+            listOf("bookmark", "anchor", "CHAPTER_BOOKMARK", """{"title":"第一章","note":"备注 token=fixture-note-token","scenarioSnapshot":{"hiddenTruth":"剧本机密"}}"""),
+            listOf("relation", "anchor", "RELATION_SNAPSHOT", """{"edges":[{"fromId":"PLAYER","toId":"seat","label":"互信","note":"api_key=fixture-edge-key"}]}"""),
+            listOf("other", "off-branch", "CHAPTER_BOOKMARK", """{"title":"未选分支存档"}"""),
+        )) dao.insertArtifact(com.promenar.infinity.data.story.storage.StoryArtifactEntity(
+            id, session.id, anchor, kind, "PUBLIC", id, payloadJson = payload, createdAt = 1))
+        db.messageDao().insert(MessageEntity("secret_result_fixture", session.id, "tool", "opaque-secret-payload",
+            parentMessageId = "anchor", name = "secret_output", createdAt = 3))
+        rooms.updateRoom(room.copy(activeHeadMessageId = "secret_result_fixture"))
+        dao.insertArtifact(com.promenar.infinity.data.story.storage.StoryArtifactEntity(
+            "secret-bookmark", session.id, "secret_result_fixture", "CHAPTER_BOOKMARK", "PUBLIC", "secret",
+            payloadJson = """{"title":"opaque-secret-payload","messagePreview":"opaque-secret-payload"}""", createdAt = 3))
+        val records = records("--trace", session.id, "--format", "rich-jsonl")
+        assertThat(records.map { it.field("event") }).containsAtLeast("trace.story_dice", "trace.chapter_bookmark", "trace.relation_snapshot")
+        assertThat(records.single { it.field("event") == "trace.story_dice" }["isSecret"]).isEqualTo(JsonPrimitive(true))
+        val text = records.toString()
+        assertThat(text).contains("第一章")
+        assertThat(text).contains("互信")
+        for (secret in listOf("fixture-dice-key", "fixture-note-token", "fixture-edge-key", "剧本机密", "未选分支存档", "opaque-secret-payload")) {
+            assertThat(text).doesNotContain(secret)
+        }
+        val restricted = records("--trace", session.id, "--format", "rich-jsonl", allowText = false).toString()
+        assertThat(restricted).doesNotContain("第一章")
+        assertThat(restricted).doesNotContain("互信")
+        assertThat(restricted).doesNotContain("调查")
+    }
+
     private fun dump(
         allowText: Boolean = true, diagnostics: suspend (String) -> List<UnifiedDiagnosticRecord> = { emptyList() },
     ) = DiagnosticDump(

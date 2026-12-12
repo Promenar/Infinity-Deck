@@ -110,6 +110,7 @@ import com.promenar.infinity.ui.common.InfinityIconButtonVariant
 import com.promenar.infinity.ui.common.InfinityMetaLine
 import com.promenar.infinity.ui.common.horizontalFadingEdges
 import com.promenar.infinity.ui.common.network.rememberAnimationsEnabled
+import com.promenar.infinity.ui.theme.InfinityDarkDomainColors
 import com.promenar.infinity.ui.theme.InfinityObsidianDialogContainer
 import com.promenar.infinity.ui.theme.InfinityObsidianSolidContainer
 import com.promenar.infinity.ui.theme.InfinityPureBlack
@@ -932,26 +933,29 @@ internal fun TheaterPortraitLightbox(
     roomOverrideLabel: String?,
     initialMood: String?,
     onDismiss: () -> Unit,
+    roomOverrideManifest: StoryPortraitManifest? = roomOverride?.let { StoryPortraitManifest(default = it) },
 ) {
     val accent = theaterActorAccent(actorSeed, actorColor, isGm)
-    val availableMoods = remember(manifest, roomOverride) {
-        buildList {
-            val baseAsset = roomOverride ?: manifest.expressions[StoryMood.NEUTRAL.key] ?: manifest.default
-            if (baseAsset != null) add(StoryMood.NEUTRAL.key to baseAsset)
-            StoryMood.entries.filter { it != StoryMood.NEUTRAL }.forEach { mood ->
-                manifest.expressions[mood.key]?.let { add(mood.key to it) }
-            }
-        }
+    val effectiveOverride = remember(roomOverrideManifest, roomOverride) {
+        roomOverrideManifest?.takeIf { it.default != null || it.expressions.isNotEmpty() }
+            ?: roomOverride?.let { StoryPortraitManifest(default = it) }
     }
-    if (availableMoods.isEmpty()) return
+    val deck = remember(manifest, effectiveOverride) {
+        buildLightboxPortraitDeck(libraryManifest = manifest, overrideManifest = effectiveOverride)
+    }
+    if (deck.slots.isEmpty()) return
 
-    var selectedMood by remember(initialMood, availableMoods) {
-        val preferred = initialMood?.takeIf { key -> availableMoods.any { it.first == key } }
-        mutableStateOf(preferred ?: availableMoods.first().first)
+    var selectedKey by remember(initialMood, deck) {
+        mutableStateOf(resolveInitialLightboxSlotKey(deck, initialMood) ?: deck.slots.first().key)
     }
     var motionPlaying by remember { mutableStateOf(true) }
-    val currentAsset = availableMoods.firstOrNull { it.first == selectedMood }?.second ?: availableMoods.first().second
-    val showingOverride = selectedMood == StoryMood.NEUTRAL.key && roomOverride != null && currentAsset == roomOverride
+    val currentSlot = deck.slots.firstOrNull { it.key == selectedKey } ?: deck.slots.first()
+    val currentAsset = currentSlot.asset
+    val currentSlotLabel = if (currentSlot.mood == null) {
+        stringResource(R.string.theater_portrait_override_slot_default)
+    } else {
+        stringResource(storyMoodLabelRes(currentSlot.mood.key))
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -984,24 +988,36 @@ internal fun TheaterPortraitLightbox(
                     isGm = isGm,
                     size = 34.dp,
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = actorName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InfinityPureWhite,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = actorName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InfinityPureWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (deck.isRoomOverride) {
+                            TheaterTagBadge(
+                                text = stringResource(R.string.theater_portrait_lightbox_room_badge),
+                                accent = InfinityDarkDomainColors.warning,
+                            )
+                        }
+                    }
                     val tag = when {
-                        showingOverride && !roomOverrideLabel.isNullOrBlank() -> roomOverrideLabel
-                        showingOverride -> stringResource(R.string.theater_portrait_room_override_tag)
+                        deck.isRoomOverride && !roomOverrideLabel.isNullOrBlank() -> roomOverrideLabel
+                        deck.isRoomOverride -> stringResource(R.string.theater_portrait_room_override_tag)
                         else -> stringResource(R.string.theater_portrait_primary_tag)
                     }
                     InfinityMetaLine(
                         segments = listOf(
                             tag,
-                            stringResource(R.string.theater_portrait_current_mood, stringResource(storyMoodLabelRes(selectedMood))),
+                            stringResource(R.string.theater_portrait_current_mood, currentSlotLabel),
                             stringResource(storyPortraitMediaKindLabelRes(currentAsset.mediaKind)),
                         ),
                         style = MaterialTheme.typography.labelSmall,
@@ -1106,7 +1122,7 @@ internal fun TheaterPortraitLightbox(
                                     color = InfinityPureWhite,
                                 )
                                 TheaterTagBadge(
-                                    text = stringResource(storyMoodLabelRes(selectedMood)),
+                                    text = currentSlotLabel,
                                     accent = accent,
                                 )
                             }
@@ -1124,8 +1140,8 @@ internal fun TheaterPortraitLightbox(
                 }
             }
 
-            // Bottom mood thumbnail switcher
-            if (availableMoods.size > 1) {
+            // Bottom mood switcher (strictly scoped to room override pack when active, zero library leakage)
+            if (deck.slots.size > 1 || deck.isRoomOverride) {
                 val moodsScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
@@ -1133,13 +1149,25 @@ internal fun TheaterPortraitLightbox(
                         .horizontalFadingEdges(moodsScroll)
                         .horizontalScroll(moodsScroll)
                         .padding(horizontal = 18.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    availableMoods.forEach { (moodKey, _) ->
+                    deck.slots.forEach { slot ->
+                        val slotText = if (slot.mood == null) {
+                            stringResource(R.string.theater_portrait_override_slot_default)
+                        } else {
+                            stringResource(storyMoodLabelRes(slot.mood.key))
+                        }
                         InfinityFilterChip(
-                            selected = selectedMood == moodKey,
-                            onClick = { selectedMood = moodKey },
-                            label = { Text(stringResource(storyMoodLabelRes(moodKey))) },
+                            selected = selectedKey == slot.key,
+                            onClick = { selectedKey = slot.key },
+                            label = { Text(slotText, maxLines = 1, softWrap = false) },
+                        )
+                    }
+                    if (deck.isRoomOverride) {
+                        TheaterTagBadge(
+                            text = stringResource(R.string.theater_portrait_lightbox_pack_badge, deck.slots.size),
+                            accent = InfinityDarkDomainColors.warning,
                         )
                     }
                 }

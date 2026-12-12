@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class StoryArtifactKind { MEMORY, STATE, SUMMARY, GRAPH, PRESENCE_SNAPSHOT, SUBJECTIVE_MEMORY, QUICK_CHOICES, RETRIEVAL_TRACE }
+internal enum class StoryArtifactKind { MEMORY, STATE, SUMMARY, GRAPH, PRESENCE_SNAPSHOT, SUBJECTIVE_MEMORY, QUICK_CHOICES, RETRIEVAL_TRACE, CHAPTER_BOOKMARK, RELATION_SNAPSHOT }
 
 @Serializable
 internal data class StorySourceStamp(val id: String, val fingerprint: String)

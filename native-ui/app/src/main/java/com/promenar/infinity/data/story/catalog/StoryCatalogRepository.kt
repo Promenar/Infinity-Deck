@@ -187,6 +187,7 @@ class StoryCatalogRepository(
                         ?: return@withTransaction
                     retained += seat.portraitManifest?.allPaths().orEmpty()
                     retained += seat.roomPortraitOverride?.paths().orEmpty()
+                    retained += seat.roomPortraitOverrideManifest?.allPaths().orEmpty()
                 }
                 val managedRetained = retained.mapNotNullTo(hashSetOf(), portraits::managedIdentity)
                 (candidates - retained).forEach { path ->
