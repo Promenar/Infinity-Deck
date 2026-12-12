@@ -22,8 +22,8 @@ const SECURITY_ITEMS = [
   },
   {
     num: '03',
-    title: '端到端加密备份与工作区凭据隔离',
-    desc: '全量本地备份使用 PBKDF2-HMAC-SHA256 与 AES-256-GCM 加密，并主动剔除本机凭据与临时状态；内置 Linux 内的 Git 与 gh 认证由本机受控代理注入，工作区不留明文密码。',
+    title: '加密备份、零密码扫码同步与凭据隔离',
+    desc: '全量加密备份采用 PBKDF2-HMAC-SHA256 与 AES-256-GCM（支持含内置代理配置迁移）；两台设备间可通过同内网或离线热点扫码直连，以临时 TLS 1.3 指纹固定完成零密码换机；内置 Linux 的 Git 与 gh 认证由本机受控代理注入，工作区不留明文密码。',
   },
   {
     num: '04',
@@ -35,7 +35,7 @@ const SECURITY_ITEMS = [
 <Base
   path="/"
   title="Infinity Deck · 装进口袋的开源 AI 工作台"
-  description="为 Android 手机与大屏折叠屏原生打造的开源 AI 工作台：免 Root Alpine Linux、多步智能体与交互画布、影视短片制作面板、会话状态面板、离线录音知识库与内置私有网络。"
+  description="为 Android 手机与大屏折叠屏原生打造的开源 AI 工作台：免 Root Alpine Linux、多步智能体与交互画布、多角色跑团剧场、影视短片制作面板、统一资源与离线录音知识库、跨设备扫码同步与内置私有网络。"
   current="home"
 >
   <canvas id="silk-gl" aria-hidden="true"></canvas>
@@ -46,11 +46,11 @@ const SECURITY_ITEMS = [
     <div class="hero-copy">
       <a class="hero-pill" href="/changelog/">
         <span class="dot" aria-hidden="true"></span>
-        <span>v0.87.0-beta 全新实拍图集已上线 · 查看版本演进画廊</span>
+        <span>{release.tag} 现已发布：多角色剧场 · 统一资源管理 · 跨设备扫码同步 · 查看更新日志</span>
       </a>
       <h1 class="hero-title"><span class="nowrap-phrase">装进口袋的</span><span class="nowrap-phrase">开源 AI 工作台</span></h1>
       <p class="hero-lede">
-        为 Android 手机与大屏折叠屏原生打造：自带免 Root Alpine Linux、多步智能体与交互画布、影视短片制作面板、会话状态面板、离线录音知识库与内置私有网络——合上单手接续，展开三栏全流程开工。
+        为 Android 手机与大屏折叠屏原生打造：自带免 Root Alpine Linux、多步智能体与交互画布、多角色跑团剧场、影视短片制作面板、统一资源与离线录音知识库、跨设备一键扫码同步与内置私有网络——合上单手接续，展开三栏全流程开工。
       </p>
       <div class="hero-cta">
         <a class="btn btn-primary" href="/download/">

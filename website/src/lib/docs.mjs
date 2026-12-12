@@ -39,14 +39,14 @@ export const DOC_MANIFEST = [
     file: 'install-and-upgrade.md',
     group: 'start',
     shortTitle: '安装、升级与迁移',
-    summary: '系统要求、APK 与 SHA-256 校验安装、侧载版与 Play 版差异及加密备份迁移。',
+    summary: '系统要求、APK 与 SHA-256 校验安装、侧载与 Play 差异、跨设备一键扫码同步与加密备份。',
   },
   {
     slug: 'models-and-providers',
     file: 'models-and-providers.md',
     group: 'start',
     shortTitle: '模型与本地推理',
-    summary: 'BYOK 多协议接入、OpenRouter OAuth、媒体协议路由、公网/Tailscale 分组与 GGUF 端侧推理。',
+    summary: 'BYOK 多协议接入、OpenRouter OAuth、媒体协议路由、GGUF 端侧推理、用量监控与自动定价。',
   },
   {
     slug: 'agents-and-workflows',
@@ -74,7 +74,7 @@ export const DOC_MANIFEST = [
     file: 'workspace-craft.md',
     group: 'work',
     shortTitle: '工作台交互细节',
-    summary: '会话状态面板（StateBoard）、交互画布、防误触口袋触摸锁、聊天壁纸工作室与会话宠物。',
+    summary: '多角色跑团剧场、会话状态面板（StateBoard）、交互画布、防误触口袋锁、壁纸工作室与会话宠物。',
   },
   {
     slug: 'execution-environments',
@@ -88,14 +88,14 @@ export const DOC_MANIFEST = [
     file: 'workspaces.md',
     group: 'work',
     shortTitle: '工作区与远程挂载',
-    summary: '三类本地工作区、Git 检视器与多 Worktree、SFTP 远程目录挂载与统一传输管理器。',
+    summary: '统一「资源」管理器、三类本地工作区、Git 检视器与多 Worktree、SFTP 远程挂载与传输管理。',
   },
   {
     slug: 'security-privacy',
     file: 'security-privacy.md',
     group: 'trust',
     shortTitle: '密钥与隐私边界',
-    summary: 'Android Keystore、防截屏保密输入卡、PBKDF2 + AES-256-GCM 加密备份与 GPL-3.0 合规。',
+    summary: 'Android Keystore、防截屏保密输入卡、加密备份、跨设备同步 TLS 保护与 GPL-3.0 合规。',
   },
   {
     slug: 'development',
@@ -255,7 +255,7 @@ export function getSearchIndex(guideDir = GUIDE_DIR) {
   const items = [
     { title: '首页 · Infinity Deck', group: '导航', summary: '跑在 Android 手机与折叠屏上的开源 AI 工作台', url: '/' },
     { title: '下载与安装包校验', group: '导航', summary: '最新侧载版 APK 下载、SHA-256 校验、会话宠物与官方技能包', url: '/download/' },
-    { title: '版本演进与画廊（Changelog）', group: '导航', summary: 'v0.87.0-beta 全新实机图集、历史宣传片归档与完整更新日志', url: '/changelog/' },
+    { title: '版本演进与画廊（Changelog）', group: '导航', summary: '最新版本更新亮点、v0.87.0-beta 全套实机画廊、历史宣传片归档与完整更新日志', url: '/changelog/' },
   ];
   for (const doc of docs) {
     items.push({

@@ -46,7 +46,7 @@ const NEW_FILM_ACTS = [
 <Base
   path="/changelog/"
   title="版本演进与实机画廊 · Infinity Deck"
-  description="Infinity Deck v0.87.0-beta 全套 16 张脱敏实机画廊、历史版本界面与宣传片归档，以及完整版本变更时间线。"
+  description="Infinity Deck 最新版本更新亮点、v0.87.0-beta 全套 16 张脱敏实机画廊、历史版本界面与宣传片归档，以及完整版本变更时间线。"
   current="changelog"
   solidHeader={true}
 >
@@ -55,37 +55,56 @@ const NEW_FILM_ACTS = [
       <p class="kicker">EVOLUTION GALLERY & CHANGELOG</p>
       <h1>版本演进与实机画廊</h1>
       <p>
-        这里同时记录 Infinity Deck 的最新形态与成长脉络：顶部展示 <code>v0.87.0-beta</code> 全套脱敏实拍图与新版短片企划；中段下沉归档早期界面快照与两支历史宣传片；底部汇总完整版本变更时间线。
+        这里同时记录 Infinity Deck 的最新进展与成长脉络：顶部展示最新版本的精选更新亮点与 <code>v0.87.0-beta</code> 全套脱敏实拍画廊；中段归档早期界面快照与两支历史宣传片；底部汇总完整版本变更时间线。
       </p>
       <div class="wf-actions">
-        <a class="btn btn-primary btn-sm" href="#v087-gallery">v0.87.0 实机画廊</a>
+        {latest && <a class="btn btn-primary btn-sm" href="#latest-release">最新 v{latest.version} 亮点</a>}
+        <a class="btn btn-secondary btn-sm" href="#v087-gallery">v0.87.0 实机画廊</a>
         <a class="btn btn-secondary btn-sm" href="#archive">历史版本与宣传片归档</a>
         <a class="btn btn-ghost btn-sm" href="#releases">更新日志（共 {releases.length} 版）</a>
       </div>
     </header>
 
-    <!-- 01 · 当前主线画廊（v0.87.0-beta） -->
+    <!-- 00 · 最新发布亮点 -->
+    {latest && curatedLatestHtml && (
+      <section class="gallery-block" id="latest-release" aria-labelledby="latest-release-heading">
+        <div class="archive-head">
+          <div>
+            <p class="kicker">LATEST RELEASE · {latest.date}</p>
+            <h2 class="sec-title" id="latest-release-heading" style="font-size: clamp(24px, 3vw, 34px);">
+              v{latest.version} 更新亮点
+            </h2>
+          </div>
+          <div class="wf-actions" style="margin-block-start: 0;">
+            <a class="btn btn-primary btn-sm" href="/download/">获取安装包</a>
+            <a class="btn btn-secondary btn-sm" href={`${GITHUB}/releases/tag/v${latest.version}`} target="_blank" rel="noopener noreferrer">
+              GitHub Release
+            </a>
+          </div>
+        </div>
+
+        <div class="release-summary-box doc-content" style="margin-block-start: 20px;">
+          <div set:html={curatedLatestHtml} />
+          <div class="wf-actions" style="margin-block-start: 14px;">
+            <a class="btn btn-ghost btn-xs" href={`${GITHUB}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener noreferrer">
+              在 GitHub 查看完整工程变更明细
+            </a>
+          </div>
+        </div>
+      </section>
+    )}
+
+    <!-- 01 · 实机画廊（v0.87.0-beta） -->
     <section class="gallery-block" id="v087-gallery" aria-labelledby="v087-heading">
       <div class="archive-head">
         <div>
-          <p class="kicker">CURRENT MILESTONE · 2026-11-29</p>
+          <p class="kicker">FEATURED GALLERY · 2026-11-29</p>
           <h2 class="sec-title" id="v087-heading" style="font-size: clamp(24px, 3vw, 34px);">
             v0.87.0-beta 实机画廊（OPPO Find N5 脱敏实拍）
           </h2>
         </div>
         <a class="btn btn-secondary btn-sm" href="/download/">获取安装包</a>
       </div>
-
-      {curatedLatestHtml && (
-        <div class="release-summary-box doc-content" style="margin-block-start: 20px;">
-          <div set:html={curatedLatestHtml} />
-          <div class="wf-actions" style="margin-block-start: 14px;">
-            <a class="btn btn-ghost btn-xs" href={`${GITHUB}/blob/main/CHANGELOG.md#0870-beta---2026-11-29`} target="_blank" rel="noopener noreferrer">
-              在 GitHub 查看本版工程提交明细
-            </a>
-          </div>
-        </div>
-      )}
 
       <div class="filter-bar" role="group" aria-label="画廊分类筛选" data-gallery-filter="v087-grid">
         <button class="btn btn-ghost btn-sm" type="button" data-filter="all" aria-pressed="true">全部实拍（{V087_GALLERY.length}）</button>

@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.1-beta] - 2026-12-12
+
+- **修复跨设备同步控制器直接访问平台日志以符合统一日志与 Release 剥离契约，并同步 `v0.89.3-beta → v0.116.1-beta` 公开文档与官网文案（[SyncSessionController.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncSessionController.kt)、[SyncFailureLogTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncFailureLogTest.kt)）**：
+  - 将 `SyncSessionController` 中的导出分段计时与同步失败日志统一收口至 `InfinityLogger.log(...)`（保留 `[CrossDeviceSync]` 前缀与全量数字/脱敏白名单字段，Release 包自动由 `BuildConfig.DEBUG` 与 R8 剥离），同时原样保留 `InfinityLogger.diagnostic(SYNC_FAILURE_EVENT, fields)` 私有结构化诊断记录。
+  - 补全跨版本 GitHub Release 发布说明、仓库 `README.md`、专题使用指南（补充「多角色跑团与互动叙事『剧场』」章节）及官网首页、版本演进画廊与下载页文案。
+
 ## [0.116.0-beta] - 2026-12-12
 
 - **剧场主界面三标签支持实时跟手左右滑动切换，新增剧场全局「默认主持人模型」设置、备份同步与五级解析优先级（[InfinitySegmented.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/InfinitySegmented.kt)、[TheaterHubScreen.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubScreen.kt)、[TheaterHubViewModel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterHubViewModel.kt)、[TheaterInspectorPanel.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/story/TheaterInspectorPanel.kt)、[StoryDefaultModelStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/catalog/StoryDefaultModelStore.kt)、[StoryRoomOrchestrator.kt](native-ui/app/src/main/java/com/promenar/infinity/data/story/orchestration/StoryRoomOrchestrator.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[BackupPreferencePolicy.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/BackupPreferencePolicy.kt)）**：

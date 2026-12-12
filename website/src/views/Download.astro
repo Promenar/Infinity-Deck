@@ -12,7 +12,7 @@ const catLabel = new Map(categories.map(c => [c.id, c.title['zh-CN']]));
 const INSTALL_STEPS = [
   '下载上方最新的 Android 侧载版 APK 安装包，按需通过下方命令核对 SHA-256 校验值。',
   '在手机上允许来自浏览器或文件管理器的安装请求，完成安装后启动应用。',
-  '在向导中填入任意常用模型服务商的 API Key，或使用 OpenRouter OAuth 一键登录；也可直接下载本地 GGUF 模型离线体验。',
+  '在向导中填入任意常用模型服务商的 API Key、使用 OpenRouter OAuth 一键登录，或直接通过「跨设备同步」扫码迁移旧机配置；也可跳过创建步骤先浏览或下载本地 GGUF 模型离线体验。',
   '如需命令行、Git 与脚本执行，在「环境」页启用随包集成的免 Root Alpine Linux；折叠屏展开后自动切入三栏工作台。',
 ];
 ---
@@ -30,7 +30,7 @@ const INSTALL_STEPS = [
       <!-- 安装步骤 -->
       <section class="dl-section" id="install-steps">
         <h2>四步完成安装与首次上手</h2>
-        <p>侧载完整版支持覆盖升级，升级前建议在「设置 → 备份与迁移」中先导出一份加密备份。</p>
+        <p>侧载完整版支持覆盖升级，升级前建议在「设置 → 备份与迁移」中先导出一份加密备份，换机时可在「设置 → 跨设备同步」直接扫码直连迁移。</p>
         <ol class="steps-list">
           {INSTALL_STEPS.map(step => <li>{step}</li>)}
         </ol>
@@ -71,7 +71,7 @@ const INSTALL_STEPS = [
             </thead>
             <tbody>
               <tr>
-                <td>多模型 BYOK、交互画布、状态面板、影视面板、离线录音与知识库</td>
+                <td>多模型 BYOK 与用量监控、多角色剧场、交互画布、状态面板、影视面板、统一资源、离线录音与跨设备同步</td>
                 <td>完整支持</td>
                 <td>完整支持</td>
               </tr>
