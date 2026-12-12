@@ -200,18 +200,12 @@ fun InfinityNavGraph(
         )
     }
 
-    LaunchedEffect(onboardingState.step, onboardingState.sessionId) {
-        val sessionId = onboardingState.sessionId
-        if (onboardingState.step == OnboardingStep.FIRST_CHAT && sessionId != null) {
+    LaunchedEffect(onboardingStore, onboardingState.step) {
+        if (onboardingState.step == OnboardingStep.FIRST_CHAT) {
             app.chatStore.state.collect { chatState ->
-                val assistantSucceeded = chatState.sessions
-                    .firstOrNull { it.id == sessionId }
-                    ?.messages
-                    .orEmpty()
-                    .any(::isSuccessfulOnboardingAssistant)
-                if (assistantSucceeded) {
-                    onboardingStore.recordFirstChatResult(sessionId, assistantSucceeded = true)
-                }
+                chatState.sessions.firstOrNull {
+                    it.id.isNotBlank() && it.messages.any(::isSuccessfulOnboardingAssistant)
+                }?.let { onboardingStore.recordFirstChatResult(it.id, assistantSucceeded = true) }
             }
         }
     }

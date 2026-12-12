@@ -13,17 +13,20 @@ internal fun initialOnboardingDestination(step: OnboardingStep): String =
         else -> NavDestinations.WELCOME
     }
 
-/**
- * 首聊必须以主界面作为返回栈基座。首聊成功后只更新持久化状态，不再改写当前目的地。
- */
-internal fun openOnboardingFirstChat(
-    navController: NavHostController,
-    sessionId: String,
-) {
+/** 进入主界面时清除欢迎页，避免返回已完成的引导。 */
+internal fun completeOnboardingToMain(navController: NavHostController) {
     navController.navigate(NavDestinations.MAIN_TAB_SCAFFOLD) {
         popUpTo(NavDestinations.WELCOME) { inclusive = true }
         launchSingleTop = true
     }
+}
+
+/** 首聊必须以主界面作为返回栈基座。 */
+internal fun openOnboardingFirstChat(
+    navController: NavHostController,
+    sessionId: String,
+) {
+    completeOnboardingToMain(navController)
     navController.navigate(NavDestinations.chatHero(sessionId)) {
         launchSingleTop = true
     }

@@ -24,7 +24,7 @@ class OnboardingEndToEndTest {
     }
 
     @Test
-    fun 首次引导_重建后恢复并且只有成功首聊才完成() {
+    fun 首次引导_重建后可用另一会话的成功回复推进() {
         var store = OnboardingStateStore(context, linuxOffered = true)
         assertTrue(store.selectLanguage("zh"))
 
@@ -43,7 +43,7 @@ class OnboardingEndToEndTest {
 
         assertFalse(store.recordFirstChatResult("session-1", assistantSucceeded = false))
         assertEquals(OnboardingStep.FIRST_CHAT, store.state.value.step)
-        assertTrue(store.recordFirstChatResult("session-1", assistantSucceeded = true))
+        assertTrue(store.recordFirstChatResult("session-2", assistantSucceeded = true))
         val restored = OnboardingStateStore(context, linuxOffered = true)
         assertEquals(OnboardingStep.RECORDING_SETUP, restored.state.value.step)
         assertTrue(restored.completeRecordingSetup())

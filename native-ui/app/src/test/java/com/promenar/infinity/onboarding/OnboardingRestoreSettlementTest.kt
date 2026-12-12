@@ -1,10 +1,17 @@
 package com.promenar.infinity.onboarding
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.data.local.db.InfinityDatabase
+import com.promenar.infinity.data.local.db.entity.AgentEntity
+import com.promenar.infinity.data.local.db.entity.MessageEntity
+import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.navigation.NavDestinations
 import com.promenar.infinity.navigation.initialOnboardingDestination
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class OnboardingRestoreSettlementTest {
     private lateinit var context: Context
+    private lateinit var database: InfinityDatabase
     private val persistedLanguages = mutableListOf<String>()
 
     @Before
@@ -23,7 +31,11 @@ class OnboardingRestoreSettlementTest {
         context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
         persistedLanguages.clear()
+        database = Room.inMemoryDatabaseBuilder(context, InfinityDatabase::class.java).build()
     }
+
+    @After
+    fun tearDown() = database.close()
 
     private fun store(linuxOffered: Boolean = false) = OnboardingStateStore(context, linuxOffered)
 
@@ -86,19 +98,25 @@ class OnboardingRestoreSettlementTest {
         assertThat(restarted.stagedRestoreTxId).isNull()
         assertThat(initialOnboardingDestination(restarted.state.value.step)).isEqualTo(NavDestinations.WELCOME)
         assertThat(persistedLanguages).isEmpty()
-        // 标记已撤销，之后的启动即使提交了别处发起的恢复也不会跳过向导。
-        assertThat(settleAfterRestart(committed = true)).isFalse()
-        assertThat(store().state.value.step).isEqualTo(OnboardingStep.PROVIDER)
     }
 
     @Test
-    fun `没有向导标记时提交恢复不改动引导`() {
+    fun `设置页或跨设备同步提交恢复后完成引导并保留备份语言`() {
         val wizard = store()
         assertThat(wizard.selectLanguage("zh")).isTrue()
+        assertThat(wizard.recordProviderConnected("provider")).isTrue()
+        assertThat(wizard.selectModel("model")).isTrue()
+        assertThat(wizard.recordAgentCreated("agent", "session")).isTrue()
 
+        assertThat(settleAfterRestart(committed = true)).isTrue()
+
+        assertThat(store().state.value).isEqualTo(
+            OnboardingState(step = OnboardingStep.COMPLETED, languageCode = "zh"),
+        )
         assertThat(settleAfterRestart(committed = true)).isFalse()
-
-        assertThat(store().state.value.step).isEqualTo(OnboardingStep.PROVIDER)
+        assertThat(
+            context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE).getBoolean("has_shown_welcome", false),
+        ).isTrue()
         assertThat(persistedLanguages).isEmpty()
     }
 
@@ -143,5 +161,86 @@ class OnboardingRestoreSettlementTest {
 
         assertThat(store().state.value.step).isEqualTo(OnboardingStep.COMPLETED)
         assertThat(persistedLanguages).containsExactly("zh")
+    }
+
+    @Test
+    fun `首次对话缺少会话检查点时自动完成`() = runBlocking {
+        seedFirstChat()
+        context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit().remove("session_id").commit()
+
+        assertFirstChatHealed()
+    }
+
+    @Test
+    fun `首次对话的智能体检查点为空白时自动完成`() = runBlocking {
+        seedFirstChat()
+        context.getSharedPreferences(OnboardingStateStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .edit().putString("agent_id", " ").commit()
+
+        assertFirstChatHealed()
+    }
+
+    @Test
+    fun `首次对话的原会话已删除时自动完成`() = runBlocking {
+        seedFirstChat()
+        database.sessionDao().deleteById("session")
+
+        assertFirstChatHealed()
+    }
+
+    @Test
+    fun `首次对话的原智能体已删除时自动完成`() = runBlocking {
+        seedFirstChat()
+        database.agentDao().deleteById("agent")
+
+        assertFirstChatHealed()
+    }
+
+    @Test
+    fun `库中其它会话已有成功回复时自动完成`() = runBlocking {
+        seedFirstChat()
+        database.sessionDao().insert(SessionEntity("other", "agent", createdAt = 1, updatedAt = 1))
+        database.messageDao().insert(
+            MessageEntity("reply", "other", "assistant", "回复", status = "success", createdAt = 2),
+        )
+
+        assertFirstChatHealed()
+    }
+
+    @Test
+    fun `检查点存在且没有合格回复时保留首次对话`() = runBlocking {
+        seedFirstChat()
+        val reply = MessageEntity("reply", "session", "assistant", "回复", status = "success", createdAt = 2)
+        database.messageDao().insert(reply.copy(id = "user", role = "user"))
+        database.messageDao().insert(reply.copy(id = "pending", status = "pending"))
+        database.messageDao().insert(reply.copy(id = "blank", content = " \t\n"))
+        database.messageDao().insert(reply.copy(id = "error", isError = 1))
+        val checkpoint = store().state.value
+
+        assertThat(settleStaleOnboardingFirstChat(store(), database)).isFalse()
+
+        assertThat(store().state.value).isEqualTo(checkpoint)
+        assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            .getBoolean("has_shown_welcome", false)).isFalse()
+    }
+
+    private suspend fun seedFirstChat() {
+        val wizard = store()
+        assertThat(wizard.selectLanguage("zh")).isTrue()
+        assertThat(wizard.recordProviderConnected("provider")).isTrue()
+        assertThat(wizard.selectModel("model")).isTrue()
+        assertThat(wizard.recordAgentCreated("agent", "session")).isTrue()
+        database.agentDao().insert(AgentEntity("agent", "智能体", createdAt = 1))
+        database.sessionDao().insert(SessionEntity("session", "agent", createdAt = 1, updatedAt = 1))
+    }
+
+    private suspend fun assertFirstChatHealed() {
+        assertThat(settleStaleOnboardingFirstChat(store(), database)).isTrue()
+        assertThat(store().state.value).isEqualTo(
+            OnboardingState(step = OnboardingStep.COMPLETED, languageCode = "zh"),
+        )
+        assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            .getBoolean("has_shown_welcome", false)).isTrue()
     }
 }

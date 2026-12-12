@@ -33,8 +33,7 @@ fun onboardingOffersLinux(linuxRuntimeAvailable: Boolean, primaryAbi: String?): 
 private const val LINUX_SUPPORTED_ABI = "arm64-v8a"
 
 /**
- * 首次引导的持久检查点。只有当前步骤的成功事件可以推进，失败事件保持原步骤，
- * 因而 Activity 旋转或进程重建后不会跳过尚未完成的业务动作。
+ * 首次引导的持久检查点。交互事件按当前步骤推进，启动时根据恢复回执与数据库事实结算。
  *
  * [linuxOffered] 决定语言之后是否经过 Linux 步骤；当前版本不提供 Linux 时，
  * 停在 Linux 检查点的旧状态恢复为连接提供商。
@@ -106,11 +105,23 @@ class OnboardingStateStore private constructor(
     }
 
     fun recordFirstChatResult(sessionId: String, assistantSucceeded: Boolean): Boolean {
-        if (!assistantSucceeded) return false
-        val advanced = transition(OnboardingStep.FIRST_CHAT) { current ->
-            if (current.sessionId != sessionId) null else current.copy(step = OnboardingStep.RECORDING_SETUP)
+        if (!assistantSucceeded || sessionId.isBlank()) return false
+        return transition(OnboardingStep.FIRST_CHAT) { current ->
+            current.copy(step = OnboardingStep.RECORDING_SETUP)
         }
-        return advanced
+    }
+
+    fun skipToCompleted(): Boolean = synchronized(lock) {
+        val current = _state.value
+        when (current.step) {
+            OnboardingStep.AGENT, OnboardingStep.FIRST_CHAT -> completeAndClearCheckpoints(current)
+            else -> false
+        }
+    }
+
+    internal fun completeStaleFirstChat(): Boolean = synchronized(lock) {
+        val current = _state.value
+        current.step == OnboardingStep.FIRST_CHAT && completeAndClearCheckpoints(current)
     }
 
     fun completeRecordingSetup(): Boolean {
@@ -138,25 +149,26 @@ class OnboardingStateStore private constructor(
     }
 
     /**
-     * 启动期备份恢复收敛后调用：存在向导恢复标记时，[committed] 为 true 表示这次启动提交了恢复，
-     * 引导记为完成并保留已选语言；否则只撤销标记，引导停在原步骤。
-     * 没有标记时什么也不做，所以设置页发起的恢复与普通启动不受影响。返回引导是否因此完成。
+     * 启动期备份恢复收敛后调用。[committed] 表示已有恢复提交凭证，此时完成引导并保留语言检查点。
+     * 恢复未提交时仅撤销暂存标记。返回引导是否因此完成。
      */
     fun settleRestore(committed: Boolean): Boolean = synchronized(lock) {
-        if (preferences.getString(KEY_RESTORE_TX, null) == null) return@synchronized false
         val current = _state.value
         if (!committed || current.step == OnboardingStep.COMPLETED) {
-            preferences.edit().remove(KEY_RESTORE_TX).commit()
+            clearRestoreStaged()
             return@synchronized false
         }
-        // 备份已替换提供商、智能体与会话，向导里填过的检查点不再有效，只保留语言。
+        completeAndClearCheckpoints(current)
+    }
+
+    private fun completeAndClearCheckpoints(current: OnboardingState): Boolean {
         val completed = OnboardingState(step = OnboardingStep.COMPLETED, languageCode = current.languageCode)
         val editor = preferences.edit()
         editor.writeState(completed)
-        if (!editor.remove(KEY_RESTORE_TX).commit()) return@synchronized false
+        if (!editor.remove(KEY_RESTORE_TX).commit()) return false
         _state.value = completed
         legacyPreferences?.edit()?.putBoolean(LEGACY_COMPLETED_KEY, true)?.commit()
-        true
+        return true
     }
 
     private fun transition(

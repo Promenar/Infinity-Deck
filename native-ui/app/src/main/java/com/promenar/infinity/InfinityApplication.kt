@@ -3006,7 +3006,7 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
                     InfinityLogger.logError("PresetAgentAvatarUpgrade", failure)
                 }
                 val runtime = backupRuntime
-                // 向导发起的恢复在界面出现前结算：提交成功则引导记为完成，启动后直接进入主界面。
+                // 启动门禁放行前结算已提交的恢复，并检查存量首聊检查点。
                 withContext(Dispatchers.IO) { settleOnboardingRestoreAtStartup(runtime) }
                 try {
                     withContext(Dispatchers.IO) {
@@ -3392,17 +3392,21 @@ open class InfinityApplication : Application(), SingletonImageLoader.Factory,
         val jobs: MutableList<Job> = mutableListOf(),
     )
 
-    /** 结算失败只记录日志、不阻断启动，引导停在原步骤。 */
+    /** 恢复结算与检查点自愈都在导航读取引导状态前执行。 */
     private suspend fun settleOnboardingRestoreAtStartup(runtime: BackupRuntime) {
         try {
             val store = com.promenar.infinity.onboarding.OnboardingStateStore(this)
-            val txId = store.stagedRestoreTxId ?: return
-            // 以数据库里的恢复完成回执判定；提交后、结算前进程中断时，下次启动仍能认出这次恢复。
-            com.promenar.infinity.onboarding.settleOnboardingRestore(
+            // 向导事务使用持久化回执，提交后即使进程中断，下次启动仍能认出这次恢复。
+            val committed = store.stagedRestoreTxId?.let { runtime.hasCompletedRestore(it) }
+                ?: (runtime.restoreResult.value != null)
+            val completedByRestore = com.promenar.infinity.onboarding.settleOnboardingRestore(
                 store = store,
-                committed = runtime.hasCompletedRestore(txId),
+                committed = committed,
                 persistLanguage = { com.promenar.infinity.util.LocaleController.persistLanguage(this, it) },
             )
+            if (!completedByRestore) {
+                com.promenar.infinity.onboarding.settleStaleOnboardingFirstChat(store, database)
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

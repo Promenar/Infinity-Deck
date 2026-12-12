@@ -198,6 +198,15 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :messageId")
     suspend fun getById(messageId: String): MessageEntity?
 
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM messages
+            WHERE role = 'assistant' AND status = 'success' AND is_error = 0
+              AND trim(content, char(9, 10, 11, 12, 13, 32)) <> ''
+        )
+    """)
+    suspend fun hasSuccessfulAssistantReply(): Boolean
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY created_at ASC, rowid ASC")
     fun observeBySession(sessionId: String): Flow<List<MessageEntity>>
 

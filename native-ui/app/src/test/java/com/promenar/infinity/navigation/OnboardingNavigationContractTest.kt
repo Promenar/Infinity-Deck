@@ -8,7 +8,9 @@ import org.junit.Test
 
 class OnboardingNavigationContractTest {
     private val navGraph = read("app/src/main/java/com/promenar/infinity/navigation/NavGraph.kt")
+    private val navigationPolicy = read("app/src/main/java/com/promenar/infinity/navigation/OnboardingNavigationPolicy.kt")
     private val mainActivity = read("app/src/main/java/com/promenar/infinity/MainActivity.kt")
+    private val application = read("app/src/main/java/com/promenar/infinity/InfinityApplication.kt")
     private val onboardingRoute = read("app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingRoute.kt")
 
     @Test
@@ -28,6 +30,40 @@ class OnboardingNavigationContractTest {
         val setup = functionBody(navGraph, "LaunchedEffect(onboardingState.step)")
         assertThat(setup).contains("navController.navigate(NavDestinations.RECORDING_SETUP)")
         assertThat(setup).doesNotContain("popUpTo")
+    }
+
+    @Test
+    fun `首聊监听任意有效会话中的成功回复`() {
+        val listener = functionBody(navGraph, "app.chatStore.state.collect { chatState ->")
+        assertThat(listener).contains("chatState.sessions")
+        assertThat(listener).contains("it.id.isNotBlank()")
+        assertThat(listener).contains("it.messages.any(::isSuccessfulOnboardingAssistant)")
+        assertThat(listener).contains("recordFirstChatResult(it.id, assistantSucceeded = true)")
+        assertThat(listener).doesNotContain("onboardingState.sessionId")
+    }
+
+    @Test
+    fun `完成引导复用清空欢迎页栈并单顶进入主界面的导航契约`() {
+        val navigation = functionBody(navigationPolicy, "fun completeOnboardingToMain(")
+        assertThat(navigation).contains("navController.navigate(NavDestinations.MAIN_TAB_SCAFFOLD)")
+        assertThat(navigation).contains("popUpTo(NavDestinations.WELCOME) { inclusive = true }")
+        assertThat(navigation).contains("launchSingleTop = true")
+        assertThat(functionBody(navigationPolicy, "fun openOnboardingFirstChat("))
+            .contains("completeOnboardingToMain(navController)")
+    }
+
+    @Test
+    fun `恢复结算在启动门禁放行前执行且导航快照在门禁内读取`() {
+        val startup = functionBody(application, "private fun startBackupRecovery()")
+        val restore = startup.indexOf("backupRuntime.recoverBeforeWriters()")
+        val settlement = startup.indexOf("settleOnboardingRestoreAtStartup(runtime)")
+        val ready = startup.indexOf("_startupState.value = BackupStartupState.Ready")
+        assertThat(restore).isAtLeast(0)
+        assertThat(settlement).isGreaterThan(restore)
+        assertThat(ready).isGreaterThan(settlement)
+        assertThat(mainActivity).contains("private val onboardingStore by lazy")
+        val readyContent = functionBody(mainActivity.substringAfter("StartupGate("), ") {\n                    val chatRouteDependencies")
+        assertThat(readyContent).contains("remember(onboardingStore)")
     }
 
     @Test

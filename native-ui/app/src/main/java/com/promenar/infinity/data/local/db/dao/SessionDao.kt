@@ -66,6 +66,9 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE")
     suspend fun getById(sessionId: String): SessionEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM sessions WHERE id = :sessionId)")
+    suspend fun existsById(sessionId: String): Boolean
+
     @Query("SELECT * FROM sessions WHERE id = :sessionId AND $SINGLE_SESSION_PREDICATE")
     fun observeById(sessionId: String): Flow<SessionEntity?>
 

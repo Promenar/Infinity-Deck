@@ -94,7 +94,7 @@ class OnboardingStateStoreTest {
     }
 
     @Test
-    fun `首聊只有目标会话最终成功态才完成`() {
+    fun `任意有效会话的助手最终成功态均可推进首聊`() {
         val store = store()
         assertThat(store.selectLanguage("en")).isTrue()
         assertThat(store.recordProviderConnected("provider")).isTrue()
@@ -103,15 +103,71 @@ class OnboardingStateStoreTest {
         assertThat(store.state.value.step).isEqualTo(OnboardingStep.FIRST_CHAT)
         assertThat(store.returnToModel()).isFalse()
 
-        assertThat(store.recordFirstChatResult("other", assistantSucceeded = true)).isFalse()
+        assertThat(store.recordFirstChatResult(" ", assistantSucceeded = true)).isFalse()
         assertThat(store.recordFirstChatResult("session", assistantSucceeded = false)).isFalse()
         assertThat(store.state.value.step).isEqualTo(OnboardingStep.FIRST_CHAT)
-        assertThat(store.recordFirstChatResult("session", assistantSucceeded = true)).isTrue()
+        assertThat(store.recordFirstChatResult("other", assistantSucceeded = true)).isTrue()
         assertThat(store.state.value.step).isEqualTo(OnboardingStep.RECORDING_SETUP)
         assertThat(store.completeRecordingSetup()).isTrue()
         assertThat(store.state.value.step).isEqualTo(OnboardingStep.COMPLETED)
         assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
             .getBoolean("has_shown_welcome", false)).isTrue()
+    }
+
+    @Test
+    fun `创建智能体时可显式跳过并清空检查点`() {
+        assertSkipCompletes(OnboardingStep.AGENT)
+    }
+
+    @Test
+    fun `准备就绪时可显式跳过并清空检查点`() {
+        assertSkipCompletes(OnboardingStep.FIRST_CHAT)
+    }
+
+    private fun assertSkipCompletes(step: OnboardingStep) {
+        val store = store()
+        assertThat(store.selectLanguage("en")).isTrue()
+        assertThat(store.recordProviderConnected("provider")).isTrue()
+        assertThat(store.selectModel("model")).isTrue()
+        if (step == OnboardingStep.FIRST_CHAT) {
+            assertThat(store.recordAgentCreated("agent", "session")).isTrue()
+        }
+        assertThat(store.state.value.step).isEqualTo(step)
+        assertThat(store.recordRestoreStaged("tx")).isTrue()
+
+        assertThat(store.skipToCompleted()).isTrue()
+        assertThat(store.skipToCompleted()).isFalse()
+        val completed = OnboardingState(step = OnboardingStep.COMPLETED, languageCode = "en")
+        assertThat(store.state.value).isEqualTo(completed)
+        val restarted = store()
+        assertThat(restarted.state.value).isEqualTo(completed)
+        assertThat(restarted.stagedRestoreTxId).isNull()
+        assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            .getBoolean("has_shown_welcome", false)).isTrue()
+    }
+
+    @Test
+    fun `其余未完成步骤拒绝显式跳过`() {
+        val store = store(linuxOffered = true)
+        fun assertSkipRejected() {
+            val checkpoint = store.state.value
+            assertThat(store.skipToCompleted()).isFalse()
+            assertThat(store.state.value).isEqualTo(checkpoint)
+        }
+
+        assertSkipRejected()
+        assertThat(store.selectLanguage("zh")).isTrue()
+        assertSkipRejected()
+        assertThat(store.completeLinuxStep()).isTrue()
+        assertSkipRejected()
+        assertThat(store.recordProviderConnected("provider")).isTrue()
+        assertSkipRejected()
+        assertThat(store.selectModel("model")).isTrue()
+        assertThat(store.recordAgentCreated("agent", "session")).isTrue()
+        assertThat(store.recordFirstChatResult("other", assistantSucceeded = true)).isTrue()
+        assertSkipRejected()
+        assertThat(context.getSharedPreferences("infinity_prefs", Context.MODE_PRIVATE)
+            .getBoolean("has_shown_welcome", false)).isFalse()
     }
 
     @Test
