@@ -71,7 +71,17 @@ class OnboardingNavigationContractTest {
         val firstChatHandler = functionBody(onboardingRoute, "onStartChat =")
 
         assertThat(firstChatHandler).contains("openOnboardingFirstChat")
+        assertThat(firstChatHandler).contains("completeOnboardingToMain")
         assertThat(firstChatHandler).doesNotContain("navController.navigate(")
+    }
+
+    @Test
+    fun `跳过引导必须持久化完成态并清空欢迎页返回栈`() {
+        val skipHandler = functionBody(onboardingRoute, "onSkipOnboarding =")
+
+        assertThat(skipHandler).contains("store.skipToCompleted()")
+        assertThat(skipHandler).contains("completeOnboardingToMain(navController)")
+        assertThat(skipHandler).doesNotContain("navController.navigate(")
     }
 
     private fun read(path: String) = Files.readAllBytes(Path.of(path)).toString(Charsets.UTF_8)

@@ -25,6 +25,7 @@ import com.promenar.infinity.data.remote.provider.ProviderConnectionProbeResult
 import com.promenar.infinity.domain.usecase.IdGenerator
 import com.promenar.infinity.domain.linux.LinuxRuntimeState
 import com.promenar.infinity.navigation.NavDestinations
+import com.promenar.infinity.navigation.completeOnboardingToMain
 import com.promenar.infinity.navigation.openOnboardingFirstChat
 import com.promenar.infinity.navigation.saveProviderConfiguration
 import com.promenar.infinity.onboarding.OnboardingLanguageSelectionCoordinator
@@ -246,7 +247,33 @@ internal fun OnboardingRoute(
             }
         },
         onStartChat = {
-            onboarding.sessionId?.let { openOnboardingFirstChat(navController, it) }
+            if (!busy) {
+                val sessionId = onboarding.sessionId
+                if (sessionId.isNullOrBlank()) {
+                    store.skipToCompleted()
+                    completeOnboardingToMain(navController)
+                } else {
+                    busy = true
+                    scope.launch {
+                        val exists = withContext(Dispatchers.IO) {
+                            app.sessionRepository.getById(sessionId) != null
+                        }
+                        busy = false
+                        if (exists) {
+                            openOnboardingFirstChat(navController, sessionId)
+                        } else {
+                            store.skipToCompleted()
+                            completeOnboardingToMain(navController)
+                        }
+                    }
+                }
+            }
+        },
+        onSkipOnboarding = {
+            if (!busy) {
+                store.skipToCompleted()
+                completeOnboardingToMain(navController)
+            }
         },
         onOpenRestore = restore.open,
         restore = restore.actions,

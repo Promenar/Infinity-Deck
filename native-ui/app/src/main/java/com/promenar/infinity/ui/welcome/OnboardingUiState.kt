@@ -60,6 +60,7 @@ internal class OnboardingActions(
     val onBackToModel: () -> Unit = {},
     val onCreateAgent: (String) -> Unit = {},
     val onStartChat: () -> Unit = {},
+    val onSkipOnboarding: () -> Unit = {},
     val onOpenRestore: () -> Unit = {},
     val restore: OnboardingRestoreSheetActions = OnboardingRestoreSheetActions(),
 )
@@ -88,7 +89,9 @@ internal object OnboardingTags {
     const val MODEL_BACK_PROVIDER = "onboarding_model_back_provider"
     const val AGENT_NAME = "onboarding_agent_name"
     const val AGENT_CREATE = "onboarding_agent_create"
+    const val AGENT_SKIP = "onboarding_agent_skip"
     const val START_CHAT = "onboarding_start_chat"
+    const val READY_SKIP = "onboarding_ready_skip"
 }
 
 /** 进度轨道上的步骤：语言与完成页不占位。 */

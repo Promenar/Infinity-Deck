@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.115.9-beta] - 2026-12-12
+
+- **修复首次引导「准备就绪（`FIRST_CHAT`）」重启死循环，补齐设置页恢复与跨设备同步自动结算、存量失效检查点启动自愈，以及创建智能体/准备就绪页一键跳过入口（[OnboardingStateStore.kt](native-ui/app/src/main/java/com/promenar/infinity/onboarding/OnboardingStateStore.kt)、[OnboardingRestoreSettlement.kt](native-ui/app/src/main/java/com/promenar/infinity/onboarding/OnboardingRestoreSettlement.kt)、[InfinityApplication.kt](native-ui/app/src/main/java/com/promenar/infinity/InfinityApplication.kt)、[NavGraph.kt](native-ui/app/src/main/java/com/promenar/infinity/navigation/NavGraph.kt)、[OnboardingNavigationPolicy.kt](native-ui/app/src/main/java/com/promenar/infinity/navigation/OnboardingNavigationPolicy.kt)、[OnboardingRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingRoute.kt)、[OnboardingFinalSteps.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingFinalSteps.kt)、[OnboardingVisuals.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingVisuals.kt)、[OnboardingUiState.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingUiState.kt)、[MessageDao.kt](native-ui/app/src/main/java/com/promenar/infinity/data/local/db/dao/MessageDao.kt)、[SessionDao.kt](native-ui/app/src/main/java/com/promenar/infinity/data/local/db/dao/SessionDao.kt)）**：
+  - **显式跳过与安全兜底**：在「创建首个智能体（`AGENT`）」与「准备就绪（`FIRST_CHAT`）」底部主按钮下方新增「跳过，进入应用」极轻无底纹无边框文字操作（保留 `48dp` 触控热区、按压缩放、涟漪与触觉反馈）；点按调用 `OnboardingStateStore.skipToCompleted()` 持久化 `COMPLETED` + `has_shown_welcome = true` 并清空过期检查点，经 `completeOnboardingToMain()` 清空欢迎页返回栈直达主界面。`OnboardingReadyStep` 空名称行不再渲染残缺「智能体「」」，点按「开始第一次对话」若原会话已不存在也自动结算并进入主界面。
+  - **放宽首聊完成判定**：`recordFirstChatResult()` 与 `NavGraph` 监听不再强绑死初始 `sessionId`，只要处于 `FIRST_CHAT` 时任意有效会话收到成功助手回复即可推进引导。
+  - **外部恢复结算与存量启动自愈**：`InfinityApplication.settleOnboardingRestoreAtStartup` 在启动门禁放行前统一处理向导恢复（保留向导所选语言）及设置页恢复/跨设备同步（沿用备份自带语言），提交即自动完成引导；对升级前已卡在 `FIRST_CHAT` 的存量设备，启动期若检测到检查点 `agentId`/`sessionId` 缺失、数据库中已不存在或库中已有成功助手回复，立即自愈为 `COMPLETED` 直达主界面。
+
 ## [0.115.8-beta] - 2026-12-12
 
 - **优化资源页「智能视图」2×2 网格按钮高度、圆角与等距排版（[LibraryNav.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryNav.kt)、[SmartViewsPlanAPrototype.kt](native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/SmartViewsPlanAPrototype.kt)）**：

@@ -24,6 +24,7 @@ import com.promenar.infinity.data.model.Message
 import com.promenar.infinity.data.model.MessageRole
 import com.promenar.infinity.data.model.Session
 import com.promenar.infinity.data.manager.ProviderManager
+import com.promenar.infinity.data.local.db.entity.AgentEntity
 import com.promenar.infinity.data.local.db.entity.SessionEntity
 import com.promenar.infinity.ui.testing.UiTags
 import kotlinx.coroutines.runBlocking
@@ -196,10 +197,10 @@ class OnboardingAndroidEndToEndTest {
                             agentId = "agent-test",
                             messages = listOf(
                                 Message(
-                                    id = "other-success",
+                                    id = "other-streaming",
                                     role = MessageRole.ASSISTANT,
-                                    content = "success in wrong session",
-                                    status = "success",
+                                    content = "streaming in other session",
+                                    status = "streaming",
                                 )
                             ),
                         ),
@@ -309,6 +310,33 @@ class OnboardingAndroidEndToEndTest {
         when (phase) {
             "seed_first_chat" -> {
                 resetPersistentState()
+                val app = waitForStartupReady()
+                runBlocking {
+                    val now = System.currentTimeMillis()
+                    app.database.openHelper.writableDatabase.execSQL("DELETE FROM messages")
+                    if (app.database.agentDao().getById("agent-force-stop") == null) {
+                        app.database.agentDao().insert(
+                            AgentEntity(
+                                id = "agent-force-stop",
+                                name = "Force Stop Agent",
+                                model = "provider-force-stop::model",
+                                createdAt = now,
+                            ),
+                        )
+                    }
+                    if (app.database.sessionDao().getById("session-force-stop") == null) {
+                        app.database.sessionDao().insert(
+                            SessionEntity(
+                                id = "session-force-stop",
+                                agentId = "agent-force-stop",
+                                title = "Force Stop First Chat",
+                                modelId = "provider-force-stop::model",
+                                createdAt = now,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
+                }
                 val store = rule.activity.onboardingStateStoreForTesting()
                 rule.runOnIdle {
                     check(store.selectLanguage("zh"))

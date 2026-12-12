@@ -100,5 +100,6 @@
     <string name="onboarding_ready_linux_stopped">Linux 安装中断</string>
     <string name="onboarding_ready_linux_retry">重试</string>
     <string name="onboarding_first_chat_action">开始第一次对话</string>
+    <string name="onboarding_skip_to_app">跳过，进入应用</string>
     <string name="onboarding_action_failed">未完成，请重试</string>
 </resources>

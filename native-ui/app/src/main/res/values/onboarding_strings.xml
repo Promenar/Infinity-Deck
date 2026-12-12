@@ -100,5 +100,6 @@
     <string name="onboarding_ready_linux_stopped">Linux install stopped</string>
     <string name="onboarding_ready_linux_retry">Retry</string>
     <string name="onboarding_first_chat_action">Start your first chat</string>
+    <string name="onboarding_skip_to_app">Skip to app</string>
     <string name="onboarding_action_failed">Couldn\'t complete. Try again</string>
 </resources>

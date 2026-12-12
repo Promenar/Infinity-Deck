@@ -913,8 +913,8 @@
       "linux_sha256": "ed156b1096254aa774b39f0a2ea1ebeff13b029effb4b4a6401dd50ba68e6ee8"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingAgentPreview_Onboarding agent Chinese_e4713435_0.png": {
-      "base_sha256": "4d8abedf2fea35477bc014df3d876ec6c579430a89532efdc0cfe15bd96c8acb",
-      "linux_sha256": "4d8abedf2fea35477bc014df3d876ec6c579430a89532efdc0cfe15bd96c8acb"
+      "base_sha256": "b632808341d3287048ece6c6176067fc06d66ca23e1825fc8ac5ec5e479ad560",
+      "linux_sha256": "b632808341d3287048ece6c6176067fc06d66ca23e1825fc8ac5ec5e479ad560"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingLanguageFoldPreview_Onboarding language English foldable_dcd545ec_0.png": {
       "base_sha256": "115c1bba7dd85f752b9a90da290b6369973f44f6260b72759ac68b5bd15f6e82",
@@ -957,12 +957,12 @@
       "linux_sha256": "05f10be259f223f685c51c5314381a47e038c787df9eb905e5d51c4cf92b58d2"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingReadyFoldPreview_Onboarding ready Chinese foldable_f67d9160_0.png": {
-      "base_sha256": "de610eb4c5f370c74606890819e887517a1a1500dc66e8e50740259b654173d2",
-      "linux_sha256": "de610eb4c5f370c74606890819e887517a1a1500dc66e8e50740259b654173d2"
+      "base_sha256": "59c109d94e516558e962640a9a9acb266b1aef1be64b4163072bb5c4f4e8fb8f",
+      "linux_sha256": "59c109d94e516558e962640a9a9acb266b1aef1be64b4163072bb5c4f4e8fb8f"
     },
     "com/promenar/infinity/ui/welcome/OnboardingScreenshotTestKt/onboardingReadyPreview_Onboarding ready English_18d1a860_0.png": {
-      "base_sha256": "60a6ee10a43b1b8b86050a846bb09e56d4216c627d87c04cb0768b0b6e1447bb",
-      "linux_sha256": "60a6ee10a43b1b8b86050a846bb09e56d4216c627d87c04cb0768b0b6e1447bb"
+      "base_sha256": "2447c9a30961d5c0113451fc36ead871afc16be8bf56b74062dc173a8f9be029",
+      "linux_sha256": "2447c9a30961d5c0113451fc36ead871afc16be8bf56b74062dc173a8f9be029"
     },
     "com/promenar/infinity/ui/workspace/WorkspaceScreenshotTestKt/agentDefaultWorkspacePreview_Agent 默认工作区 深中360 大字_94e697aa_0.png": {
       "base_sha256": "eb97ed37e9a538afa3397efd74cfa60c22b640abc8b33ee693e3bc24d9ede480",

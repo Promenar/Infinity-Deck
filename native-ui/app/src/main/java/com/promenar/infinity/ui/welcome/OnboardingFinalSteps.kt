@@ -305,6 +305,14 @@ internal fun OnboardingAgentStep(state: OnboardingUiState, actions: OnboardingAc
                     style = OnboardingType.button(),
                 )
             }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                OnboardingSkipTextButton(
+                    text = stringResource(R.string.onboarding_skip_to_app),
+                    onClick = actions.onSkipOnboarding,
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag(OnboardingTags.AGENT_SKIP),
+                )
+            }
         },
     ) {
         RiseIn(0, Modifier.fillMaxWidth()) {
@@ -415,14 +423,30 @@ internal fun OnboardingReadyStep(state: OnboardingUiState, actions: OnboardingAc
                     modifier = Modifier.testTag(OnboardingTags.START_CHAT),
                 ) { Text(stringResource(R.string.onboarding_first_chat_action), style = OnboardingType.button()) }
             }
+            RiseIn(8) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    OnboardingSkipTextButton(
+                        text = stringResource(R.string.onboarding_skip_to_app),
+                        onClick = actions.onSkipOnboarding,
+                        enabled = !state.busy,
+                        modifier = Modifier.testTag(OnboardingTags.READY_SKIP),
+                    )
+                }
+            }
         },
     ) {
         OnboardingWordmark(Modifier.fillMaxWidth().height(170.dp))
         OnboardingHeading(stringResource(R.string.onboarding_ready_title), stringResource(R.string.onboarding_ready_desc), centered = true)
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RiseIn(2) { CheckRow(stringResource(R.string.onboarding_ready_provider, state.providerName.orEmpty()), CheckState.DONE) }
-            RiseIn(3) { CheckRow(stringResource(R.string.onboarding_ready_model, state.modelName.orEmpty()), CheckState.DONE) }
-            RiseIn(4) { CheckRow(stringResource(R.string.onboarding_ready_agent, state.agentName.orEmpty()), CheckState.DONE) }
+            state.providerName?.takeIf { it.isNotBlank() }?.let { name ->
+                RiseIn(2) { CheckRow(stringResource(R.string.onboarding_ready_provider, name), CheckState.DONE) }
+            }
+            state.modelName?.takeIf { it.isNotBlank() }?.let { name ->
+                RiseIn(3) { CheckRow(stringResource(R.string.onboarding_ready_model, name), CheckState.DONE) }
+            }
+            state.agentName?.takeIf { it.isNotBlank() }?.let { name ->
+                RiseIn(4) { CheckRow(stringResource(R.string.onboarding_ready_agent, name), CheckState.DONE) }
+            }
             state.linux?.let { linux -> RiseIn(5) { LinuxReadyRow(linux, actions.onRetryLinux) } }
         }
     }
