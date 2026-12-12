@@ -2236,11 +2236,13 @@
     <string name="theater_room_present_count">%1$d 在场</string>
     <string name="theater_room_present_absent_count">%1$d 在场 / %2$d 暂离</string>
     <string name="theater_global_models_section">剧场默认模型</string>
-    <string name="theater_global_models_footer">当房间通用模型与 NPC 专属模型均未覆盖时，剧场将使用此处指定的全局默认模型。</string>
+    <string name="theater_global_models_footer">房间或角色未单独指定时，自动使用此处默认配置。</string>
     <string name="theater_global_chat_model">默认聊天模型</string>
+    <string name="theater_global_host_model">默认主持人模型</string>
     <string name="theater_global_speech_model">默认语音模型</string>
     <string name="theater_follow_system_chat_model">跟随系统聊天模型</string>
     <string name="theater_follow_system_speech_model">跟随系统语音模型</string>
+    <string name="theater_follow_theater_host_model">跟随默认主持人</string>
     <string name="theater_room_model_section">本房通用模型</string>
     <string name="theater_room_chat_model">房间聊天模型</string>
     <string name="theater_follow_theater_chat_model">跟随剧场默认</string>

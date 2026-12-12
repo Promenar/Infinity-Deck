@@ -203,6 +203,10 @@ internal class TheaterHubViewModel(
         defaultModelStore.setChatModelId(modelId)
     }
 
+    fun setDefaultHostModel(modelId: String?) {
+        defaultModelStore.setHostModelId(modelId)
+    }
+
     fun setDefaultSpeechModel(modelId: String?) {
         defaultModelStore.setSpeechModelId(modelId)
     }

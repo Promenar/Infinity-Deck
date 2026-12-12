@@ -2,16 +2,13 @@ package com.promenar.infinity.ui.story
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -44,6 +43,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TheaterComedy
@@ -63,9 +63,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,12 +155,36 @@ internal fun TheaterHubScreen(
     var addMenuExpanded by remember { mutableStateOf(false) }
     var showAgentImportSheet by remember { mutableStateOf(false) }
     var showGlobalChatModelPicker by remember { mutableStateOf(false) }
+    var showGlobalHostModelPicker by remember { mutableStateOf(false) }
     var showGlobalSpeechModelPicker by remember { mutableStateOf(false) }
     var showGlobalPortraitModePicker by remember { mutableStateOf(false) }
     var showPersonaEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingPersonaId by rememberSaveable { mutableStateOf<String?>(null) }
     var listPaneExpanded by rememberSaveable { mutableStateOf(true) }
     val animationsEnabled = rememberAnimationsEnabled()
+    val subTabs = TheaterHubSubTab.entries
+    val pagerState = rememberPagerState(
+        initialPage = subTabs.indexOf(state.subTab).coerceAtLeast(0),
+        pageCount = { subTabs.size },
+    )
+    val pagerScope = rememberCoroutineScope()
+    LaunchedEffect(state.subTab) {
+        val targetPage = subTabs.indexOf(state.subTab).coerceAtLeast(0)
+        if (pagerState.targetPage != targetPage) {
+            if (animationsEnabled) {
+                pagerState.animateScrollToPage(targetPage)
+            } else {
+                pagerState.scrollToPage(targetPage)
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                subTabs.getOrNull(page)?.let(vm::selectSubTab)
+            }
+    }
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val speechModels = remember(providerModels) { providerModels.theaterSpeechModels() }
     val detailTarget = remember(detailRoute) { parseTheaterPaneTarget(detailRoute) }
@@ -310,25 +338,32 @@ internal fun TheaterHubScreen(
                         InfinitySegment(TheaterHubSubTab.SETTINGS, stringResource(R.string.theater_tab_settings)),
                     ),
                     selected = state.subTab,
-                    onSelect = vm::selectSubTab,
+                    onSelect = { tab ->
+                        vm.selectSubTab(tab)
+                        val targetPage = subTabs.indexOf(tab).coerceAtLeast(0)
+                        pagerScope.launch {
+                            if (animationsEnabled) {
+                                pagerState.animateScrollToPage(targetPage)
+                            } else {
+                                pagerState.scrollToPage(targetPage)
+                            }
+                        }
+                    },
                     fillWidth = true,
                     compact = true,
+                    pagerState = pagerState,
                 )
             }
 
-            AnimatedContent(
-                targetState = state.subTab,
-                transitionSpec = {
-                    if (animationsEnabled) {
-                        fadeIn(tween(160)) togetherWith fadeOut(tween(110))
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }
-                },
-                label = "theater-hub-subtab",
-                modifier = Modifier.weight(1f),
-            ) { currentSubTab ->
-                when (currentSubTab) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("theater_hub_pager"),
+            ) { page ->
+                when (subTabs[page]) {
                     TheaterHubSubTab.ROOMS -> TheaterRoomsListPane(
                         rooms = state.rooms,
                         lorebookFilters = state.roomLorebookFilters,
@@ -354,6 +389,7 @@ internal fun TheaterHubScreen(
                         defaultModels = state.defaultModels,
                         providerModels = providerModels,
                         onPickDefaultChatModel = { showGlobalChatModelPicker = true },
+                        onPickDefaultHostModel = { showGlobalHostModelPicker = true },
                         onPickDefaultSpeechModel = { showGlobalSpeechModelPicker = true },
                         onPickDefaultPortraitMode = { showGlobalPortraitModePicker = true },
                         personas = state.personas,
@@ -638,6 +674,16 @@ internal fun TheaterHubScreen(
         models = chatModels,
         onSelect = vm::setDefaultChatModel,
         onDismiss = { showGlobalChatModelPicker = false },
+    )
+
+    TheaterModelPickerSheet(
+        show = showGlobalHostModelPicker,
+        title = stringResource(R.string.theater_global_host_model),
+        defaultLabel = stringResource(R.string.theater_follow_room_model_plain),
+        selectedModelId = state.defaultModels.hostModelId,
+        models = chatModels,
+        onSelect = vm::setDefaultHostModel,
+        onDismiss = { showGlobalHostModelPicker = false },
     )
 
     TheaterModelPickerSheet(
@@ -1164,6 +1210,7 @@ private fun TheaterSetupListPane(
     defaultModels: StoryDefaultModels,
     providerModels: List<ModelInfo>,
     onPickDefaultChatModel: () -> Unit,
+    onPickDefaultHostModel: () -> Unit,
     onPickDefaultSpeechModel: () -> Unit,
     onPickDefaultPortraitMode: () -> Unit,
     personas: List<PlayerPersonaEntity>,
@@ -1179,6 +1226,9 @@ private fun TheaterSetupListPane(
     val chatModelLabel = defaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: stringResource(R.string.theater_follow_system_chat_model)
+    val hostModelLabel = defaultModels.hostModelId?.takeIf(String::isNotBlank)
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+        ?: stringResource(R.string.theater_follow_room_model_plain)
     val speechModelLabel = defaultModels.speechModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: stringResource(R.string.theater_follow_system_speech_model)
@@ -1200,6 +1250,13 @@ private fun TheaterSetupListPane(
                     title = stringResource(R.string.theater_global_chat_model),
                     value = chatModelLabel,
                     onClick = onPickDefaultChatModel,
+                )
+                InfinityGroupDivider()
+                TheaterSelectRow(
+                    icon = Icons.Rounded.Psychology,
+                    title = stringResource(R.string.theater_global_host_model),
+                    value = hostModelLabel,
+                    onClick = onPickDefaultHostModel,
                 )
                 InfinityGroupDivider()
                 TheaterSelectRow(

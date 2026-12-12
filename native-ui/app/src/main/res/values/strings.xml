@@ -2244,11 +2244,13 @@
     <string name="theater_room_present_count">%1$d present</string>
     <string name="theater_room_present_absent_count">%1$d present / %2$d away</string>
     <string name="theater_global_models_section">Theater Default Models</string>
-    <string name="theater_global_models_footer">Used across Theater when neither a room default nor a seat override is configured.</string>
+    <string name="theater_global_models_footer">Used when no room or seat override is set.</string>
     <string name="theater_global_chat_model">Default Chat Model</string>
+    <string name="theater_global_host_model">Default Host Model</string>
     <string name="theater_global_speech_model">Default Speech Model</string>
     <string name="theater_follow_system_chat_model">Follow System Chat Model</string>
     <string name="theater_follow_system_speech_model">Follow System Speech Model</string>
+    <string name="theater_follow_theater_host_model">Follow Default Host</string>
     <string name="theater_room_model_section">Room Default Model</string>
     <string name="theater_room_chat_model">Room Chat Model</string>
     <string name="theater_follow_theater_chat_model">Follow Theater Default</string>

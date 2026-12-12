@@ -276,12 +276,23 @@ class TheaterUiLogicTest {
         assertThat(filtered.totalRoomCount).isEqualTo(2)
 
         vm.setDefaultChatModel("gemini-3.5-flash")
+        vm.setDefaultHostModel("deepseek-v4.1")
         vm.setDefaultSpeechModel("tts-pro")
         val updatedModels = withTimeout(5_000) {
-            vm.uiState.first { it.defaultModels.chatModelId == "gemini-3.5-flash" && it.defaultModels.speechModelId == "tts-pro" }
+            vm.uiState.first {
+                it.defaultModels.chatModelId == "gemini-3.5-flash" &&
+                    it.defaultModels.hostModelId == "deepseek-v4.1" &&
+                    it.defaultModels.speechModelId == "tts-pro"
+            }
         }
         assertThat(updatedModels.defaultModels.chatModelId).isEqualTo("gemini-3.5-flash")
+        assertThat(updatedModels.defaultModels.hostModelId).isEqualTo("deepseek-v4.1")
         assertThat(updatedModels.defaultModels.speechModelId).isEqualTo("tts-pro")
+
+        vm.setDefaultHostModel(null)
+        val clearedHost = withTimeout(5_000) { vm.uiState.first { it.defaultModels.hostModelId == null } }
+        assertThat(clearedHost.defaultModels.hostModelId).isNull()
+        assertThat(clearedHost.defaultModels.chatModelId).isEqualTo("gemini-3.5-flash")
     }
 
     @Test

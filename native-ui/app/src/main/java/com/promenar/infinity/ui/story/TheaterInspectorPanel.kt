@@ -1793,6 +1793,8 @@ private fun TheaterRoomSettingsTab(
     val chatModels = remember(providerModels) { providerModels.theaterChatModels() }
     val theaterDefaultChatName = theaterDefaultModels.chatModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
+    val theaterDefaultHostName = theaterDefaultModels.hostModelId?.takeIf(String::isNotBlank)
+        ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
     val followTheaterLabel = formatTheaterModelFollowLabel(
         prefix = stringResource(R.string.theater_follow_theater_chat_model),
         effectiveModelName = theaterDefaultChatName,
@@ -1809,12 +1811,20 @@ private fun TheaterRoomSettingsTab(
     } else {
         stringResource(R.string.theater_follow_room_model_plain)
     }
+    val followHostLabel = if (theaterDefaultHostName != null) {
+        formatTheaterModelFollowLabel(
+            prefix = stringResource(R.string.theater_follow_theater_host_model),
+            effectiveModelName = theaterDefaultHostName,
+        )
+    } else {
+        followRoomLabel
+    }
     val gmSeat = activeCast.firstOrNull { it.kind == "GM" }
     val effectiveHostModelId = config.hostModelId?.takeIf(String::isNotBlank)
         ?: gmSeat?.modelId?.takeIf(String::isNotBlank)
     val hostModelLabel = effectiveHostModelId
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
-        ?: followRoomLabel
+        ?: followHostLabel
     val narratorModelLabel = config.narratorModelId?.takeIf(String::isNotBlank)
         ?.let { resolveModelDisplayName(it, providerModels).ifBlank { it } }
         ?: followRoomLabel
@@ -2450,7 +2460,7 @@ private fun TheaterRoomSettingsTab(
     TheaterModelPickerSheet(
         show = showHostModelPicker,
         title = stringResource(R.string.theater_settings_host_model),
-        defaultLabel = followRoomLabel,
+        defaultLabel = followHostLabel,
         selectedModelId = effectiveHostModelId,
         models = chatModels,
         onSelect = { selected ->

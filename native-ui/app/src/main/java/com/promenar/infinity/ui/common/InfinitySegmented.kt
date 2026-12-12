@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.promenar.infinity.ui.theme.InfinityTypography
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -75,7 +78,8 @@ class InfinitySegment<T>(
  * Infinity Deck 统一的单选分段滑块：浅色轨道里一块随选中项滑动的亮色滑块。
  * - 触控高度 48dp（[compact] 为 40dp），轨道与滑块在其中垂直内缩，视觉更轻；
  * - 段数多时整条轨道横向滚动，[fillWidth] 时各段等分整行宽度；
- * - 每段是可选中的单选项（读屏读出选中状态），点按时按“是否已选中”给振动反馈。
+ * - 每段是可选中的单选项（读屏读出选中状态），点按时按“是否已选中”给振动反馈；
+ * - 配合 `HorizontalPager` 使用时传入 [pagerState]：滑块在布局阶段按拖动进度实时跟手插值，不引发重组。
  */
 @Composable
 fun <T> InfinitySegmentedControl(
@@ -88,19 +92,23 @@ fun <T> InfinitySegmentedControl(
     compact: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     scrollState: ScrollState = rememberScrollState(),
+    pagerState: PagerState? = null,
 ) {
     val haptics = LocalInfinityHaptics.current
     val density = LocalDensity.current
     val height = if (compact) 40.dp else 48.dp
     val trackInset = if (compact) 2.dp else InfinitySegmentTrackInset
     val rowPadding = trackInset + SegmentThumbGap
+    val rowPaddingPx = with(density) { rowPadding.toPx() }
     // 各段在行内的位置与宽度（像素），用来摆放滑块。
     val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val selectedIndex = segments.indexOfFirst { it.value == selected }
+    val activeIndex = pagerState?.currentPage?.takeIf { it in segments.indices } ?: selectedIndex
     val thumbX = remember { Animatable(0f) }
     val thumbWidth = remember { Animatable(0f) }
     val target = bounds[selectedIndex]
-    LaunchedEffect(target) {
+    LaunchedEffect(pagerState, target) {
+        if (pagerState != null) return@LaunchedEffect
         val (x, width) = target ?: return@LaunchedEffect
         if (thumbWidth.value == 0f) {
             thumbX.snapTo(x); thumbWidth.snapTo(width)
@@ -126,8 +134,16 @@ fun <T> InfinitySegmentedControl(
                 .clip(SegmentTrackShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
-        val thumbPlaced = thumbWidth.value > 0f
-        if (selectedIndex >= 0 && thumbPlaced) {
+        val thumbPlaced = if (pagerState != null) bounds[activeIndex] != null else thumbWidth.value > 0f
+        if (pagerState != null && activeIndex >= 0 && thumbPlaced) {
+            PagerTrackedSegmentThumb(
+                pagerState = pagerState,
+                bounds = bounds,
+                segmentCount = segments.size,
+                rowPaddingPx = rowPaddingPx,
+                verticalPadding = trackInset + SegmentThumbGap,
+            )
+        } else if (selectedIndex >= 0 && thumbPlaced) {
             SegmentThumb(
                 Modifier
                     .offset { IntOffset((rowPadding.toPx() + thumbX.value).roundToInt(), 0) }
@@ -144,7 +160,7 @@ fun <T> InfinitySegmentedControl(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             segments.forEachIndexed { index, segment ->
-                val isSelected = index == selectedIndex
+                val isSelected = index == activeIndex
                 // 点击区占满控件高度，按压反馈画在与滑块同形的内缩区域，不溢出轨道。
                 val interaction = remember { MutableInteractionSource() }
                 Box(
@@ -188,6 +204,47 @@ fun <T> InfinitySegmentedControl(
 private fun SegmentThumb(modifier: Modifier) {
     Box(
         modifier
+            .clip(SegmentThumbShape)
+            .background(MaterialTheme.colorScheme.surfaceBright)
+            .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant), SegmentThumbShape),
+    )
+}
+
+@Composable
+private fun PagerTrackedSegmentThumb(
+    pagerState: PagerState,
+    bounds: Map<Int, Pair<Float, Float>>,
+    segmentCount: Int,
+    rowPaddingPx: Float,
+    verticalPadding: Dp,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(vertical = verticalPadding)
+            .layout { measurable, constraints ->
+                val maxIndex = (segmentCount - 1).coerceAtLeast(0)
+                val page = pagerState.currentPage.coerceIn(0, maxIndex)
+                val fraction = pagerState.currentPageOffsetFraction
+                val from = bounds[page]
+                if (from == null || from.second <= 0f) {
+                    layout(0, constraints.maxHeight) {}
+                } else {
+                    val targetIndex = when {
+                        fraction > 0f -> (page + 1).coerceAtMost(maxIndex)
+                        fraction < 0f -> (page - 1).coerceAtLeast(0)
+                        else -> page
+                    }
+                    val to = bounds[targetIndex] ?: from
+                    val t = abs(fraction).coerceIn(0f, 1f)
+                    val x = from.first + (to.first - from.first) * t
+                    val w = (from.second + (to.second - from.second) * t).roundToInt().coerceAtLeast(0)
+                    val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                    layout(w, placeable.height) {
+                        placeable.placeRelative((rowPaddingPx + x).roundToInt(), 0)
+                    }
+                }
+            }
             .clip(SegmentThumbShape)
             .background(MaterialTheme.colorScheme.surfaceBright)
             .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant), SegmentThumbShape),
