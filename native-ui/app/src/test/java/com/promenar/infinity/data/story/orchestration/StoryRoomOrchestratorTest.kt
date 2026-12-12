@@ -1755,6 +1755,90 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         }
     }
 
+    @Test fun `全局主持模型用于规划结算和私聊且其他阶段沿用各自模型`() = runBlocking<Unit> {
+        val room = manager.createRoom(StoryRoomDraft(
+            "公开舞台", listOf(StoryParticipantDraft.host(), actor("向导").copy(modelId = "character-model")),
+            opening = "门厅灯火明亮", scheduling = StoryScheduling.GM_LED, modelId = "room-model",
+        ))
+        val id = room.sessionId
+        val (host, npc) = rooms.getParticipants(id)
+        val stageModels = mutableListOf<Pair<String, String?>>()
+        var globalHostReads = 0
+        val engine = StoryRoomOrchestrator(db, gateway, defaultHostModelId = {
+            globalHostReads++
+            "global-host"
+        })
+        gateway.reply = { _, request ->
+            val instruction = request.messages.first().content
+            when {
+                "将玩家最后一条指令扩写" in instruction -> {
+                    stageModels += "扩写" to request.modelId
+                    finish("我朝向导走去。")
+                }
+                "幕后规划" in instruction -> {
+                    stageModels += "规划" to request.modelId
+                    tools(ProtocolToolCall("plan", "propose_next_speakers",
+                        """{"steps":[{"participant_id":"${npc.id}","audience":"PUBLIC"},{"participant_id":"NARRATOR","audience":"PUBLIC"}]}"""))
+                }
+                "幕后结算" in instruction -> {
+                    stageModels += "结算" to request.modelId
+                    tools(ProtocolToolCall("settle", "submit_host_settlement", """{"actions":[]}"""))
+                }
+                "主持人定向私聊" in instruction -> {
+                    stageModels += "私聊" to request.modelId
+                    finish("主持人低声解释规则")
+                }
+                request.tools.isEmpty() -> {
+                    stageModels += "旁白" to request.modelId
+                    finish("光线越过窗框")
+                }
+                else -> {
+                    stageModels += "角色" to request.modelId
+                    finish("向导指了指前方")
+                }
+            }
+        }
+
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "走向向导", expandIntent = true).status)
+        assertEquals("COMPLETED", engine.sendPlayerMessage(id, "这条规则怎么理解？", listOf(host.id), host.id).status)
+        assertEquals(listOf(
+            "扩写" to "room-model", "规划" to "global-host", "角色" to "character-model",
+            "结算" to "global-host", "旁白" to "room-model", "私聊" to "global-host",
+        ), stageModels)
+        assertEquals(3, globalHostReads)
+    }
+
+    @Test fun `房间主持配置优先于旧主持席位且空全局配置回退房间和网关`() = runBlocking<Unit> {
+        data class ModelCase(
+            val roomHost: String? = null,
+            val legacyHost: String? = null,
+            val globalHost: String? = "global-host",
+            val roomModel: String? = "room-model",
+            val expected: String,
+        )
+        val cases = listOf(
+            ModelCase(roomHost = "room-host", legacyHost = "legacy-host", expected = "room-host"),
+            ModelCase(legacyHost = "legacy-host", expected = "legacy-host"),
+            ModelCase(legacyHost = "  ", expected = "global-host"),
+            ModelCase(globalHost = null, expected = "room-model"),
+            ModelCase(globalHost = "  ", roomModel = null, expected = "gateway-default"),
+        )
+        gateway.defaultModelId = "gateway-default"
+        for (case in cases) {
+            val room = manager.createRoom(StoryRoomDraft(
+                "私聊舞台", listOf(StoryParticipantDraft.host()), modelId = case.roomModel,
+                roomConfig = StoryRoomConfig(hostModelId = case.roomHost),
+            ))
+            val id = room.sessionId
+            val host = rooms.getParticipants(id).single()
+            if (case.legacyHost != null) rooms.saveParticipant(host.copy(modelId = case.legacyHost))
+            val engine = StoryRoomOrchestrator(db, gateway, defaultHostModelId = { case.globalHost })
+
+            assertEquals(case.toString(), "COMPLETED", engine.sendPlayerMessage(id, "请解释规则", listOf(host.id), host.id).status)
+            assertEquals(case.toString(), case.expected, gateway.requests.last().modelId)
+        }
+    }
+
     @Test fun `人工压缩仅使用公开分支且快照即时反映覆盖`() = runBlocking<Unit> {
         AppDiagnostics.initialize(assets.newFolder())
         val room = manager.createRoom(StoryRoomDraft("摘要", listOf(actor("向导").copy(description = "角色背景")),
@@ -2351,7 +2435,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         val npc = rooms.getParticipants(id).last()
         val secret = "鹭鸟密函的编号为 671983"
         val source = message(id, secret, room.activeHeadMessageId, audience = listOf("PLAYER", npc.id))
-        val engine = StoryRoomOrchestrator(db, gateway)
+        val engine = StoryRoomOrchestrator(db, gateway, defaultHostModelId = { "global-host" })
         gateway.reply = { index, request ->
             when (index) {
                 0 -> finish("这里应当使用工具")
@@ -2385,6 +2469,7 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
         }
         assertEquals("COMPLETED", engine.settlePrivateWorldEffects(id, source.id, StoryReader.Player).status)
         assertEquals(5, gateway.requests.size)
+        assertEquals(List(4) { "global-host" } + listOf(null), gateway.requests.map { it.modelId })
         val snapshot = StoryRoomSnapshotService(db).observeRoomSnapshot(id, StoryReader.Player).first()!!
         assertEquals(listOf("窗扇状态"), snapshot.stateBoard.shared.fields.map { it.label })
         assertEquals(1, artifacts.getArtifacts(id, WORLD_SETTLEMENT_KIND).size)
@@ -3823,6 +3908,8 @@ class StoryRoomOrchestratorTest : StoryTestRoom() {
     private class FakeGateway : StoryLlmGateway {
         val requests = CopyOnWriteArrayList<StoryLlmRequest>()
         val routerRequests = CopyOnWriteArrayList<StoryRouterRequest>()
+        var defaultModelId: String? = null
+        override suspend fun resolveModelId(modelId: String?): String? = modelId ?: defaultModelId
         var contextLength: Int? = null
         override fun modelContextLength(modelId: String?) = contextLength
         var reply: suspend FlowCollector<StoryLlmEvent>.(Int, StoryLlmRequest) -> Unit = { _, _ -> finish("回应") }

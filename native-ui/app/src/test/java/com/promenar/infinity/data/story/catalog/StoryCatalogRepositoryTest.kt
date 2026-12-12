@@ -40,6 +40,34 @@ class StoryCatalogRepositoryTest : StoryTestRoom() {
         assertThat(preferences.contains(StoryDefaultModelStore.KEY_DEFAULT_SPEECH_MODEL)).isFalse()
     }
 
+    @Test fun `剧场默认主持人模型可跨实例恢复并监听偏好变更`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("infinity_settings", Context.MODE_PRIVATE)
+        val key = StoryDefaultModelStore.KEY_DEFAULT_HOST_MODEL
+        val store = StoryDefaultModelStore(preferences)
+        assertThat(store.current().hostModelId).isNull()
+
+        store.setHostModelId("主持模型")
+        assertThat(preferences.getString(key, null)).isEqualTo("主持模型")
+        assertThat(store.state.value.hostModelId).isEqualTo("主持模型")
+        val reopened = StoryDefaultModelStore(preferences)
+        assertThat(reopened.current().hostModelId).isEqualTo("主持模型")
+
+        preferences.edit().putString(key, "恢复的主持模型").apply()
+        assertThat(store.state.value.hostModelId).isEqualTo("恢复的主持模型")
+        assertThat(reopened.state.value.hostModelId).isEqualTo("恢复的主持模型")
+        preferences.edit().putString(key, "  ").apply()
+        assertThat(store.state.value.hostModelId).isNull()
+
+        store.setHostModelId("  ")
+        assertThat(preferences.contains(key)).isFalse()
+        store.setHostModelId("主持模型")
+        store.setHostModelId(null)
+        assertThat(preferences.contains(key)).isFalse()
+        assertThat(reopened.state.value.hostModelId).isNull()
+        assertThat(StoryDefaultModelStore(preferences).current().hostModelId).isNull()
+    }
+
     @Test fun `角色人设和世界书可独立编辑搜索和快照化`() = runBlocking<Unit> {
         val card = catalog.saveCharacter(CharacterCardEntity("card", "旅人", tagsJson = """["奇幻"]""", createdAt = 1, updatedAt = 1))
         val copy = catalog.copyCharacter(card.id)

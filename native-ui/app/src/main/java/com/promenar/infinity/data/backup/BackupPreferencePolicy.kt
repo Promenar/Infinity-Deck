@@ -47,7 +47,7 @@ internal object BackupPreferencePolicy {
             "pet_enabled", "pet_default_id", "pet_model_map", "pet_lines_enabled", "pet_lines_model", "pet_video_enabled",
             "pet_fling_gesture_enabled", "pet_motion_sensor_enabled", "pet_haptics_enabled", "pet_perch_kind", "pet_blow_enabled",
             "suppressed_provider_models",
-            "theater_default_model", "theater_default_speech_model", "theater_default_portrait_mode",
+            "theater_default_model", "theater_default_speech_model", "theater_default_host_model", "theater_default_portrait_mode",
             "motion_theater_composer_glow", "motion_theater_generation_indicator",
             "default_model", "default_temperature", "default_top_p", "default_max_tokens",
             "model_timeout_llm_seconds", "model_timeout_image_seconds",

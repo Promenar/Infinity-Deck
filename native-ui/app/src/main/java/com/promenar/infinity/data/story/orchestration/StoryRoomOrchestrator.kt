@@ -145,6 +145,7 @@ class StoryRoomOrchestrator(
     private val applicationScope: CoroutineScope? = null,
     private val trackForeground: (() -> Unit)? = null,
     private val retryDelay: suspend (Long) -> Unit = { delay(it) },
+    private val defaultHostModelId: () -> String? = { null },
 ) {
     private val store = StoryRunStore(db, access, clock)
     private val rooms = store.rooms
@@ -1661,10 +1662,17 @@ class StoryRoomOrchestrator(
             }
         }
 
-        private suspend fun speakerModel(actor: SessionParticipantEntity, config: StoryRoomConfig): String? =
-            config.hostModelId?.takeIf { actor.kind == "GM" && it.isNotBlank() }
-                ?: actor.modelId?.takeIf(String::isNotBlank)
-                ?: roomModel()
+        private suspend fun speakerModel(actor: SessionParticipantEntity, config: StoryRoomConfig): String? {
+            val seatModelId = actor.modelId?.takeIf(String::isNotBlank)
+            val preferredModelId = if (actor.kind == "GM") {
+                config.hostModelId?.takeIf(String::isNotBlank)
+                    ?: seatModelId
+                    ?: defaultHostModelId()?.takeIf(String::isNotBlank)
+            } else {
+                seatModelId
+            }
+            return preferredModelId ?: roomModel()
+        }
 
         private fun String.withNewParagraphIf(enabled: Boolean): String = if (enabled) "\n\n$this" else ""
 

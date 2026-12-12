@@ -301,8 +301,11 @@ class BackupPreferenceInventoryTest {
 
     @Test
     fun theaterDefaultModelsArePortableSettings() {
-        listOf("theater_default_model", "theater_default_speech_model").forEach { key ->
+        listOf("theater_default_model", "theater_default_speech_model", "theater_default_host_model").forEach { key ->
             assertThat(BackupPreferencePolicy.isAllowed("settings", key)).isTrue()
+            assertThat(BackupPreferencePolicy.isAllowed("infinity_settings", key)).isTrue()
+            assertThat(AndroidTransactionalBackupPreferenceStore.expectedType("settings", key))
+                .isEqualTo(PreferenceValueType.STRING)
         }
     }
 

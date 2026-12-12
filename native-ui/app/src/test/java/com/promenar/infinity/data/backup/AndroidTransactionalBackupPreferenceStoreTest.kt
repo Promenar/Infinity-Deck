@@ -63,6 +63,7 @@ class AndroidTransactionalBackupPreferenceStoreTest {
         val strings = mapOf(
             "wallpaper_kind" to "PRESET", "wallpaper_preset" to "sample", "pet_perch_kind" to "sample",
             "pet_default_id" to "sample", "pet_model_map" to "{}", "pet_lines_model" to "default::sample",
+            "theater_default_host_model" to "default::host",
         )
         val editor = settings.edit()
         booleans.forEach(editor::putBoolean)
