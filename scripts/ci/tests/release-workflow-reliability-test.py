@@ -412,9 +412,17 @@ class ReleaseWorkflowReliabilityTest(unittest.TestCase):
             job_level_value(workflow_job("build-release"), "needs"),
             "[validate-release-inputs, static-checks]",
         )
+        minified_job = workflow_job("minified-blackbox")
         self.assertEqual(
-            re.findall(r"^          - api-level: (\d+)$", workflow_job("minified-blackbox"), re.MULTILINE),
+            re.findall(r"^          - api-level: (\d+)$", minified_job, re.MULTILINE),
             ["36"],
+        )
+        # 必须在启动 API 36 模拟器之前完成 minifiedTest + fixture 构建，避免 R8 满载编译压饿空闲模拟器引发宿主 ANR。
+        self.assertIn(':app:assembleSideloadMinifiedTest :blackbox-fixture:assembleDebug', minified_job)
+        self.assertIn('INFINITY_MINIFIED_SKIP_BUILD: "true"', minified_job)
+        self.assertLess(
+            minified_job.index(":app:assembleSideloadMinifiedTest"),
+            minified_job.index("reactivecircus/android-emulator-runner@"),
         )
 
     def test_screenshot_validation_remains_available_outside_release(self) -> None:

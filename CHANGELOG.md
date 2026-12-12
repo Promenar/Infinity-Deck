@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.4-beta] - 2026-12-12
+
+- **解耦发行流水线 Release 等价黑盒回归构建与模拟器启动生命周期，消除宿主 ANR 阻断（[.github/workflows/release.yml](.github/workflows/release.yml)、[release-workflow-reliability-test.py](scripts/ci/tests/release-workflow-reliability-test.py)、[android-minified-blackbox-contract-test.sh](scripts/ci/tests/android-minified-blackbox-contract-test.sh)）**：
+  - 将 `minified-blackbox` 作业的 `:app:assembleSideloadMinifiedTest` 与 `:blackbox-fixture:assembleDebug` 构建拆为 `reactivecircus/android-emulator-runner` 启动前的独立前置步骤，并在黑盒冒烟阶段传入 `INFINITY_MINIFIED_SKIP_BUILD="true"`，根治 25 分钟 R8 编译压饿空闲 API 36 模拟器引发宿主 `Process system` / `System UI` / `Quickstep` ANR 的结构性问题，同步补强发行工作流可靠性与黑盒架构契约测试。
+
 ## [0.116.3-beta] - 2026-12-12
 
 - **同步统一「资源」管理器入口的设备测试无障碍词条断言（[LibraryAddMenuTest.kt](native-ui/app/src/androidTest/java/com/promenar/infinity/ui/library/LibraryAddMenuTest.kt)）**：

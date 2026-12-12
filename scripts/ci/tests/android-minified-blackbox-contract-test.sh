@@ -422,6 +422,8 @@ native_cd_line="$(grep -n '^[[:space:]]*cd "${NATIVE_ROOT}"' "${BLACKBOX_SCRIPT}
 
 assert_contains "${RELEASE_WORKFLOW}" 'minified-blackbox:'
 assert_contains "${RELEASE_WORKFLOW}" 'Release 等价 minifiedTest 黑盒回归'
+assert_contains "${RELEASE_WORKFLOW}" ':app:assembleSideloadMinifiedTest :blackbox-fixture:assembleDebug'
+assert_contains "${RELEASE_WORKFLOW}" 'INFINITY_MINIFIED_SKIP_BUILD: "true"'
 assert_contains "${RELEASE_WORKFLOW}" 'scripts/ci/android-minified-blackbox-smoke.sh'
 assert_contains "${RELEASE_WORKFLOW}" 'release-minified-blackbox-api-${{ matrix.api-level }}-${{ github.run_attempt }}'
 assert_contains "${RELEASE_WORKFLOW}" 'artifacts/android-minified-blackbox-api-${{ matrix.api-level }}-x86_64/'

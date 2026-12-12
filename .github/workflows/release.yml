@@ -255,10 +255,20 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: 构建 minifiedTest 与黑盒夹具 APK
+        shell: bash
+        working-directory: native-ui
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --stacktrace -Pinfinity.deviceE2eAbi="x86_64" \
+            :app:assembleSideloadMinifiedTest :blackbox-fixture:assembleDebug --console=plain
+
       - name: 运行 Release 等价 minifiedTest 黑盒 smoke
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
         env:
           ANDROID_MINIFIED_BLACKBOX_ARTIFACT_DIR: artifacts/android-minified-blackbox-api-${{ matrix.api-level }}-x86_64
+          INFINITY_MINIFIED_SKIP_BUILD: "true"
         with:
           api-level: ${{ matrix.api-level }}
           target: default
