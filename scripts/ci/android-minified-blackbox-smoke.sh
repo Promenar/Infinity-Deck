@@ -38,7 +38,8 @@ ORIGINAL_ACCELEROMETER_ROTATION=""
 ORIGINAL_USER_ROTATION=""
 TALKBACK_PRESENT=false
 TALKBACK_NOTIFICATION_WAS_GRANTED=false
-HOST_SYSTEM_ANR_RECOVERED=false
+HOST_SYSTEM_ANR_RECOVERY_COUNT=0
+HOST_SYSTEM_ANR_MAX_RECOVERIES=2
 
 case "${TARGET_ABI}" in
     x86_64|arm64-v8a) ;;
@@ -101,6 +102,9 @@ restore_device_display_state() {
 }
 
 prepare_uiautomator_environment() {
+    # 清理 API 36 模拟器冷启阶段残留的宿主桌面挂起进程及其 ANR 弹窗，目标包尚未启动不受影响。
+    adb shell am force-stop com.android.launcher3 >/dev/null 2>&1 || true
+    adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
     if ! adb shell pm path "${TALKBACK_PACKAGE}" 2>/dev/null | grep -Fq 'package:'; then
         return 0
     fi
@@ -480,83 +484,93 @@ PY
     adb shell input tap ${coordinates}
 }
 
-host_system_anr_wait_coordinates() {
+host_system_anr_action_coordinates() {
     local xml="$1"
     python3 - "${xml}" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-allowed_titles = {
-    "Quickstep isn't responding",
-    "Pixel Launcher isn't responding",
-    "System UI isn't responding",
+# 宿主桌面 ANR 必须点 Close app（android:id/aerr_close）终结挂起进程，
+# 避免点 Wait 导致 AOSP AppNotRespondingDialog 10 秒后二次复弹遮挡后续分享阶段；
+# System UI 仅点 Wait 防止重启系统栏破坏测试窗口。
+title_to_button = {
+    "Quickstep isn't responding": "android:id/aerr_close",
+    "Pixel Launcher isn't responding": "android:id/aerr_close",
+    "System UI isn't responding": "android:id/aerr_wait",
 }
 root = ET.parse(sys.argv[1]).getroot()
-title_found = False
-wait_bounds = None
+expected_button = None
+button_bounds = {}
 for node in root.iter("node"):
     resource_id = node.attrib.get("resource-id", "")
     package_name = node.attrib.get("package", "")
+    if package_name == "android" and resource_id == "android:id/alertTitle":
+        title = node.attrib.get("text", "").strip()
+        if title in title_to_button:
+            expected_button = title_to_button[title]
     if (
         package_name == "android"
-        and resource_id == "android:id/alertTitle"
-        and node.attrib.get("text", "").strip() in allowed_titles
-    ):
-        title_found = True
-    if (
-        package_name == "android"
-        and resource_id == "android:id/aerr_wait"
+        and resource_id in ("android:id/aerr_close", "android:id/aerr_wait")
         and node.attrib.get("enabled") == "true"
         and node.attrib.get("clickable") == "true"
     ):
-        wait_bounds = node.attrib.get("bounds", "")
+        button_bounds[resource_id] = node.attrib.get("bounds", "")
 
-match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", wait_bounds or "")
-if not title_found or match is None:
+match = re.fullmatch(
+    r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+    button_bounds.get(expected_button, "") if expected_button else "",
+)
+if expected_button is None or match is None:
     raise SystemExit(1)
 left, top, right, bottom = map(int, match.groups())
 print(f"{(left + right) // 2} {(top + bottom) // 2}")
 PY
 }
 
-recover_host_system_anr_once() {
+recover_host_system_anr() {
     local xml="$1"
     local deadline="$2"
-    local click_xml="${ARTIFACT_DIR}/window-host-system-anr-before-wait-click.xml"
+    local attempt=$(( HOST_SYSTEM_ANR_RECOVERY_COUNT + 1 ))
+    local suffix=""
+    if (( attempt > 1 )); then
+        suffix="-${attempt}"
+    fi
+    local before_xml="${ARTIFACT_DIR}/window-host-system-anr-before-action${suffix}.xml"
+    local before_png="${ARTIFACT_DIR}/screen-host-system-anr-before-action${suffix}.png"
+    local click_xml="${ARTIFACT_DIR}/window-host-system-anr-before-action-click${suffix}.xml"
     local coordinates
-    if [[ "${HOST_SYSTEM_ANR_RECOVERED}" == "true" ]]; then
-        echo "宿主 System UI ANR 再次出现，拒绝继续恢复" >&2
+    if (( HOST_SYSTEM_ANR_RECOVERY_COUNT >= HOST_SYSTEM_ANR_MAX_RECOVERIES )); then
+        echo "宿主 System UI / 桌面 ANR 超过恢复上限（${HOST_SYSTEM_ANR_MAX_RECOVERIES} 次），拒绝继续恢复" >&2
         return 1
     fi
 
-    if ! host_system_anr_wait_coordinates "${xml}" >/dev/null; then
-        echo "当前窗口不是允许恢复的宿主 System UI ANR" >&2
+    if ! host_system_anr_action_coordinates "${xml}" >/dev/null; then
+        echo "当前窗口不是允许恢复的宿主 System UI / 桌面 ANR" >&2
         return 1
     fi
-    if ! cp "${xml}" "${ARTIFACT_DIR}/window-host-system-anr-before-wait.xml"; then
-        echo "无法保存宿主 System UI ANR 点击前 XML" >&2
+    if ! cp "${xml}" "${before_xml}"; then
+        echo "无法保存宿主 ANR 点击前 XML" >&2
         return 1
     fi
-    if ! capture_stable_screenshot \
-        "${ARTIFACT_DIR}/screen-host-system-anr-before-wait.png"; then
-        echo "无法保存宿主 System UI ANR 点击前截图" >&2
+    if ! capture_stable_screenshot "${before_png}"; then
+        echo "无法保存宿主 ANR 点击前截图" >&2
         return 1
     fi
     if ! dump_ui "${click_xml}" "${deadline}"; then
-        echo "无法在宿主 System UI ANR 点击前刷新窗口结构" >&2
+        echo "无法在宿主 ANR 点击前刷新窗口结构" >&2
         return 1
     fi
-    if ! coordinates="$(host_system_anr_wait_coordinates "${click_xml}")"; then
-        echo "宿主 System UI ANR 的 Wait 按钮已消失或不可点击" >&2
+    if ! coordinates="$(host_system_anr_action_coordinates "${click_xml}")"; then
+        echo "宿主 ANR 的恢复按钮已消失或不可点击" >&2
         return 1
     fi
 
     if ! adb shell input tap ${coordinates}; then
-        echo "宿主 System UI ANR 的 Wait 按钮点击失败" >&2
+        echo "宿主 ANR 的恢复按钮点击失败" >&2
         return 1
     fi
-    HOST_SYSTEM_ANR_RECOVERED=true
+    HOST_SYSTEM_ANR_RECOVERY_COUNT="${attempt}"
     sleep 1
 }
 
@@ -599,8 +613,15 @@ wait_for_share_surface() {
     local xml="${ARTIFACT_DIR}/window-${phase}.xml"
     local deadline=$(( $(date +%s) + WAIT_SECONDS ))
     while (( $(date +%s) < deadline )); do
-        if dump_ui "${xml}" "${deadline}" && \
-            xml_has_tag "${xml}" share_import_sheet && \
+        if ! dump_ui "${xml}" "${deadline}"; then
+            sleep 0.5
+            continue
+        fi
+        if host_system_anr_action_coordinates "${xml}" >/dev/null; then
+            recover_host_system_anr "${xml}" "${deadline}" || return 1
+            continue
+        fi
+        if xml_has_tag "${xml}" share_import_sheet && \
             xml_has_tag "${xml}" share_import_item && \
             xml_has_tag "${xml}" share_import_status && \
             xml_has_tag "${xml}" share_import_knowledge_base_target && \
@@ -705,8 +726,8 @@ wait_for_initial_launcher_ui() {
             sleep 0.5
             continue
         fi
-        if host_system_anr_wait_coordinates "${xml}" >/dev/null; then
-            recover_host_system_anr_once "${xml}" "${deadline}" || return 1
+        if host_system_anr_action_coordinates "${xml}" >/dev/null; then
+            recover_host_system_anr "${xml}" "${deadline}" || return 1
             continue
         fi
         # 字标是不进入无障碍树的灯珠动画，以语言选择区判定欢迎页已稳定。

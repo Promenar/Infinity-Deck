@@ -269,44 +269,62 @@ for health_contract in \
         fail "assert_target_healthy 缺少全 logcat/exit-info 契约：${health_contract}"
 done
 
+prepare_env_block="$(sed -n '/^prepare_uiautomator_environment() {/,/^}/p' "${BLACKBOX_SCRIPT}")"
+launcher3_stop_line="$(grep -nF 'adb shell am force-stop com.android.launcher3' <<<"${prepare_env_block}" | cut -d: -f1)"
+nexus_stop_line="$(grep -nF 'adb shell am force-stop com.google.android.apps.nexuslauncher' <<<"${prepare_env_block}" | cut -d: -f1)"
+talkback_check_line="$(grep -nF 'if ! adb shell pm path "${TALKBACK_PACKAGE}"' <<<"${prepare_env_block}" | cut -d: -f1)"
+[[ -n "${launcher3_stop_line}" && -n "${nexus_stop_line}" && -n "${talkback_check_line}" ]] ||
+    fail "prepare_uiautomator_environment 必须预清宿主桌面并保留 TalkBack 权限处理"
+(( launcher3_stop_line < talkback_check_line && nexus_stop_line < talkback_check_line )) ||
+    fail "宿主桌面 force-stop 必须早于 TalkBack 缺失提前 return 分支"
+
 for host_anr_contract in \
-    'HOST_SYSTEM_ANR_RECOVERED=false' \
-    'host_system_anr_wait_coordinates()' \
-    'recover_host_system_anr_once()' \
+    'HOST_SYSTEM_ANR_RECOVERY_COUNT=0' \
+    'HOST_SYSTEM_ANR_MAX_RECOVERIES=2' \
+    'host_system_anr_action_coordinates()' \
+    'recover_host_system_anr()' \
     "Quickstep isn't responding" \
     "Pixel Launcher isn't responding" \
     "System UI isn't responding" \
+    'android:id/aerr_close' \
     'android:id/aerr_wait' \
-    'screen-host-system-anr-before-wait.png' \
-    'window-host-system-anr-before-wait.xml' \
-    'window-host-system-anr-before-wait-click.xml' \
-    'if ! capture_stable_screenshot' \
+    'screen-host-system-anr-before-action${suffix}.png' \
+    'window-host-system-anr-before-action${suffix}.xml' \
+    'window-host-system-anr-before-action-click${suffix}.xml' \
+    'if ! capture_stable_screenshot "${before_png}"; then' \
     'if ! adb shell input tap ${coordinates}' \
-    '宿主 System UI ANR 再次出现，拒绝继续恢复' \
-    'recover_host_system_anr_once "${xml}" "${deadline}"'; do
+    'recover_host_system_anr "${xml}" "${deadline}"'; do
     assert_contains "${BLACKBOX_SCRIPT}" "${host_anr_contract}"
 done
 
+for anr_protected_wait in wait_for_initial_launcher_ui wait_for_share_surface; do
+    anr_wait_block="$(sed -n "/^${anr_protected_wait}() {/,/^}/p" "${BLACKBOX_SCRIPT}")"
+    grep -Fq 'if host_system_anr_action_coordinates "${xml}" >/dev/null; then' <<<"${anr_wait_block}" ||
+        fail "${anr_protected_wait} 必须检测严格白名单宿主 ANR"
+    grep -Fq 'recover_host_system_anr "${xml}" "${deadline}" || return 1' <<<"${anr_wait_block}" ||
+        fail "${anr_protected_wait} 必须复用宿主 ANR 有界恢复并失败关闭"
+done
+
 host_anr_recovery_block="$(
-    sed -n '/^recover_host_system_anr_once() {/,/^}/p' "${BLACKBOX_SCRIPT}"
+    sed -n '/^recover_host_system_anr() {/,/^}/p' "${BLACKBOX_SCRIPT}"
 )"
 screenshot_line="$(
-    grep -n 'screen-host-system-anr-before-wait.png' <<<"${host_anr_recovery_block}" |
+    grep -n 'capture_stable_screenshot "${before_png}"' <<<"${host_anr_recovery_block}" |
         cut -d: -f1
 )"
-wait_click_line="$(
-    grep -n 'host_system_anr_wait_coordinates "${click_xml}"' \
+action_click_line="$(
+    grep -n 'host_system_anr_action_coordinates "${click_xml}"' \
         <<<"${host_anr_recovery_block}" |
         cut -d: -f1
 )"
-[[ -n "${screenshot_line}" && -n "${wait_click_line}" ]] ||
-    fail "宿主 ANR 恢复必须同时保留截图与 Wait 点击"
-(( screenshot_line < wait_click_line )) ||
-    fail "宿主 ANR 证据截图必须发生在 Wait 点击之前"
+[[ -n "${screenshot_line}" && -n "${action_click_line}" ]] ||
+    fail "宿主 ANR 恢复必须同时保留截图与动作点击"
+(( screenshot_line < action_click_line )) ||
+    fail "宿主 ANR 证据截图必须发生在按钮点击之前"
 
 host_anr_coordinates_block="$(
     sed -n \
-        '/^host_system_anr_wait_coordinates() {/,/^recover_host_system_anr_once() {/p' \
+        '/^host_system_anr_action_coordinates() {/,/^recover_host_system_anr() {/p' \
         "${BLACKBOX_SCRIPT}" |
         sed '$d'
 )"
@@ -317,32 +335,49 @@ host_anr_coordinates_block="$(
     temp_dir="$(mktemp -d)"
     ARTIFACT_DIR="${temp_dir}/artifacts"
     mkdir -p "${ARTIFACT_DIR}"
-    HOST_SYSTEM_ANR_RECOVERED=false
+    HOST_SYSTEM_ANR_RECOVERY_COUNT=0
+    HOST_SYSTEM_ANR_MAX_RECOVERIES=2
     MOCK_SCREENSHOT_STATUS=0
     MOCK_ADB_STATUS=0
-    MOCK_FRESH_XML="${temp_dir}/host-anr.xml"
+    MOCK_FRESH_XML="${temp_dir}/quickstep-anr.xml"
     MOCK_ADB_LOG="${temp_dir}/adb.log"
 
-    cat > "${temp_dir}/host-anr.xml" <<'XML'
+    cat > "${temp_dir}/quickstep-anr.xml" <<'XML'
 <hierarchy>
   <node text="Quickstep isn't responding" resource-id="android:id/alertTitle" package="android"
         enabled="true" clickable="false" bounds="[0,0][100,20]" />
-  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+  <node text="Close app" resource-id="android:id/aerr_close" package="android"
         enabled="true" clickable="true" bounds="[10,20][50,60]" />
+  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+        enabled="true" clickable="true" bounds="[10,80][50,120]" />
+</hierarchy>
+XML
+    cat > "${temp_dir}/systemui-anr.xml" <<'XML'
+<hierarchy>
+  <node text="System UI isn't responding" resource-id="android:id/alertTitle" package="android"
+        enabled="true" clickable="false" bounds="[0,0][100,20]" />
+  <node text="Close app" resource-id="android:id/aerr_close" package="android"
+        enabled="true" clickable="true" bounds="[10,20][50,60]" />
+  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+        enabled="true" clickable="true" bounds="[10,80][50,120]" />
 </hierarchy>
 XML
     cat > "${temp_dir}/target-anr.xml" <<'XML'
 <hierarchy>
   <node text="Infinity Deck isn't responding" resource-id="android:id/alertTitle" package="android"
         enabled="true" clickable="false" bounds="[0,0][100,20]" />
-  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+  <node text="Close app" resource-id="android:id/aerr_close" package="android"
         enabled="true" clickable="true" bounds="[10,20][50,60]" />
+  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+        enabled="true" clickable="true" bounds="[10,80][50,120]" />
 </hierarchy>
 XML
-    cat > "${temp_dir}/wait-missing.xml" <<'XML'
+    cat > "${temp_dir}/button-missing.xml" <<'XML'
 <hierarchy>
   <node text="Quickstep isn't responding" resource-id="android:id/alertTitle" package="android"
         enabled="true" clickable="false" bounds="[0,0][100,20]" />
+  <node text="Wait" resource-id="android:id/aerr_wait" package="android"
+        enabled="true" clickable="true" bounds="[10,80][50,120]" />
 </hierarchy>
 XML
 
@@ -361,48 +396,58 @@ XML
     }
 
     MOCK_SCREENSHOT_STATUS=1
-    if recover_host_system_anr_once "${temp_dir}/host-anr.xml" 9999999999; then
+    if recover_host_system_anr "${temp_dir}/quickstep-anr.xml" 9999999999; then
         fail "截图失败时不得继续恢复宿主 ANR"
     fi
     [[ ! -e "${MOCK_ADB_LOG}" ]] ||
-        fail "截图失败时不得点击 Wait"
+        fail "截图失败时不得执行点击"
 
     MOCK_SCREENSHOT_STATUS=0
-    recover_host_system_anr_once "${temp_dir}/host-anr.xml" 9999999999
-    [[ "${HOST_SYSTEM_ANR_RECOVERED}" == "true" ]] ||
-        fail "首次宿主 ANR 恢复后必须记录已恢复状态"
-    [[ "$(wc -l < "${MOCK_ADB_LOG}" | tr -d ' ')" == "1" ]] ||
-        fail "首次宿主 ANR 恢复必须且只能点击一次"
-    [[ -s "${ARTIFACT_DIR}/window-host-system-anr-before-wait.xml" ]] ||
+    MOCK_FRESH_XML="${temp_dir}/quickstep-anr.xml"
+    recover_host_system_anr "${temp_dir}/quickstep-anr.xml" 9999999999
+    [[ "${HOST_SYSTEM_ANR_RECOVERY_COUNT}" == "1" ]] ||
+        fail "首次宿主桌面 ANR 恢复后必须递增计数"
+    [[ "$(sed -n '1p' "${MOCK_ADB_LOG}")" == "shell input tap 30 40" ]] ||
+        fail "Quickstep 宿主桌面 ANR 必须点击 Close app（aerr_close）防止 10 秒复弹"
+    [[ -s "${ARTIFACT_DIR}/window-host-system-anr-before-action.xml" ]] ||
         fail "首次宿主 ANR 必须保留点击前 XML"
-    [[ -s "${ARTIFACT_DIR}/window-host-system-anr-before-wait-click.xml" ]] ||
+    [[ -s "${ARTIFACT_DIR}/window-host-system-anr-before-action-click.xml" ]] ||
         fail "首次宿主 ANR 必须保留点击时 XML"
 
-    if recover_host_system_anr_once "${temp_dir}/host-anr.xml" 9999999999; then
-        fail "第二次宿主 ANR 必须失败关闭"
-    fi
-    [[ "$(wc -l < "${MOCK_ADB_LOG}" | tr -d ' ')" == "1" ]] ||
-        fail "第二次宿主 ANR 不得再次点击"
+    MOCK_FRESH_XML="${temp_dir}/systemui-anr.xml"
+    recover_host_system_anr "${temp_dir}/systemui-anr.xml" 9999999999
+    [[ "${HOST_SYSTEM_ANR_RECOVERY_COUNT}" == "2" ]] ||
+        fail "第二次 System UI ANR 恢复后必须递增计数"
+    [[ "$(sed -n '2p' "${MOCK_ADB_LOG}")" == "shell input tap 30 100" ]] ||
+        fail "System UI ANR 必须点击 Wait（aerr_wait）而非 Close app"
+    [[ -s "${ARTIFACT_DIR}/window-host-system-anr-before-action-2.xml" ]] ||
+        fail "第二次宿主 ANR 必须保留独立点击前 XML"
 
-    HOST_SYSTEM_ANR_RECOVERED=false
-    if recover_host_system_anr_once "${temp_dir}/target-anr.xml" 9999999999; then
+    if recover_host_system_anr "${temp_dir}/quickstep-anr.xml" 9999999999; then
+        fail "超过恢复上限的宿主 ANR 必须失败关闭"
+    fi
+    [[ "$(wc -l < "${MOCK_ADB_LOG}" | tr -d ' ')" == "2" ]] ||
+        fail "超过恢复上限时不得再次点击"
+
+    HOST_SYSTEM_ANR_RECOVERY_COUNT=0
+    if recover_host_system_anr "${temp_dir}/target-anr.xml" 9999999999; then
         fail "目标 Infinity Deck ANR 不得进入宿主恢复路径"
     fi
 
-    MOCK_FRESH_XML="${temp_dir}/wait-missing.xml"
-    if recover_host_system_anr_once "${temp_dir}/host-anr.xml" 9999999999; then
-        fail "截图后 Wait 消失时必须失败关闭"
+    MOCK_FRESH_XML="${temp_dir}/button-missing.xml"
+    if recover_host_system_anr "${temp_dir}/quickstep-anr.xml" 9999999999; then
+        fail "Quickstep 的 Close app 消失时必须失败关闭，不得回退点击 Wait"
     fi
-    [[ "$(wc -l < "${MOCK_ADB_LOG}" | tr -d ' ')" == "1" ]] ||
-        fail "Wait 消失时不得使用旧 XML 坐标点击"
+    [[ "$(wc -l < "${MOCK_ADB_LOG}" | tr -d ' ')" == "2" ]] ||
+        fail "恢复按钮消失时不得使用旧 XML 坐标点击"
 
-    MOCK_FRESH_XML="${temp_dir}/host-anr.xml"
+    MOCK_FRESH_XML="${temp_dir}/quickstep-anr.xml"
     MOCK_ADB_STATUS=1
-    if recover_host_system_anr_once "${temp_dir}/host-anr.xml" 9999999999; then
-        fail "Wait 点击失败时必须失败关闭"
+    if recover_host_system_anr "${temp_dir}/quickstep-anr.xml" 9999999999; then
+        fail "点击失败时必须失败关闭"
     fi
-    [[ "${HOST_SYSTEM_ANR_RECOVERED}" == "false" ]] ||
-        fail "Wait 点击失败时不得记录为已恢复"
+    [[ "${HOST_SYSTEM_ANR_RECOVERY_COUNT}" == "0" ]] ||
+        fail "点击失败时不得记录为已恢复"
 )
 
 artifact_resolution_block="$(sed -n '/^ARTIFACT_DIR_INPUT=/,/^WAIT_SECONDS=/p' "${BLACKBOX_SCRIPT}")"

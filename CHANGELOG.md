@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.5-beta] - 2026-12-12
+
+- **根治发行黑盒回归（API 36）宿主桌面 `Quickstep` ANR 复弹阻断（[android-minified-blackbox-smoke.sh](scripts/ci/android-minified-blackbox-smoke.sh)、[android-minified-blackbox-contract-test.sh](scripts/ci/tests/android-minified-blackbox-contract-test.sh)）**：
+  - 在 `prepare_uiautomator_environment()` 顶部（早于 TalkBack 分支返回）新增对 `com.android.launcher3` 与 `com.google.android.apps.nexuslauncher` 的 `am force-stop`，在目标包启动前清理 API 36 模拟器冷启残留的宿主桌面挂起进程与 ANR 弹窗。
+  - 将 `Quickstep isn't responding` / `Pixel Launcher isn't responding` 宿主桌面 ANR 恢复动作由 `aerr_wait` 升级为 `aerr_close`（彻底终结挂起桌面以杜绝 AOSP 10 秒后必然二次复弹，仅对 `System UI isn't responding` 保留 `aerr_wait`），并使 `wait_for_share_surface` 共享同一严格白名单、点击前截图/XML 取证与最多 2 次恢复上限的宿主 ANR 保护（目标包 ANR 保持绝对零容忍），同步升级黑盒架构契约单测。
+
 ## [0.116.4-beta] - 2026-12-12
 
 - **解耦发行流水线 Release 等价黑盒回归构建与模拟器启动生命周期，消除宿主 ANR 阻断（[.github/workflows/release.yml](.github/workflows/release.yml)、[release-workflow-reliability-test.py](scripts/ci/tests/release-workflow-reliability-test.py)、[android-minified-blackbox-contract-test.sh](scripts/ci/tests/android-minified-blackbox-contract-test.sh)）**：
