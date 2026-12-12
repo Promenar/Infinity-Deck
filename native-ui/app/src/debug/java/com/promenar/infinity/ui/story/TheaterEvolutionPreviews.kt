@@ -387,7 +387,7 @@ fun TheaterEvolutionStateBoardNarrow360Preview() = TheaterEvolutionStateBoardPre
 @Composable
 private fun TheaterEvolutionStateBoardPreviewBody(dark: Boolean) = TheaterEvolutionPreviewFrame(dark = dark) { palette ->
     val envelope = previewStateEnvelope()
-    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.Director)
+    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.DIRECTOR)
     TheaterStateInspectorHub(
         stateBoard = projected,
         rules = projected.rules,
@@ -432,7 +432,7 @@ fun TheaterEvolutionEditorsLight411Preview() = TheaterEvolutionEditorsPreviewBod
 @Composable
 private fun TheaterEvolutionEditorsPreviewBody(dark: Boolean) = TheaterEvolutionPreviewFrame(dark = dark) { palette ->
     val envelope = previewStateEnvelope()
-    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.Director)
+    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.DIRECTOR)
     val options = collectRuleFieldOptions(
         stateBoard = projected,
         participants = previewParticipants(),
@@ -491,7 +491,7 @@ private fun TheaterEvolutionDiceLogPreviewBody(dark: Boolean, isDirector: Boolea
         val envelope = previewStateEnvelope()
         val projected = StoryStateBoardProjector.projectForViewer(
             envelope,
-            if (isDirector) StoryStateViewer.Director else StoryStateViewer.Player,
+            if (isDirector) StoryStateViewer.DIRECTOR else StoryStateViewer.PLAYER,
         )
         val diceLog = if (isDirector) previewDiceLogItems() else previewDiceLogItems().filterNot { it.isSecret }
         val sampleTimelineRoll = StoryDiceRollEntity(
@@ -565,7 +565,7 @@ fun TheaterEvolutionBookmarksNarrow360Preview() = TheaterEvolutionBookmarksPrevi
 @Composable
 private fun TheaterEvolutionBookmarksPreviewBody(dark: Boolean) = TheaterEvolutionPreviewFrame(dark = dark) { palette ->
     val envelope = previewStateEnvelope()
-    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.Director)
+    val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.DIRECTOR)
     TheaterStateInspectorHub(
         stateBoard = projected,
         rules = projected.rules,

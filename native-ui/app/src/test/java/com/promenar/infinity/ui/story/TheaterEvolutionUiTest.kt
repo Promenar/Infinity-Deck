@@ -228,7 +228,7 @@ class TheaterEvolutionUiTest {
                 board = StateBoard(
                     "世界公开",
                     listOf(
-                        StateField("alert", "警戒时钟", "clock", buildClockJson(2.0, 6.0, null, null)),
+                        StateField("alert", "警戒时钟", "clock", buildClockJson(2.0, 6.0)),
                         StateField("stage", "局势阶段", "text", JsonPrimitive("平静")),
                     ),
                 ),
@@ -248,7 +248,7 @@ class TheaterEvolutionUiTest {
                 ),
             ),
         )
-        val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.Director)
+        val projected = StoryStateBoardProjector.projectForViewer(envelope, StoryStateViewer.DIRECTOR)
         val options = collectRuleFieldOptions(
             stateBoard = projected,
             participants = listOf(seat("npc-1", "苏晚")),

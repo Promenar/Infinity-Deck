@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -184,7 +184,7 @@ internal fun TheaterRestoreBookmarkConfirmDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.CallSplit, contentDescription = null, tint = domain.success, modifier = Modifier.size(14.dp))
+                        Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null, tint = domain.success, modifier = Modifier.size(14.dp))
                         Text(
                             text = stringResource(R.string.theater_bookmarks_restore_soft_hint),
                             style = MaterialTheme.typography.labelSmall,

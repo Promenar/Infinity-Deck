@@ -1555,7 +1555,7 @@ internal fun TheaterMicroRuleEditorCard(
             }
 
             InfinityPillRow(modifier = Modifier.fillMaxWidth()) {
-                if (isEdit && existingRule != null && onRequestDelete != null) {
+                if (existingRule != null && onRequestDelete != null) {
                     InfinityPillButton(
                         text = stringResource(R.string.theater_action_delete),
                         onClick = { onRequestDelete(existingRule) },
