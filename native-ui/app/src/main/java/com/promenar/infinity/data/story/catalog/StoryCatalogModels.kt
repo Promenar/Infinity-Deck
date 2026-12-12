@@ -219,6 +219,7 @@ internal data class StoryActorSnapshot(
     val portraitManifest: StoryPortraitManifest? = null,
     val roomPortraitOverride: StoryPortraitAsset? = null,
     val roomPortraitOverrideLabel: String? = null,
+    val roomPortraitOverrideManifest: StoryPortraitManifest? = null,
 )
 
 @Serializable

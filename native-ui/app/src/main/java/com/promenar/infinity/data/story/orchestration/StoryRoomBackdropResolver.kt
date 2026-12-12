@@ -7,6 +7,7 @@ import com.promenar.infinity.data.story.catalog.StoryMood
 import com.promenar.infinity.data.story.catalog.StoryPortraitAsset
 import com.promenar.infinity.data.story.catalog.StoryPortraitManifest
 import com.promenar.infinity.data.story.catalog.StoryPortraitMediaKind
+import com.promenar.infinity.data.story.catalog.effectivePortraitOverrideManifest
 import com.promenar.infinity.data.story.catalog.snapshot
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import java.io.File
@@ -44,11 +45,11 @@ internal suspend fun resolveStoryRoomBackdrop(
     return buildList(MAX_BACKDROP_ITEMS) {
         for ((actor, snapshot) in cast) {
             val manifest = snapshot.portraitManifest
-            val override = snapshot.roomPortraitOverride
-            val path = override?.backdropPath() ?: manifest?.backdropPath()
+            val override = snapshot.effectivePortraitOverrideManifest()
+            val path = if (override != null) override.overrideBackdropPath() else (manifest?.backdropPath()
                 ?: actor.characterCardId
-                    ?.takeIf { override == null && manifest?.default == null && manifest?.expressions.isNullOrEmpty() }
-                    ?.let { loadCardPortrait(it)?.backdropPath() }
+                    ?.takeIf { manifest?.default == null && manifest?.expressions.isNullOrEmpty() }
+                    ?.let { loadCardPortrait(it)?.backdropPath() })
             if (path != null && seen.add(path)) {
                 add(StoryRoomBackdropItem(path, accentColor = snapshot.avatarColor, label = actor.displayName))
                 if (size == MAX_BACKDROP_ITEMS) return@buildList
@@ -70,6 +71,10 @@ internal suspend fun resolveStoryRoomBackdrop(
         }
     }
 }
+
+private fun StoryPortraitManifest.overrideBackdropPath(): String? =
+    (listOfNotNull(expressions[StoryMood.NEUTRAL.key], default) + expressions.values)
+        .firstNotNullOfOrNull { it.backdropPath() }
 
 private fun StoryPortraitManifest.backdropPath(): String? =
     expressions[StoryMood.NEUTRAL.key]?.backdropPath() ?: default?.backdropPath()

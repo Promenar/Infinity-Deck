@@ -21,6 +21,7 @@ import com.promenar.infinity.data.sync.engine.syncFailureStages
 import com.promenar.infinity.utils.SensitiveDataRedactor
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,22 @@ import kotlinx.serialization.json.put
 
 /** 不保留任意正文；只有完整匹配的固定错误原因和结构化元数据可以进入诊断。 */
 object DiagnosticRedactor {
+    /** 诊断只投影可观测元数据，整份剧本与未知载荷字段不进入脱敏管线。 */
+    internal fun storyArtifactFields(kind: String, payload: JsonObject): JsonObject {
+        fun primitiveFields(source: JsonObject, keys: Set<String>) =
+            source.filter { (key, value) -> key in keys && value is JsonPrimitive }
+        return when (kind) {
+            "CHAPTER_BOOKMARK" -> JsonObject(primitiveFields(payload, setOf("title", "note", "createdBy", "messagePreview")))
+            "RELATION_SNAPSHOT" -> JsonObject(mapOf("relations" to JsonArray(
+                (payload["edges"] as? JsonArray).orEmpty().take(512).mapNotNull { edge ->
+                    (edge as? JsonObject)?.let { JsonObject(primitiveFields(it,
+                        setOf("fromId", "toId", "label", "attitude", "note", "visibility"))) }
+                },
+            )))
+            else -> JsonObject(emptyMap())
+        }
+    }
+
     private const val OMITTED = "[内容已隐藏]"
     private const val APP_PACKAGE = "com.promenar.infinity."
     private const val MAX_CAUSES = 4

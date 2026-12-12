@@ -7,6 +7,10 @@ import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.MessageEntity
 import com.promenar.infinity.data.local.db.entity.ToolExecutionLedgerEntity
 import com.promenar.infinity.data.local.db.entity.ToolLedgerStatus
+import com.promenar.infinity.data.story.context.toDiceLogItem
+import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -74,6 +78,74 @@ internal class RichTraceStore(
             WHERE r.session_id = ? AND s.session_mode = 'theater' AND s.agent_id = '__theater__'""",
         session,
     ) { getInt(0) != 0 }.singleOrNull()
+
+    fun storySnapshotRecords(session: String): List<JsonObject> {
+        // 本地脱敏轨迹遵循既有渠道策略，受发行限制时连私密锚点元数据也不输出。
+        if (theaterSessionId == null || !allowText) return emptyList()
+        val dice = query(
+            """SELECT d.id, d.anchor_message_id, d.call_key, d.actor_kind, d.participant_id,
+                ${bounded("input_json", "d")}, ${bounded("result_json", "d")}, d.visible_to_json, d.created_at,
+                p.display_name FROM story_dice_rolls d JOIN active_story a ON a.id = d.anchor_message_id
+                LEFT JOIN session_participants p ON p.id = d.participant_id AND p.session_id = d.session_id
+                WHERE d.session_id = ? ORDER BY d.created_at DESC, d.id LIMIT 128""", session,
+        ) {
+            val roll = StoryDiceRollEntity(getString(0), session, getString(1), getString(2), getString(3), getString(4),
+                getString(5), getString(6), getString(7), getLong(8))
+            val item = roll.toDiceLogItem(getString(9) ?: if (roll.actorKind == "GM") "主持人" else "玩家")
+            buildJsonObject {
+                put("event", "trace.story_dice")
+                put("id", DiagnosticRedactor.correlationId(item.id))
+                put("anchorMessageId", DiagnosticRedactor.correlationId(item.anchorMessageId))
+                put("actorName", item.actorName)
+                put("isSecret", item.isSecret)
+                put("reason", item.reason?.let(::JsonPrimitive) ?: JsonNull)
+                put("expression", item.expression)
+                put("total", item.total?.let(::JsonPrimitive) ?: JsonNull)
+                put("dc", item.dc?.let(::JsonPrimitive) ?: JsonNull)
+                put("skillValue", item.skillValue?.let(::JsonPrimitive) ?: JsonNull)
+                put("outcome", item.outcome?.let(::JsonPrimitive) ?: JsonNull)
+                put("createdAt", item.createdAt)
+            }
+        }
+        val artifacts = query(
+            """SELECT s.id, s.anchor_message_id, s.kind, ${bounded("payload_json", "s")}, s.created_at
+                FROM story_artifacts s JOIN active_story a ON a.id = s.anchor_message_id
+                WHERE s.session_id = ? AND s.kind IN ('CHAPTER_BOOKMARK', 'RELATION_SNAPSHOT')
+                ORDER BY s.created_at DESC, s.id LIMIT 128""", session,
+        ) {
+            val kind = getString(2)
+            val payload = traceJson(getString(3), deadline) as? JsonObject
+            buildJsonObject {
+                put("event", if (kind == "CHAPTER_BOOKMARK") "trace.chapter_bookmark" else "trace.relation_snapshot")
+                put("id", DiagnosticRedactor.correlationId(getString(0)))
+                put("anchorMessageId", DiagnosticRedactor.correlationId(getString(1)))
+                put("createdAt", getLong(4))
+                if (payload != null) DiagnosticRedactor.storyArtifactFields(kind, payload).forEach { (key, value) -> put(key, value) }
+                else put("truncatedReason", "invalid_or_large_payload")
+            }
+        }
+        val safeAnchors = snapshotSafeAnchors(session)
+        return (dice + artifacts).filter { row ->
+            (row["anchorMessageId"] as? JsonPrimitive)?.content in safeAnchors
+        }.map { row ->
+            val cleaned = RichTraceRedaction(AdbRedactionBudget.DETAIL, deadline).structure(row) as JsonObject
+            // 明暗标识由后端计算且仅为布尔值，不放宽通用凭据字段清洗。
+            if (row["event"] == JsonPrimitive("trace.story_dice")) {
+                JsonObject(cleaned + ("isSecret" to JsonPrimitive(row["isSecret"] == JsonPrimitive(true))))
+            } else cleaned
+        }
+    }
+
+    private fun snapshotSafeAnchors(session: String): Set<String> = query(
+        """SELECT m.id, m.name, m.role, m.tool_call_id, m.tool_calls IS NOT NULL, m.execution_steps IS NOT NULL,
+            EXISTS (SELECT 1 FROM tool_execution_ledger l WHERE l.session_id = m.session_id AND l.assistant_message_id = m.id)
+            FROM messages m JOIN active_story a ON a.id = m.id WHERE m.session_id = ?""", session,
+    ) {
+        val id = getString(0)
+        val safe = !isSecretTraceTool(getString(1)) && !id.startsWith("secret_result_") && getString(2) != "tool" &&
+            getString(3) == null && getInt(4) == 0 && getInt(5) == 0 && getInt(6) == 0
+        DiagnosticRedactor.correlationId(id) to safe
+    }.filter { it.second }.mapTo(hashSetOf()) { it.first }
 
     fun explicitReceipt(session: String, owner: String, call: String, id: String): MessageEntity? = read(
         """m.session_id = ? AND m.id = ? AND m.role = 'tool' AND m.tool_call_id = ?

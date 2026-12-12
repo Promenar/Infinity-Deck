@@ -3,6 +3,7 @@ package com.promenar.infinity.data.story.catalog
 import com.promenar.infinity.data.story.storage.CharacterCardEntity
 import com.promenar.infinity.data.story.storage.SessionParticipantEntity
 import com.promenar.infinity.data.story.storage.StoryRoomEntity
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -51,8 +52,8 @@ data class StoryPortraitManifest(
     fun hasExpressionPack(): Boolean = configuredExpressionMoods().isNotEmpty()
 
     fun resolveForMood(mood: String?, override: StoryPortraitAsset? = null): StoryPortraitAsset? =
-        StoryMood.fromKey(mood)?.takeUnless { it == StoryMood.NEUTRAL }?.let { expressions[it.key] }
-            ?: override ?: expressions[StoryMood.NEUTRAL.key] ?: default
+        if (override != null) override else StoryMood.fromKey(mood)?.takeUnless { it == StoryMood.NEUTRAL }?.let { expressions[it.key] }
+            ?: expressions[StoryMood.NEUTRAL.key] ?: default
 
     fun allPaths(): Set<String> =
         (listOfNotNull(default) + expressions.values).flatMapTo(linkedSetOf()) { it.paths() }
@@ -81,17 +82,42 @@ fun CharacterCardEntity.withPortraitManifest(manifest: StoryPortraitManifest): C
 fun SessionParticipantEntity.effectivePortraitManifest(): StoryPortraitManifest =
     snapshot().portraitManifest ?: StoryPortraitManifest()
 
-fun SessionParticipantEntity.roomPortraitOverride(): StoryPortraitAsset? = snapshot().roomPortraitOverride
+/** 房间覆盖以整套换装为边界，禁止混入角色库的其他衣装。 */
+internal fun StoryActorSnapshot.effectivePortraitOverrideManifest(): StoryPortraitManifest? {
+    val manifest = roomPortraitOverrideManifest?.let {
+        if (it.default == null && roomPortraitOverride != null) it.copy(default = roomPortraitOverride) else it
+    } ?: roomPortraitOverride?.let { StoryPortraitManifest(default = it) }
+    return manifest?.takeIf { it.default != null || it.expressions.isNotEmpty() }
+}
+
+fun SessionParticipantEntity.effectivePortraitOverrideManifest(): StoryPortraitManifest? =
+    snapshot().effectivePortraitOverrideManifest()
+
+internal fun StoryPortraitManifest.resolveOverride(mood: String?): StoryPortraitAsset? =
+    expressions[mood?.trim()?.lowercase(Locale.ROOT)] ?: expressions[StoryMood.NEUTRAL.key]
+        ?: default ?: expressions.values.firstOrNull()
+
+internal fun StoryActorSnapshot.resolvePortrait(mood: String? = null): StoryPortraitAsset? =
+    effectivePortraitOverrideManifest()?.let { it.resolveOverride(mood) }
+        ?: portraitManifest?.resolveForMood(mood)
+
+internal fun StoryActorSnapshot.effectiveExpressionMoods(): Set<String> =
+    (effectivePortraitOverrideManifest() ?: portraitManifest)?.expressions?.keys.orEmpty()
+
+fun SessionParticipantEntity.effectiveExpressionMoods(): Set<String> = snapshot().effectiveExpressionMoods()
+
+fun SessionParticipantEntity.roomPortraitOverride(): StoryPortraitAsset? =
+    effectivePortraitOverrideManifest()?.let { it.default ?: it.resolveOverride(null) }
 
 fun SessionParticipantEntity.roomPortraitOverrideLabel(): String? = snapshot().roomPortraitOverrideLabel
 
-fun SessionParticipantEntity.resolvePortrait(mood: String? = null): StoryPortraitAsset? = snapshot().let {
-    (it.portraitManifest ?: StoryPortraitManifest()).resolveForMood(mood, it.roomPortraitOverride)
-}
+fun SessionParticipantEntity.resolvePortrait(mood: String? = null): StoryPortraitAsset? = snapshot().resolvePortrait(mood)
 
-internal fun SessionParticipantEntity.portraitPaths(): Set<String> = snapshot().let {
-    it.portraitManifest?.allPaths().orEmpty() + it.roomPortraitOverride?.paths().orEmpty()
-}
+internal fun StoryActorSnapshot.portraitPaths(): Set<String> =
+    portraitManifest?.allPaths().orEmpty() + roomPortraitOverrideManifest?.allPaths().orEmpty() +
+        roomPortraitOverride?.paths().orEmpty()
+
+internal fun SessionParticipantEntity.portraitPaths(): Set<String> = snapshot().portraitPaths()
 
 fun StoryRoomEntity.portraitDisplayModeOverride(): StoryPortraitDisplayMode? =
     playerSnapshot().portraitDisplayMode?.let(StoryPortraitDisplayMode::fromKey)

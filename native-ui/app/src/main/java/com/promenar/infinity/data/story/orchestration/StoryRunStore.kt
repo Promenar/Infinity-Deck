@@ -8,6 +8,8 @@ import com.promenar.infinity.data.story.access.StoryPresenceWitnesses
 import com.promenar.infinity.data.story.access.StoryReader
 import com.promenar.infinity.data.story.access.StoryScope
 import com.promenar.infinity.data.story.access.allowsDirector
+import kotlinx.serialization.Serializable
+import com.promenar.infinity.data.story.catalog.StoryRoomScenario
 import com.promenar.infinity.data.story.catalog.StoryPresenceBaseline
 import com.promenar.infinity.data.story.catalog.isManualStateAnchor
 import com.promenar.infinity.data.story.catalog.playerSnapshot
@@ -33,6 +35,81 @@ internal class StoryRunStore(
 ) {
     val rooms = db.storyRoomDao()
     val artifacts = db.storyArtifactDao()
+
+    suspend fun createChapterBookmark(
+        sessionId: String, anchorMessageId: String, title: String, note: String? = null, createdBy: String = "USER",
+    ): StoryChapterBookmarkItem = db.withTransaction {
+        val room = room(sessionId)
+        val viewer = currentViewer(room)
+        val anchor = visibleMessage(sessionId, anchorMessageId, viewer)
+        val payload = StoryChapterBookmarkPayload(
+            bookmarkTitle(title), bookmarkNote(note), createdBy.trim().also {
+                require(it.length in 1..80) { "存档点创建者须为 1～80 字" }
+            }, room.playerSnapshot().scenario, anchor.content.take(180),
+        )
+        val id = storyId()
+        val row = StoryArtifactEntity(id, sessionId, anchor.id, StoryArtifactKind.CHAPTER_BOOKMARK.name,
+            "BOOKMARK", id, visibleToJson = anchor.visibleToJson,
+            payloadJson = storySnapshotJson.encodeToString(payload), createdAt = clock())
+        artifacts.insertArtifact(row)
+        bumpBookmarkPolicy(room)
+        val scope = access.openScope(sessionId, viewer, StoryReader.Player)
+        row.toChapterBookmark(payload, scope.activeAncestorIds, scope.activeHeadMessageId)
+    }
+
+    suspend fun renameChapterBookmark(
+        sessionId: String, bookmarkId: String, title: String, note: String? = null,
+    ): Unit = db.withTransaction {
+        val room = room(sessionId)
+        val row = requireBookmark(sessionId, bookmarkId)
+        visibleMessage(sessionId, row.anchorMessageId, currentViewer(room))
+        val payload = storySnapshotJson.decodeFromString<StoryChapterBookmarkPayload>(row.payloadJson)
+            .copy(title = bookmarkTitle(title), note = bookmarkNote(note))
+        check(artifacts.updateUserArtifactPayload(sessionId, bookmarkId, storySnapshotJson.encodeToString(payload)) == 1)
+        bumpBookmarkPolicy(room)
+    }
+
+    suspend fun deleteChapterBookmark(sessionId: String, bookmarkId: String): Unit = db.withTransaction {
+        val room = room(sessionId)
+        val row = requireBookmark(sessionId, bookmarkId)
+        visibleMessage(sessionId, row.anchorMessageId, currentViewer(room))
+        check(artifacts.deleteArtifact(sessionId, row.id) == 1)
+        bumpBookmarkPolicy(room)
+    }
+
+    suspend fun restoreChapterBookmark(sessionId: String, bookmarkId: String): Unit = db.withTransaction {
+        room(sessionId)
+        check(!isRoomBusy(sessionId)) { "剧场运行中，不能恢复章节存档点" }
+        val row = requireBookmark(sessionId, bookmarkId)
+        val payload = storySnapshotJson.decodeFromString<StoryChapterBookmarkPayload>(row.payloadJson)
+        // 切头沿用完整分支、同步回合和访问控制校验；剧本机密只在持久层恢复。
+        val switched = switchHead(sessionId, row.anchorMessageId)
+        val player = switched.playerSnapshot().copy(scenario = payload.scenarioSnapshot)
+        check(rooms.updateRoom(switched.copy(
+            playerSnapshotJson = storySnapshotJson.encodeToString(player),
+            policyRevision = Math.addExact(switched.policyRevision, 1), updatedAt = clock(),
+        )) == 1)
+    }
+
+    private suspend fun requireBookmark(sessionId: String, bookmarkId: String): StoryArtifactEntity =
+        requireNotNull(artifacts.getArtifact(sessionId, bookmarkId)?.takeIf {
+            it.kind == StoryArtifactKind.CHAPTER_BOOKMARK.name && rooms.getMessage(sessionId, it.anchorMessageId) != null
+        }) { "章节存档点不存在或不属于当前房间" }
+
+    private fun currentViewer(room: StoryRoomEntity): StoryReader =
+        if (room.perspectiveMode == "DIRECTOR" && room.allowsDirector()) StoryReader.Director else StoryReader.Player
+
+    private suspend fun bumpBookmarkPolicy(room: StoryRoomEntity) {
+        check(rooms.updateRoom(room.copy(policyRevision = Math.addExact(room.policyRevision, 1), updatedAt = clock())) == 1)
+    }
+
+    private fun bookmarkTitle(value: String) = value.trim().also {
+        require(it.length in 1..120) { "章节标题须为 1～120 字" }
+    }
+
+    private fun bookmarkNote(value: String?) = value?.trim()?.takeIf(String::isNotEmpty)?.also {
+        require(it.length <= 1000) { "章节备注最多 1000 字" }
+    }
 
     suspend fun acquire(
         sessionId: String, key: String, kind: String, target: String?, validate: suspend () -> Unit = {},
@@ -958,3 +1035,32 @@ internal fun MessageEntity.presenceSnapshot(present: Collection<SessionParticipa
     kind = StoryArtifactKind.PRESENCE_SNAPSHOT.name, scopeKey = "TURN", itemKey = "在场席位",
     visibleToJson = visibleToJson, payloadJson = Json.encodeToString(present.map { it.id }.distinct().sorted()), createdAt = createdAt,
 )
+
+@Serializable
+internal data class StoryChapterBookmarkPayload(
+    val title: String,
+    val note: String? = null,
+    val createdBy: String = "USER",
+    val scenarioSnapshot: StoryRoomScenario = StoryRoomScenario(),
+    val messagePreview: String = "",
+)
+
+/** 对外模型只携带展示元数据，禁止附带原始剧本快照。 */
+data class StoryChapterBookmarkItem(
+    val id: String,
+    val anchorMessageId: String,
+    val title: String,
+    val note: String? = null,
+    val createdBy: String = "USER",
+    val messagePreview: String = "",
+    val actLabel: String = "",
+    val createdAt: Long = 0,
+    val isOnActiveBranch: Boolean = false,
+    val isCurrentHead: Boolean = false,
+)
+
+internal fun StoryArtifactEntity.toChapterBookmark(
+    payload: StoryChapterBookmarkPayload, ancestorIds: Set<String>, headId: String?,
+) = StoryChapterBookmarkItem(id, anchorMessageId, payload.title, payload.note, payload.createdBy,
+    payload.messagePreview, payload.scenarioSnapshot.currentAct, createdAt,
+    anchorMessageId in ancestorIds, anchorMessageId == headId)

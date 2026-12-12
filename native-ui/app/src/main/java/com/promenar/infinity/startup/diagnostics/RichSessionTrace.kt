@@ -68,6 +68,9 @@ internal class RichSessionTrace(
         return if (page == null) rows.asReversed() else rows
     }
 
+    internal fun activeTheaterSnapshots(sessionId: String, deadline: AdbTraceDeadline): List<JsonObject> =
+        RichTraceStore(db, deadline, sessionId, policy.allowText).storySnapshotRecords(sessionId)
+
     suspend fun export(
         requestedSession: String,
         target: RichTraceTarget,
@@ -173,6 +176,9 @@ internal class RichSessionTrace(
                             event.projectTheaterEvent().fields.forEach { (key, value) -> put(key, value) }
                         }
                     })
+                    if (session.isTheaterTrace() && target.page.beforeMessageId == null) {
+                        store.storySnapshotRecords(sessionId).forEach { row -> output.append(listOf(row)) }
+                    }
                     readTimeline(target, output)
                 }
                 is RichTraceTarget.Call -> readCall(target, output)
@@ -672,6 +678,9 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
                     (row["durationMs"] as? JsonPrimitive)?.longOrNull?.let { append(" · $it ms") }
                     (row["attempt"] as? JsonPrimitive)?.longOrNull?.let { append(" · 尝试 $it") }
                 }
+                "trace.story_dice" -> append("判定日志 [${if (row["isSecret"] == JsonPrimitive(true)) "暗骰" else "公开"}] ${row.text("expression")} = ${row["total"]}")
+                "trace.chapter_bookmark" -> append("章节存档点 · ${row.text("title").orEmpty()}")
+                "trace.relation_snapshot" -> append("双向关系快照 · ${row["relations"] ?: JsonNull}")
                 "trace.end" -> append("消息 ${row["turnCount"]} 条 · 游标 ${row.text("nextBeforeMessageId") ?: "无"}")
                 else -> if (row.text("event")?.let(DiagnosticRedactor::isTheaterEvent) == true) {
                     append(row.entries.joinToString(" · ") { (key, value) -> "$key=${value.toString()}" })
@@ -689,6 +698,7 @@ private class TraceResponse(private val format: RichTraceFormat, var cursor: Str
             "content" to "正文", "sourceIntent" to "原始指令", "reasoning" to "思考", "arguments" to "入参", "result" to "回执",
             "steps" to "步骤", "errorSummary" to "错误", "errorCode" to "错误码",
             "resultAssociation" to "回执关联", "truncatedReason" to "截断原因",
+            "reason" to "事由", "outcome" to "结论", "note" to "备注",
         )
     }
 }

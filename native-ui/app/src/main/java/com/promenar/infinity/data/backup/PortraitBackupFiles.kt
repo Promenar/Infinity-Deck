@@ -186,7 +186,7 @@ internal object PortraitBackupFiles {
             BackupDatabaseRows.map(payload.tables.getValue(table)) { row ->
                 val original = jsonColumn(row, column) ?: return@map row
                 val next = if (table == "character_cards") original - STORY_PORTRAIT_EXTENSION
-                else original - setOf("portraitManifest", "roomPortraitOverride", "roomPortraitOverrideLabel")
+                else original - setOf("portraitManifest", "roomPortraitOverride", "roomPortraitOverrideManifest", "roomPortraitOverrideLabel")
                 replaceColumn(row, column, original, next)
             }
         },
@@ -211,11 +211,19 @@ internal object PortraitBackupFiles {
         } else {
             val manifest = original["portraitManifest"] as? JsonObject
             if (manifest != null) next["portraitManifest"] = rewriteManifest(manifest, mapPath)
+            val overrideManifest = original["roomPortraitOverrideManifest"] as? JsonObject
+            if (overrideManifest != null) next["roomPortraitOverrideManifest"] = rewriteManifest(overrideManifest, mapPath)
             val override = original["roomPortraitOverride"] as? JsonObject
             if (override != null) {
                 val asset = rewriteAsset(override, mapPath)
                 next["roomPortraitOverride"] = asset ?: JsonNull
-                if (asset == null) next.remove("roomPortraitOverrideLabel")
+            }
+            val pack = next["roomPortraitOverrideManifest"] as? JsonObject
+            val hasPack = pack?.get("default") is JsonObject ||
+                (pack?.get("expressions") as? JsonObject)?.isNotEmpty() == true
+            if (!hasPack && next["roomPortraitOverride"] !is JsonObject) {
+                if ("roomPortraitOverrideManifest" in original) next["roomPortraitOverrideManifest"] = JsonNull
+                next.remove("roomPortraitOverrideLabel")
             }
         }
         return replaceColumn(row, column, original, next)
