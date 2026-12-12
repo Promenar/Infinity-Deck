@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.115.8-beta] - 2026-12-12
+
+- **优化资源页「智能视图」2×2 网格按钮高度、圆角与等距排版（[LibraryNav.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/library/LibraryNav.kt)、[SmartViewsPlanAPrototype.kt](native-ui/app/src/debug/java/com/promenar/infinity/ui/preview/SmartViewsPlanAPrototype.kt)）**：
+  - `LibrarySmartViewsGrid` 区分外屏资源主页与内屏窄左侧栏密度（原型 `smart-views-plan-a-v1`）：外屏主页卡片抬升至 `52dp` 最小高度、`14dp` 软方圆角、横纵严格等距 `10dp`、`14dp` 水平内边距、`18dp` 图标与 `bodyMedium Medium`（`14sp`）字号；内屏窄左侧栏采用 `compact = true`（`48dp` 最小高度、`12dp` 圆角、横纵等距 `8dp`），消除此前 `36dp` 实体被 48dp 最小触控热区撑裂纵距的问题。
+
 ## [0.115.7-beta] - 2026-12-12
 
 - **兼容旧版 7 阶段制作项目快照备份与跨设备同步校验，补齐同步失败结构化诊断落盘与暂存/启动边界加固（[ProductionModel.kt](native-ui/app/src/main/java/com/promenar/infinity/data/production/ProductionModel.kt)、[RoomBackupDataSource.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/RoomBackupDataSource.kt)、[RoomProductionReviewDeliveryStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/production/RoomProductionReviewDeliveryStore.kt)、[TransactionalBackupStores.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/TransactionalBackupStores.kt)、[AndroidTransactionalBackupPreferenceStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/AndroidTransactionalBackupPreferenceStore.kt)、[PendingRestoreStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/PendingRestoreStore.kt)、[StreamingPendingRestoreStore.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/StreamingPendingRestoreStore.kt)、[BackupRuntime.kt](native-ui/app/src/main/java/com/promenar/infinity/data/backup/BackupRuntime.kt)、[SyncFailureRules.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncFailureRules.kt)、[SyncSessionController.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncSessionController.kt)、[DiagnosticRedactor.kt](native-ui/app/src/main/java/com/promenar/infinity/startup/diagnostics/DiagnosticRedactor.kt)、[AppDiagnosticRecorder.kt](native-ui/app/src/main/java/com/promenar/infinity/startup/diagnostics/AppDiagnosticRecorder.kt)）**：

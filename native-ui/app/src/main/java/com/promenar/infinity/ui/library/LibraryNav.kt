@@ -88,6 +88,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -108,6 +109,7 @@ import com.promenar.infinity.ui.files.FileBreadcrumbs
 import com.promenar.infinity.ui.files.gitLabel
 import com.promenar.infinity.ui.files.state.FileCrumb
 import com.promenar.infinity.ui.common.keepsFocusOnTap
+import com.promenar.infinity.ui.theme.InfinityShapeTokens
 import com.promenar.infinity.ui.theme.InfinitySpacing
 import com.promenar.infinity.ui.theme.infinityDomainColors
 import com.promenar.infinity.ui.theme.onSelectionIndicator
@@ -430,6 +432,7 @@ internal fun LibraryNavColumn(host: LibraryPageHost, addMenu: @Composable () -> 
                                 if (key == LibraryPageKeys.ASK) host.ask.onOpen()
                                 else host.navigator.openRoot(key)
                             },
+                            compact = true,
                             modifier = Modifier.padding(horizontal = InfinitySpacing.ScreenHorizontal, vertical = InfinitySpacing.XSmall),
                         )
                     }
@@ -666,44 +669,65 @@ internal fun LibraryStrip(host: LibraryPageHost) {
     }
 }
 
-/** 2×2 智能视图网格卡片（问资料 / 记忆 / 图谱 / 片段），内外屏边栏与主页共用，窄宽零截断。 */
+/** 2×2 智能视图网格卡片（问资料 / 记忆 / 图谱 / 片段），外屏主页采用 52dp 标准规格，内屏窄左侧栏采用 48dp 紧凑规格。 */
 @Composable
 internal fun LibrarySmartViewsGrid(
     entries: List<LibraryNavEntry>,
     selectedKey: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val gap = if (compact) InfinitySpacing.Small else 10.dp
+    val minHeight = if (compact) InfinitySpacing.RowSingleLineHeight else 52.dp
+    val corner = if (compact) InfinityShapeTokens.Medium else InfinityShapeTokens.Field
+    val horizontalPadding = if (compact) 10.dp else 14.dp
+    val verticalPadding = if (compact) 10.dp else 12.dp
+    val contentGap = if (compact) 6.dp else InfinitySpacing.Small
+    val iconSize = if (compact) 16.dp else 18.dp
+    val titleStyle = if (compact) {
+        MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+    } else {
+        MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    }
+    val badgeStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+        .copy(fontFeatureSettings = "tnum")
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         entries.chunked(2).forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 pair.forEach { entry ->
                     val active = entry.key == selectedKey
                     Surface(
                         onClick = { onSelect(entry.key) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = corner,
                         color = if (active) scheme.selectionIndicator(scheme.surfaceContainer) else scheme.surfaceContainer,
                         border = BorderStroke(
                             width = if (active) 1.dp else 0.5.dp,
                             color = if (active) scheme.primary.copy(alpha = 0.65f) else scheme.outlineVariant.copy(alpha = 0.5f),
                         ),
-                        modifier = Modifier.weight(1f).testTag(LibraryTags.navItem(entry.key)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = minHeight)
+                            .testTag(LibraryTags.navItem(entry.key)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(contentGap),
                         ) {
                             Icon(
                                 entry.icon,
                                 contentDescription = null,
                                 tint = if (active) scheme.onSelectionIndicator else scheme.primary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(iconSize),
                             )
                             Text(
                                 text = entry.title,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = titleStyle,
                                 color = if (active) scheme.onSelectionIndicator else scheme.onSurface,
                                 maxLines = 1,
                                 softWrap = false,
@@ -713,7 +737,7 @@ internal fun LibrarySmartViewsGrid(
                             entry.badge?.let { count ->
                                 Text(
                                     text = count,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    style = badgeStyle,
                                     color = if (active) scheme.onSelectionIndicator.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
