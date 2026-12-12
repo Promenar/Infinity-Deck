@@ -96,7 +96,7 @@ internal class StoryContextUsageEstimator(
         val categories = listOf(
             group("system_prompt", listOf(
                 leaf("stage_instructions", (counts["stage_instructions"] ?: 0) + systemOverhead),
-                part("character_scenario"), part("lorebook"), part("state_board"), part("history_summary"),
+                part("character_scenario"), part("lorebook"), part("state_board"), part("history_summary"), part("dice_log"), part("relations"),
             )),
             group("tool_definitions", listOf(leaf("story_tools", estimateStoryTools(tools).toLong()))),
             group("conversation", listOf(

@@ -14,6 +14,8 @@ import com.promenar.infinity.data.story.retrieval.storyFingerprint
 import java.text.Normalizer
 import java.util.Collections
 import java.util.Locale
+import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -38,6 +40,15 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
     private val artifacts = StoryArtifactStore(db, clock)
     private val access = StoryAccessPolicy(db)
     private val cache = LinkedHashMap<CacheKey, StoryGraphProjection>(32, 0.75f, true)
+
+    init {
+        synchronized(instanceCaches) {
+            instanceCaches.getOrPut(db) { mutableListOf() }.apply {
+                removeAll { it.get() == null }
+                add(WeakReference(cache))
+            }
+        }
+    }
 
     suspend fun extractionInput(scope: StoryScope, sourceIds: List<String>): String = db.withTransaction {
         access.requireCurrent(scope, verifyHistory = true)
@@ -113,7 +124,11 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
     }
 
     fun evictSession(sessionId: String) {
-        synchronized(cache) { cache.keys.removeAll { it.sessionId == sessionId } }
+        // 同一数据库可能由编排器、快照和管理器各持有一个服务实例。
+        val caches = synchronized(instanceCaches) {
+            instanceCaches[db]?.mapNotNull { it.get() }.orEmpty()
+        }
+        caches.forEach { rows -> synchronized(rows) { rows.keys.removeAll { it.sessionId == sessionId } } }
     }
 
     internal fun cachedSessions(): Set<String> = synchronized(cache) { cache.keys.mapTo(hashSetOf()) { it.sessionId } }
@@ -178,6 +193,7 @@ class StoryGraphService(private val db: InfinityDatabase, clock: () -> Long = Sy
     )
 
     private companion object {
+        val instanceCaches = WeakHashMap<InfinityDatabase, MutableList<WeakReference<LinkedHashMap<CacheKey, StoryGraphProjection>>>>()
         val factOrder = compareByDescending<StoryGraphFact> { it.confidence }
             .thenBy { it.source }.thenBy { it.relation }.thenBy { it.target }
     }

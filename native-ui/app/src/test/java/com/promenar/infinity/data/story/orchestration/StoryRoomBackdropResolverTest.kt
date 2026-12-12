@@ -65,11 +65,27 @@ class StoryRoomBackdropResolverTest {
         )
         val actual = snapshots.map { snapshot ->
             val candidate = seat.copy(characterSnapshotJson = storySnapshotJson.encodeToString(snapshot.copy(avatarColor = "#123456")))
-            resolveStoryRoomBackdrop(scope(listOf(candidate))).single()
+            resolveStoryRoomBackdrop(scope(listOf(candidate))).singleOrNull()
         }
-        assertEquals(listOf(override, neutral, default, happy).map {
-            StoryRoomBackdropItem(it.path, accentColor = "#123456", label = "actor")
+        assertEquals(listOf(override, null, default, happy).map { asset ->
+            asset?.let { StoryRoomBackdropItem(it.path, accentColor = "#123456", label = "actor") }
         }, actual)
+    }
+
+    @Test fun `覆盖包背景仅在覆盖槽内跳过损坏文件并支持单情绪槽`() = runBlocking {
+        val original = StoryPortraitAsset(image("library-original"))
+        val happy = StoryPortraitAsset(image("room-happy"))
+        val pack = StoryPortraitManifest(default = StoryPortraitAsset(missing("room-default")),
+            expressions = linkedMapOf("neutral" to StoryPortraitAsset(missing("room-neutral")), "happy" to happy))
+        val seat = actor("actor", 0).copy(characterSnapshotJson = storySnapshotJson.encodeToString(
+            StoryActorSnapshot(portraitManifest = StoryPortraitManifest(original), roomPortraitOverrideManifest = pack),
+        ))
+        assertEquals(listOf(happy.path), resolveStoryRoomBackdrop(scope(listOf(seat))).map { it.path })
+        val single = seat.copy(characterSnapshotJson = storySnapshotJson.encodeToString(
+            StoryActorSnapshot(portraitManifest = StoryPortraitManifest(original),
+                roomPortraitOverrideManifest = StoryPortraitManifest(expressions = mapOf("happy" to happy))),
+        ))
+        assertEquals(listOf(happy.path), resolveStoryRoomBackdrop(scope(listOf(single))).map { it.path })
     }
 
     @Test fun `视频只取海报而动图在海报不可用时保留原图`() = runBlocking {

@@ -245,6 +245,12 @@ abstract class StoryRoomDao {
     @Query("DELETE FROM story_lore_embeddings WHERE binding_id = :bindingId AND binding_revision != :revision")
     abstract suspend fun deleteOtherLoreEmbeddingRevisions(bindingId: String, revision: Long): Int
 
+    @Query("DELETE FROM messages WHERE session_id = :sessionId AND id != :openingId AND session_id IN ($STORY_ROOM_SESSION_IDS)")
+    internal abstract suspend fun deleteMessagesExceptOpening(sessionId: String, openingId: String): Int
+
+    @Query("DELETE FROM story_runs WHERE session_id = :sessionId AND session_id IN ($STORY_ROOM_SESSION_IDS)")
+    internal abstract suspend fun deleteRoomRuns(sessionId: String): Int
+
     @Insert
     abstract suspend fun insertRun(run: StoryRunEntity)
 

@@ -68,7 +68,6 @@ class StoryRoomSnapshotWindowTest {
     private lateinit var manager: StoryRoomManager
     private val checks = Channel<Unit>(Channel.UNLIMITED)
     private val projections = AtomicInteger()
-    private val diceQueries = AtomicInteger()
     private val traceQueries = AtomicInteger()
 
     @Before fun openDb() {
@@ -80,11 +79,6 @@ class StoryRoomSnapshotWindowTest {
                 if (sqlQuery.startsWith("SELECT * FROM story_state_board_versions") ||
                     (sqlQuery.startsWith("SELECT * FROM messages") && "ORDER BY created_at, rowid" in sqlQuery)
                 ) projections.incrementAndGet()
-                if (sqlQuery.contains("FROM story_dice_rolls WHERE") &&
-                    ("turn-1" in bindArgs || "anchor_message_id" !in sqlQuery)
-                ) {
-                    diceQueries.incrementAndGet()
-                }
                 if (sqlQuery.contains("FROM story_artifacts") &&
                     StoryArtifactKind.RETRIEVAL_TRACE.name in bindArgs &&
                     ("turn-1" in bindArgs || "anchor_message_id IN" !in sqlQuery)
@@ -260,7 +254,7 @@ class StoryRoomSnapshotWindowTest {
         }
     }
 
-    @Test fun `窗口外的旧正文原地改写使摘要失效且不重载旧骰子与检索回执`() = runBlocking<Unit> {
+    @Test fun `窗口外旧正文改写使摘要失效且完整判定日志保留旧骰子`() = runBlocking<Unit> {
         val room = createRoom()
         val id = room.sessionId
         val history = seedHistory(room, 150)
@@ -287,14 +281,14 @@ class StoryRoomSnapshotWindowTest {
         try {
             val before = checkNotNull(withTimeout(10_000) { states.receive() })
             assertEquals("较早剧情摘要", before.activeSummary?.text)
+            assertEquals("old-roll", before.diceLog.single().id)
             assertEquals("turn-91", (before.timeline.first() as StoryTimelineItem.Visible).messageId)
-            assertEquals(0, diceQueries.get())
             assertEquals(0, traceQueries.get())
             db.messageDao().updateEditedContentInSession(id, first.id, "码头-1")
             val after = checkNotNull(withTimeout(10_000) { states.receive() })
             assertNull(after.activeSummary)
             assertEquals(before.timeline, after.timeline)
-            assertEquals(0, diceQueries.get())
+            assertEquals(before.diceLog, after.diceLog)
             assertEquals(0, traceQueries.get())
 
             db.withTransaction {
@@ -305,11 +299,12 @@ class StoryRoomSnapshotWindowTest {
                 db.openHelper.writableDatabase.execSQL("UPDATE story_artifacts SET payload_json = ? WHERE id = 'head-trace'",
                     arrayOf(Json.encodeToString(headTrace.copy(publicTrace = headTrace.publicTrace.copy(memoryHitCount = 2)))))
             }
-            val updated = checkNotNull(withTimeout(10_000) { states.receive() }).timeline.last() as StoryTimelineItem.Visible
+            val refreshed = checkNotNull(withTimeout(10_000) { states.receive() })
+            assertEquals(setOf("old-roll", "head-roll"), refreshed.diceLog.map { it.id }.toSet())
+            val updated = refreshed.timeline.last() as StoryTimelineItem.Visible
             assertEquals("voice", updated.speechOverride?.voiceId)
             assertEquals("head-roll", updated.diceRolls.single().id)
             assertEquals(2, updated.retrievalTrace?.memoryHitCount)
-            assertEquals(0, diceQueries.get())
             assertEquals(0, traceQueries.get())
         } finally {
             observer.cancel()
