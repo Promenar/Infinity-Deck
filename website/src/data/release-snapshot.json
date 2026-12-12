@@ -1,13 +1,13 @@
 {
-  "tag": "v0.89.3-beta",
-  "version": "0.89.3-beta",
-  "publishedAt": "2026-12-01T20:26:18Z",
-  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.89.3-beta",
+  "tag": "v0.116.6-beta",
+  "version": "0.116.6-beta",
+  "publishedAt": "2026-12-12T16:25:29Z",
+  "pageUrl": "https://github.com/Promenar/Infinity-Deck/releases/tag/v0.116.6-beta",
   "apk": {
-    "name": "infinity-v0.89.3-beta.apk",
-    "size": 137944161,
-    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.89.3-beta/infinity-v0.89.3-beta.apk"
+    "name": "infinity-v0.116.6-beta.apk",
+    "size": 141895562,
+    "url": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.116.6-beta/infinity-v0.116.6-beta.apk"
   },
-  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.89.3-beta/infinity-v0.89.3-beta.apk.sha256",
-  "sha256": "35dd73c2eb3aa81f39364ae1662495a39e706eba8b5580707e6d2581ae7190f5"
+  "shaUrl": "https://github.com/Promenar/Infinity-Deck/releases/download/v0.116.6-beta/infinity-v0.116.6-beta.apk.sha256",
+  "sha256": "ba834746d92b1db37e82242dbe69e9c3d8ba1d10ac0ef09087b8021ff2e5525e"
 }
