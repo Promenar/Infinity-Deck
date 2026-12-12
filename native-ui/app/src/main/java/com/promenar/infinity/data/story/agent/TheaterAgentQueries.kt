@@ -225,23 +225,9 @@ internal class TheaterAgentQueries(
             val scope = access.openScope(id, viewer, StoryReader.Player)
             val board = runs.boardFor(scope)
             val projection = projectStoryStateBoard(scope, board)
-            fun visible(ref: StoryStateFieldRef): Boolean {
-                val partition = when (val target = ref.target) {
-                    StoryStateTarget.Shared -> projection.shared
-                    is StoryStateTarget.Card -> projection.cards.singleOrNull { it.id == target.participantId || it.ownerId == target.participantId }?.partition
-                } ?: return false
-                return partition.fields.any { field ->
-                    if (ref.fieldId != null) field.id == ref.fieldId else field.key == ref.key || field.id == ref.key
-                }
-            }
-            val rules = board.rules.filter { rule -> director || (visible(rule.target) && when (rule) {
-                is StoryStateRule.PerPublicTurnDelta -> true
-                is StoryStateRule.ThresholdLabel -> visible(rule.source)
-                is StoryStateRule.LinearSum -> rule.terms.all { visible(it.source) }
-            }) }
             mapOf("bookmarks" to JsonArray(runs.listChapterBookmarks(id, viewer).map { it.toTheaterJson() }),
                 "relations" to storySnapshotJson.encodeToJsonElement(StoryRelationService(db).read(scope)),
-                "rules" to storySnapshotJson.encodeToJsonElement(rules))
+                "rules" to storySnapshotJson.encodeToJsonElement(projection.rules))
         }
         return buildJsonObject {
             extra.forEach { (key, value) -> put(key, value) }

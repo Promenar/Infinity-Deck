@@ -17,7 +17,10 @@ import com.promenar.infinity.data.story.orchestration.StoryRunStore
 import com.promenar.infinity.data.story.orchestration.StoryToolBridge
 import com.promenar.infinity.data.story.orchestration.StoryToolBuffer
 import com.promenar.infinity.data.story.orchestration.StoryToolContext
+import com.promenar.infinity.data.story.access.StoryReader
+import com.promenar.infinity.data.story.orchestration.StoryRoomSnapshotService
 import com.promenar.infinity.data.story.state.StoryStateBoardEnvelope
+import kotlinx.coroutines.flow.first
 import com.promenar.infinity.data.story.storage.PlayerPersonaEntity
 import com.promenar.infinity.data.story.storage.StoryDiceRollEntity
 import com.promenar.infinity.domain.media.*
@@ -101,6 +104,53 @@ class TheaterAgentServiceTest : StoryTestRoom() {
         }
         manager.resetRoomToDraft(id, allowWhenSpoilerLocked = true)
         assertThat(db.storyRoomDao().getRoom(id)!!.spoilerLocked).isTrue()
+    }
+
+    @Test fun `房间快照与查询统一投影三类规则且隔离全部私密引用`() = runBlocking<Unit> {
+        val agent = service()
+        val fields = listOf("PUBLIC", "ACTOR_PLAYER", "ACTOR_SECRET", "GM_ONLY")
+        val cardFields = fields.flatMapIndexed { index, visibility ->
+            listOf("v" to "number", "tick" to "number", "label" to "text", "sum" to "number").map { (prefix, type) ->
+                val value = if (type == "text") "\"正常\"" else "1"
+                """{"key":"$prefix$index","label":"$prefix$index","type":"$type","value":$value,"visibility":"$visibility"}"""
+            }
+        }.joinToString(",")
+        val rules = fields.indices.flatMap { index ->
+            val ref = """{"actor_name":"向导","key":"v$index"}"""
+            listOf(
+                """{"id":"tick-$index","name":"推进$index","kind":"PER_PUBLIC_TURN_DELTA","target":{"actor_name":"向导","key":"tick$index"},"delta":1}""",
+                """{"id":"label-$index","name":"标签$index","kind":"THRESHOLD_LABEL","target":{"actor_name":"向导","key":"label$index"},"source":$ref,"bands":[{"max_inclusive":10,"label":"正常"}],"fallback_label":"较高"}""",
+                """{"id":"sum-$index","name":"合计$index","kind":"LINEAR_SUM","target":{"actor_name":"向导","key":"sum$index"},"terms":[{"source":{"target":"shared","key":"base"},"weight":1},{"source":$ref,"weight":1}]}""",
+            )
+        }.joinToString(",")
+        val sharedFields = """{"key":"base","label":"基础","type":"number","value":1}"""
+        val id = agent.execute("theater_room", json("""{"action":"create","title":"规则投影",
+            "participants":[{"kind":"GM"},{"name":"向导"}],
+            "initial_state":{"shared_fields":[$sharedFields],"cards":[{"participant_index":1,"fields":[$cardFields]}],"rules":[$rules]}}
+        """), "会话").getValue("id").jsonPrimitive.content
+        val seat = manager.getCast(id).single { it.kind == "CHARACTER" }.id
+        val snapshots = StoryRoomSnapshotService(db)
+        manager.setPerspective(id, StoryPerspective.DIRECTOR)
+        for ((viewer, indices) in listOf(
+            StoryReader.Director to listOf(0, 1, 2, 3),
+            StoryReader.Gm to listOf(0, 1, 2, 3),
+            StoryReader.Player to listOf(0, 1),
+            StoryReader.Character(seat) to listOf(0, 1, 2),
+        )) {
+            val projected = snapshots.observeRoomSnapshot(id, viewer).first()!!.stateBoard.rules
+            assertThat(projected.map { it.id }).containsExactlyElementsIn(
+                indices.flatMap { index -> listOf("tick-$index", "label-$index", "sum-$index") },
+            ).inOrder()
+        }
+        for ((perspective, reader) in listOf(StoryPerspective.DIRECTOR to StoryReader.Director, StoryPerspective.PLAYER to StoryReader.Player)) {
+            manager.setPerspective(id, perspective)
+            val snapshot = snapshots.observeRoomSnapshot(id, reader).first()!!
+            val query = agent.execute("theater_query", json("""{"action":"get_room","room_id":"$id"}"""), "会话")
+            assertThat(query.getValue("rules")).isEqualTo(storySnapshotJson.encodeToJsonElement(snapshot.stateBoard.rules))
+        }
+        manager.setSpoilerLock(id, true)
+        val locked = agent.execute("theater_query", json("""{"action":"get_room","room_id":"$id"}"""), "会话")
+        assertThat(locked.keys).doesNotContain("rules")
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -141,6 +141,7 @@ data class StoryProjectedCard internal constructor(
 data class StoryProjectedStateBoard internal constructor(
     val shared: StoryProjectedPartition,
     val cards: List<StoryProjectedCard>,
+    val rules: List<StoryStateRule> = emptyList(),
 )
 
 internal val PublicStoryField = StoryFieldAcl()
