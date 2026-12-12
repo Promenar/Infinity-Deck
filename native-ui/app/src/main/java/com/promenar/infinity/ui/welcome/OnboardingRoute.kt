@@ -254,7 +254,7 @@ internal fun OnboardingRoute(
                     completeOnboardingToMain(navController)
                 } else {
                     busy = true
-                    scope.launch {
+                    scope.launch(Dispatchers.Main.immediate) {
                         val exists = withContext(Dispatchers.IO) {
                             app.sessionRepository.getById(sessionId) != null
                         }
