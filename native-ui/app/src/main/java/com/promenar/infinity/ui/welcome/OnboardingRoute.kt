@@ -258,12 +258,14 @@ internal fun OnboardingRoute(
                         val exists = withContext(Dispatchers.IO) {
                             app.sessionRepository.getById(sessionId) != null
                         }
-                        busy = false
-                        if (exists) {
-                            openOnboardingFirstChat(navController, sessionId)
-                        } else {
-                            store.skipToCompleted()
-                            completeOnboardingToMain(navController)
+                        withContext(Dispatchers.Main.immediate) {
+                            busy = false
+                            if (exists) {
+                                openOnboardingFirstChat(navController, sessionId)
+                            } else {
+                                store.skipToCompleted()
+                                completeOnboardingToMain(navController)
+                            }
                         }
                     }
                 }

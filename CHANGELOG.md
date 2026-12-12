@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.6-beta] - 2026-12-12
+
+- **修复首次引导开启对话恢复跳转的主线程切换稳定性（[OnboardingRoute.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/welcome/OnboardingRoute.kt)）**：
+  - 将 `onStartChat` 中 `withContext(Dispatchers.IO)` 会话存在性校验后的状态收尾与 `NavController` 跳转包裹在 `withContext(Dispatchers.Main.immediate)` 中，确保在生产与 Compose 设备测试调度器下均严格回到 Android 主线程执行导航，消除 API 31 端到端测试 `Method setCurrentState must be called on the main thread` 竞态失败。
+
 ## [0.116.5-beta] - 2026-12-12
 
 - **根治发行黑盒回归（API 36）宿主桌面 `Quickstep` ANR 复弹阻断（[android-minified-blackbox-smoke.sh](scripts/ci/android-minified-blackbox-smoke.sh)、[android-minified-blackbox-contract-test.sh](scripts/ci/tests/android-minified-blackbox-contract-test.sh)）**：
