@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.116.2-beta] - 2026-12-12
+
+- **修复模型选择器连续分组项的点击与选中语义节点分离缺陷（[ModelSelectionListItem.kt](native-ui/app/src/main/java/com/promenar/infinity/ui/common/ModelSelectionListItem.kt)、[ModelPickerMaterialContractTest.kt](native-ui/app/src/test/java/com/promenar/infinity/ui/common/ModelPickerMaterialContractTest.kt)）**：
+  - 将 `ModelSelectionListItem` 与 `ModelSelectionFollowDefaultRow` 在分组模式（`groupIndex != null`）下的 `semantics { selected }` 与 `selectable(role = Role.RadioButton)` 统一提升至外层接收调用方 `modifier` 的分组 `Column` 节点，确保测试标签与无障碍焦点与实际可点击/可选中节点完全一致，静态视觉保持零像素变化，并补充分组语义契约回归测试。
+
 ## [0.116.1-beta] - 2026-12-12
 
 - **修复跨设备同步控制器直接访问平台日志以符合统一日志与 Release 剥离契约，并同步 `v0.89.3-beta → v0.116.1-beta` 公开文档与官网文案（[SyncSessionController.kt](native-ui/app/src/main/java/com/promenar/infinity/data/sync/engine/SyncSessionController.kt)、[SyncFailureLogTest.kt](native-ui/app/src/test/java/com/promenar/infinity/data/sync/SyncFailureLogTest.kt)）**：

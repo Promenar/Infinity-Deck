@@ -72,6 +72,22 @@ class ModelPickerMaterialContractTest {
     }
 
     @Test
+    fun `grouped selection rows bind selectable semantics on the same outer node as caller modifier`() {
+        val source = commonSource("ModelSelectionListItem")
+
+        // 分组模式下调用方通过 modifier 传入的 testTag 必须与 selectable/selected 位于同一语义节点，
+        // 避免外层 Column 吞掉 testTag 而内层 Row 持有 OnClick，导致 E2E 与无障碍无法点击该节点。
+        val groupedBlocks = Regex(
+            """Column\s*\(\s*modifier\s*=\s*modifier[\s\S]*?\.bettboxListGroupItem\(groupIndex,\s*groupSize\)[\s\S]*?\)\s*\{""",
+        ).findAll(source).map { it.value }.toList()
+
+        assertThat(groupedBlocks).hasSize(2)
+        groupedBlocks.forEach { header ->
+            assertThat(header).contains(".then(selectionModifier)")
+        }
+    }
+
+    @Test
     fun `selection list item uses BettboxListGroup dividers and capability icon badges`() {
         val source = commonSource("ModelSelectionListItem")
 

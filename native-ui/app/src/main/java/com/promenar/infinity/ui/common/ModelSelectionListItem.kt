@@ -183,6 +183,14 @@ fun ModelSelectionListItem(
         if (providerLabel.isNotBlank()) add(providerLabel)
     }.joinToString(" · ") // wrap-check: allow 单行省略显示，不会折行
 
+    val selectionModifier = Modifier
+        .semantics { this.selected = selected }
+        .selectable(
+            selected = selected,
+            onClick = { haptics.select(selected); onClick() },
+            role = Role.RadioButton,
+        )
+
     val rowContent: @Composable (Modifier) -> Unit = { containerMod ->
         Row(
             modifier = containerMod
@@ -190,12 +198,6 @@ fun ModelSelectionListItem(
                 .minimumInteractiveComponentSize()
                 .background(
                     if (selected) scheme.secondaryContainer.copy(alpha = 0.52f) else Color.Transparent,
-                )
-                .semantics { this.selected = selected }
-                .selectable(
-                    selected = selected,
-                    onClick = { haptics.select(selected); onClick() },
-                    role = Role.RadioButton,
                 )
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +275,12 @@ fun ModelSelectionListItem(
 
     if (groupIndex != null) {
         ProvideGroupedPress {
-            Column(modifier = modifier.fillMaxWidth().bettboxListGroupItem(groupIndex, groupSize)) {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .bettboxListGroupItem(groupIndex, groupSize)
+                    .then(selectionModifier),
+            ) {
                 rowContent(Modifier)
                 if (groupIndex < groupSize - 1) {
                     InfinityGroupDivider(startInset = ModelSelectionDividerInset)
@@ -281,7 +288,7 @@ fun ModelSelectionListItem(
             }
         }
     } else {
-        rowContent(modifier.clip(InfinityShapeTokens.Field))
+        rowContent(modifier.clip(InfinityShapeTokens.Field).then(selectionModifier))
     }
 }
 
@@ -301,6 +308,14 @@ fun ModelSelectionFollowDefaultRow(
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalInfinityHaptics.current
 
+    val selectionModifier = Modifier
+        .semantics { this.selected = selected }
+        .selectable(
+            selected = selected,
+            onClick = { haptics.select(selected); onClick() },
+            role = Role.RadioButton,
+        )
+
     val rowContent: @Composable (Modifier) -> Unit = { containerMod ->
         Row(
             modifier = containerMod
@@ -308,12 +323,6 @@ fun ModelSelectionFollowDefaultRow(
                 .minimumInteractiveComponentSize()
                 .background(
                     if (selected) scheme.secondaryContainer.copy(alpha = 0.52f) else Color.Transparent,
-                )
-                .semantics { this.selected = selected }
-                .selectable(
-                    selected = selected,
-                    onClick = { haptics.select(selected); onClick() },
-                    role = Role.RadioButton,
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -376,7 +385,12 @@ fun ModelSelectionFollowDefaultRow(
 
     if (groupIndex != null) {
         ProvideGroupedPress {
-            Column(modifier = modifier.fillMaxWidth().bettboxListGroupItem(groupIndex, groupSize)) {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .bettboxListGroupItem(groupIndex, groupSize)
+                    .then(selectionModifier),
+            ) {
                 rowContent(Modifier)
                 if (groupIndex < groupSize - 1) {
                     InfinityGroupDivider(startInset = ModelSelectionDividerInset)
@@ -384,6 +398,6 @@ fun ModelSelectionFollowDefaultRow(
             }
         }
     } else {
-        rowContent(modifier.clip(InfinityShapeTokens.Field))
+        rowContent(modifier.clip(InfinityShapeTokens.Field).then(selectionModifier))
     }
 }
