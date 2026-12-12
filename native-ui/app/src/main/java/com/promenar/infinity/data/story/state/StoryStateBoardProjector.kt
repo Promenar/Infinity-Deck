@@ -9,7 +9,7 @@ object StoryStateBoardProjector {
         gmSeatIds: Set<String> = emptySet(), npcSeatIds: Set<String> = emptySet(),
     ): StoryProjectedStateBoard {
         require(envelope.version == StoryStateBoardEnvelope.VERSION) { "当前状态板版本不受支持。" }
-        return StoryProjectedStateBoard(
+        val projected = StoryProjectedStateBoard(
             shared = projectPartition(envelope.shared, viewer, hiddenCount = viewer == StoryStateViewer.PLAYER),
             cards = envelope.cards.mapNotNull { card ->
                 if (card.isPlayerCard() && !card.hasPlayerCardLock()) return@mapNotNull null
@@ -35,6 +35,7 @@ object StoryStateBoardProjector {
                 )
             },
         )
+        return projected.copy(rules = if (viewer.isPrivileged()) envelope.rules else projected.visibleRules(envelope.rules))
     }
 
     internal fun projectPartition(
@@ -215,8 +216,28 @@ object StoryStateBoardProjector {
 internal fun StoryProjectedStateBoard.visibleInPhase(phase: StoryStatePhase): StoryProjectedStateBoard {
     if (phase == StoryStatePhase.PRIVATE) return this
     fun StoryProjectedPartition.publicFields() = copy(fields = fields.filter { it.acl == PublicStoryField })
-    return copy(
+    val public = copy(
         shared = shared.publicFields(),
         cards = cards.filter { it.visibility == StoryVisibility.PUBLIC }.map { it.copy(partition = it.partition.publicFields()) },
     )
+    return public.copy(rules = public.visibleRules(rules))
+}
+
+private fun StoryProjectedStateBoard.visibleRules(candidates: List<StoryStateRule>): List<StoryStateRule> {
+    fun visible(ref: StoryStateFieldRef): Boolean {
+        val partition = when (val target = ref.target) {
+            StoryStateTarget.Shared -> shared
+            is StoryStateTarget.Card -> cards.singleOrNull {
+                it.id == target.participantId || it.ownerId == target.participantId
+            }?.partition
+        } ?: return false
+        return partition.fields.any { field ->
+            if (ref.fieldId != null) field.id == ref.fieldId else field.key == ref.key || field.id == ref.key
+        }
+    }
+    return candidates.filter { rule -> visible(rule.target) && when (rule) {
+        is StoryStateRule.PerPublicTurnDelta -> true
+        is StoryStateRule.ThresholdLabel -> visible(rule.source)
+        is StoryStateRule.LinearSum -> rule.terms.all { visible(it.source) }
+    } }
 }
