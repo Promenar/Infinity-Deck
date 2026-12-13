@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -728,28 +729,34 @@ private fun DesktopCommandPaletteOverlay(
     val scheme = MaterialTheme.colorScheme
     val snapshot = rememberDesktopCommandPaletteSnapshot(graph)
     var query by remember { mutableStateOf("") }
+    val currentSelectWorkspace by rememberUpdatedState(onSelectWorkspace)
+    val currentCreateNewChat by rememberUpdatedState(onCreateNewChat)
+    val currentSelectChatSession by rememberUpdatedState(onSelectChatSession)
+    val currentSelectTheaterRoom by rememberUpdatedState(onSelectTheaterRoom)
+    val currentToggleDark by rememberUpdatedState(onToggleDark)
 
     val commands = remember(query, snapshot) {
         val base = listOf(
-            Triple("新建对话", "⌘N", onCreateNewChat),
-            Triple("切换到：对话", "⌘1") { onSelectWorkspace(DesktopWorkspace.CHAT) },
-            Triple("切换到：剧场", "⌘2") { onSelectWorkspace(DesktopWorkspace.THEATER) },
-            Triple("切换到：资料", "⌘3") { onSelectWorkspace(DesktopWorkspace.LIBRARY) },
-            Triple("切换到：设置", "⌘4") { onSelectWorkspace(DesktopWorkspace.SETTINGS) },
-            Triple("切换到：离线录音", "⌘5") { onSelectWorkspace(DesktopWorkspace.RECORDING) },
-            Triple("打开：跨设备同步", "同步") { onSelectWorkspace(DesktopWorkspace.SYNC) },
-            Triple("切换深色黑曜石 / 浅色云白主题", "⌘⇧D", onToggleDark),
+            Triple("新建对话", "⌘N") { currentCreateNewChat() },
+            Triple("切换到：对话", "⌘1") { currentSelectWorkspace(DesktopWorkspace.CHAT) },
+            Triple("切换到：剧场", "⌘2") { currentSelectWorkspace(DesktopWorkspace.THEATER) },
+            Triple("切换到：资料", "⌘3") { currentSelectWorkspace(DesktopWorkspace.LIBRARY) },
+            Triple("切换到：设置", "⌘4") { currentSelectWorkspace(DesktopWorkspace.SETTINGS) },
+            Triple("切换到：离线录音", "⌘5") { currentSelectWorkspace(DesktopWorkspace.RECORDING) },
+            Triple("打开：跨设备同步", "同步") { currentSelectWorkspace(DesktopWorkspace.SYNC) },
+            Triple("切换深色黑曜石 / 浅色云白主题", "⌘⇧D") { currentToggleDark() },
         )
         val sessionCmds = snapshot.sessions.take(5).map { s ->
-            Triple("会话 · ${s.title}", s.agentName) { onSelectChatSession(s.id) }
+            Triple("会话 · ${s.title}", s.agentName) { currentSelectChatSession(s.id) }
         }
         val roomCmds = snapshot.theaterRooms.take(5).map { r ->
-            Triple("剧场房间 · ${r.title}", "剧场") { onSelectTheaterRoom(r.id) }
+            Triple("剧场房间 · ${r.title}", "剧场") { currentSelectTheaterRoom(r.id) }
         }
         val all = base + sessionCmds + roomCmds
         if (query.isBlank()) all else all.filter { it.first.contains(query, ignoreCase = true) }
     }
 
+    val cardClickInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -762,7 +769,11 @@ private fun DesktopCommandPaletteOverlay(
                 .padding(top = 84.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .clickable(enabled = false) {},
+                .clickable(
+                    interactionSource = cardClickInteraction,
+                    indication = null,
+                    onClick = {},
+                ),
             tint = scheme.surfaceContainerLow,
             cornerRadius = 20.dp,
         ) {

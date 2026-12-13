@@ -114,7 +114,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.EncodedImageFormat
@@ -411,12 +410,23 @@ private class DesktopHostPlatformServices(
         override suspend fun decode(bytes: ByteArray): ImageBitmap = withContext(Dispatchers.Default) {
             SkiaImage.makeFromEncoded(bytes).use { image ->
                 val bitmap = SkiaBitmap()
-                bitmap.allocN32Pixels(image.width, image.height)
-                if (!image.readPixels(bitmap, 0, 0)) {
-                    throw IOException("Skia 图像解码失败")
+                var handedOff = false
+                try {
+                    if (!bitmap.allocN32Pixels(image.width, image.height)) {
+                        throw IOException("Skia 位图内存分配失败")
+                    }
+                    if (!image.readPixels(bitmap, 0, 0)) {
+                        throw IOException("Skia 图像解码失败")
+                    }
+                    bitmap.setImmutable()
+                    val result = bitmap.asComposeImageBitmap()
+                    handedOff = true
+                    result
+                } finally {
+                    if (!handedOff) {
+                        bitmap.close()
+                    }
                 }
-                bitmap.setImmutable()
-                bitmap.asComposeImageBitmap()
             }
         }
 
@@ -491,21 +501,25 @@ private class DesktopFileManagerRemoteActions(
         targetDirectory: FileRef,
         name: String,
     ) {
-        val safeName = name.substringAfterLast('/').substringAfterLast('\\').ifBlank {
-            request.remoteFullPath.substringAfterLast('/').ifBlank { "download.bin" }
+        val targetBase = resolveDownloadBase(targetDirectory)
+        val destination = withContext(Dispatchers.IO) {
+            resolveSafeDesktopDownloadFile(
+                baseDir = targetBase,
+                subPath = targetDirectory.path,
+                requestedName = name,
+                fallbackName = request.remoteFullPath.substringAfterLast('/'),
+            ).also { file ->
+                file.parentFile?.mkdirs()
+            }
         }
-        val targetDir = resolveDownloadDirectory(targetDirectory)
-        targetDir.mkdirs()
-        val destination = File(targetDir, safeName)
         libraryRuntime.remoteTransferController.enqueueDownload(
             request.copy(localPath = destination.absolutePath),
         )
     }
 
-    private suspend fun resolveDownloadDirectory(target: FileRef): File = withContext(Dispatchers.IO) {
-        val sub = target.path.trimStart('/')
+    private suspend fun resolveDownloadBase(target: FileRef): File = withContext(Dispatchers.IO) {
         val locationId = target.locationId
-        val base = when {
+        when {
             locationId == "library" -> File(graph.ensureLibraryRoot().physicalRootPath)
             locationId.startsWith("session:") -> {
                 val sid = locationId.removePrefix("session:")
@@ -520,8 +534,50 @@ private class DesktopFileManagerRemoteActions(
             }
             else -> graph.paths.workspacesDir
         }
-        if (sub.isEmpty()) base else File(base, sub)
     }
+}
+
+/**
+ * 校验并解析桌面端远端下载目标路径：
+ * 拒绝 `..`/`.`/控制字符，并通过规范路径前缀校验确保目标目录与最终文件均严格落在工作区根内。
+ */
+fun resolveSafeDesktopDownloadFile(
+    baseDir: File,
+    subPath: String,
+    requestedName: String,
+    fallbackName: String = "download.bin",
+): File {
+    val canonicalBase = baseDir.canonicalFile
+    val basePath = canonicalBase.toPath()
+
+    if (subPath.any { it.code < 0x20 || it.code == 0x7F }) {
+        throw IllegalArgumentException("下载子路径包含非法控制字符")
+    }
+    val rawSub = subPath.trimStart('/', '\\')
+    if (rawSub.isNotEmpty()) {
+        val segments = rawSub.split('/', '\\').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." }) {
+            throw IllegalArgumentException("下载子路径不允许包含相对跳转段")
+        }
+    }
+    val targetDir = if (rawSub.isEmpty()) canonicalBase else File(canonicalBase, rawSub).canonicalFile
+    val targetDirPath = targetDir.toPath()
+    if (!targetDirPath.startsWith(basePath)) {
+        throw IllegalArgumentException("下载目标目录超出允许的工作区范围")
+    }
+
+    val candidate = requestedName.trim().ifEmpty { fallbackName.trim() }.ifEmpty { "download.bin" }
+    if (candidate.any { it.code < 0x20 || it.code == 0x7F || it == '/' || it == '\\' } ||
+        candidate == "." || candidate == ".."
+    ) {
+        throw IllegalArgumentException("下载文件名非法")
+    }
+    val destination = File(targetDir, candidate).canonicalFile
+    val destPath = destination.toPath()
+    if (!destPath.startsWith(targetDirPath) || destPath == targetDirPath) {
+        throw IllegalArgumentException("下载目标文件超出目标目录边界")
+    }
+    return destination
 }
 
 private class DesktopProductionPanelRuntimeHost(
@@ -543,10 +599,18 @@ private class DesktopProductionPanelRuntimeHost(
         ProductionFileAudit(workStore, graph.s2WorkspaceFiles::listProductionMedia)
     }
 
+    @Volatile
+    private var loadedReviewStrings: ReviewMessageStrings? = null
+    private val fallbackStrings: ReviewMessageStrings = object : ReviewMessageStrings {
+        override fun text(key: String, vararg args: Any): String =
+            if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
+    }
+    private val reviewStrings: ReviewMessageStrings = object : ReviewMessageStrings {
+        override fun text(key: String, vararg args: Any): String =
+            (loadedReviewStrings ?: fallbackStrings).text(key, *args)
+    }
+
     override val reviewDispatcher: ProductionReviewDispatcher by lazy {
-        val strings = runBlocking(Dispatchers.IO) {
-            runCatching { loadReviewMessageStrings() }.getOrElse { fallbackReviewStrings() }
-        }
         ProductionReviewDispatcher(
             repository = RoomProductionReviewDeliveryStore(graph.database, graph.productionRepository),
             tasks = {
@@ -554,7 +618,7 @@ private class DesktopProductionPanelRuntimeHost(
                     RoomMediaTaskStore(graph.database).all().map { it.task }
                 }
             },
-            strings = strings,
+            strings = reviewStrings,
             queue = graph.composerQueueStore,
             sessionExists = { sessionId ->
                 withContext(Dispatchers.IO) { graph.database.sessionDao().getById(sessionId) != null }
@@ -581,6 +645,15 @@ private class DesktopProductionPanelRuntimeHost(
     }
 
     suspend fun ensureInstalled() {
+        if (loadedReviewStrings == null) {
+            try {
+                loadedReviewStrings = loadReviewMessageStrings()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 保持回退文案，不阻塞主线程与面板初始化。
+            }
+        }
         if (_installed.value != null) return
         try {
             _installed.value = graph.productionMediaRuntime()
@@ -589,10 +662,5 @@ private class DesktopProductionPanelRuntimeHost(
         } catch (_: Exception) {
             // 运行时尚未就绪时允许制作面板以基础只读浏览态呈现，后续生成时按需重试。
         }
-    }
-
-    private fun fallbackReviewStrings(): ReviewMessageStrings = object : ReviewMessageStrings {
-        override fun text(key: String, vararg args: Any): String =
-            if (args.isEmpty()) key else "$key: ${args.joinToString(", ")}"
     }
 }

@@ -73,9 +73,11 @@ import com.promenar.infinity.ui.settings.rememberPlatformSkillImporter
 import com.promenar.infinity.ui.skills.SkillCatalogActions
 import com.promenar.infinity.ui.skills.SkillCatalogViewModel
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import com.promenar.infinity.ui.workspace.DeleteSessionFileSummary
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.onEach
@@ -184,12 +186,18 @@ fun DesktopChatHubHost(
     val activeGeneration by graph.generationCoordinator.sessions.collectAsState()
     val agents by agentHubViewModel.agents.collectAsState()
 
+    val reduceMotion = LocalDesktopReduceMotion.current
     val hubExpansion = remember(mainTabsState) { Animatable(if (mainTabsState.hubExpanded) 1f else 0f) }
-    LaunchedEffect(mainTabsState.hubExpanded) {
-        hubExpansion.animateTo(
-            targetValue = if (mainTabsState.hubExpanded) 1f else 0f,
-            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
-        )
+    LaunchedEffect(mainTabsState.hubExpanded, reduceMotion) {
+        val target = if (mainTabsState.hubExpanded) 1f else 0f
+        if (reduceMotion) {
+            hubExpansion.snapTo(target)
+        } else {
+            hubExpansion.animateTo(
+                targetValue = target,
+                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+            )
+        }
     }
 
     var editingAgentId by rememberSaveable(graphKey) { mutableStateOf<String?>(null) }
@@ -516,7 +524,7 @@ private fun DesktopAgentEditHost(
                     }
                 },
                 avatarCleaner = { uri ->
-                    AvatarCropFiles.deleteIfOwned(graph.platformPaths.cacheDir, uri)
+                    cleanDesktopAvatarCropTemp(graph.platformPaths.cacheDir, uri)
                 },
                 workspaces = graph.database.workspaceDao().observeAll(),
                 parameterSchemeRepository = graph.parameterSchemeRepository,
@@ -643,7 +651,8 @@ private fun DesktopAgentEditHost(
         },
     )
 
-    inlineEditor?.let { editor ->
+    val editor = inlineEditor
+    if (editor != null) {
         AgentSkillEditorSheet(
             initialName = editor.name,
             initialDescription = editor.description,
@@ -655,6 +664,23 @@ private fun DesktopAgentEditHost(
                 inlineEditor = null
             },
         )
+    }
+}
+
+private fun cleanDesktopAvatarCropTemp(appCacheDir: File, uri: com.promenar.infinity.platform.LegacyImageUri?) {
+    if (uri == null) return
+    AvatarCropFiles.deleteIfOwned(appCacheDir, uri)
+    val desktopCropDir = File(System.getProperty("java.io.tmpdir"), "infinity-deck-avatar-cache")
+    AvatarCropFiles.deleteIfOwned(desktopCropDir, uri)
+    val file = avatarFileFromImageUri(uri) ?: return
+    runCatching {
+        val rootPath = desktopCropDir.canonicalFile.toPath()
+        val rawPath = file.toPath()
+        if (!Files.isRegularFile(rawPath, LinkOption.NOFOLLOW_LINKS)) return@runCatching
+        val canonicalPath = file.canonicalFile.toPath()
+        if (canonicalPath.startsWith(rootPath) && canonicalPath != rootPath) {
+            Files.deleteIfExists(canonicalPath)
+        }
     }
 }
 

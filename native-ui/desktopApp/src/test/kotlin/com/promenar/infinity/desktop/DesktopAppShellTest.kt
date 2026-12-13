@@ -3,6 +3,9 @@ package com.promenar.infinity.desktop
 import com.google.common.truth.Truth.assertThat
 import com.promenar.infinity.desktop.shell.applyDesktopThemeMode
 import com.promenar.infinity.desktop.shell.resolveDesktopDarkTheme
+import com.promenar.infinity.desktop.shell.resolveDesktopLocalTargetFile
+import com.promenar.infinity.desktop.shell.resolveSafeDesktopDownloadFile
+import com.promenar.infinity.desktop.shell.writeDesktopTextAtomically
 import com.promenar.infinity.desktop.ui.DesktopWorkspace
 import com.promenar.infinity.desktop.ui.buildDesktopDragRegionsSpec
 import com.promenar.infinity.desktop.ui.shouldShowDesktopOnboarding
@@ -177,5 +180,59 @@ class DesktopAppShellTest {
             assertThat(reopened.sessionRepository.getById(seedResult.primarySessionId)).isNotNull()
             assertThat(reopened.listCredentialsSummary()).isEmpty()
         }
+    }
+
+    @Test
+    fun `远端下载路径校验拒绝路径穿越、非法文件名与符号链接逃逸`() {
+        val root = temp.resolve("workspace").toFile().apply { mkdirs() }
+        val outside = temp.resolve("outside").toFile().apply { mkdirs() }
+
+        val safe = resolveSafeDesktopDownloadFile(root, "sub/dir", "report.md")
+        assertThat(safe.toPath().startsWith(root.canonicalFile.toPath())).isTrue()
+        assertThat(safe.name).isEqualTo("report.md")
+
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "../outside", "secret.txt")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub/../../outside", "secret.txt")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub\u0000dir", "a.txt")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub", "..")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub", ".")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub", "dir/evil.txt")
+        }
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "sub", "bad\nname.txt")
+        }
+
+        val link = root.toPath().resolve("escape-link")
+        Files.createSymbolicLink(link, outside.toPath())
+        assertThrows<IllegalArgumentException> {
+            resolveSafeDesktopDownloadFile(root, "escape-link", "pwn.txt")
+        }
+    }
+
+    @Test
+    fun `诊断日志导出支持 file URI、自动建目录并原子替换落盘`() {
+        val nested = temp.resolve("nested/logs/diag.ndjson").toFile()
+        val uriFile = resolveDesktopLocalTargetFile(nested.toURI().toString())
+        assertThat(uriFile?.canonicalPath).isEqualTo(nested.canonicalPath)
+        assertThat(resolveDesktopLocalTargetFile("   ")).isNull()
+
+        writeDesktopTextAtomically(checkNotNull(uriFile), "{\"event\":\"first\"}\n")
+        assertThat(nested.readText(Charsets.UTF_8)).isEqualTo("{\"event\":\"first\"}\n")
+
+        writeDesktopTextAtomically(nested, "{\"event\":\"second\"}\n")
+        assertThat(nested.readText(Charsets.UTF_8)).isEqualTo("{\"event\":\"second\"}\n")
+        val leftovers = nested.parentFile.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }
+        assertThat(leftovers).isEmpty()
     }
 }

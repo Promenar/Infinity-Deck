@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,6 +166,7 @@ private class DesktopOnboardingRestoreBackend(
     @Volatile private var activeWebDavConfig: WebDavConfig? = null
     @Volatile private var activeJob: Job? = null
     @Volatile private var lanObserveJob: Job? = null
+    @Volatile private var restartWatchJob: Job? = null
 
     override val capabilities: OnboardingRestoreCapabilities = OnboardingRestoreCapabilities(
         supportsLocalFile = true,
@@ -390,14 +392,24 @@ private class DesktopOnboardingRestoreBackend(
                     is SyncSessionState.Validating -> {
                         _state.update { it.copy(status = OnboardingRestoreStatus.Restoring(cancellable = false, progressFraction = 1f)) }
                     }
-                    SyncSessionState.ReadyToRestart, SyncSessionState.Completed -> {
+                    SyncSessionState.ReadyToRestart -> {
+                        _state.update { it.copy(status = OnboardingRestoreStatus.Restarting) }
+                        scheduleRestartWatchdog()
+                    }
+                    SyncSessionState.Completed -> {
+                        restartWatchJob?.cancel()
+                        restartWatchJob = null
                         graph.onboardingStateStore.settleRestore(committed = true)
                         _state.update { it.copy(status = OnboardingRestoreStatus.Completed) }
                     }
                     SyncSessionState.Cancelled -> {
+                        restartWatchJob?.cancel()
+                        restartWatchJob = null
                         _state.update { it.copy(status = OnboardingRestoreStatus.Idle) }
                     }
                     is SyncSessionState.Failed -> {
+                        restartWatchJob?.cancel()
+                        restartWatchJob = null
                         _state.update {
                             it.copy(status = OnboardingRestoreStatus.Error(OnboardingRestoreErrorKind.LAN_SYNC_FAILED, session.message))
                         }
@@ -428,13 +440,55 @@ private class DesktopOnboardingRestoreBackend(
         }
     }
 
+    override fun retryRestart() {
+        restartWatchJob?.cancel()
+        restartWatchJob = null
+        val accepted = graph.syncSessionController.requestPendingRestart()
+        if (!accepted) {
+            _state.update {
+                it.copy(status = OnboardingRestoreStatus.Blocked(OnboardingRestoreErrorKind.RESTART_FAILED))
+            }
+            return
+        }
+        _state.update { it.copy(status = OnboardingRestoreStatus.Restarting) }
+        scheduleRestartWatchdog()
+    }
+
+    override fun cancelPendingRestore() {
+        restartWatchJob?.cancel()
+        restartWatchJob = null
+        lanObserveJob?.cancel()
+        lanObserveJob = null
+        graph.syncSessionController.dismissResult()
+        graph.onboardingStateStore.clearRestoreStaged()
+        _state.update { it.copy(status = OnboardingRestoreStatus.Idle) }
+    }
+
     override fun cancelOperation() {
         activeJob?.cancel()
         activeJob = null
         lanObserveJob?.cancel()
         lanObserveJob = null
+        restartWatchJob?.cancel()
+        restartWatchJob = null
         graph.syncSessionController.cancel()
         _state.update { it.copy(status = OnboardingRestoreStatus.Idle) }
+    }
+
+    private fun scheduleRestartWatchdog() {
+        restartWatchJob?.cancel()
+        restartWatchJob = scope.launch {
+            delay(RESTART_WATCHDOG_TIMEOUT_MS)
+            if (graph.syncSessionController.state.value.session == SyncSessionState.ReadyToRestart) {
+                _state.update {
+                    it.copy(status = OnboardingRestoreStatus.Blocked(OnboardingRestoreErrorKind.RESTART_FAILED))
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val RESTART_WATCHDOG_TIMEOUT_MS = 12_000L
     }
 
     override fun onSheetClosed() {

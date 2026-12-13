@@ -212,6 +212,10 @@ import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
 import com.promenar.infinity.ui.theme.ThemePreferenceStore
 import com.promenar.infinity.ui.welcome.saveSharedProviderConfiguration
 import java.io.File
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -363,8 +367,9 @@ fun DesktopSettingsHost(
                 val target = withContext(Dispatchers.IO) {
                     uiActions.saveFile("infinity-deck-diagnostics.ndjson", "application/x-ndjson")
                 } ?: return@launch
-                val exported = withContext(Dispatchers.IO) {
+                val exportedPath = withContext(Dispatchers.IO) {
                     runCatching {
+                        val destFile = resolveDesktopLocalTargetFile(target) ?: return@runCatching null
                         val sessions = graph.database.sessionDao().getAll()
                         val latestId = sessions.firstOrNull()?.id.orEmpty()
                         val content = if (latestId.isNotEmpty()) {
@@ -372,13 +377,13 @@ fun DesktopSettingsHost(
                         } else {
                             ""
                         }
-                        File(target).writeText(content, Charsets.UTF_8)
-                        true
-                    }.getOrDefault(false)
+                        writeDesktopTextAtomically(destFile, content)
+                        destFile.absolutePath
+                    }.getOrNull()
                 }
                 noticeController?.show(
-                    severity = if (exported) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
-                    message = if (exported) "诊断日志已导出至 $target" else "诊断日志导出失败",
+                    severity = if (exportedPath != null) InfinityNoticeSeverity.SUCCESS else InfinityNoticeSeverity.ERROR,
+                    message = if (exportedPath != null) "诊断日志已导出至 $exportedPath" else "诊断日志导出失败",
                 )
             }
         }
@@ -451,32 +456,45 @@ fun DesktopSettingsHost(
         )
     }
 
+    // 校正来自跨端恢复的非桌面设置根路由，避免在组合期内直接修改状态或让双栏 NavHost 以无效起点挂载。
+    val settingsRootValid = mainTabsState.settingsLastRoot in DESKTOP_VALID_SETTINGS_ROOTS
+    LaunchedEffect(mainTabsState.settingsLastRoot) {
+        if (mainTabsState.settingsLastRoot !in DESKTOP_VALID_SETTINGS_ROOTS) {
+            mainTabsState.settingsLastRoot = NavDestinations.PROVIDER_LIST
+            mainTabsState.settingsStack = emptyList()
+            val select = activeSelectRoot[0]
+            if (select != null) {
+                select(NavDestinations.PROVIDER_LIST)
+            } else {
+                activePaneNavigator[0]?.open(NavDestinations.PROVIDER_LIST)
+            }
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val twoPane = maxWidth >= 700.dp && maxHeight >= 480.dp
         if (twoPane) {
-            // 确保双栏默认起始路由属于桌面有效设置根页。
-            if (mainTabsState.settingsLastRoot !in DESKTOP_VALID_SETTINGS_ROOTS) {
-                mainTabsState.settingsLastRoot = NavDestinations.PROVIDER_LIST
+            if (settingsRootValid) {
+                SettingsTwoPane(
+                    state = mainTabsState,
+                    onNavigateToSecondary = handleOutsideRoute,
+                    paneGraph = registerSettingsGraph,
+                    homeContent = { openSecondary, selectedRoute ->
+                        activeSelectRoot[0] = openSecondary
+                        UserSettingsHomeScreen(
+                            profileViewModel = profileViewModel,
+                            developerModeStore = graph.platformServices.developerModeStore,
+                            onNavigateToSecondary = openSecondary,
+                            selectedRoute = selectedRoute,
+                            mcpServerCount = mcpServers.size,
+                            keychainCount = keychainCount,
+                            sshHostCount = sshHostCount,
+                            onCheckUpdate = handleCheckUpdate,
+                            onExportDiagnostics = handleExportDiagnostics,
+                        )
+                    },
+                )
             }
-            SettingsTwoPane(
-                state = mainTabsState,
-                onNavigateToSecondary = handleOutsideRoute,
-                paneGraph = registerSettingsGraph,
-                homeContent = { openSecondary, selectedRoute ->
-                    activeSelectRoot[0] = openSecondary
-                    UserSettingsHomeScreen(
-                        profileViewModel = profileViewModel,
-                        developerModeStore = graph.platformServices.developerModeStore,
-                        onNavigateToSecondary = openSecondary,
-                        selectedRoute = selectedRoute,
-                        mcpServerCount = mcpServers.size,
-                        keychainCount = keychainCount,
-                        sshHostCount = sshHostCount,
-                        onCheckUpdate = handleCheckUpdate,
-                        onExportDiagnostics = handleExportDiagnostics,
-                    )
-                },
-            )
         } else {
             val singleNav = rememberNavController()
             val navigator = remember(singleNav, handleOutsideRoute) {
@@ -1276,6 +1294,50 @@ internal class DesktopAgentRuntimeSettingsViewModel(
 
         fun factory(graph: DesktopAppGraph): ViewModelProvider.Factory = viewModelFactory {
             initializer { DesktopAgentRuntimeSettingsViewModel(graph) }
+        }
+    }
+}
+
+/** 解析桌面端导出路径，兼容普通文件系统路径与 `file:` URI。 */
+fun resolveDesktopLocalTargetFile(pathOrUri: String): File? {
+    val trimmed = pathOrUri.trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.startsWith("file:", ignoreCase = true)) {
+        return runCatching {
+            val uri = URI(trimmed)
+            if (!uri.isOpaque && uri.scheme.equals("file", ignoreCase = true)) File(uri) else null
+        }.getOrNull()
+    }
+    return runCatching { File(trimmed) }.getOrNull()
+}
+
+/** 自动创建父目录并经同目录临时文件原子替换写入 UTF-8 文本，防止半写损坏。 */
+fun writeDesktopTextAtomically(destination: File, content: String) {
+    val absoluteDest = destination.absoluteFile
+    val parent = absoluteDest.parentFile ?: throw IllegalArgumentException("导出路径缺少父目录")
+    Files.createDirectories(parent.toPath())
+    val tempPath = Files.createTempFile(parent.toPath(), ".infinity-export-", ".tmp")
+    var moved = false
+    try {
+        Files.writeString(tempPath, content, Charsets.UTF_8)
+        try {
+            Files.move(
+                tempPath,
+                absoluteDest.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                tempPath,
+                absoluteDest.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+        moved = true
+    } finally {
+        if (!moved) {
+            runCatching { Files.deleteIfExists(tempPath) }
         }
     }
 }

@@ -31,6 +31,7 @@ import com.promenar.infinity.ui.ssh.DesktopSshTerminalScreen
 import com.promenar.infinity.ui.story.DesktopTheaterWorkspaceHost
 import com.promenar.infinity.ui.sync.CrossDeviceSyncScreen
 import com.promenar.infinity.ui.theme.InfinityMotion
+import com.promenar.infinity.ui.theme.LocalDesktopReduceMotion
 import java.net.URLDecoder
 
 /** 跨工作区整页覆盖目的地（SSH 终端、知识图谱、资料文档详情、文档编辑器、远程面板）。 */
@@ -119,12 +120,18 @@ fun DesktopLibraryHost(
     onOpenRecording: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduceMotion = LocalDesktopReduceMotion.current
     val libraryExpansion = remember(mainTabsState) { Animatable(if (mainTabsState.libraryExpanded) 1f else 0f) }
-    LaunchedEffect(mainTabsState.libraryExpanded) {
-        libraryExpansion.animateTo(
-            targetValue = if (mainTabsState.libraryExpanded) 1f else 0f,
-            animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
-        )
+    LaunchedEffect(mainTabsState.libraryExpanded, reduceMotion) {
+        val target = if (mainTabsState.libraryExpanded) 1f else 0f
+        if (reduceMotion) {
+            libraryExpansion.snapTo(target)
+        } else {
+            libraryExpansion.animateTo(
+                targetValue = target,
+                animationSpec = tween(InfinityMotion.DurationMedium, easing = InfinityMotion.EmphasizedDecelerate),
+            )
+        }
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val layout = if (maxWidth >= 700.dp && maxHeight >= 480.dp) {
