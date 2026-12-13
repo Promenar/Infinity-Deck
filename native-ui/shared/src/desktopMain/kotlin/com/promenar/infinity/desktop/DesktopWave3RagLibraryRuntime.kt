@@ -41,6 +41,7 @@ import com.promenar.infinity.data.rag.PreferencesKgUsageStore
 import com.promenar.infinity.data.rag.QueryRewriter
 import com.promenar.infinity.data.rag.RecursiveCharacterTextSplitter
 import com.promenar.infinity.data.rag.RerankClient
+import com.promenar.infinity.data.rag.RoomConversationMemoryLifecycle
 import com.promenar.infinity.data.rag.RoomDocumentArtifacts
 import com.promenar.infinity.data.rag.RoomDocumentIndexService
 import com.promenar.infinity.data.rag.RoomSessionGraphPort
@@ -62,6 +63,7 @@ import com.promenar.infinity.data.remote.protocol.ProtocolType
 import com.promenar.infinity.data.remote.requireModelRoute
 import com.promenar.infinity.data.repository.KnowledgeGraphRepository
 import com.promenar.infinity.data.repository.VectorRepository
+import com.promenar.infinity.data.repository.WorkspaceDeletionTransaction
 import com.promenar.infinity.data.session.SessionExecutionGate
 import com.promenar.infinity.domain.library.LibraryAskService
 import com.promenar.infinity.domain.library.LibraryKnowledgeSource
@@ -83,6 +85,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import java.nio.file.Files
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.emitAll
@@ -105,7 +108,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
     val knowledgeCatalog: RoomKnowledgeCatalog,
     val memoryManager: MemoryManager,
     val documentIndexService: DocumentIndexService,
-    val pendingDocumentIndexCoordinator: PendingDocumentIndexCoordinator,
+    private val openIndexCoordinator: () -> PendingDocumentIndexCoordinator,
     val vectorizationQueue: VectorizationQueue,
     val libraryDocumentIndexer: LibraryDocumentIndexer,
     val libraryAskService: LibraryAskService,
@@ -117,6 +120,10 @@ class DesktopWave3RagLibraryRuntime private constructor(
     val embeddingSetupHint: EmbeddingSetupHint,
     val sessionGraphPort: RoomSessionGraphPort,
     val sessionStateScheduler: RoomSessionStateScheduler,
+    val conversationMemoryLifecycle: RoomConversationMemoryLifecycle,
+    internal val sessionGraphScheduler: RoomSessionGraphScheduler,
+    internal val embeddingSpaceKey: () -> String?,
+    private val workspaceDeletion: WorkspaceDeletionTransaction,
     private val microGraph: MicroGraphExtractor,
     private val ownedHttp: HttpClient?,
 ) : AutoCloseable {
@@ -124,16 +131,39 @@ class DesktopWave3RagLibraryRuntime private constructor(
     val longTermMemoryPort: LongTermMemoryPort get() = longTermMemoryAccess
     internal val graphStatePort: GraphStatePort get() = platformGraphState
 
-    private var closed = false
+    private val stopped = AtomicBoolean()
+    private val networkClosed = AtomicBoolean()
+    @Volatile private var pendingIndex = openIndexCoordinator()
+    val pendingDocumentIndexCoordinator get() = pendingIndex
 
-    /** 等待由本运行时启动的两个工作队列退出后，宿主才可关闭数据库。 */
-    @Synchronized
-    override fun close() {
-        if (closed) return
-        closed = true
-        runBlocking(Dispatchers.IO) {
-            closeWorkers(vectorizationQueue, microGraph, ownedHttp)
+    override fun close() = runBlocking(Dispatchers.IO) { closeDesktopResources({ stopWork() }, { closeNetwork() }) }
+
+    /** 等待持久队列和即时图谱任务退出后，宿主才可关闭数据库。 */
+    internal suspend fun stopWork() {
+        if (stopped.compareAndSet(false, true)) closeWorkers(vectorizationQueue, microGraph)
+    }
+
+    internal suspend fun closeNetwork() {
+        if (networkClosed.compareAndSet(false, true)) closeTransport(ownedHttp)
+    }
+
+    internal suspend fun deleteWorkspaceEntries(root: String, ids: List<String>) {
+        val barrier = vectorizationQueue.acquireDeleteBarrier(root, ids)
+        try {
+            barrier.awaitReady()
+            workspaceDeletion.delete(root, ids)
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) { runCatching { barrier.abort() }.onFailure(failure::addSuppressed) }
+            throw failure
         }
+        withContext(NonCancellable) {
+            closeDesktopResources({ barrier.commit() }, { pendingIndex.clearCommitted(root, ids) })
+        }
+    }
+
+    internal suspend fun resumeAfterRestore() {
+        pendingIndex = openIndexCoordinator()
+        vectorizationQueue.resumeInterruptedTasks().getOrThrow()
     }
 
     companion object {
@@ -283,11 +313,11 @@ class DesktopWave3RagLibraryRuntime private constructor(
                                 enabled = { loadConfig().memoryStateExtractionEnabled },
                             ),
                         ).also { startedQueue = it }
-                        val pending = PendingDocumentIndexCoordinator(
+                        fun openIndexCoordinator() = PendingDocumentIndexCoordinator(
                             downstream = FileIndexEventSink(queue::publish),
                             resolveCurrentTarget = { target ->
                                 fileDao.getActiveByUuid(target.workspaceRootUuid, target.fileUuid)?.let { entry ->
-                                    target.copy(contentHash = entry.hash, targetEpoch = entry.updatedAt)
+                                    target.copy(contentHash = entry.hash, targetEpoch = entry.updatedAt.coerceAtLeast(1))
                                 }
                             },
                         )
@@ -326,6 +356,9 @@ class DesktopWave3RagLibraryRuntime private constructor(
                         val artifacts = RoomDocumentArtifacts(database)
                         val graphEnabled = { loadConfig().kgSessionExtractionEnabled }
                         val sessionGraph = RoomSessionGraphScheduler({ database }, graphEnabled) { queue }
+                        val sessionState = RoomSessionStateScheduler(
+                            { database }, { loadConfig().memoryStateExtractionEnabled }, { queue },
+                        )
                         val runtime = DesktopWave3RagLibraryRuntime(
                             vectorRepository = VectorRepository(vectorDao, embedding),
                             knowledgeGraphRepository = KnowledgeGraphRepository(nodeDao, edgeDao),
@@ -334,7 +367,7 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             knowledgeCatalog = RoomKnowledgeCatalog(database, visibleMounts),
                             memoryManager = memory,
                             documentIndexService = documents,
-                            pendingDocumentIndexCoordinator = pending,
+                            openIndexCoordinator = ::openIndexCoordinator,
                             vectorizationQueue = queue,
                             libraryDocumentIndexer = indexer,
                             libraryAskService = ask,
@@ -347,9 +380,13 @@ class DesktopWave3RagLibraryRuntime private constructor(
                             imageService = ImageService(embedding, store, RecursiveCharacterTextSplitter(800, 100)),
                             embeddingSetupHint = EmbeddingSetupHint(preferences.open(EmbeddingSetupHint.PREFERENCES_NAME)),
                             sessionGraphPort = RoomSessionGraphPort({ database }, sessionGraph, stats, graphEnabled),
-                            sessionStateScheduler = RoomSessionStateScheduler(
-                                { database }, { loadConfig().memoryStateExtractionEnabled }, { queue },
+                            sessionStateScheduler = sessionState,
+                            sessionGraphScheduler = sessionGraph,
+                            conversationMemoryLifecycle = RoomConversationMemoryLifecycle(
+                                { database }, memory::addTurnToMemory, sessionGraph = sessionGraph, sessionState = sessionState,
                             ),
+                            embeddingSpaceKey = embedding::vectorSpaceKey,
+                            workspaceDeletion = WorkspaceDeletionTransaction(database),
                             microGraph = microGraph,
                             ownedHttp = ownedHttp,
                         )
@@ -358,8 +395,11 @@ class DesktopWave3RagLibraryRuntime private constructor(
                         runtime
                     } catch (failure: Throwable) {
                         withContext(NonCancellable) {
-                            runCatching { closeWorkers(startedQueue, startedMicroGraph, ownedHttp) }
-                                .exceptionOrNull()?.let(failure::addSuppressed)
+                            runCatching {
+                                closeDesktopResources(
+                                    { closeWorkers(startedQueue, startedMicroGraph) }, { closeTransport(ownedHttp) },
+                                )
+                            }.exceptionOrNull()?.let(failure::addSuppressed)
                         }
                         throw failure
                     }
@@ -375,18 +415,17 @@ class DesktopWave3RagLibraryRuntime private constructor(
         private suspend fun closeWorkers(
             queue: VectorizationQueue?,
             microGraph: MicroGraphExtractor?,
-            ownedHttp: HttpClient?,
         ) {
-            microGraph?.close()
-            try {
-                queue?.shutdownForReplacement()
-            } finally {
-                try {
-                    microGraph?.awaitClosed()
-                } finally {
-                    ownedHttp?.close()
-                }
-            }
+            closeDesktopResources(
+                { microGraph?.close() },
+                { queue?.shutdownForReplacement() },
+                { microGraph?.awaitClosed() },
+            )
+        }
+
+        private suspend fun closeTransport(client: HttpClient?) {
+            client?.close()
+            client?.coroutineContext?.get(kotlinx.coroutines.Job)?.join()
         }
     }
 }

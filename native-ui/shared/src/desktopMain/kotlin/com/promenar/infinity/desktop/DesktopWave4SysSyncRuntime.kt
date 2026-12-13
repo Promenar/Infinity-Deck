@@ -20,6 +20,7 @@ import com.promenar.infinity.data.remote.mcp.McpConnectionSettings
 import com.promenar.infinity.data.remote.webdav.KtorWebDavBackupClient
 import com.promenar.infinity.data.remote.webdav.createDefaultWebDavOkHttpClient
 import com.promenar.infinity.data.repository.BackupRepository
+import com.promenar.infinity.data.repository.SkillRepository
 import com.promenar.infinity.data.schedule.DefaultScheduledTaskController
 import com.promenar.infinity.data.security.SecretStore
 import com.promenar.infinity.data.skills.BuiltinSkillCatalog
@@ -42,12 +43,14 @@ import com.promenar.infinity.platform.PlatformAssets
 import com.promenar.infinity.platform.PlatformPaths
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,7 +63,13 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     secrets: SecretStore,
     assets: PlatformAssets,
     dispatcher: SystemTurnDispatcher,
+    private val beforeRestore: suspend () -> Unit,
     private val afterRestore: suspend () -> Unit,
+    private val onRestoreSettled: suspend () -> Unit,
+    lan: DesktopSyncLanProvider,
+    avatarRoot: File,
+    portraitRoot: File,
+    includePetAuthoring: Boolean,
     deviceName: String,
     clock: () -> Long,
     embeddingSpaceKey: () -> String?,
@@ -72,6 +81,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     private val restoreMutex = Mutex()
     private val settings = preferences.open("infinity_settings")
     private val networkLock = Any()
+    private var networkClosed = false
     private val network = lazy {
         HttpClient(OkHttp) {
             followRedirects = false
@@ -93,15 +103,16 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     fun mcpClient(serverUrl: String, serverId: String? = null, isCurrent: () -> Boolean = { true }): McpClient =
         synchronized(networkLock) {
             check(!closed.get())
-            McpClient(network.value, serverUrl, mcpConnectionSettings, serverId) { !closed.get() && isCurrent() }
+            McpClient(network.value, serverUrl, mcpConnectionSettings, serverId) {
+                !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen && isCurrent()
+            }
         }
 
     val fileSkillCatalog = FileSkillCatalog(paths.filesDir.resolve("agent_skills"), settings, paths.noBackupFilesDir.resolve("skill_state"))
-    val builtinSkillCatalog = BuiltinSkillCatalog(fileSkillCatalog, assets, includePetAuthoring = true)
+    val builtinSkillCatalog = BuiltinSkillCatalog(fileSkillCatalog, assets, includePetAuthoring = includePetAuthoring)
     val skillCatalog = builtinSkillCatalog
-    val skillCatalogPort: SkillCatalogPort = object : SkillCatalogPort {
-        override fun getAllCustomSkills() = database.skillDao().getAllCustomSkills()
-    }
+    val skillRepository = SkillRepository(database.skillDao())
+    val skillCatalogPort: SkillCatalogPort get() = skillRepository
     private val store = lazy {
         SkillStoreRepository(
             network.value, skillCatalog, settings, paths.cacheDir.resolve("skill_store"),
@@ -143,9 +154,9 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         journalAuthenticator = DesktopRestoreJournalAuthenticator(secrets),
         restoreFileOperations = DesktopRestoreFileOps,
         userSkillsRoot = fileSkillCatalog.userRoot.toPath(),
-        avatarRoot = paths.filesDir.resolve("avatars").toPath(),
+        avatarRoot = avatarRoot.toPath(),
         embeddingSpaceKey = embeddingSpaceKey,
-        portraitRoot = StoryPortraitStore.directoryIn(paths.filesDir).toPath(),
+        portraitRoot = portraitRoot.toPath(),
     )
     val backupRuntime = BackupRuntime(dataSource, pending, codec, spool, syncTemp)
     private val repository = lazy { BackupRepository(dataSource, codec, webDavBackupClient, pending, clock, spool) }
@@ -157,8 +168,7 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     val scheduledTaskController = DefaultScheduledTaskController(
         database, dispatcher, scheduleBackend, clock = clock,
         requireHostWritable = {
-            check(!closed.get() && !restoring.get())
-            backupRuntime.requireWriterGate()
+            requireWritable()
         },
     )
     private val scheduleCallbacks = ScheduledTaskCallbacks(
@@ -169,13 +179,23 @@ internal class DesktopWave4SysSyncRuntime private constructor(
         scope = scope,
         root = syncTemp,
         packages = RepositorySyncPackageStore(lazy { backupRepository }),
-        lan = DesktopSyncLanProvider(),
+        lan = lan,
         hotspots = SyncHotspotFactory { error("桌面同步使用局域网") },
         deviceName = deviceName,
         canStart = { !closed.get() && !restoring.get() && backupRuntime.isWriterGateOpen },
         restart = ::applyPendingRestore,
         supportsHotspot = false,
     )
+
+    internal fun requireWritable() {
+        check(!closed.get() && !restoring.get()) { "桌面数据暂不可写" }
+        backupRuntime.requireWriterGate()
+    }
+
+    internal suspend fun startSchedules() {
+        requireWritable()
+        scheduledTaskController.initialize()
+    }
 
     private suspend fun fireSchedule(id: String) {
         scheduleCallbacks.fire(id, background = false)
@@ -185,60 +205,71 @@ internal class DesktopWave4SysSyncRuntime private constructor(
     suspend fun applyPendingRestore() = restoreMutex.withLock {
         check(!closed.get())
         restoring.set(true)
+        var failure: Throwable? = null
         try {
             scheduleBackend.pauseAndDrain()
             scheduledTaskController.awaitMutationDrain()
+            beforeRestore()
             backupRuntime.applyPendingInProcess {
                 skillCatalog.scan(null)
                 afterRestore()
             }
+        } catch (error: Throwable) {
+            failure = error
+            throw error
         } finally {
             withContext(NonCancellable) {
                 restoring.set(false)
                 if (!closed.get() && backupRuntime.isWriterGateOpen) {
-                    scheduleBackend.resumeTimers()
-                    scheduledTaskController.initialize()
+                    try {
+                        onRestoreSettled()
+                        scheduleBackend.resumeTimers()
+                        scheduledTaskController.initialize()
+                    } catch (error: Throwable) {
+                        val original = failure
+                        if (original == null) throw error
+                        if (original !== error) original.addSuppressed(error)
+                    }
                 }
             }
         }
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        try {
-            scheduleBackend.close()
-            syncSessionController.close()
-        } finally {
-            job.cancel()
-            closeNetwork()
-        }
-    }
+    override fun close() = runBlocking(Dispatchers.IO) { shutdown() }
 
-    private fun closeNetwork() = synchronized(networkLock) {
-        try {
-            if (dav.isInitialized()) {
-                val (engine, client) = dav.value
-                try { client.close() } finally { engine.close() }
+    internal suspend fun stopWork() = closeDesktopResources(
+        {
+            if (closed.compareAndSet(false, true)) {
+                closeDesktopResources({ scheduleBackend.close() }, { syncSessionController.close() }, { job.cancel() })
             }
-        } finally {
-            try {
-                if (network.isInitialized()) network.value.close()
-            } finally {
+        },
+        { job.join() },
+        { restoreMutex.withLock { } },
+    )
+
+    internal fun closeNetwork() = synchronized(networkLock) {
+        if (networkClosed) return@synchronized
+        networkClosed = true
+        closeDesktopResourcesImmediately(
+            {
+                if (dav.isInitialized()) {
+                    val (engine, client) = dav.value
+                    closeDesktopResourcesImmediately({ client.close() }, { engine.close() })
+                }
+            },
+            { if (network.isInitialized()) network.value.close() },
+            {
                 if (updateHttp.isInitialized()) {
                     updateHttp.value.dispatcher.cancelAll()
                     updateHttp.value.connectionPool.evictAll()
                     updateHttp.value.dispatcher.executorService.shutdown()
                 }
-            }
-        }
+            },
+        )
     }
 
-    /** 宿主需要立即关闭数据库时，先等待回调与事务清理结束。 */
-    suspend fun shutdown() {
-        close()
-        job.join()
-        restoreMutex.withLock { }
-    }
+    /** 宿主关闭数据库前等待回调与事务清理结束。 */
+    suspend fun shutdown() = closeDesktopResources({ stopWork() }, { closeNetwork() })
 
     companion object {
         suspend fun open(
@@ -252,6 +283,13 @@ internal class DesktopWave4SysSyncRuntime private constructor(
             clock: () -> Long = System::currentTimeMillis,
             embeddingSpaceKey: () -> String? = { null },
             afterRestore: suspend () -> Unit = {},
+            beforeRestore: suspend () -> Unit = {},
+            onRestoreSettled: suspend () -> Unit = {},
+            startSchedules: Boolean = true,
+            lan: DesktopSyncLanProvider = DesktopSyncLanProvider(),
+            avatarRoot: File = paths.filesDir.resolve("avatars"),
+            portraitRoot: File = StoryPortraitStore.directoryIn(paths.filesDir),
+            includePetAuthoring: Boolean = true,
         ): DesktopWave4SysSyncRuntime {
             var opened: DesktopWave4SysSyncRuntime? = null
             return try {
@@ -260,10 +298,11 @@ internal class DesktopWave4SysSyncRuntime private constructor(
                         Files.createDirectories(it.toPath())
                     }
                     val runtime = DesktopWave4SysSyncRuntime(
-                        paths, database, preferences, secrets, assets, dispatcher, afterRestore, deviceName, clock, embeddingSpaceKey,
+                        paths, database, preferences, secrets, assets, dispatcher, beforeRestore, afterRestore, onRestoreSettled,
+                        lan, avatarRoot, portraitRoot, includePetAuthoring, deviceName, clock, embeddingSpaceKey,
                     ).also { opened = it }
-                    if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready) {
-                        runtime.scheduledTaskController.initialize()
+                    if (runtime.backupRuntime.recoverBeforeWriters() == BackupStartupState.Ready && startSchedules) {
+                        runtime.startSchedules()
                     }
                     runtime
                 }

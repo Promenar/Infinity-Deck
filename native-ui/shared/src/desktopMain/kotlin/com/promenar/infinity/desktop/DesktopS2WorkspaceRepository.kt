@@ -1,7 +1,11 @@
 package com.promenar.infinity.desktop
 
+import com.promenar.infinity.data.backup.DesktopRestoreFileOps
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.FileEntry
+import com.promenar.infinity.data.rag.DocumentReferenceExtractor
+import com.promenar.infinity.data.rag.FileIndexEvent
+import com.promenar.infinity.data.rag.FileIndexEventSink
 import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.repository.WorkspaceMutationCoordinator
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
@@ -10,8 +14,15 @@ import com.promenar.infinity.domain.repository.RenameResult
 import com.promenar.infinity.domain.storage.ExternalFolderException
 import com.promenar.infinity.domain.storage.ExternalFolderPaths
 import com.promenar.infinity.infra.util.Sha256Utils
+import com.promenar.infinity.utils.InfinityLogger
 import java.io.File
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -20,6 +31,9 @@ import kotlinx.coroutines.withContext
 internal class DesktopS2WorkspaceRepository(
     private val database: InfinityDatabase,
     private val ensureRoot: suspend (String) -> FileEntry,
+    private val indexEvents: FileIndexEventSink,
+    private val deleteIndexedEntries: suspend (String, List<String>) -> Unit,
+    private val requireWritable: () -> Unit,
 ) : IWorkspaceRepository {
     private val dao = database.fileEntryDao()
 
@@ -85,6 +99,16 @@ internal class DesktopS2WorkspaceRepository(
             throw failure
         }
         entry
+    }.also { entry ->
+        if (DocumentReferenceExtractor.supports(entry)) {
+            try {
+                indexEvents.publish(FileIndexEvent.Changed(rootId, id, entry.hash, entry.updatedAt.coerceAtLeast(1)))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                InfinityLogger.logError("DesktopWorkspace.IndexCreatedFile", failure)
+            }
+        }
     }
 
     override suspend fun permanentDelete(workspaceRootUuid: String, uuid: String) =
@@ -94,13 +118,57 @@ internal class DesktopS2WorkspaceRepository(
         remove(workspaceRootUuid, uuid, expectedSha256)
 
     override suspend fun permanentDeleteEmptyDirectory(workspaceRootUuid: String, uuid: String) =
-        remove(workspaceRootUuid, uuid, null)
+        remove(workspaceRootUuid, uuid, null, emptyDirectoryOnly = true)
 
-    private suspend fun remove(rootId: String, id: String, expected: String?) = mutate(rootId) { _, backend ->
+    private suspend fun remove(rootId: String, id: String, expected: String?, emptyDirectoryOnly: Boolean = false) = mutate(rootId) { root, backend ->
         val entry = dao.getActiveByUuid(rootId, id) ?: return@mutate
         require(id != rootId) { "不能删除工作区根目录" }
-        backend.delete(entry.materializedPath, expected)
-        withContext(NonCancellable) { dao.deleteByUuid(rootId, id) }
+        val source = entry.materializedPath
+        val stat = backend.stat(source) ?: throw ExternalFolderException("NOT_FOUND", "工作区条目不存在")
+        val ids = dao.getSubtree(rootId, source, false).map { it.uuid }.plus(id).distinct()
+        val parent = File(root.physicalRootPath, source.substringBeforeLast('/').trimStart('/')).toPath()
+        val sourceName = source.substringAfterLast('/')
+        val stagedName = ".infinity-delete-" + UUID.randomUUID()
+        val staging = parent.resolve(stagedName)
+        withContext(NonCancellable) {
+            backend.validateTree(source)
+            DesktopRestoreFileOps.createTransactionRoot(parent, stagedName)
+            val stagingKey = PersistentFileIdentity.read(staging)
+            val stagedFile = staging.resolve(sourceName)
+            val stagedBackend = DesktopExternalFolderBackend(staging.toFile())
+            val stagedPath = "/$sourceName"
+            try {
+                DesktopRestoreFileOps.moveTreeBetween(parent, sourceName, staging, sourceName)
+                val staged = stagedBackend.stat(stagedPath)
+                if (staged == null || staged.identity != stat.identity) {
+                    throw ExternalFolderException("CONFLICT", "工作区条目身份已变化")
+                }
+                if (emptyDirectoryOnly && (!staged.isDirectory || stagedBackend.list(stagedPath).isNotEmpty())) {
+                    throw ExternalFolderException("CONFLICT", "目录已被修改或仍有子项")
+                }
+                if (expected != null) {
+                    if (staged.isDirectory || !stagedBackend.digest(stagedPath).equals(expected, ignoreCase = true)) {
+                        throw ExternalFolderException("CONFLICT", "工作区内容版本已变化")
+                    }
+                }
+                deleteIndexedEntries(rootId, ids)
+            } catch (failure: Throwable) {
+                runCatching {
+                    if (Files.exists(stagedFile, NOFOLLOW_LINKS)) {
+                        DesktopRestoreFileOps.moveTreeBetween(staging, sourceName, parent, sourceName)
+                    }
+                    DesktopRestoreFileOps.deleteTree(parent, stagedName, stagingKey, marker = null, expectedInventory = emptySet())
+                }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+            try {
+                if (emptyDirectoryOnly) stagedBackend.deleteForTransfer(stagedPath, stat, expected)
+                else stagedBackend.delete(stagedPath, expected)
+                DesktopRestoreFileOps.deleteTree(parent, stagedName, stagingKey, marker = null, expectedInventory = emptySet())
+            } catch (failure: Exception) {
+                InfinityLogger.logError("DesktopWorkspace.RemoveStaging", failure)
+            }
+        }
     }
 
     override suspend fun rollbackCreatedEntry(workspaceRootUuid: String, uuid: String) = permanentDelete(workspaceRootUuid, uuid)
@@ -146,6 +214,14 @@ internal class DesktopS2WorkspaceRepository(
     override suspend fun getNextSeqForDate(dateKey: String) = database.workspaceSeqDao().getNextSeqForDate(dateKey)
     override suspend fun resetAllRAGStatus(workspaceRootUuid: String) = dao.resetAllRAGStatus(workspaceRootUuid)
 
+    private suspend fun DesktopExternalFolderBackend.digest(path: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        readStream(path, Long.MAX_VALUE) { input ->
+            DigestInputStream(input, digest).transferTo(OutputStream.nullOutputStream())
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private suspend fun requireDirectory(root: String, id: String): FileEntry =
         checkNotNull(dao.getActiveByUuid(root, id)?.takeIf { it.isDirectory }) { "父目录不存在" }
 
@@ -159,6 +235,7 @@ internal class DesktopS2WorkspaceRepository(
             val root = requireDirectory(rootId, rootId)
             val path = File(root.physicalRootPath).toPath()
             WorkspaceMutationCoordinator.withIndexedMutation(path, root.hash) {
+                requireWritable()
                 action(root, DesktopExternalFolderBackend(path.toFile()))
             }
         }
