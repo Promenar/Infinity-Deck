@@ -1,38 +1,38 @@
 package com.promenar.infinity.ui.theme
 
 import com.google.common.truth.Truth.assertWithMessage
+import com.promenar.infinity.util.findRepositoryRoot
+import com.promenar.infinity.util.normalizeSharedSourceRelativePath
+import com.promenar.infinity.util.sharedPackageRoots
 import java.io.File
 import org.junit.Test
 
 class ThemeSurfaceContractTest {
-    private fun repositoryRoot(): File {
-        val userDir = File(System.getProperty("user.dir") ?: ".")
-        return generateSequence(userDir) { it.parentFile }
-            .first { it.resolve("native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui").isDirectory }
-    }
+    private val repositoryRoot = findRepositoryRoot()
+    private val nativeUiRoot = repositoryRoot.resolve("native-ui")
 
     private val testResourcesPath = "native-ui/shared/src/androidHostTest/resources"
-    private val uiSourcePath = "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui"
     private val manifestPath = "native-ui/shared/src/androidHostTest/resources/md3-theme-surface-manifest.txt"
     private val themeFileWhitelist = setOf(
-        "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme/Color.kt",
-        "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme/Theme.kt",
-        "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme/SeededColorScheme.kt",
+        "com/promenar/infinity/ui/theme/Color.kt",
+        "com/promenar/infinity/ui/theme/Theme.kt",
+        "com/promenar/infinity/ui/theme/SeededColorScheme.kt",
     )
 
     private fun manifestFilePaths(): Set<String> {
-        val manifest = repositoryRoot().resolve(manifestPath)
+        val manifest = repositoryRoot.resolve(manifestPath)
             .readLines()
             .map { it.trim() }
             .filter { it.isNotBlank() }
             // 冻结 manifest 是更名前的历史记录，路径仍带旧包名，比较前换算为当前包路径。
             .map { it.replace("com/promenar/nexara/", "com/promenar/infinity/") }
+            .map(::normalizeSharedSourceRelativePath)
             .toSet()
         return manifest
     }
 
     private fun scanPatterns(): List<Regex> {
-        return repositoryRoot().resolve(testResourcesPath).resolve("md3-theme-surface-patterns.txt")
+        return repositoryRoot.resolve(testResourcesPath).resolve("md3-theme-surface-patterns.txt")
             .readLines()
             .map { it.trim() }
             .filter { it.isNotBlank() }
@@ -50,19 +50,17 @@ class ThemeSurfaceContractTest {
         }
     }
 
-    private fun relativePath(file: File): String =
-        file.toPath().toAbsolutePath().normalize().toString()
-            .replace(File.separatorChar, '/')
-            .removePrefix("${repositoryRoot().absolutePath.replace(File.separatorChar, '/')}/")
+    private fun relativePath(file: File): String = file.relativeTo(repositoryRoot).invariantSeparatorsPath
+
+    private fun uiSourceFiles(): Sequence<File> = sharedPackageRoots(nativeUiRoot, "ui").asSequence()
+        .flatMap { it.walkTopDown() }
+        .filter { it.isFile && it.extension == "kt" }
 
     @Test
     fun `全树静态 theme surface 形态只允许在主题 token 文件声明`() {
         val patterns = scanPatterns()
-        val uiDir = repositoryRoot().resolve(uiSourcePath)
-
-        val violations = uiDir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { relativePath(it) !in themeFileWhitelist }
+        val violations = uiSourceFiles()
+            .filter { normalizeSharedSourceRelativePath(relativePath(it)) !in themeFileWhitelist }
             .mapNotNull { file ->
                 val hits = matchingLines(file, patterns)
                 if (hits.isEmpty()) {
@@ -91,16 +89,13 @@ class ThemeSurfaceContractTest {
     @Test
     fun `全树静态 theme surface 命中不得绕过冻结 manifest`() {
         val patterns = scanPatterns()
-        val uiDir = repositoryRoot().resolve(uiSourcePath)
         val manifest = manifestFilePaths()
-        val matchingFiles = uiDir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .mapNotNull { file ->
-                if (matchingLines(file, patterns).isNotEmpty()) relativePath(file) else null
-            }
+        val unregistered = uiSourceFiles()
+            .filter { matchingLines(it, patterns).isNotEmpty() }
+            .map(::relativePath)
+            .filter { normalizeSharedSourceRelativePath(it) !in manifest }
             .toSet()
 
-        val unregistered = matchingFiles - manifest
         assertWithMessage(
             buildString {
                 appendLine("检测到以下匹配静态主题 token 的文件未纳入冻结 manifest：")

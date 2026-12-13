@@ -1,8 +1,9 @@
 package com.promenar.infinity
 
 import com.google.common.truth.Truth.assertWithMessage
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.sharedKotlinRoots
 import org.junit.Test
-import java.io.File
 
 /**
  * Android 的正则由 ICU 实现：花括号不属于 {n}、{n,}、{n,m} 量词时必须转义，否则构造 Regex 即抛
@@ -14,14 +15,18 @@ class AndroidRegexBraceContractTest {
     private val template = Regex("""\$\{[^}]*}|\$[A-Za-z_]\w*""")
 
     @Test fun `生产代码的正则字面量不含未转义的花括号`() {
-        val root = listOf(File("src/androidMain/kotlin"), File("shared/src/androidMain/kotlin")).first { it.isDirectory }
-        val offenders = root.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
-            literal.findAll(file.readText()).mapNotNull { match ->
-                val pattern = match.groupValues[1].ifEmpty { unescapeKotlin(match.groupValues[2]) }
-                val raw = match.groupValues[1].isNotEmpty() || match.groupValues[2].isNotEmpty()
-                if (raw && hasBareBrace(pattern.replace(template, "1"))) "${file.relativeTo(root)}: $pattern" else null
+        val root = findNativeUiRoot()
+        val offenders = sharedKotlinRoots(root).asSequence()
+            .flatMap { it.walkTopDown() }
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                literal.findAll(file.readText()).mapNotNull { match ->
+                    val pattern = match.groupValues[1].ifEmpty { unescapeKotlin(match.groupValues[2]) }
+                    val raw = match.groupValues[1].isNotEmpty() || match.groupValues[2].isNotEmpty()
+                    if (raw && hasBareBrace(pattern.replace(template, "1"))) "${file.relativeTo(root)}: $pattern" else null
+                }
             }
-        }.toList()
+            .toList()
         assertWithMessage("以下正则在 Android 上会构造失败，花括号需写成 \\\\{ 或 \\\\}").that(offenders).isEmpty()
     }
 

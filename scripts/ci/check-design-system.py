@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Infinity Deck 设计系统静态护栏门禁。
 
-规则（扫描 native-ui/shared/src/androidMain/kotlin/com/promenar/infinity/{ui,recording}）：
+规则（扫描 :shared 生产源集中的 com/promenar/infinity/{ui,recording}）：
 1. 主题目录（ui/theme/）之外禁止硬编码 `Color(0x...)`。
 2. 除登记的底座实现文件外，禁止直接调用已由 Infinity* 原语接管的原生 Material 3 控件：
    - 按钮：Button / OutlinedButton / TextButton / FilledTonalButton / ElevatedButton /
@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 ALLOW_MARKER = "design-system-check: allow"
+SHARED_SOURCE_SETS = ("commonMain", "jvmSharedMain", "androidMain", "desktopMain")
 
 RAW_COLOR_RE = re.compile(r"(?<![A-Za-z_])Color\s*\(\s*0x[0-9A-Fa-f_]+")
 
@@ -164,11 +165,19 @@ def strip_kotlin_comments(text: str) -> list[tuple[int, str]]:
     return result
 
 
+def is_allowlisted(relative: str, allowlist: set[str]) -> bool:
+    package_path = relative.split("/kotlin/", 1)[-1]
+    return relative in allowlist or any(
+        package_path == entry.split("/kotlin/", 1)[-1] for entry in allowlist
+    )
+
+
 def check_kotlin_file(path: Path, relative: str) -> list[str]:
     text = path.read_text(encoding="utf-8")
     problems: list[str] = []
     in_theme = "/ui/theme/" in f"/{relative}"
     filename = path.name
+    raw_dialog_allowed = is_allowlisted(relative, RAW_DIALOG_ALLOWLIST)
 
     for line_no, code in strip_kotlin_comments(text):
         stripped = code.strip()
@@ -187,7 +196,7 @@ def check_kotlin_file(path: Path, relative: str) -> list[str]:
                 before = code[: m.start()].rstrip()
                 if before.endswith("fun"):
                     continue
-                if relative in MD3_ALLOWLIST_BY_CONTROL.get(ctrl, set()):
+                if is_allowlisted(relative, MD3_ALLOWLIST_BY_CONTROL.get(ctrl, set())):
                     continue
                 hint = REPLACEMENT_HINTS.get(ctrl, "Infinity* 原语")
                 problems.append(
@@ -204,7 +213,7 @@ def check_kotlin_file(path: Path, relative: str) -> list[str]:
                     f"{relative}:{line_no}: 禁止使用已退役组件 {comp}(...)，请改用 {hint}"
                 )
 
-            if relative not in RAW_DIALOG_ALLOWLIST:
+            if not raw_dialog_allowed:
                 for m in RAW_DIALOG_RE.finditer(code):
                     before = code[: m.start()].rstrip()
                     if before.endswith("fun"):
@@ -262,16 +271,15 @@ def check_design_system_docs(root: Path) -> list[str]:
 
 def run(root: Path) -> list[str]:
     problems: list[str] = []
-    base = root / "native-ui/shared/src/androidMain/kotlin/com/promenar/infinity"
-    scan_dirs = [base / "ui", base / "recording"]
-    for scan_dir in scan_dirs:
-        if not scan_dir.is_dir():
-            continue
-        for path in sorted(scan_dir.rglob("*.kt")):
-            if ".mimosa" in path.parts:
-                continue
-            relative = path.relative_to(root).as_posix()
-            problems.extend(check_kotlin_file(path, relative))
+    source_root = root / "native-ui/shared/src"
+    for source_set in SHARED_SOURCE_SETS:
+        package_root = source_root / source_set / "kotlin/com/promenar/infinity"
+        for directory in ("ui", "recording"):
+            for path in sorted((package_root / directory).rglob("*.kt")):
+                if ".mimosa" in path.parts:
+                    continue
+                relative = path.relative_to(root).as_posix()
+                problems.extend(check_kotlin_file(path, relative))
 
     problems.extend(check_design_system_docs(root))
     return problems

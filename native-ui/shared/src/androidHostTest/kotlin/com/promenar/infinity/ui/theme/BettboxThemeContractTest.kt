@@ -1,14 +1,14 @@
 package com.promenar.infinity.ui.theme
 
 import com.google.common.truth.Truth.assertThat
-import java.nio.file.Files
-import java.nio.file.Path
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.resolveSharedSource
 import org.junit.Test
 
 class BettboxThemeContractTest {
-    private fun source(fileName: String): String = Files.readAllBytes(
-        Path.of("shared/src/androidMain/kotlin/com/promenar/infinity/ui/theme/$fileName"),
-    ).toString(Charsets.UTF_8)
+    private val nativeUiRoot = findNativeUiRoot()
+
+    private fun source(fileName: String): String = resolveSharedSource(nativeUiRoot, "ui/theme/$fileName").readText()
 
     @Test
     fun `外观偏好应持久化主题种子色纯黑和全局字号`() {

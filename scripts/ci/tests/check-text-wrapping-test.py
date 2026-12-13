@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -126,6 +127,47 @@ class CheckTextWrappingTest(unittest.TestCase):
         self.assertEqual(failing.returncode, 1)
         self.assertIn("禁止直调 basicMarquee", failing.stdout)
         self.assertIn("可编辑输入框禁止叠加跑马灯", failing.stdout)
+
+    def test_shared_and_desktop_ui_enforce_text_wrapping_rules(self) -> None:
+        for source_set in ("jvmSharedMain", "desktopMain"):
+            with self.subTest(source_set=source_set):
+                relative = self.UI.replace("/androidMain/", f"/{source_set}/")
+                result = self._run({
+                    relative: """
+                        Text(text = title, maxLines = 1)
+                        Text(text = status, modifier = Modifier.basicMarquee())
+                        InfinityTextField(value = v, onValueChange = {}, modifier = Modifier.then(InfinityMarquee))
+                        val style = TextStyle(fontSize = 13.sp)
+                    """,
+                })
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(relative, result.stdout)
+                for expected in (
+                    "缺少 overflow 或 softWrap = false",
+                    "禁止直调 basicMarquee",
+                    "可编辑输入框禁止叠加跑马灯",
+                    "主题外直接新建 TextStyle",
+                ):
+                    self.assertIn(expected, result.stdout)
+
+    def test_moved_multiline_rows_use_legacy_limit_without_loosening_it(self) -> None:
+        row = "InfinitySettingsItem(title = title, subtitle = subtitle, subtitleMaxLines = 2)\n"
+        ratchet = "scripts/ci/baselines/text-wrapping-ratchet.json"
+        for source_set in ("commonMain", "jvmSharedMain", "desktopMain"):
+            with self.subTest(source_set=source_set):
+                relative = self.UI.replace("/androidMain/", f"/{source_set}/")
+                legacy_limit = json.dumps({"multiline_row_args": {self.UI: 1}})
+                within_limit = self._run({relative: row, ratchet: legacy_limit})
+                self.assertEqual(within_limit.returncode, 0, within_limit.stdout + within_limit.stderr)
+
+                over_limit = self._run({relative: row * 2, ratchet: legacy_limit})
+                self.assertEqual(over_limit.returncode, 1)
+                self.assertIn("当前 2 > 上限 1", over_limit.stdout)
+
+                exact_limit = json.dumps({"multiline_row_args": {self.UI: 1, relative: 0}})
+                exact = self._run({relative: row, ratchet: exact_limit})
+                self.assertEqual(exact.returncode, 1)
+                self.assertIn("当前 1 > 上限 0", exact.stdout)
 
     def test_split_xml_and_plurals_dot_format_strings_are_caught_and_ratcheted(self) -> None:
         split_xml = "native-ui/shared/src/androidMain/res/values-zh-rCN/feature_strings.xml"

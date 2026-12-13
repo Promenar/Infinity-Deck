@@ -26,6 +26,8 @@ from collections import Counter
 from pathlib import Path
 
 ALLOW_MARKER = "wrap-check: allow"
+SHARED_SOURCE_ROOT = "native-ui/shared/src"
+SHARED_SOURCE_SETS = ("commonMain", "jvmSharedMain", "androidMain", "desktopMain")
 RATCHET_REL_PATH = Path("scripts/ci/baselines/text-wrapping-ratchet.json")
 ZH_LIST_SLOT_MAX_NET_CHARS = 16
 
@@ -270,22 +272,23 @@ def scan_strings(path: Path, relative: str) -> tuple[list[tuple[str, int, str]],
 
 
 def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict[str, list[tuple[int, str]]], list[tuple[str, int, str, int]]]:
-    source_root = root / "native-ui/shared/src/androidMain"
+    source_root = root / SHARED_SOURCE_ROOT
     hard_problems: list[str] = []
     multiline_by_file: dict[str, list[tuple[int, str]]] = {}
     dot_hits: list[tuple[str, int, str]] = []
     budget_hits: list[tuple[str, int, str, int]] = []
 
-    for path in sorted((source_root / "kotlin").rglob("*.kt")):
-        if ".mimosa" in path.parts:
-            continue
-        relative = path.relative_to(root).as_posix()
-        problems, ml_hits = check_kotlin(path, relative)
-        hard_problems.extend(problems)
-        if ml_hits:
-            multiline_by_file[relative] = ml_hits
+    for source_set in SHARED_SOURCE_SETS:
+        for path in sorted((source_root / source_set / "kotlin").rglob("*.kt")):
+            if ".mimosa" in path.parts:
+                continue
+            relative = path.relative_to(root).as_posix()
+            problems, ml_hits = check_kotlin(path, relative)
+            hard_problems.extend(problems)
+            if ml_hits:
+                multiline_by_file[relative] = ml_hits
 
-    res_root = source_root / "res"
+    res_root = source_root / "androidMain/res"
     if res_root.is_dir():
         for path in sorted(res_root.glob("values*/*.xml")):
             relative = path.relative_to(root).as_posix()
@@ -294,6 +297,15 @@ def collect_all(root: Path) -> tuple[list[str], list[tuple[str, int, str]], dict
             budget_hits.extend(b_hits)
 
     return hard_problems, dot_hits, multiline_by_file, budget_hits
+
+
+def multiline_limit(relative: str, limits: dict[str, int]) -> int:
+    if relative in limits:
+        return int(limits[relative])
+    source_set, _, kotlin_path = relative.removeprefix(f"{SHARED_SOURCE_ROOT}/").partition("/kotlin/")
+    if source_set in SHARED_SOURCE_SETS and source_set != "androidMain" and kotlin_path:
+        return int(limits.get(f"{SHARED_SOURCE_ROOT}/androidMain/kotlin/{kotlin_path}", 0))
+    return 0
 
 
 def run(root: Path) -> list[str]:
@@ -310,7 +322,7 @@ def run(root: Path) -> list[str]:
             problems.append(f"{rel}:{line}: 带占位符的“·”格式串 {name}，拆成分段资源并用 InfinityMetaLine")
 
     for rel, hits in sorted(multiline_by_file.items()):
-        limit = int(allowed_ml.get(rel, 0))
+        limit = multiline_limit(rel, allowed_ml)
         if len(hits) > limit:
             sample = ", ".join(f"L{ln}({expr})" for ln, expr in hits[:4])
             problems.append(

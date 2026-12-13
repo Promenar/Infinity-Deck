@@ -1,25 +1,31 @@
 package com.promenar.infinity.ui.theme
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.sharedPackageRoots
 import java.awt.Font
 import java.awt.font.FontRenderContext
 import java.io.File
 import org.junit.jupiter.api.Test
 
 class MonospaceFontContractTest {
-    private val projectRoot = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
-        .first { File(it, "shared/src/androidMain/kotlin/com/promenar/infinity").isDirectory }
-    private val sourceRoot = File(projectRoot, "shared/src/androidMain/kotlin/com/promenar/infinity")
+    private val projectRoot = findNativeUiRoot()
     private val fontRoot = File(projectRoot, "shared/src/androidMain/res/font")
 
     @Test
     fun `等宽文本只经主题入口取字体，不直接使用系统 monospace`() {
         // 厂商字体主题会替换系统 monospace，终端列宽与代码对齐随之错位。
-        val violations = sourceRoot.walkTopDown()
-            .filter { it.isFile && it.extension in setOf("kt", "java") && it.relativeTo(sourceRoot).invariantSeparatorsPath != "ui/theme/Type.kt" }
+        val violations = sharedPackageRoots(projectRoot).asSequence()
+            .flatMap { sourceRoot ->
+                sourceRoot.walkTopDown().filter {
+                    it.isFile &&
+                        it.extension in setOf("kt", "java") &&
+                        it.relativeTo(sourceRoot).invariantSeparatorsPath != "ui/theme/Type.kt"
+                }
+            }
             .flatMap { file ->
                 file.readLines().asSequence().mapIndexedNotNull { index, line ->
-                    if ("FontFamily.Monospace" in line || "Typeface.MONOSPACE" in line) "${file.relativeTo(sourceRoot)}:${index + 1}" else null
+                    if ("FontFamily.Monospace" in line || "Typeface.MONOSPACE" in line) "${file.relativeTo(projectRoot)}:${index + 1}" else null
                 }
             }
             .toList()

@@ -232,6 +232,20 @@ val sherpaAndroidAar = tasks.register<FetchVerifiedFile>("fetchSherpaAndroidAar"
     outputFile.set(recordingInputs.resolve("sherpa-onnx-2.0.1.aar"))
 }
 val sherpaAndroidFiles = files(sherpaAndroidAar.flatMap { it.outputFile }).builtBy(sherpaAndroidAar)
+val sherpaJvmJar = tasks.register<FetchVerifiedFile>("fetchSherpaJvmJar") {
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-jvm-2.0.1.jar")
+    sha256.set("8320e2457b6e38dd624fb619d3552e11ef78ffeb394622056126b16f2fd99d12")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-jvm-2.0.1.jar"))
+}
+val sherpaMacosArm64NativeJar = tasks.register<FetchVerifiedFile>("fetchSherpaMacosArm64NativeJar") {
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-native-lib-osx-aarch64-2.0.1.jar")
+    sha256.set("718a4ea4799341146ef9a0cc15daa70e6622ae4a16911952604035f396703499")
+    outputFile.set(recordingInputs.resolve("sherpa-onnx-native-lib-osx-aarch64-2.0.1.jar"))
+}
+val sherpaDesktopFiles = files(
+    sherpaJvmJar.flatMap { it.outputFile },
+    sherpaMacosArm64NativeJar.flatMap { it.outputFile },
+).builtBy(sherpaJvmJar, sherpaMacosArm64NativeJar)
 val androidComposeBom = dependencies.platform("androidx.compose:compose-bom:2026.06.00")
 
 kotlin {
@@ -264,6 +278,36 @@ kotlin {
     }
 
     sourceSets {
+        val jvmSharedMain by getting
+        jvmSharedMain.dependencies {
+            implementation("org.jetbrains.compose.runtime:runtime:1.12.2")
+            implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
+            implementation("org.jetbrains.compose.ui:ui:1.12.2")
+            implementation("org.jetbrains.compose.animation:animation:1.12.2")
+            implementation("org.jetbrains.compose.material3:material3:1.9.0")
+            implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            implementation("org.apache.commons:commons-compress:1.28.0")
+            implementation("io.github.dokar3:quickjs-kt:1.0.17")
+            implementation("com.squareup.okhttp3:okhttp:4.12.0")
+            implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
+            implementation("io.ktor:ktor-client-okhttp:3.6.1")
+            implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
+            implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            implementation("com.google.zxing:core:3.5.4")
+            implementation("androidx.room:room-runtime:2.8.5")
+            implementation("androidx.sqlite:sqlite:2.7.1")
+            implementation("org.jetbrains:markdown:0.7.17")
+            implementation("org.jsoup:jsoup:1.17.2")
+            implementation("org.apache.poi:poi-ooxml:5.2.5")
+            implementation("org.apache.poi:poi-scratchpad:5.2.5")
+            implementation("com.github.mwiede:jsch:2.28.8")
+            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
+        }
+
         androidMain {
             kotlin.srcDir(currentRoomSchemaContracts.flatMap { it.outputDirectory })
             kotlin.srcDir(buildConfigShim.flatMap { it.outputDirectory })
@@ -271,8 +315,6 @@ kotlin {
             dependencies {
                 implementation(sherpaAndroidFiles)
                 implementation("org.jetbrains.compose.components:components-resources:1.12.2")
-                implementation("org.apache.commons:commons-compress:1.28.0")
-                implementation("io.github.dokar3:quickjs-kt:1.0.17")
                 implementation(androidComposeBom)
                 implementation("androidx.compose.ui:ui")
                 implementation("androidx.compose.material3:material3")
@@ -289,13 +331,7 @@ kotlin {
                 implementation("androidx.appcompat:appcompat:1.6.1")
                 implementation("androidx.webkit:webkit:1.18.0")
                 implementation("androidx.profileinstaller:profileinstaller:1.4.1")
-                implementation("com.squareup.okhttp3:okhttp:4.12.0")
-                implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
                 implementation("io.ktor:ktor-client-android:3.6.1")
-                implementation("io.ktor:ktor-client-okhttp:3.6.1")
-                implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
-                implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
                 implementation("io.coil-kt.coil3:coil:3.6.3")
                 implementation("io.coil-kt.coil3:coil-compose:3.6.3")
@@ -307,28 +343,17 @@ kotlin {
                 implementation("androidx.camera:camera-camera2:$cameraXVersion")
                 implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
                 implementation("androidx.camera:camera-view:$cameraXVersion")
-                implementation("com.google.zxing:core:3.5.4")
                 val media3Version = "1.11.1"
                 implementation("androidx.media3:media3-exoplayer:$media3Version")
                 implementation("androidx.media3:media3-transformer:$media3Version")
                 implementation("androidx.media3:media3-effect:$media3Version")
                 implementation("androidx.media3:media3-ui-compose-material3:$media3Version")
-                val roomVersion = "2.8.5"
-                implementation("androidx.room:room-runtime:$roomVersion")
-                implementation("androidx.room:room-ktx:$roomVersion")
-                implementation("org.jetbrains:markdown:0.7.17")
+                implementation("androidx.room:room-ktx:2.8.5")
                 val markdownRendererVersion = "0.46.0"
                 implementation("com.mikepenz:multiplatform-markdown-renderer-m3:$markdownRendererVersion")
                 implementation("com.mikepenz:multiplatform-markdown-renderer-coil3:$markdownRendererVersion")
                 implementation("com.mikepenz:multiplatform-markdown-renderer-code:$markdownRendererVersion")
-                implementation("org.jsoup:jsoup:1.17.2")
                 implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-                implementation("org.apache.poi:poi-ooxml:5.2.5")
-                implementation("org.apache.poi:poi-scratchpad:5.2.5")
-                implementation("com.github.mwiede:jsch:2.28.8")
-                implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
-                implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
-                implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
                 implementation("com.termux.termux-app:terminal-emulator:0.118.0")
                 implementation("com.termux.termux-app:terminal-view:0.118.0")
             }
@@ -336,13 +361,26 @@ kotlin {
 
         val desktopMain by getting
         desktopMain.dependencies {
+            implementation(sherpaDesktopFiles)
             implementation(compose.desktop.currentOs)
-            implementation("org.jetbrains.compose.material3:material3:1.9.0")
             implementation("org.jetbrains.compose.components:components-resources:1.12.2")
-            implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
             implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
             implementation("androidx.sqlite:sqlite-bundled:2.7.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+        }
+
+        val desktopTest by getting
+        desktopTest.dependencies {
+            implementation("org.bouncycastle:bcprov-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcpkix-jdk15to18:1.86")
+            implementation("org.bouncycastle:bcutil-jdk15to18:1.86")
+            implementation("org.junit.jupiter:junit-jupiter:5.10.1")
+            implementation("org.junit.vintage:junit-vintage-engine:5.10.1")
+            runtimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+            implementation("io.ktor:ktor-client-mock:3.6.1")
+            implementation("com.google.truth:truth:1.2.0")
+            implementation("junit:junit:4.13.2")
         }
 
         getByName("androidHostTest").dependencies {

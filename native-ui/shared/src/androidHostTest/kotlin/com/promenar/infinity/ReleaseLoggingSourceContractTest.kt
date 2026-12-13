@@ -1,22 +1,28 @@
 package com.promenar.infinity
 
 import com.google.common.truth.Truth.assertThat
+import com.promenar.infinity.util.findNativeUiRoot
+import com.promenar.infinity.util.sharedPackageRoots
 import java.io.File
 import org.junit.jupiter.api.Test
 
 class ReleaseLoggingSourceContractTest {
-    private val projectRoot = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
-        .first { File(it, "shared/src/androidMain/kotlin/com/promenar/infinity").isDirectory }
-    private val sourceRoot = File(projectRoot, "shared/src/androidMain/kotlin/com/promenar/infinity")
+    private val projectRoot = findNativeUiRoot()
+    private val androidLoggerSource = "shared/src/androidMain/kotlin/com/promenar/infinity/utils/InfinityLogger.kt"
+    private val platformLoggerSources = setOf(
+        androidLoggerSource,
+        "shared/src/desktopMain/kotlin/com/promenar/infinity/utils/InfinityLogger.kt",
+    )
 
     @Test
     fun `release 可达源码只允许统一日志器直接访问平台日志`() {
-        // 唯一白名单是平台日志适配边界；平台输出由下一项测试锁定 DEBUG 门禁。
-        val violations = sourceRoot.walkTopDown()
+        // 仅允许平台日志适配文件直接输出；下一项测试锁定 Android 的 DEBUG 门禁。
+        val violations = sharedPackageRoots(projectRoot).asSequence()
+            .flatMap { it.walkTopDown() }
             .filter {
                 it.isFile &&
                     it.extension in setOf("kt", "java") &&
-                    it.relativeTo(sourceRoot).invariantSeparatorsPath != "utils/InfinityLogger.kt"
+                    it.relativeTo(projectRoot).invariantSeparatorsPath !in platformLoggerSources
             }
             .flatMap { file ->
                 val lines = file.readLines()
@@ -30,7 +36,7 @@ class ReleaseLoggingSourceContractTest {
                         line.contains("System.err.print") ||
                         line.contains("System.out.print") ||
                         Regex("(?<![A-Za-z])println\\s*\\(").containsMatchIn(line)
-                    if (directLog || directPrint) "${file.relativeTo(sourceRoot)}:${index + 1}" else null
+                    if (directLog || directPrint) "${file.relativeTo(projectRoot)}:${index + 1}" else null
                 }
             }
             .toList()
@@ -40,7 +46,7 @@ class ReleaseLoggingSourceContractTest {
 
     @Test
     fun `普通日志输出由DEBUG保护且错误先记录私有诊断`() {
-        val logger = File(sourceRoot, "utils/InfinityLogger.kt").readText()
+        val logger = projectRoot.resolve(androidLoggerSource).readText()
 
         assertThat(logger).contains("fun log(message: String) {\n        if (!com.promenar.infinity.BuildConfig.DEBUG) return")
         assertThat(logger).contains("fun logError(tag: String, throwable: Throwable) {\n        AppDiagnostics.recordError(tag, throwable)\n        if (!com.promenar.infinity.BuildConfig.DEBUG) return")

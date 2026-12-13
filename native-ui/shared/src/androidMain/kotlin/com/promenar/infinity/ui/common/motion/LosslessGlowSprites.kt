@@ -360,42 +360,8 @@ internal object RoundedRingHaloCache {
     }
 }
 
-/** API 33+ 全 GPU 解析高斯环带光圈着色器（零离屏 Scratch 表面，视觉 1:1 等价于原掩码模糊）。 */
-internal const val RoundedRingHaloAgsl = """
-uniform float2 boxSize;
-uniform float radius;
-uniform float halfStroke;
-uniform float invS2;
-uniform float ringAlpha;
-layout(color) uniform half4 colorA;
-layout(color) uniform half4 colorB;
-
-float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
-
-float erfApprox(float x) {
-    float s = x < 0.0 ? -1.0 : 1.0;
-    float ax = abs(x);
-    float t = 1.0 / (1.0 + 0.3275911 * ax);
-    float poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-    return s * (1.0 - poly * exp(-ax * ax));
-}
-
-float roundedBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-}
-
-half4 main(float2 coord) {
-    float2 halfSize = boxSize * 0.5;
-    float d = roundedBox(coord - halfSize, halfSize, min(radius, min(halfSize.x, halfSize.y)));
-    float band = 0.5 * (erfApprox((d + halfStroke) * invS2) - erfApprox((d - halfStroke) * invS2));
-    float tGrad = clamp(dot(coord, boxSize) / max(1.0, dot(boxSize, boxSize)), 0.0, 1.0);
-    half3 col = mix(colorA.rgb, colorB.rgb, half(tGrad));
-    float a = clamp(band * ringAlpha, 0.0, 1.0);
-    a = clamp(a + (hash(coord) - 0.5) / 255.0 * step(0.002, a), 0.0, 1.0);
-    return half4(col * half(a), half(a));
-}
-"""
+/** API 33+ 全 GPU 解析高斯环带光圈着色器（复用跨平台单一事实源 [RoundedRingHaloAgslSource]）。 */
+internal const val RoundedRingHaloAgsl = RoundedRingHaloAgslSource
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal fun createRoundedRingHaloShader(): RuntimeShader = RuntimeShader(RoundedRingHaloAgsl)

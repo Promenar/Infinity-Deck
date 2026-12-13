@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "check-design-system.py"
 SPEC = importlib.util.spec_from_file_location("check_design_system", SCRIPT_PATH)
@@ -134,6 +135,59 @@ class CheckDesignSystemTest(unittest.TestCase):
             problems = MOD.run(root)
             self.assertEqual(len(problems), 1)
             self.assertIn("Dialog(...)", problems[0])
+
+    def test_shared_and_desktop_sources_enforce_the_same_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_minimal_repo(root)
+            for source_set in ("jvmSharedMain", "desktopMain"):
+                package = root / f"native-ui/shared/src/{source_set}/kotlin/com/promenar/infinity"
+                primitive = package / "ui/common/InfinityExample.kt"
+                primitive.parent.mkdir(parents=True)
+                primitive.write_text(
+                    'val color = Color(0xFF123456)\nButton(onClick = {})\nval icon = "\U0001F680"\n',
+                    encoding="utf-8",
+                )
+                recording = package / "recording/NewDialog.kt"
+                recording.parent.mkdir(parents=True)
+                recording.write_text("Dialog(onDismissRequest = {}) {}\n", encoding="utf-8")
+
+            theme = root / "native-ui/shared/src/jvmSharedMain/kotlin/com/promenar/infinity/ui/theme/Color.kt"
+            theme.parent.mkdir()
+            theme.write_text("val Seed = Color(0xFF3D9BE9)\n", encoding="utf-8")
+
+            problems = MOD.run(root)
+            self.assertEqual(len(problems), 8)
+            for source_set in ("jvmSharedMain", "desktopMain"):
+                with self.subTest(source_set=source_set):
+                    joined = "\n".join(problem for problem in problems if f"/{source_set}/" in problem)
+                    for expected in ("Color(0x...)", "MD3 控件 Button", "Emoji", "Dialog(...)"):
+                        self.assertIn(expected, joined)
+            self.assertFalse(any("/ui/theme/Color.kt" in problem for problem in problems))
+
+    def test_allowlists_follow_the_package_path_and_control(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_minimal_repo(root)
+            package = "com/promenar/infinity/ui/common"
+            prefix = "native-ui/shared/src"
+            files = {
+                f"{prefix}/androidMain/kotlin/{package}/InfinityBottomSheet.kt": "Dialog(onDismissRequest = {}) {}\n",
+                f"{prefix}/commonMain/kotlin/{package}/InfinityBottomSheet.kt": "Dialog(onDismissRequest = {}) {}\n",
+                f"{prefix}/jvmSharedMain/kotlin/{package}/LegacyButton.kt": "Button(onClick = {})\nIconButton(onClick = {})\n",
+                f"{prefix}/desktopMain/kotlin/com/promenar/infinity/ui/settings/InfinityBottomSheet.kt": "Dialog(onDismissRequest = {}) {}\n",
+            }
+            for relative, code in files.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(code, encoding="utf-8")
+
+            for allowed in (f"{package}/LegacyButton.kt", f"{prefix}/androidMain/kotlin/{package}/LegacyButton.kt"):
+                with self.subTest(allowed=allowed), patch.dict(MOD.MD3_ALLOWLIST_BY_CONTROL, {"Button": {allowed}}):
+                    problems = MOD.run(root)
+                    self.assertEqual(len(problems), 2)
+                    self.assertTrue(any("LegacyButton.kt:2:" in problem and "IconButton" in problem for problem in problems))
+                    self.assertTrue(any("/ui/settings/InfinityBottomSheet.kt:1:" in problem and "Dialog(...)" in problem for problem in problems))
 
 
 if __name__ == "__main__":
