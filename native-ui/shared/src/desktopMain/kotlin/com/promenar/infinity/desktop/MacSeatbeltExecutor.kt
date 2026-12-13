@@ -21,6 +21,9 @@ data class MacCommandResult(
     val timedOut: Boolean,
     val stdoutTruncated: Boolean,
     val stderrTruncated: Boolean,
+    val stdoutBytes: Long = stdout.toByteArray(Charsets.UTF_8).size.toLong(),
+    val stderrBytes: Long = stderr.toByteArray(Charsets.UTF_8).size.toLong(),
+    val stopped: Boolean = false,
 )
 
 class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("user.home"))) {
@@ -33,12 +36,19 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
         maxOutputBytes: Int = 256 * 1024,
         extraEnv: Map<String, String> = emptyMap(),
         extraDeniedReadPaths: List<File> = emptyList(),
+        inheritEnvironment: Boolean = true,
+        stdin: String? = null,
+        onStarted: () -> Unit = {},
+        onOutput: (Boolean, String) -> Unit = { _, _ -> },
+        stopRequested: () -> Boolean = { false },
+        denyNetwork: Boolean = false,
+        workspaceRoot: File = workingDirectory,
     ): MacCommandResult = withContext(Dispatchers.IO) {
         require(command.isNotEmpty() && command.first().isNotBlank()) { "执行命令不能为空" }
         require(timeoutMs > 0 && maxOutputBytes >= 0) { "超时必须大于零，输出上限不能为负数" }
 
         val profile = if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) null else {
-            val source = MacSeatbeltProfileBuilder.build(policy, workingDirectory, tempDir, userHome, extraDeniedReadPaths)
+            val source = MacSeatbeltProfileBuilder.build(policy, workspaceRoot, tempDir, userHome, extraDeniedReadPaths, denyNetwork)
             val path = Files.createTempFile("infinity-seatbelt-", ".sb")
             try {
                 Files.writeString(path, source)
@@ -53,33 +63,60 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
             val argv = if (profile == null) command else listOf("/usr/bin/sandbox-exec", "-f", profile.toString(), "--") + command
             currentCoroutineContext().ensureActive()
             val process = ProcessBuilder(argv).directory(workingDirectory).apply {
+                if (!inheritEnvironment) environment().clear()
                 environment().putAll(extraEnv)
             }.start()
+            val descendants = LinkedHashSet<ProcessHandle>()
             try {
-                process.outputStream.close()
+                onStarted()
                 val stdout = BoundedOutput(maxOutputBytes)
                 val stderr = BoundedOutput(maxOutputBytes)
-                val exit = withTimeoutOrNull(timeoutMs) {
-                    coroutineScope {
-                        val out = async { stdout.drain(process.inputStream, process) }
-                        val err = async { stderr.drain(process.errorStream, process) }
-                        val code = process.onExit().await().exitValue()
-                        out.await()
-                        err.await()
-                        code
+                var stopped = false
+                val inputWriter = Thread({
+                    runCatching {
+                        process.outputStream.use { input ->
+                            stdin?.let { input.write(it.toByteArray(Charsets.UTF_8)) }
+                        }
                     }
+                }, "infinity-mac-command-input").apply { isDaemon = true; start() }
+                val exit = try {
+                    withTimeoutOrNull(timeoutMs) {
+                        coroutineScope {
+                            val out = async { stdout.drain(process.inputStream, process) { onOutput(false, it) } }
+                            val err = async { stderr.drain(process.errorStream, process) { onOutput(true, it) } }
+                            while (process.isAlive) {
+                                process.descendants().use { processes -> processes.forEach { descendants.add(it) } }
+                                if (stopRequested()) {
+                                    stopped = true
+                                    terminate(process)
+                                    break
+                                }
+                                delay(25)
+                            }
+                            val code = process.onExit().await().exitValue()
+                            out.await()
+                            err.await()
+                            code
+                        }
+                    }
+                } finally {
+                    inputWriter.interrupt()
                 }
-                MacCommandResult(exit, stdout.text(), stderr.text(), exit == null, stdout.truncated, stderr.truncated)
+                MacCommandResult(exit.takeUnless { stopped }, stdout.text(), stderr.text(), exit == null && !stopped,
+                    stdout.truncated, stderr.truncated, stdout.totalBytes, stderr.totalBytes, stopped)
             } finally {
-                if (process.isAlive) {
-                    try {
-                        process.descendants().use { descendants -> descendants.forEach { it.destroyForcibly() } }
-                    } finally {
-                        process.destroyForcibly()
-                    }
-                }
+                if (process.isAlive) terminate(process)
+                descendants.filter { it.isAlive }.forEach { it.destroyForcibly() }
                 process.inputStream.use { process.errorStream.close() }
             }
+        }
+    }
+
+    private fun terminate(process: Process) {
+        try {
+            process.descendants().use { descendants -> descendants.forEach { it.destroyForcibly() } }
+        } finally {
+            process.destroyForcibly()
         }
     }
 
@@ -88,7 +125,10 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
         var truncated = false
             private set
 
-        suspend fun drain(input: InputStream, process: Process) {
+        var totalBytes = 0L
+            private set
+
+        suspend fun drain(input: InputStream, process: Process, onOutput: (String) -> Unit) {
             val chunk = ByteArray(8_192)
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -102,6 +142,8 @@ class MacSeatbeltExecutor(private val userHome: File = File(System.getProperty("
                 }
                 val count = input.read(chunk, 0, minOf(available, chunk.size))
                 if (count < 0) return
+                totalBytes += count
+                onOutput(String(chunk, 0, count, Charsets.UTF_8))
                 val kept = minOf(count, limit - buffer.size())
                 buffer.write(chunk, 0, kept)
                 if (kept < count) truncated = true

@@ -63,7 +63,7 @@ class LinuxSessionExternalWorkspaceAccess(
             ?: selectedDirectory ?: LinuxSessionPaths.WORKSPACE_ROOT
     }
     private val versions = LinuxVersionSnapshots(VERSION_BYTES)
-    override val knowledgeManager: ExternalFolderManager? get() = original as? ExternalFolderManager
+    override val knowledgeManager: KnowledgeWorkspaceMounts? get() = platformKnowledgeMounts(original)
 
     override fun observeMounts(sessionId: String) = original.observeMounts(sessionId).map { mounts -> mounts.filter(::allowed) }
     override suspend fun visible(sessionId: String): List<ExternalMount> = operation {

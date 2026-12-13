@@ -97,6 +97,16 @@ class DesktopExternalFolderBackend(
         publish(path, expectedSize, null, true, produce)
     }
 
+    internal suspend fun writeBoundStream(
+        path: String, expectedSize: Long, expected: ExternalFolderEntry?,
+        beforeCommit: (String) -> Unit, committed: (String) -> Unit,
+        produce: (OutputStream) -> Unit,
+    ): ExternalFolderEntry = mutate {
+        val current = locate(path)?.requireFile()?.entry()
+        if (current != expected) conflict()
+        publish(path, expectedSize, null, expected == null, beforeCommit, committed) { produce(it) }
+    }
+
     override suspend fun availableBytes(path: String): Long = io {
         val checked = requirePath(path).requireDirectory()
         Files.getFileStore(checked.path).usableSpace.also { checked.verify() }
@@ -145,7 +155,9 @@ class DesktopExternalFolderBackend(
     }
 
     private suspend fun publish(
-        raw: String, size: Long, digest: String?, createOnly: Boolean, produce: suspend (OutputStream) -> Unit,
+        raw: String, size: Long, digest: String?, createOnly: Boolean,
+        beforeCommit: (String) -> Unit = {}, committed: (String) -> Unit = {},
+        produce: suspend (OutputStream) -> Unit,
     ): ExternalFolderEntry {
         if (size < 0) tooLarge()
         val (parent, target) = mutationTarget(raw)
@@ -166,6 +178,7 @@ class DesktopExternalFolderBackend(
             currentCoroutineContext().ensureActive()
             parent.verify()
             if (attributes(staged)?.let(::identity) != stagedKey) conflict()
+            beforeCommit(sha256)
             if (previous == null) {
                 // 硬链接发布与目标不存在的检查由文件系统原子完成。
                 Files.createLink(target, staged)
@@ -175,6 +188,7 @@ class DesktopExternalFolderBackend(
                 previous.verify(version = true)
                 Files.move(staged, target, ATOMIC_MOVE, REPLACE_EXISTING)
             }
+            committed(sha256)
             return requirePath(raw).requireFile().entry().copy(sha256 = sha256)
         } finally {
             if (stagedKey != null) runCatching {

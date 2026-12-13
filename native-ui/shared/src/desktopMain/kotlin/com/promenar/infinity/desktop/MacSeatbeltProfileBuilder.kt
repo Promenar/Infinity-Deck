@@ -14,6 +14,7 @@ object MacSeatbeltProfileBuilder {
         tempDir: File,
         userHome: File,
         extraDeniedReadPaths: List<File> = emptyList(),
+        denyNetwork: Boolean = false,
     ): String {
         val workspace = realPath(workspaceRoot.toPath())
         val temp = realPath(tempDir.toPath())
@@ -32,13 +33,17 @@ object MacSeatbeltProfileBuilder {
             appendLine("(allow default)")
             if (policy == MacExecutionPolicy.UNRESTRICTED_HOST) return@buildString
 
+            if (denyNetwork) appendLine("(deny network*)")
             appendLine("(deny file-write*)")
             appendLine("""(allow file-write* (literal "/dev/null"))""")
             if (policy == MacExecutionPolicy.WORKSPACE_WRITE) {
                 listOf(workspace, temp).distinct().forEach { appendLine("(allow file-write* ${subpath(it)})") }
             }
             sensitive.flatMap { listOf(it.toAbsolutePath().normalize(), realPath(it)) }.distinct()
-                .forEach { appendLine("(deny file-read* ${subpath(it)})") }
+                .forEach {
+                    appendLine("(deny file-read* ${subpath(it)})")
+                    appendLine("(deny file-write* ${subpath(it)})")
+                }
         }
     }
 
