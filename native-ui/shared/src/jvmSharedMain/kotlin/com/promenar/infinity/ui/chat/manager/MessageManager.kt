@@ -1099,7 +1099,7 @@ class MessageManager(
      * 记忆维护在后台执行，不阻塞聊天记录变更，失败也不影响变更本身。
      * 各操作按执行时的数据库状态判定，由实现方串行化，乱序执行结果一致。
      */
-    private fun syncMemory(action: suspend ConversationMemoryLifecycle.() -> Unit) {
+    private fun syncMemory(action: suspend ConversationMemoryPort.() -> Unit) {
         val lifecycle = memoryLifecycle ?: return
         scope.launch {
             try {

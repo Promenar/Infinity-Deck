@@ -1,8 +1,8 @@
 package com.promenar.infinity.ui.chat.manager
 
 import com.promenar.infinity.data.model.TurnMemoryState
-import com.promenar.infinity.domain.repository.IMessageRepository
-import com.promenar.infinity.domain.repository.ISessionRepository
+import com.promenar.infinity.data.repository.IMessageRepository
+import com.promenar.infinity.data.repository.ISessionRepository
 import com.promenar.infinity.domain.ports.ConversationMemoryPort
 import com.promenar.infinity.ui.chat.ChatStore
 import kotlinx.coroutines.CoroutineScope

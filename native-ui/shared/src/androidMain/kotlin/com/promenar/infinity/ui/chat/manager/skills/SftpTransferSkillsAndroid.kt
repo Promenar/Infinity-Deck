@@ -26,3 +26,6 @@ fun SftpTransferAccess(
     linuxAvailable: () -> Boolean = { LinuxExecRouting.available },
     indexEvents: FileIndexEventSink = FileIndexEventSink.None,
 ): SftpTransferAccess = SftpTransferAccess(null, linux, linuxAvailable, indexEvents)
+
+internal actual fun isPlatformNoSpaceError(error: Throwable): Boolean =
+    error is android.system.ErrnoException && error.errno == android.system.OsConstants.ENOSPC

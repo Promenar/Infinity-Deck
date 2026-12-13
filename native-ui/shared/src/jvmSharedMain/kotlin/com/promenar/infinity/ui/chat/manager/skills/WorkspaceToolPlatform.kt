@@ -9,7 +9,7 @@ import java.io.InputStream
 import java.nio.file.Path
 
 interface KnowledgeWorkspaceMounts {
-    suspend fun requireKnowledgeMutation(sessionId: String, path: String, recordingEdit: Boolean): Boolean
+    suspend fun requireKnowledgeMutation(sessionId: String, path: String, recordingEdit: Boolean = false): Boolean
     suspend fun isKnowledgePathWritable(sessionId: String, path: String): Boolean
     suspend fun moveKnowledgeDocument(sessionId: String, source: String, target: String, expectedHash: String?)
     suspend fun write(sessionId: String, path: String, bytes: ByteArray, expectedSha256: String?, createOnly: Boolean): FileEntry

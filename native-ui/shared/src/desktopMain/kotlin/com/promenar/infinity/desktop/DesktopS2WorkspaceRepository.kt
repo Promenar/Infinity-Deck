@@ -2,6 +2,7 @@ package com.promenar.infinity.desktop
 
 import com.promenar.infinity.data.local.db.InfinityDatabase
 import com.promenar.infinity.data.local.db.entity.FileEntry
+import com.promenar.infinity.data.repository.PersistentFileIdentity
 import com.promenar.infinity.data.repository.WorkspaceMutationCoordinator
 import com.promenar.infinity.data.storage.DesktopExternalFolderBackend
 import com.promenar.infinity.domain.repository.IWorkspaceRepository

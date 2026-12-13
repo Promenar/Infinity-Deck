@@ -94,7 +94,7 @@ class DesktopExternalFolderBackend(
         path: String, expectedSize: Long, createOnly: Boolean, produce: suspend (OutputStream) -> Unit,
     ): ExternalFolderEntry = mutate {
         if (!createOnly) fail("UNSUPPORTED", "流式传输只允许新建文件")
-        publish(path, expectedSize, null, true, produce)
+        publish(path, expectedSize, null, true, produce = produce)
     }
 
     internal suspend fun writeBoundStream(

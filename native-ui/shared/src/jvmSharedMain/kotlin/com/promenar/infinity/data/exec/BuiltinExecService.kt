@@ -15,6 +15,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
+private const val MAX_WARNING_PATHS = 20
+
 interface BuiltinExecService {
     val pipAvailable: Boolean
 

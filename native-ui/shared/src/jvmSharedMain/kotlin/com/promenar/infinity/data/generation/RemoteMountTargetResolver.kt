@@ -9,6 +9,7 @@ import com.promenar.infinity.domain.storage.*
 import com.promenar.infinity.domain.tool.*
 import com.promenar.infinity.infra.util.Sha256Utils
 import com.promenar.infinity.ui.chat.manager.skills.BuiltinRealPathWorkspaceAccess
+import com.promenar.infinity.ui.chat.manager.skills.platformRemoteTransferMount
 import kotlinx.serialization.json.*
 
 internal data class ResolvedRemoteMount(

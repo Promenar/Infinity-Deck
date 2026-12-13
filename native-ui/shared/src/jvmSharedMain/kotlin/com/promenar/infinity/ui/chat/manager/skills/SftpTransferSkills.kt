@@ -129,10 +129,12 @@ private class SftpTransferSkill(
     }
 }
 
+internal expect fun isPlatformNoSpaceError(error: Throwable): Boolean
+
 internal fun transferErrorCode(failure: Exception): String {
     if (failure is SshFailure) return failure.code
     val causes = generateSequence<Throwable>(failure) { it.cause }.take(12).toList()
-    if (causes.any { it is android.system.ErrnoException && it.errno == android.system.OsConstants.ENOSPC ||
+    if (causes.any { isPlatformNoSpaceError(it) ||
         it is java.nio.file.FileSystemException && it.reason?.contains("No space left", ignoreCase = true) == true ||
         it is com.jcraft.jsch.SftpException && it.id == 14 }) return "NO_SPACE"
     if (failure is com.promenar.infinity.domain.storage.ExternalFolderException) return when (failure.code) {
