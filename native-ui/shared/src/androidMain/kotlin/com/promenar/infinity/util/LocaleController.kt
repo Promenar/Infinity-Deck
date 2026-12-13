@@ -8,19 +8,16 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import com.promenar.infinity.platform.AndroidKeyValueStoreFactory
 import java.util.Locale
 
 /** 统一驱动 AppCompat 与 Android 13+ per-app locale，并为旧系统提供 Context 包装。 */
 object LocaleController {
-    private const val PREFERENCES_NAME = "infinity_settings"
-    private const val KEY_LANGUAGE = "language"
     private val supported = setOf("en", "zh")
 
-    fun getSavedLanguage(context: Context): String = context
-        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        .getString(KEY_LANGUAGE, "zh")
-        ?.takeIf(supported::contains)
-        ?: "zh"
+    private fun store(context: Context) = LocaleStore(AndroidKeyValueStoreFactory(context), "zh", supported)
+
+    fun getSavedLanguage(context: Context): String = store(context).read()
 
     fun setApplicationLanguage(context: Context, languageCode: String): Boolean {
         if (!persistLanguage(context, languageCode)) return false
@@ -28,11 +25,7 @@ object LocaleController {
         return true
     }
 
-    fun persistLanguage(context: Context, languageCode: String): Boolean {
-        if (languageCode !in supported) return false
-        return context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_LANGUAGE, languageCode).commit()
-    }
+    fun persistLanguage(context: Context, languageCode: String): Boolean = store(context).persist(languageCode)
 
     fun applyLanguage(context: Context, languageCode: String) {
         require(languageCode in supported) { "unsupported_language" }

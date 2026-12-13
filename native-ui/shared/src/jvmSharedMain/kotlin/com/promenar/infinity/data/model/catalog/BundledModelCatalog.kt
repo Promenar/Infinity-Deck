@@ -1,5 +1,6 @@
 package com.promenar.infinity.data.model.catalog
 
+import com.promenar.infinity.platform.PlatformAssets
 import com.promenar.infinity.utils.InfinityLogger
 import java.util.Collections
 import java.util.concurrent.locks.ReentrantLock
@@ -41,6 +42,9 @@ class BundledModelCatalog private constructor(records: Collection<ModelMetadataR
             explicitNulls = false
         }
 
+        fun load(assets: PlatformAssets): BundledModelCatalog =
+            fromJson(assets.readText("model-catalog/models-dev.normalized.json"))
+
         internal fun fromJson(source: String): BundledModelCatalog = BundledModelCatalog(
             json.decodeFromString<List<BundledCatalogRecord>>(source).map(BundledCatalogRecord::toRecord),
         )
@@ -61,6 +65,8 @@ object ModelCatalogRuntime {
     var resolver: ModelMetadataResolver = ModelMetadataResolver()
         private set
 
+    fun initialize(assets: PlatformAssets) = initialize { BundledModelCatalog.load(assets) }
+
     internal fun initialize(load: () -> BundledModelCatalog) {
         if (initialized) return
         synchronized(initializationLock) {
@@ -79,8 +85,11 @@ object ModelCatalogRuntime {
         catalog?.records.orEmpty() + INFINITY_EXACT_MODEL_OVERRIDES.values,
     )
 
+    internal fun resolverForPublished(catalog: PublishedModelCatalog): ModelMetadataResolver =
+        ModelMetadataResolver(catalog.records + INFINITY_EXACT_MODEL_OVERRIDES.values)
+
     internal fun installPublished(catalog: PublishedModelCatalog) {
-        val replacement = ModelMetadataResolver(catalog.records + INFINITY_EXACT_MODEL_OVERRIDES.values)
+        val replacement = resolverForPublished(catalog)
         synchronized(initializationLock) { resolver = replacement }
     }
 
